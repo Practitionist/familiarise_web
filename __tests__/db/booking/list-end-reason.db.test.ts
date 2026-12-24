@@ -4,6 +4,7 @@
  * a lapsed hold or approval "Payment was not completed in time.", a hold the
  * learner closed with Request again names that.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
 import { getConsultantAppointments } from "../../../lib/data/consultant-appointments";
@@ -19,19 +20,29 @@ import {
   seedOneToOne,
 } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 
 import { closeOrderForRequestAgain } from "../../../lib/booking/request-again";

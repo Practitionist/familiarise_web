@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,8 +8,9 @@
  * answer with no creation row is left out of both counts; nothing measured
  * means null, never 0 %.
  */
-const mockHistoryFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockHistoryFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     bookingStatusHistory: {

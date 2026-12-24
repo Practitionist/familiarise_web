@@ -169,6 +169,7 @@ export function listStatusFacts(
       refundedPaise > 0
         ? {
             paise: refundedPaise,
+            paidPaise: charged.reduce((t, p) => t + Number(p.amountPaise), 0),
             currency: charged[0]?.currency ?? "INR",
             at: refundedAt ?? null,
           }

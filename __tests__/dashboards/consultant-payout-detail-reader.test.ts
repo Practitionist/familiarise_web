@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * profile in the WHERE: another expert's payout never comes back.
  */
 
+import { expect, it, vi } from "vitest";
 type Where = { id: string; expertProfileId: string };
 /** The read's argument, as far as these tests look at it. */
 type FindFirstArg = {
@@ -15,8 +16,8 @@ type FindFirstArg = {
     earnings: { where: { expertProfileId: string } };
   };
 };
-const T = new Date("2026-10-01T00:00:00Z");
-const ROWS = [
+const T = vi.hoisted(() => new Date("2026-10-01T00:00:00Z"));
+const ROWS = vi.hoisted(() => [
   {
     id: "po-1",
     expertProfileId: "cp-owner",
@@ -52,33 +53,35 @@ const ROWS = [
       },
     ],
   },
-];
+]);
 // Claimed for sending, with no reply from the gateway yet.
-const CLAIMED = {
+const CLAIMED = vi.hoisted(() => ({
   ...ROWS[0],
   id: "po-claimed",
   status: "PROCESSING",
   gatewayUtr: null,
   providerPayoutId: null,
   gatewayStatus: null,
-};
+}));
 // Sent, with RazorpayX's own status as each case sets it.
-const SENT = (id: string, gatewayStatus: string | null) => ({
+const SENT = vi.hoisted(() => (id: string, gatewayStatus: string | null) => ({
   ...CLAIMED,
   id,
   providerPayoutId: `pout_${id}`,
   gatewayStatus,
-});
+}));
 // Sent on Monday; RazorpayX's status was stored by a status read on Wednesday, which leaves updatedAt alone.
-const SENT_MON = new Date("2026-10-05T04:00:00Z");
-const READ_WED = new Date("2026-10-07T06:00:00Z");
-const READ_LATER = (id: string, gatewayStatus: string | null) => ({
-  ...SENT(id, gatewayStatus),
-  processedAt: null,
-  updatedAt: SENT_MON,
-  gatewayStatusAt: gatewayStatus ? READ_WED : null,
-});
-const GATEWAY_ROWS = [
+const SENT_MON = vi.hoisted(() => new Date("2026-10-05T04:00:00Z"));
+const READ_WED = vi.hoisted(() => new Date("2026-10-07T06:00:00Z"));
+const READ_LATER = vi.hoisted(
+  () => (id: string, gatewayStatus: string | null) => ({
+    ...SENT(id, gatewayStatus),
+    processedAt: null,
+    updatedAt: SENT_MON,
+    gatewayStatusAt: gatewayStatus ? READ_WED : null,
+  }),
+);
+const GATEWAY_ROWS = vi.hoisted(() => [
   READ_LATER("po-read-processing", "PROCESSING"),
   READ_LATER("po-read-failed", "FAILED"),
   READ_LATER("po-read-legacy", null),
@@ -86,17 +89,19 @@ const GATEWAY_ROWS = [
   SENT("po-processing", "PROCESSING"),
   SENT("po-failed", "FAILED"),
   SENT("po-legacy", null),
-];
+]);
 
-const findFirst = jest.fn(async ({ where }: FindFirstArg) => {
-  return (
-    [...ROWS, CLAIMED, ...GATEWAY_ROWS].find(
-      (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
-    ) ?? null
-  );
-});
+const findFirst = vi.hoisted(() =>
+  vi.fn(async ({ where }: FindFirstArg) => {
+    return (
+      [...ROWS, CLAIMED, ...GATEWAY_ROWS].find(
+        (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
+      ) ?? null
+    );
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: { findFirst: (arg: never) => findFirst(arg) },

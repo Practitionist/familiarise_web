@@ -1,27 +1,40 @@
 /** The verdict that closes a plan's cycle commits the hold dates, the learner's bell and the required email with it, on real Postgres. */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-jest.mock("../../../lib/email/deliver", () =>
-  jest.requireActual("./harness-edges").stageFaultMock(),
+vi.mock("../../../lib/email/deliver", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).stageFaultMock(),
 );
 // Nothing is attempted after a commit, as if the worker stopped there.
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/booking/transitions", () =>
-  jest.requireActual("./harness-edges").pausingTransitionsMock(),
+vi.mock("../../../lib/booking/transitions", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).pausingTransitionsMock(),
 );
 // The sweep's own run leaves another suite's past session undecided rather than asking Stream.
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  decideSlotOutcome: jest.fn(async () => ({
-    kind: "deferred",
-    reason: "attendance-unsettled",
-  })),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep")),
+  decideSlotOutcome: vi.fn(async function () {
+    return {
+      kind: "deferred",
+      reason: "attendance-unsettled",
+    };
+  }),
+  alertStaleNeedsHuman: vi.fn(async () => undefined),
 }));
 import prisma from "../../../lib/prisma";
 import { deriveTransactionId } from "../../../lib/novu/outbox";
@@ -55,7 +68,7 @@ import {
 } from "../../../lib/booking/platform-incidents";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 
-const sweepModule = jest.requireActual<
+const sweepModule = await vi.importActual<
   typeof import("../../../lib/booking/session-outcome-sweep")
 >("../../../lib/booking/session-outcome-sweep");
 

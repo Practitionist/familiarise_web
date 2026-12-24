@@ -528,7 +528,7 @@ The pull request that carried this plan (#2707) was split by file ownership and 
 Read-only, from a checkout:
 
 ```bash
-npx jest __tests__/maintenance/with-cron-lock.test.ts __tests__/maintenance/degraded-write-block.test.ts __tests__/maintenance/assert-not-in-maintenance.test.ts __tests__/maintenance/health-route.test.ts
+npx vitest run __tests__/maintenance/with-cron-lock.test.ts __tests__/maintenance/degraded-write-block.test.ts __tests__/maintenance/assert-not-in-maintenance.test.ts __tests__/maintenance/health-route.test.ts
 ```
 
 ```bash

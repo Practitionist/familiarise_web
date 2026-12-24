@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,60 +8,83 @@
  * follows the hold-window rule, and a dispute release leaves a ban hold in place.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { moderationAction: { update: jest.fn(async () => ({})) } },
+  default: {
+    moderationAction: {
+      update: vi.fn(async function () {
+        return {};
+      }),
+    },
+  },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
-  getStreamChatClient: jest.fn(() => ({
-    revokeUserToken: jest.fn(async () => undefined),
-    deactivateUser: jest.fn(async () => undefined),
-  })),
-  withStreamCircuitBreaker: jest.fn(async (op: () => Promise<unknown>) => op()),
-  isExpectedStreamError: jest.fn(() => false),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      revokeUserToken: vi.fn(async () => undefined),
+      deactivateUser: vi.fn(async () => undefined),
+    };
+  }),
+  withStreamCircuitBreaker: vi.fn(async (op: () => Promise<unknown>) => op()),
+  isExpectedStreamError: vi.fn(() => false),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyModerationWarning: jest.fn(async () => ({ success: true })),
-  notifyAccountSuspended: jest.fn(async () => ({ success: true })),
-  notifyAccountBanned: jest.fn(async () => ({ success: true })),
-  notifyVerificationStatusChanged: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/novu", () => ({
+  notifyModerationWarning: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountSuspended: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountBanned: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyVerificationStatusChanged: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 5_000 },
-  sendAccountSuspendedEmail: jest.fn(async () => ({
-    sent: 0,
-    skipped: 1,
-    failed: 0,
-  })),
-  sendAccountBannedEmail: jest.fn(async () => ({
-    sent: 0,
-    skipped: 1,
-    failed: 0,
-  })),
+  sendAccountSuspendedEmail: vi.fn(async function () {
+    return {
+      sent: 0,
+      skipped: 1,
+      failed: 0,
+    };
+  }),
+  sendAccountBannedEmail: vi.fn(async function () {
+    return {
+      sent: 0,
+      skipped: 1,
+      failed: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/moderation/cancel-user-engagements", () => ({
+vi.mock("../../lib/moderation/cancel-user-engagements", () => ({
   __esModule: true,
-  cancelFutureEngagementsForUser: jest.fn(async () => ({
-    engagementsCancelled: 0,
-    attendeeRemovals: 0,
-    refundsIssued: 0,
-    refundedPaise: 0,
-    failures: [],
-    remaining: [],
-  })),
+  cancelFutureEngagementsForUser: vi.fn(async function () {
+    return {
+      engagementsCancelled: 0,
+      attendeeRemovals: 0,
+      refundsIssued: 0,
+      refundedPaise: 0,
+      failures: [],
+      remaining: [],
+    };
+  }),
 }));
-jest.mock("../../lib/stream/collaborator-access", () => ({
-  driveCollaboratorRevocation: jest.fn(async () => null),
+vi.mock("../../lib/stream/collaborator-access", () => ({
+  driveCollaboratorRevocation: vi.fn(async () => null),
 }));
 
 import { EarningStatus, EarningsHoldReason } from "@prisma/client";
@@ -119,11 +142,19 @@ function storeWith(rows: Row[]) {
   const tx = {
     ...store.db,
     user: {
-      update: jest.fn(async () => ({})),
-      findUnique: jest.fn(async () => ({ expertProfile: { id: "cp-1" } })),
+      update: vi.fn(async function () {
+        return {};
+      }),
+      findUnique: vi.fn(async function () {
+        return { expertProfile: { id: "cp-1" } };
+      }),
     },
-    session: { deleteMany: jest.fn(async () => ({ count: 1 })) },
-    collaborator: { findMany: jest.fn(async () => []) },
+    session: {
+      deleteMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    collaborator: { findMany: vi.fn(async () => []) },
   };
   return { store, tx: tx as never };
 }

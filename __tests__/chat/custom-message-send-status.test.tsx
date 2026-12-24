@@ -2,29 +2,30 @@
  * An own message that failed to send says so and offers the SDK's retry; a
  * delivered message and someone else's message show neither.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 let currentMessage: Record<string, unknown>;
-const handleRetry = jest.fn();
+const handleRetry = vi.hoisted(() => vi.fn());
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/consultee/abc/messages",
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   Attachment: () => null,
   useChatContext: () => ({
     client: { userID: "me" },
-    channel: { cid: "messaging:dm-me-them" },
+    channel: { cid: "messaging:dm-me-them", getConfig: () => undefined },
   }),
   useMessageContext: () => ({ message: currentMessage, handleRetry }),
-  useMessageComposerController: () => ({ setQuotedMessage: jest.fn() }),
+  useMessageComposerController: () => ({ setQuotedMessage: vi.fn() }),
 }));
 
 import { CustomMessage } from "@/components/chat/CustomMessage";

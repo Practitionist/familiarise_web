@@ -4,6 +4,7 @@
  * API loop shipped in PR 4a into something a learner can actually click.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { requestCountLine } from "@/components/dashboard/shared/requests/request-count-line";

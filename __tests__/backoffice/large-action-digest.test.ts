@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,19 +7,21 @@
  * ₹10,000 or more and refunds above ₹5,000, read from the ops log and mailed
  * once per admin and day: every admin's outbox row is staged before any send.
  */
+import { beforeEach, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
 import fs from "node:fs";
 import path from "node:path";
 
 type Row = Record<string, unknown>;
-const mockOps: Row[] = [];
-const mockOutbox: Row[] = [];
-let mockAdmins = ["admin-1"];
+const mockOps: Row[] = vi.hoisted(() => []);
+const mockOutbox: Row[] = vi.hoisted(() => []);
+let mockAdmins = vi.hoisted(() => ["admin-1"]);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
           take,
@@ -41,10 +43,10 @@ jest.mock("../../lib/prisma", () => ({
       ),
     },
     user: {
-      findMany: jest.fn(async () => mockAdmins.map((id) => ({ id }))),
+      findMany: vi.fn(async () => mockAdmins.map((id) => ({ id }))),
     },
     emailOutbox: {
-      findMany: jest.fn(async ({ where }: { where: Row }) =>
+      findMany: vi.fn(async ({ where }: { where: Row }) =>
         mockOutbox.filter(
           (r) =>
             r.emailType === where.emailType && r.entityRef === where.entityRef,
@@ -53,10 +55,11 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
 }));
-jest.mock("../../lib/email/preferences", () => ({
+vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
   loadEmailRecipients: async (ids: string[]) =>
     ids.map((userId) => ({
       userId,
@@ -68,30 +71,43 @@ jest.mock("../../lib/email/preferences", () => ({
       unsubscribeUrl: null,
     })),
 }));
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: async (element: unknown) => {
-    const { renderToStaticMarkup } = jest.requireActual("react-dom/server");
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: async (element: ReactNode) => {
+    const { renderToStaticMarkup } =
+      await vi.importActual<typeof import("react-dom/server")>(
+        "react-dom/server",
+      );
     return { html: renderToStaticMarkup(element), text: "" };
   },
 }));
 type Message = { to: string; deliveryPolicy?: { userId: string } };
 /** Staging writes the outbox row, the day's record for that admin. */
-const mockStage = jest.fn(
-  async (message: Message, emailType: string, opts: { entityRef: string }) => {
-    mockOutbox.push({
-      emailType,
-      entityRef: opts.entityRef,
-      deliveryUserId: message.deliveryPolicy?.userId,
-    });
-    return { id: `row-${mockOutbox.length}`, idempotencyKey: "k" };
-  },
+const mockStage = vi.hoisted(() =>
+  vi.fn(
+    async (
+      message: Message,
+      emailType: string,
+      opts: { entityRef: string },
+    ) => {
+      mockOutbox.push({
+        emailType,
+        entityRef: opts.entityRef,
+        deliveryUserId: message.deliveryPolicy?.userId,
+      });
+      return { id: `row-${mockOutbox.length}`, idempotencyKey: "k" };
+    },
+  ),
 );
 /** The provider call; a test makes one hang to stand for a slow provider. */
-const mockAttempt = jest.fn(async (..._a: unknown[]) => ({
-  success: true,
-  staged: true,
-}));
-jest.mock("../../lib/email/deliver", () => ({
+const mockAttempt = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      success: true,
+      staged: true,
+    };
+  }),
+);
+vi.mock("../../lib/email/deliver", () => ({
   stage: (...a: Parameters<typeof mockStage>) => mockStage(...a),
   attempt: (...a: unknown[]) => mockAttempt(...a),
   // The two halves, staged then attempted, as the real deliver() runs them.
@@ -99,18 +115,20 @@ jest.mock("../../lib/email/deliver", () => ({
     mockAttempt(await mockStage(...a), a[0], a[1]),
 }));
 /** The run's one report: what it collected, and how often it was sent. */
-const mockRunReport = {
-  add: jest.fn(),
-  addFailures: jest.fn(),
-  flush: jest.fn(),
-};
-const mockCreateRunReport = jest.fn(() => mockRunReport);
-jest.mock("../../lib/email/send-report", () => ({
-  ...jest.requireActual("../../lib/email/send-report"),
+const mockRunReport = vi.hoisted(() => ({
+  add: vi.fn(),
+  addFailures: vi.fn(),
+  flush: vi.fn(),
+}));
+const mockCreateRunReport = vi.hoisted(() => vi.fn(() => mockRunReport));
+vi.mock("../../lib/email/send-report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/send-report")>(
+    "../../lib/email/send-report",
+  )),
   createRunReport: () => mockCreateRunReport(),
 }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
 }));
 
@@ -144,7 +162,7 @@ const refund = (paise: number, at?: Date) =>
   op("refund.issue", { after: { amountRefundedPaise: paise } }, at);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockOps.length = 0;
   mockOutbox.length = 0;
 });

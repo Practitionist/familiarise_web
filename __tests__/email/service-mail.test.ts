@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * unsubscribe and resubscribe routes, with only Postgres and the outbox faked.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 type Prefs = Record<string, boolean>;
 type Row = {
   id: string;
@@ -18,24 +19,26 @@ type Row = {
   prefs: Prefs | null;
 };
 
-const store = new Map<string, Row>();
-const mockUpsert = jest.fn(
-  async (args: {
-    where: { userId: string };
-    update: Prefs;
-    create: Prefs & { userId: string };
-  }) => {
-    const row = store.get(args.where.userId);
-    if (!row) throw new Error("no user");
-    const { userId: _userId, ...created } = args.create;
-    row.prefs = row.prefs
-      ? { ...row.prefs, ...args.update }
-      : { ...DEFAULT_PREFS, ...created };
-    return row.prefs;
-  },
+const store = vi.hoisted(() => new Map<string, Row>());
+const mockUpsert = vi.hoisted(() =>
+  vi.fn(
+    async (args: {
+      where: { userId: string };
+      update: Prefs;
+      create: Prefs & { userId: string };
+    }) => {
+      const row = store.get(args.where.userId);
+      if (!row) throw new Error("no user");
+      const { userId: _userId, ...created } = args.create;
+      row.prefs = row.prefs
+        ? { ...row.prefs, ...args.update }
+        : { ...DEFAULT_PREFS, ...created };
+      return row.prefs;
+    },
+  ),
 );
-const mockFindMany = jest.fn(
-  async (args: { where: { id: { in: string[] } } }) =>
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: { id: { in: string[] } } }) =>
     args.where.id.in.flatMap((id) => {
       const row = store.get(id);
       return row
@@ -47,9 +50,10 @@ const mockFindMany = jest.fn(
           ]
         : [];
     }),
+  ),
 );
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (args: never) => mockFindMany(args) },
@@ -64,36 +68,37 @@ type Sent = {
   headers: Record<string, string> | undefined;
   category: string | null | undefined;
 };
-const outbox: Sent[] = [];
-const record = (
-  message: {
-    to: string;
-    headers?: Record<string, string>;
-    deliveryPolicy?: { category: string | null };
+const outbox: Sent[] = vi.hoisted(() => []);
+const record = vi.hoisted(
+  () =>
+    (
+      message: {
+        to: string;
+        headers?: Record<string, string>;
+        deliveryPolicy?: { category: string | null };
+      },
+      emailType: string,
+      opts?: { entityRef?: string },
+    ) =>
+      outbox.push({
+        to: message.to,
+        emailType,
+        ref: opts?.entityRef,
+        headers: message.headers,
+        category: message.deliveryPolicy
+          ? message.deliveryPolicy.category
+          : undefined,
+      }),
+);
+
+const mockDelivered = vi.hoisted(
+  () => async (message: never, emailType: string, opts: never) => {
+    record(message, emailType, opts);
+    return { success: true, staged: true };
   },
-  emailType: string,
-  opts?: { entityRef?: string },
-) =>
-  outbox.push({
-    to: message.to,
-    emailType,
-    ref: opts?.entityRef,
-    headers: message.headers,
-    category: message.deliveryPolicy
-      ? message.deliveryPolicy.category
-      : undefined,
-  });
+);
 
-const mockDelivered = async (
-  message: never,
-  emailType: string,
-  opts: never,
-) => {
-  record(message, emailType, opts);
-  return { success: true, staged: true };
-};
-
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", async () => ({
   deliver: (...args: [never, string, never]) => mockDelivered(...args),
   deliverUnreported: (...args: [never, string, never]) =>
     mockDelivered(...args),
@@ -101,24 +106,33 @@ jest.mock("../../lib/email/deliver", () => ({
     record(message, emailType, opts);
     return { id: `row_${outbox.length}`, idempotencyKey: "k" };
   },
-  ...jest
-    .requireActual("../fixtures/bulk-staging")
-    .bulkStagingVia(async (message: never, emailType: string, opts: never) => {
+  ...(
+    await vi.importActual<typeof import("../fixtures/bulk-staging")>(
+      "../fixtures/bulk-staging",
+    )
+  ).bulkStagingVia(
+    async (
+      message: never,
+      emailType: string,
+      opts: { tx: unknown; entityRef: string },
+    ) => {
       record(message, emailType, opts);
       return { id: `row_${outbox.length}`, idempotencyKey: "k" };
-    }),
-  attempt: jest.fn(),
-  stageRenderFailure: jest.fn(),
+    },
+  ),
+  attempt: vi.fn(),
+  stageRenderFailure: vi.fn(),
 }));
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: jest.fn(async () => ({ html: "<p>hi</p>", text: "hi" })),
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: vi.fn(async function () {
+    return { html: "<p>hi</p>", text: "hi" };
+  }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { signToken } from "@/lib/auth/link-signing";
 import { renderPaymentSuccessEmail, sendPaymentLinkEmail } from "@/lib/email";
-import { EMAIL_PREFERENCE_SELECT } from "@/lib/email/preferences";
 import {
   prepareTrialScheduledEmail,
   sendAppointmentReminderEmail,
@@ -146,9 +160,12 @@ import { POST as unsubscribe } from "@/app/api/notifications/unsubscribe/route";
 import { POST as resubscribe } from "@/app/api/notifications/resubscribe/route";
 
 /** Every switch the email gate reads, on: a user who never changed anything. */
-const DEFAULT_PREFS: Prefs = Object.fromEntries(
-  Object.keys(EMAIL_PREFERENCE_SELECT).map((key) => [key, true]),
-);
+const DEFAULT_PREFS: Prefs = await vi.hoisted(async () => {
+  const { EMAIL_PREFERENCE_SELECT } = await import("@/lib/email/preferences");
+  return Object.fromEntries(
+    Object.keys(EMAIL_PREFERENCE_SELECT).map((key) => [key, true]),
+  );
+});
 
 const LEARNER = "learner";
 const HOST = "host";
@@ -265,8 +282,8 @@ const post = (url: string) =>
 beforeEach(() => {
   store.clear();
   outbox.length = 0;
-  jest.clearAllMocks();
-  jest.spyOn(console, "info").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
 it("a learner who one-click unsubscribes from the 1-hour reminder still gets the payment link, the confirmation and the 24-hour reminder", async () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,20 +20,21 @@
  *     preference on — not the appointment the row is filed against.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
-    appointment: { findUnique: jest.fn().mockResolvedValue(null) },
-    dispute: { findFirst: jest.fn().mockResolvedValue(null) },
+    $transaction: vi.fn(),
+    appointment: { findUnique: vi.fn().mockResolvedValue(null) },
+    dispute: { findFirst: vi.fn().mockResolvedValue(null) },
   },
 }));
 
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/booking/reschedule-auto-confirm", () => ({
-  tryAutoConfirmProposal: jest.fn().mockResolvedValue({ confirmed: false }),
+vi.mock("../../lib/booking/reschedule-auto-confirm", () => ({
+  tryAutoConfirmProposal: vi.fn().mockResolvedValue({ confirmed: false }),
 }));
 
 import "../fixtures/appointment-route-edges";
@@ -111,43 +112,43 @@ let createdData: Record<string, unknown> | null = null;
 function makeMockTx() {
   return {
     appointment: {
-      findUnique: jest.fn().mockResolvedValue(subscriptionAppointment()),
+      findUnique: vi.fn().mockResolvedValue(subscriptionAppointment()),
     },
     // Each transition helper reads the from-status before its CAS and appends
     // one BookingStatusHistory row after it.
     mentorship: {
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      count: jest.fn().mockResolvedValue(1),
+      findUnique: vi.fn().mockResolvedValue({ status: "APPROVED" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      count: vi.fn().mockResolvedValue(1),
     },
     consultation: {
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "APPROVED" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     webinar: {
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     class: {
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    payment: { count: jest.fn().mockResolvedValue(0) },
+    payment: { count: vi.fn().mockResolvedValue(0) },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // The reschedule caps count past release acts.
-      groupBy: jest.fn().mockResolvedValue([]),
+      groupBy: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest
+      findMany: vi.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi
         .fn()
         .mockResolvedValue([{ id: "slot-1" }, { id: "slot-2" }]),
     },
     rescheduleRequest: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn().mockResolvedValue([]),
-      create: jest.fn().mockImplementation(({ data }) => {
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      create: vi.fn().mockImplementation(({ data }) => {
         createdData = data;
         return Promise.resolve({ id: "rr-1" });
       }),
@@ -172,11 +173,11 @@ describe("reschedule route — preference without times", () => {
   let mockTx: ReturnType<typeof makeMockTx>;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     createdData = null;
     mockTx = makeMockTx();
-    (getSession as jest.Mock).mockResolvedValue(consulteeSession());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
   });

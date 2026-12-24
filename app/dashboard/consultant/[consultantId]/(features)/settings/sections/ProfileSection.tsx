@@ -177,7 +177,10 @@ export function ProfileSection({
 
           {/* Right Column - Description */}
           <div className="rounded-lg bg-zinc-50 p-6">
-            <Label className="mb-4 block text-lg font-semibold">
+            <Label
+              htmlFor="professionalSummary"
+              className="mb-4 block text-lg font-semibold"
+            >
               Professional Summary
             </Label>
             <p className="mb-3 text-sm text-zinc-600">
@@ -185,6 +188,7 @@ export function ProfileSection({
               you unique
             </p>
             <Textarea
+              id="professionalSummary"
               name="description"
               value={formData.description}
               onChange={onInputChange}
@@ -213,10 +217,14 @@ export function ProfileSection({
               </Label>
               <div className="space-y-4">
                 <div>
-                  <Label className="text-sm text-zinc-600">
+                  <Label
+                    htmlFor="professionalHeadline"
+                    className="text-sm text-zinc-600"
+                  >
                     Professional Headline
                   </Label>
                   <Input
+                    id="professionalHeadline"
                     name="headline"
                     value={formData.headline}
                     onChange={onInputChange}

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,11 +7,14 @@
  * booker and the host) are staged on the confirmation transaction only.
  */
 
-const mockGlobal = jest.fn((): never => {
-  throw new Error("global client used");
-});
+import { describe, expect, it, vi } from "vitest";
+const mockGlobal = vi.hoisted(() =>
+  vi.fn((): never => {
+    throw new Error("global client used");
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: () => mockGlobal() },
@@ -20,16 +23,16 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: () => mockGlobal(),
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => {
     throw new Error("Novu called inside the transaction");
   },
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import type { Tx } from "@/lib/prisma";
@@ -96,11 +99,11 @@ type Upsert = {
 
 function confirmationTx(row: unknown = APPOINTMENT_ROW) {
   const upserts: Upsert[] = [];
-  const read = jest.fn(async (_args: unknown) => row);
+  const read = vi.fn(async (_args: unknown) => row);
   const tx = {
     appointment: { findUnique: read },
     user: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "booker-1",
           timezone: "Asia/Kolkata",
@@ -116,7 +119,7 @@ function confirmationTx(row: unknown = APPOINTMENT_ROW) {
       ]),
     },
     notificationOutbox: {
-      upsert: jest.fn(async (q: Upsert) => {
+      upsert: vi.fn(async (q: Upsert) => {
         upserts.push(q);
         return { id: `nx-${upserts.length}`, status: "PENDING" };
       }),

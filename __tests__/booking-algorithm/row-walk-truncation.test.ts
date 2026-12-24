@@ -10,6 +10,16 @@
  * calendar.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -21,17 +31,19 @@ import {
 } from "../fixtures/allocator-world";
 import { allocationTx } from "../fixtures/allocation-tx";
 
-const addBreadcrumb = jest.fn();
-jest.mock("@sentry/nextjs", () =>
-  jest
-    .requireActual("../fixtures/allocator-world")
-    .allocatorSentryModule(() => addBreadcrumb),
+const addBreadcrumb = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/allocator-world")>(
+      "../fixtures/allocator-world",
+    )
+  ).allocatorSentryModule(() => addBreadcrumb),
 );
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 import { ScheduleType } from "@prisma/client";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 /** A CUSTOM availability row of `hours`, starting Mon 2025-01-06 00:00 UTC. */
 function customRow(hours: number) {
@@ -82,15 +94,15 @@ function consultationWithRow(
 
 const mockTx = allocationTx();
 
-let warn: jest.SpyInstance;
+let warn: MockInstance;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
-  warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   addBreadcrumb.mockClear();
 
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
@@ -109,7 +121,7 @@ beforeEach(() => {
 
 afterEach(() => {
   warn.mockRestore();
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 const truncationWarnings = () =>

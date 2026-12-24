@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,14 +12,15 @@
  * runs (ADR 20 — org roles get no per-session drill-in).
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getBookingTimeline } from "../../lib/data/booking-history";
 import { bookingTraceStep } from "../../lib/backoffice/entity-trace";
 import { timelineStepLabel } from "../../components/dashboard/shared/AppointmentTimeline";
 
-const appointmentFindUnique = jest.fn();
-const historyFindMany = jest.fn();
+const appointmentFindUnique = vi.hoisted(() => vi.fn());
+const historyFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {

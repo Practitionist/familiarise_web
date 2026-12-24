@@ -3,6 +3,7 @@
  * bounced back by a denial judged on a cached viewer row, and a layout the
  * URL has already left must never navigate.
  */
+import { describe, expect, it } from "vitest";
 import { personalAccessDecision } from "@/lib/dashboard/personal-access";
 
 const base = "/dashboard/consultee/ce-1";

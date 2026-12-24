@@ -4,6 +4,7 @@
  * time and the routes bucket `[TOO_SOON]` slots.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import { categorizeValidationErrors } from "@/lib/booking/validate-conflict-view";
@@ -41,13 +42,13 @@ describe("categorizeValidationErrors", () => {
 
 describe("validate() past the lead time", () => {
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2030-01-01T09:50:00Z"));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2030-01-01T09:50:00Z"));
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("still reports a conflict on a slot that is also too soon", async () => {
-    const findMany = jest.fn().mockResolvedValue([
+    const findMany = vi.fn().mockResolvedValue([
       {
         id: "other",
         occurrences: [

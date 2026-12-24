@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,7 +14,8 @@
  * A click made on an unpaid screen never cancels a trial that has since been paid.
  */
 
-const state = {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const state = vi.hoisted(() => ({
   session: {
     id: "u-expert",
     role: "CONSULTANT",
@@ -26,80 +27,92 @@ const state = {
   window: "BEFORE" as "BEFORE" | "IN_PROGRESS" | "DELIVERED",
   /** Hours from now to the trial's session. */
   hoursAhead: 2,
-};
-const calls: string[] = [];
-const stampRefundOwed = jest.fn(async () => {
-  calls.push("stamp");
-  return true;
-});
-const recordExpertStrike = jest.fn(async () => {
-  calls.push("strike");
-  return true;
-});
-const refundCancelledTrial = jest.fn(
-  async (args: {
-    owed: { amountPaise: number | null } | null;
-  }): Promise<TrialRefundOutcome | null> =>
-    args.owed
-      ? { refundPct: 100, amountRefundedPaise: args.owed.amountPaise ?? 0 }
-      : null,
+}));
+const calls: string[] = vi.hoisted(() => []);
+const stampRefundOwed = vi.hoisted(() =>
+  vi.fn(async () => {
+    calls.push("stamp");
+    return true;
+  }),
 );
-const transitionTrial = jest.fn(async () => {
-  calls.push("cancel");
-});
-const expirePendingPaymentsInTx = jest.fn(async () => {
-  calls.push("expire");
-  return { expired: 0, gatewayCancels: [] };
-});
-const cancelGatewayOrders = jest.fn(async () => undefined);
+const recordExpertStrike = vi.hoisted(() =>
+  vi.fn(async () => {
+    calls.push("strike");
+    return true;
+  }),
+);
+const refundCancelledTrial = vi.hoisted(() =>
+  vi.fn(
+    async (args: {
+      owed: { amountPaise: number | null } | null;
+    }): Promise<TrialRefundOutcome | null> =>
+      args.owed
+        ? { refundPct: 100, amountRefundedPaise: args.owed.amountPaise ?? 0 }
+        : null,
+  ),
+);
+const transitionTrial = vi.hoisted(() =>
+  vi.fn(async () => {
+    calls.push("cancel");
+  }),
+);
+const expirePendingPaymentsInTx = vi.hoisted(() =>
+  vi.fn(async () => {
+    calls.push("expire");
+    return { expired: 0, gatewayCancels: [] };
+  }),
+);
+const cancelGatewayOrders = vi.hoisted(() => vi.fn(async () => undefined));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: state.session } }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyTrialCancelled: jest.fn(async () => []),
-  notifyTrialCompleted: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyTrialCancelled: vi.fn(async () => []),
+  notifyTrialCompleted: vi.fn(),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageTrialLifecycleEmail: jest.fn(async () => []),
-  prepareTrialLifecycleEmail: jest.fn(async () => null),
-  prepareTrialScheduledEmail: jest.fn(),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageTrialLifecycleEmail: vi.fn(async () => []),
+  prepareTrialLifecycleEmail: vi.fn(async () => null),
+  prepareTrialScheduledEmail: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/trials/refund-bell", () => ({
-  stageTrialRefundedBell: jest.fn(async () => undefined),
+vi.mock("../../lib/trials/refund-bell", () => ({
+  stageTrialRefundedBell: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
-  ...jest.requireActual("../../lib/booking/transitions"),
+vi.mock("../../lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
+    "../../lib/booking/transitions",
+  )),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
 }));
-jest.mock("../../lib/booking/reschedule-decline", () => ({
-  declineOpenReschedules: jest.fn(async () => {
+vi.mock("../../lib/booking/reschedule-decline", () => ({
+  declineOpenReschedules: vi.fn(async () => {
     calls.push("decline-reschedules");
     return 0;
   }),
 }));
-jest.mock("../../lib/booking/pending-payment-expiry", () => ({
+vi.mock("../../lib/booking/pending-payment-expiry", () => ({
   expirePendingPaymentsInTx: (...a: unknown[]) =>
     expirePendingPaymentsInTx(...(a as [])),
   cancelGatewayOrders: (...a: unknown[]) => cancelGatewayOrders(...(a as [])),
 }));
-jest.mock("../../lib/booking/expert-reliability", () => ({
+vi.mock("../../lib/booking/expert-reliability", () => ({
   recordExpertStrike: (...a: unknown[]) => recordExpertStrike(...(a as [])),
 }));
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
+vi.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...(a as [])),
-  heldMarkerRefusal: jest.fn(),
-  recordRefundNeedsSupport: jest.fn(),
+  heldMarkerRefusal: vi.fn(),
+  recordRefundNeedsSupport: vi.fn(),
 }));
-jest.mock("../../lib/booking/cancellation-scope", () => ({
+vi.mock("../../lib/booking/cancellation-scope", () => ({
   LIVE_SLOT_WHERE: { deletedAt: null },
   readCancelWindowState: async () => state.window,
   resolveBookingRefundContext: async () => ({
@@ -110,11 +123,13 @@ jest.mock("../../lib/booking/cancellation-scope", () => ({
     sessionsRemaining: 1,
   }),
 }));
-jest.mock("../../lib/trials/cancellation", () => {
-  const actual = jest.requireActual("../../lib/trials/cancellation");
+vi.mock("../../lib/trials/cancellation", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/trials/cancellation")
+  >("../../lib/trials/cancellation");
   return {
     ...actual,
-    softCancelTrialAppointmentInTx: jest.fn(async () => {
+    softCancelTrialAppointmentInTx: vi.fn(async () => {
       calls.push("tombstone");
       return 1;
     }),
@@ -124,17 +139,17 @@ jest.mock("../../lib/trials/cancellation", () => {
       ),
   };
 });
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: async (_id: string, fn: () => unknown) => fn(),
-  lockSlotBatch: jest.fn(),
-  unlockSlotBooking: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
+  lockSlotBatch: vi.fn(),
+  unlockSlotBooking: vi.fn(),
+  lockConsulteeBooking: vi.fn(),
+  unlockConsulteeBooking: vi.fn(),
   BookingLockUnavailableError: class extends Error {},
   AppointmentBusyError: class extends Error {},
 }));
 
-const trialRow = () => ({
+const trialRow = vi.hoisted(() => () => ({
   id: "trial-1",
   status: state.trialStatus,
   learnerProfileId: "cee-1",
@@ -147,14 +162,14 @@ const trialRow = () => ({
   learnerProfile: { user: { id: "u-learner", name: "Learner" } },
   mentorshipPlan: { title: "Mentorship", trialPricePaise: 50_000 },
   appointment: null,
-});
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    trial: { findUnique: jest.fn(async () => trialRow()) },
+    trial: { findUnique: vi.fn(async () => trialRow()) },
     payment: {
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         state.paid
           ? {
               id: "pay-1",
@@ -167,16 +182,18 @@ jest.mock("../../lib/prisma", () => ({
           : null,
       ),
     },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         trial: {
-          findUniqueOrThrow: jest.fn(async () => ({
-            ...trialRow(),
-            status: "CANCELLED",
-          })),
+          findUniqueOrThrow: vi.fn(async function () {
+            return {
+              ...trialRow(),
+              status: "CANCELLED",
+            };
+          }),
         },
         appointmentOccurrence: {
-          findMany: jest.fn(async () => [{ id: "occ-1" }]),
+          findMany: vi.fn(async () => [{ id: "occ-1" }]),
         },
       }),
     ),
@@ -184,6 +201,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import { stageTrialRefundedBell } from "../../lib/trials/refund-bell";
 import type { TrialRefundOutcome } from "../../lib/trials/cancellation";
 import { readRefundQuoteChanged } from "../../lib/appointments/cancel-requote";
 import { DELETE, PATCH } from "../../app/api/trials/[trialId]/route";
@@ -214,7 +232,7 @@ const asExpert = () => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   calls.length = 0;
   asExpert();
   state.trialStatus = "SCHEDULED";
@@ -293,12 +311,7 @@ describe("the expert cancels a scheduled trial", () => {
 });
 
 describe("the learner's refund bell", () => {
-  const refundedBell = () =>
-    (
-      jest.requireMock("../../lib/trials/refund-bell") as {
-        stageTrialRefundedBell: jest.Mock;
-      }
-    ).stageTrialRefundedBell;
+  const refundedBell = () => stageTrialRefundedBell as unknown as Mock;
 
   it("is left to the refund itself when it settled inside the request", async () => {
     refundCancelledTrial.mockResolvedValueOnce({
@@ -334,9 +347,10 @@ describe("the learner's refund bell", () => {
 
 describe("the cancel notices commit with the cancel", () => {
   it("a staging failure rolls the cancel back instead of losing the notice", async () => {
-    const { notifyTrialCancelled } = jest.requireMock("../../lib/novu") as {
-      notifyTrialCancelled: jest.Mock;
-    };
+    const { notifyTrialCancelled } =
+      (await import("../../lib/novu")) as unknown as {
+        notifyTrialCancelled: Mock;
+      };
     notifyTrialCancelled.mockRejectedValueOnce(new Error("outbox down"));
 
     const res = await del({ confirmedRefundPaise: 50_000 });
@@ -346,9 +360,10 @@ describe("the cancel notices commit with the cancel", () => {
   });
 
   it("stages the notices on the cancel transaction", async () => {
-    const { notifyTrialCancelled } = jest.requireMock("../../lib/novu") as {
-      notifyTrialCancelled: jest.Mock;
-    };
+    const { notifyTrialCancelled } =
+      (await import("../../lib/novu")) as unknown as {
+        notifyTrialCancelled: Mock;
+      };
     await del({ confirmedRefundPaise: 50_000 });
 
     expect(notifyTrialCancelled.mock.calls[0][2]).toBe(
@@ -362,12 +377,14 @@ describe("the cancel notices commit with the cancel", () => {
   });
 
   it("the learner's own cancel emails the learner; the bell still skips them", async () => {
-    const { notifyTrialCancelled } = jest.requireMock("../../lib/novu") as {
-      notifyTrialCancelled: jest.Mock;
-    };
-    const { stageTrialLifecycleEmail } = jest.requireMock(
-      "../../lib/email/senders/booking",
-    ) as { stageTrialLifecycleEmail: jest.Mock };
+    const { notifyTrialCancelled } =
+      (await import("../../lib/novu")) as unknown as {
+        notifyTrialCancelled: Mock;
+      };
+    const { stageTrialLifecycleEmail } =
+      (await import("../../lib/email/senders/booking")) as unknown as {
+        stageTrialLifecycleEmail: Mock;
+      };
     state.session = {
       id: "u-learner",
       role: "LEARNER",
@@ -457,8 +474,8 @@ describe("one door for a scheduled trial", () => {
     expect(transitionTrial).not.toHaveBeenCalled();
   });
 
-  it("the trial map allows SCHEDULED → CANCELLED", () => {
-    const actual = jest.requireActual<
+  it("the trial map allows SCHEDULED → CANCELLED", async () => {
+    const actual = await vi.importActual<
       typeof import("../../lib/booking/transitions")
     >("../../lib/booking/transitions");
     expect(actual.TRIAL_ALLOWED_FROM.CANCELLED).toContain("SCHEDULED");

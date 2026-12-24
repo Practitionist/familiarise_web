@@ -4,6 +4,7 @@
  * then run twice: on the public tables, and on session temp tables of the same columns with uuid ids,
  * which shadow the public ones because Postgres searches pg_temp first.
  */
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { Client } from "pg";
 import { assertDisposableDatabase } from "./guard";
@@ -27,7 +28,7 @@ function mockCapture(
   mockCaptured.push(sql);
   return sql;
 }
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   $queryRaw: async (
     first: TemplateStringsArray | Prisma.Sql,
     ...values: unknown[]
@@ -42,9 +43,9 @@ const mockDb = {
     mockCapture(first, ...values);
     return 0;
   },
-};
+}));
 // Lazy: the factory runs at import, before `mockDb` is initialised.
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: (...args: Parameters<typeof mockDb.$queryRaw>) =>

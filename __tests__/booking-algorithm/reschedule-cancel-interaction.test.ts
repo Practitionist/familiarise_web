@@ -4,6 +4,7 @@
  * Two things are load-bearing and neither is obvious from either file alone.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 import { PLATFORM_DEFAULT_TIERS } from "../../lib/payments/operations/cancellation-policy";
 import {

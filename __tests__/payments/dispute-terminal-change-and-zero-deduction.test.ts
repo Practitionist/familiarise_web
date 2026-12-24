@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * against strict client doubles, so a missing delegate method throws.
  */
 
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import {
@@ -21,22 +22,40 @@ import {
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 import { strictTxDouble } from "../fixtures/tx-double";
 
-const mockApplyReversal = jest.fn(async (..._a: unknown[]) => ({
-  clawbackPosted: true,
-}));
-const mockPostLedgerTxn = jest.fn(async (..._a: unknown[]) => ({}));
-const mockMintRefundCreditNote = jest.fn(async (..._a: unknown[]) => ({
-  creditNoteId: null,
-}));
-const mockMintConsumerCreditNote = jest.fn(async (..._a: unknown[]) => ({
-  consumerCreditNoteId: null,
-}));
-const mockGetRazorpayDispute = jest.fn();
+const mockApplyReversal = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      clawbackPosted: true,
+    };
+  }),
+);
+const mockPostLedgerTxn = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+);
+const mockMintRefundCreditNote = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      creditNoteId: null,
+    };
+  }),
+);
+const mockMintConsumerCreditNote = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      consumerCreditNoteId: null,
+    };
+  }),
+);
+const mockGetRazorpayDispute = vi.hoisted(() => vi.fn());
 /** Every telemetry line, and whether a transaction was open when it left. */
-const mockTelemetry: Array<{ message: string; inTx: boolean }> = [];
+const mockTelemetry: Array<{ message: string; inTx: boolean }> = vi.hoisted(
+  () => [],
+);
 
-jest.mock("@/lib/prisma", () => {
-  const { strictClientDouble } = jest.requireActual<
+vi.mock("@/lib/prisma", async () => {
+  const { strictClientDouble } = await vi.importActual<
     typeof import("../fixtures/tx-double")
   >("../fixtures/tx-double");
   return {
@@ -60,87 +79,103 @@ jest.mock("@/lib/prisma", () => {
     ),
   };
 });
-jest.mock("@/lib/payments/core/razorpay", () => ({
+vi.mock("@/lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => null,
   withRazorpaySdkTimeout: (_op: string, fn: () => unknown) => fn(),
 }));
-jest.mock("@/lib/payments/core/razorpay-disputes", () => ({
-  ...jest.requireActual("@/lib/payments/core/razorpay-disputes"),
+vi.mock("@/lib/payments/core/razorpay-disputes", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/core/razorpay-disputes")
+  >("@/lib/payments/core/razorpay-disputes")),
   getRazorpayDispute: (...a: unknown[]) => mockGetRazorpayDispute(...a),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/payments/discovery/dispute-discovery", () =>
-  jest
-    .requireActual("../fixtures/quiet-discovery")
-    .quietDisputeDiscoveryModule(),
+vi.mock("@/lib/payments/discovery/dispute-discovery", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/quiet-discovery")>(
+      "../fixtures/quiet-discovery",
+    )
+  ).quietDisputeDiscoveryModule(),
 );
-jest.mock("@/lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(),
-  attemptTrigger: jest.fn(),
-  notifyDisputeCreated: jest.fn(async () => []),
-  notifyDisputeResolved: jest.fn(async () => []),
+vi.mock("@/lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(),
+  attemptTrigger: vi.fn(),
+  notifyDisputeCreated: vi.fn(async () => []),
+  notifyDisputeResolved: vi.fn(async () => []),
 }));
-jest.mock("@/lib/email/senders/money", () => ({
-  ...jest.requireActual("@/lib/email/senders/money"),
-  stageDisputeNoticeEmail: jest.fn(async () => []),
+vi.mock("@/lib/email/senders/money", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/email/senders/money")>(
+    "@/lib/email/senders/money",
+  )),
+  stageDisputeNoticeEmail: vi.fn(async () => []),
 }));
-jest.mock("@/lib/observability/betterstack-telemetry", () => ({
-  ...jest.requireActual("@/lib/observability/betterstack-telemetry"),
+vi.mock("@/lib/observability/betterstack-telemetry", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/observability/betterstack-telemetry")
+  >("@/lib/observability/betterstack-telemetry")),
   emitTelemetryLog: async (log: { message: string }) => {
     mockTelemetry.push({ message: log.message, inTx: mockTxOpen() });
     return "skipped";
   },
 }));
-jest.mock("@/lib/payments/payouts/cancel-open-payouts", () => ({
-  cancelOpenPayoutsForPayment: jest.fn(async () => undefined),
+vi.mock("@/lib/payments/payouts/cancel-open-payouts", () => ({
+  cancelOpenPayoutsForPayment: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/payments/operations/reversal-engine", () => ({
+vi.mock("@/lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
   consultantClawbackKey: (refundId: string, payoutId: string) =>
     `clawback:${refundId}:${payoutId}`,
 }));
-jest.mock("@/lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
+vi.mock("@/lib/payments/payouts", () => ({
+  handlePayoutWebhook: vi.fn(),
 }));
-jest.mock("@/lib/payments/ledger/post", () => ({
-  ...jest.requireActual("@/lib/payments/ledger/post"),
+vi.mock("@/lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/payments/ledger/post")>(
+    "@/lib/payments/ledger/post",
+  )),
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
-jest.mock("@/lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn(),
-  mintInvoiceRefundCreditNote: jest.fn(),
-  remainingOrgInvoiceCreditPaise: jest.fn(),
+vi.mock("@/lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn(),
+  mintInvoiceRefundCreditNote: vi.fn(),
+  remainingOrgInvoiceCreditPaise: vi.fn(),
   mintRefundCreditNote: (...a: unknown[]) => mockMintRefundCreditNote(...a),
 }));
-jest.mock("@/lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoice: jest.fn(),
+vi.mock("@/lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerInvoice: vi.fn(),
   mintConsumerCreditNote: (...a: unknown[]) => mockMintConsumerCreditNote(...a),
 }));
-jest.mock("@/lib/payments/tax/tds-service", () => ({
-  recordTdsReversal: jest.fn(async () => undefined),
+vi.mock("@/lib/payments/tax/tds-service", () => ({
+  recordTdsReversal: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/referrals/credit-reversal", () => ({
-  voidVestedReferralRewards: jest.fn(async () => ({
-    reversedPaise: 0,
-    waiversRevoked: 0,
-  })),
+vi.mock("@/lib/referrals/credit-reversal", () => ({
+  voidVestedReferralRewards: vi.fn(async function () {
+    return {
+      reversedPaise: 0,
+      waiversRevoked: 0,
+    };
+  }),
 }));
-jest.mock("@/lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("@/lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
 /** Every call into the booking's half of a dispute, and whether a transaction was open. */
 const mockBookingCalls: Array<{
   did: "freeze" | "verdict";
   args: Row;
   inTx: boolean;
-}> = [];
-jest.mock("@/lib/booking/dispute-freeze", () => {
-  const actual = jest.requireActual<
+}> = vi.hoisted(() => []);
+vi.mock("@/lib/booking/dispute-freeze", async () => {
+  const actual = await vi.importActual<
     typeof import("@/lib/booking/dispute-freeze")
   >("@/lib/booking/dispute-freeze");
   return {
@@ -307,17 +342,17 @@ function makeTx(): Tx {
   return strictTxDouble({
     ...holds.db,
     payment: {
-      findFirst: jest.fn(async (a: { where: Where }) =>
+      findFirst: vi.fn(async (a: { where: Where }) =>
         pick(world.payments.find((p) => matchesWhere(p, a.where))),
       ),
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async (a: { where: Where; select?: Record<string, unknown> }) =>
           pick(
             world.payments.find((p) => matchesWhere(p, a.where)),
             a.select,
           ),
       ),
-      updateMany: jest.fn(async (a: { where: Where; data: Row }) => {
+      updateMany: vi.fn(async (a: { where: Where; data: Row }) => {
         let count = 0;
         for (const p of world.payments) {
           if (!matchesWhere(p, a.where)) continue;
@@ -329,8 +364,8 @@ function makeTx(): Tx {
     },
     dispute: {
       // The payment's other settled losses: none.
-      findMany: jest.fn(async () => []),
-      findUnique: jest.fn(
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(
         async (a: {
           where: Where;
           include?: { payment?: { select: Record<string, unknown> } };
@@ -343,7 +378,7 @@ function makeTx(): Tx {
             : { ...row };
         },
       ),
-      create: jest.fn(async (a: { data: Row }) => {
+      create: vi.fn(async (a: { data: Row }) => {
         const now = new Date();
         const row = {
           id: `dsp_row_${++seq}`,
@@ -354,7 +389,7 @@ function makeTx(): Tx {
         world.disputes.push(row);
         return { ...row };
       }),
-      updateMany: jest.fn(async (a: { where: Where; data: Row }) => {
+      updateMany: vi.fn(async (a: { where: Where; data: Row }) => {
         let count = 0;
         for (const d of world.disputes) {
           if (!matchesWhere(d, a.where)) continue;
@@ -364,14 +399,16 @@ function makeTx(): Tx {
         return { count };
       }),
     },
-    paymentLeg: { count: jest.fn(async () => 0) },
+    paymentLeg: { count: vi.fn(async () => 0) },
     refund: {
-      aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
+      aggregate: vi.fn(async function () {
+        return { _sum: { amountPaise: 0 } };
+      }),
       // The payment's settled refunds before a loss: none.
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
     },
     ledgerTransaction: {
-      findUnique: jest.fn(async (a: { where: { idempotencyKey: string } }) => {
+      findUnique: vi.fn(async (a: { where: { idempotencyKey: string } }) => {
         const key = a.where.idempotencyKey;
         return key.startsWith("booking:")
           ? bookingJournal(key.slice("booking:".length))
@@ -379,21 +416,21 @@ function makeTx(): Tx {
       }),
     },
     systemEvent: {
-      create: jest.fn((a: { data: Row }) => mockCreateEvent("tx", a)),
-      findFirst: jest.fn(
+      create: vi.fn((a: { data: Row }) => mockCreateEvent("tx", a)),
+      findFirst: vi.fn(
         async (a: { where: { correlationId: string } }) =>
           world.events.find((e) => e.correlationId === a.where.correlationId) ??
           null,
       ),
     },
     // Present in production; the notice stager itself is stubbed above.
-    user: { findMany: jest.fn(async () => []) },
-    emailOutbox: { create: jest.fn() },
+    user: { findMany: vi.fn(async () => []) },
+    emailOutbox: { create: vi.fn() },
   });
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   world.payments.length = 0;
   world.disputes.length = 0;
   world.events.length = 0;
@@ -1611,8 +1648,8 @@ describe("the amount a lost dispute settles on, through each caller", () => {
     });
     // The tax reversal gives back the 1000 withheld on the share.
     (
-      jest.requireMock("@/lib/payments/tax/tds-service") as {
-        recordTdsReversal: jest.Mock;
+      (await import("@/lib/payments/tax/tds-service")) as unknown as {
+        recordTdsReversal: Mock;
       }
     ).recordTdsReversal.mockResolvedValueOnce({ reversedPaise: 1_000 });
     await verdict("webhook", "lost", 11_300);

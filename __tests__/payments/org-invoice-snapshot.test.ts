@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,12 +8,13 @@
  * the invoice as a DRAFT while the organisation has no registered address.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   runAsRegisteredPlatform,
   REGISTERED_TEST_GSTIN,
 } from "../fixtures/gst-registered";
 
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
   withCronLock: (
     _name: string,
@@ -21,59 +22,75 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
     fn: (ctx: { signal: AbortSignal }) => unknown,
   ) => fn({ signal: new AbortController().signal }),
 }));
-jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
-  generateOrgInvoiceNumber: jest.fn(async () => ({
-    invoiceNumber: "WIPRO-2026-001",
-    fiscalYear: 2026,
-  })),
+vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  generateOrgInvoiceNumber: vi.fn(async function () {
+    return {
+      invoiceNumber: "WIPRO-2026-001",
+      fiscalYear: 2026,
+    };
+  }),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-journal", () => ({
-  postInvoiceIssuedJournal: jest.fn(),
+vi.mock("@/lib/payments/billing/org-invoice-journal", () => ({
+  postInvoiceIssuedJournal: vi.fn(),
 }));
-jest.mock("@/lib/payments/billing/create-org-invoice", () => ({
-  ...jest.requireActual("@/lib/payments/billing/create-org-invoice"),
-  notifyIssuedOrgInvoice: jest.fn(),
+vi.mock("@/lib/payments/billing/create-org-invoice", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/billing/create-org-invoice")
+  >("@/lib/payments/billing/create-org-invoice")),
+  notifyIssuedOrgInvoice: vi.fn(),
 }));
-jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-const recordSystemEventSafe = jest.fn();
-jest.mock("@/lib/enterprise/system-events", () => ({
+const recordSystemEventSafe = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/enterprise/system-events", () => ({
   recordSystemEventSafe: (...a: unknown[]) => recordSystemEventSafe(...a),
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({
-  notifyOrgLicenseRenewalUpcoming: jest.fn(),
+vi.mock("@/lib/novu/org-workflows", () => ({
+  notifyOrgLicenseRenewalUpcoming: vi.fn(),
 }));
-jest.mock("@/lib/email/senders/money", () => ({
-  sendOrgOperationalEmail: jest.fn(),
+vi.mock("@/lib/email/senders/money", () => ({
+  sendOrgOperationalEmail: vi.fn(),
 }));
 
-const invoiceCreate = jest.fn(async ({ data }: { data: object }) => ({
-  id: "inv-1",
-  ...data,
-}));
-let taxRow: Record<string, string | null>;
-const invoiceUpdateMany = jest.fn(
-  async (_args: { data: Record<string, unknown> }) => ({ count: 1 }),
+const invoiceCreate = vi.hoisted(() =>
+  vi.fn(async function ({ data }: { data: object }) {
+    return {
+      id: "inv-1",
+      ...data,
+    };
+  }),
 );
-const invoiceFindFirst = jest.fn();
-const tx = {
-  billingSubscription: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  orgAuditLog: { create: jest.fn() },
+let taxRow: Record<string, string | null>;
+const invoiceUpdateMany = vi.hoisted(() =>
+  vi.fn(async function (_args: { data: Record<string, unknown> }) {
+    return { count: 1 };
+  }),
+);
+const invoiceFindFirst = vi.hoisted(() => vi.fn());
+const tx = vi.hoisted(() => ({
+  billingSubscription: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  orgAuditLog: { create: vi.fn() },
   // The organisation as the parties snapshot selects it.
   organization: {
-    findUniqueOrThrow: jest.fn(async () => ({
-      name: "Wipro",
-      taxInfo: taxRow,
-    })),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        name: "Wipro",
+        taxInfo: taxRow,
+      };
+    }),
   },
   organizationInvoice: {
     create: invoiceCreate,
     findFirst: invoiceFindFirst,
     updateMany: invoiceUpdateMany,
   },
-  invoiceLineItem: { findMany: jest.fn(async () => []) },
-};
+  invoiceLineItem: { findMany: vi.fn(async () => []) },
+}));
 const dueSub = {
   id: "sub-1",
   model: "FLAT_FEE",
@@ -97,8 +114,8 @@ const dueSub = {
     },
   },
 };
-const findMany = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const findMany = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     billingSubscription: { findMany: (...a: unknown[]) => findMany(...a) },
@@ -132,7 +149,7 @@ const NO_ADDRESS = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // The reminder read first, then the due subscriptions.
   findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([dueSub]);
 });
@@ -315,13 +332,13 @@ describe("an export buyer's licence renewal", () => {
       PLATFORM_LUT_NUMBER: "AD0604260012345",
       PLATFORM_LUT_VALID_TILL: "2027-03-31",
     };
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
     try {
       // 23:59:59.500 IST on the LUT's last day; the buyer loads after midnight.
-      jest.setSystemTime(new Date("2027-03-31T18:29:59.500Z"));
+      vi.setSystemTime(new Date("2027-03-31T18:29:59.500Z"));
       const afterMidnight = new Date("2027-03-31T18:30:01.000Z");
       tx.organization.findUniqueOrThrow.mockImplementationOnce(async () => {
-        jest.setSystemTime(afterMidnight);
+        vi.setSystemTime(afterMidnight);
         return {
           name: "Acme Inc",
           taxInfo: {
@@ -361,11 +378,11 @@ describe("an export buyer's licence renewal", () => {
         dueDate: new Date("2027-04-30T18:30:01.000Z"),
       });
       // The fiscal year in the invoice number is the one it is issued in.
-      expect(jest.mocked(generateOrgInvoiceNumber).mock.calls[0][2]).toEqual(
-        afterMidnight,
-      );
+      expect(
+        vi.mocked(generateOrgInvoiceNumber, { deep: true }).mock.calls[0][2],
+      ).toEqual(afterMidnight);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 });

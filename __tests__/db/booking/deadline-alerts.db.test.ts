@@ -4,26 +4,39 @@
  * however often the sweep runs, an expert with every switch off gets neither,
  * and the hour-36 unplaced-plan nudge names the 48-hour refund time.
  */
-const mockTrigger = jest.fn(async (..._args: unknown[]) => ({
-  result: { status: "processed" },
-}));
-jest.mock("../../../lib/novu/client", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockTrigger = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      result: { status: "processed" },
+    };
+  }),
+);
+vi.mock("../../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
   getNovuClient: () => ({
     trigger: (...args: unknown[]) => mockTrigger(...args),
-    triggerBulk: jest.fn(),
+    triggerBulk: vi.fn(),
   }),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 // react-email's renderer needs ESM dynamic import, which this tier's VM lacks; the row is what is pinned.
-jest.mock("../../../lib/email/render", () => {
+vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);

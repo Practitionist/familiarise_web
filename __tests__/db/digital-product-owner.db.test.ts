@@ -3,6 +3,7 @@
  * organisation owns a product (digital_product_single_owner), and only an
  * organisation's product may be other than PUBLIC (digital_product_org_visibility).
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,11 @@
  * operator-only and idempotent.
  */
 
-const mockTx = {
-  consentArtifact: { findFirst: jest.fn(), createMany: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockTx = vi.hoisted(() => ({
+  consentArtifact: { findFirst: vi.fn(), createMany: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return {
@@ -21,10 +22,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => {
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", async () => {
   const { NextResponse } =
-    jest.requireActual<typeof import("next/server")>("next/server");
+    await vi.importActual<typeof import("next/server")>("next/server");
   return {
     __esModule: true,
     requireApiAuth: () => mockRequireApiAuth(),
@@ -40,7 +41,7 @@ import { POST } from "../../app/api/user/consent/route";
 import { operatorHasBeenAskedForConsent } from "../../lib/compliance/operator-consent";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireApiAuth.mockResolvedValue({
     session: { user: { id: "op1", role: "STAFF" } },
   });

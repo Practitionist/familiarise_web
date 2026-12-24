@@ -15,7 +15,6 @@ import { z } from "zod";
 import { ghBin, gitBin } from "../ci/git-bin";
 
 const LANES_FILE: Record<string, string> = {
-  vitest: ".claude/skills/vitest-migration/lanes.json",
   playwright: ".claude/skills/playwright/lanes.json",
   docs: ".claude/skills/docs-revamp/lanes.json",
 };
@@ -64,7 +63,7 @@ export type LaneState = {
 };
 
 export function parseBranch(branch: string) {
-  const match = /^claude\/(vitest|playwright|docs)-(.+)-try(\d+)$/.exec(branch);
+  const match = /^claude\/(playwright|docs)-(.+)-try(\d+)$/.exec(branch);
   if (!match) return null;
   return { programme: match[1], lane: match[2], attempt: Number(match[3]) };
 }

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * feedback, and every org money rail. Appointment help stays open.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   getMaintenanceState,
   isFailClosedWhenUnreadable,
@@ -204,7 +205,7 @@ describe("unreadable maintenance state", () => {
     const env = { ...process.env };
     process.env.UPSTASH_REDIS_REST_URL = "https://redis.example";
     process.env.UPSTASH_REDIS_REST_TOKEN = "token";
-    const fetchSpy = jest
+    const fetchSpy = vi
       .spyOn(global, "fetch")
       .mockRejectedValue(new Error("redis down"));
     try {

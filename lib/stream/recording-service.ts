@@ -11,7 +11,11 @@ import {
 import prisma from "@/lib/prisma";
 import { RecordingStatus } from "@prisma/client";
 import { streamLogger } from "@/lib/stream-logger";
-import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
+import {
+  RECORDING_TYPE,
+  STREAM_CALL_TYPE,
+  toCallId,
+} from "@/lib/stream/call-cid";
 import { mapBounded } from "@/lib/stream/batch";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { isPaymentEntitled } from "@/lib/payments/utils/refund-balance";
@@ -35,9 +39,6 @@ import type {
   RecordingWithAccessControl,
 } from "./recording-types";
 import { recordingWithAccessControlInclude } from "./recording-types";
-
-/** One composite file per call, the shape every reader of `Recording` expects. */
-const RECORDING_TYPE = "composite";
 
 // Types for Stream Recording API responses
 export interface StreamRecording {
@@ -174,43 +175,6 @@ export class RecordingService {
       streamLogger.error("Failed to start recording", error, {
         streamCallId,
         userId,
-      });
-      return { success: false, error: errorMessage };
-    }
-  }
-
-  /**
-   * Stop recording for a call
-   * @param streamCallId The Stream call ID
-   * @param userId Optional user ID who triggered the stop
-   */
-  static async stopRecording(
-    streamCallId: string,
-    userId?: string,
-  ): Promise<{ success: boolean; error?: string }> {
-    try {
-      const client = getStreamVideoClient();
-
-      const callType = STREAM_CALL_TYPE;
-      const callId = toCallId(streamCallId);
-
-      const call = client.video.call(callType, callId);
-      await withStreamCircuitBreaker(() =>
-        call.stopRecording({ recording_type: RECORDING_TYPE }),
-      );
-
-      streamLogger.info("Recording stopped via API", {
-        streamCallId: callId,
-        ...(userId ? { userId } : {}),
-      });
-
-      return { success: true };
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to stop recording";
-      streamLogger.error("Failed to stop recording", error, {
-        streamCallId,
-        ...(userId ? { userId } : {}),
       });
       return { success: false, error: errorMessage };
     }

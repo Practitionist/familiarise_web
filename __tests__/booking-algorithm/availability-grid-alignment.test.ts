@@ -13,6 +13,7 @@
  * so these pins are about the contract's answer rather than about one route.
  */
 
+import { describe, expect, it } from "vitest";
 import "../booking-algorithm/setup";
 import {
   AVAILABILITY_GRID_MINUTES,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,50 +10,61 @@
  * counters), and the UTR.
  *
  * Here we mock handlePayoutWebhook (the same boundary every other webhook test
- * uses — the index drags in the Stream ESM graph that Jest can't transform) and
+ * uses — the index drags in the Stream graph) and
  * assert the reconciler DELEGATES with the mapped status and never performs the
  * bare flip. The money recording inside handlePayoutWebhook (TDS + ledger) is
  * pinned separately in stuck-payouts-money-handler.test.ts, which drives the
  * REAL handler.
  */
 
-const handlePayoutWebhook = jest.fn().mockResolvedValue(undefined);
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const handlePayoutWebhook = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
   // The debit account these runs see is the one the job last recorded.
-  readJobCheckpoint: jest.fn(async () =>
-    jest
-      .requireActual<
+  readJobCheckpoint: vi.fn(async () =>
+    (
+      await vi.importActual<
         typeof import("../../lib/payments/payouts/razorpay-payouts")
       >("../../lib/payments/payouts/razorpay-payouts")
-      .debitAccountFingerprint(),
+    ).debitAccountFingerprint(),
   ),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
 }));
 
-const markOrgPayoutFailed = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/payments/payouts", () => ({
+const markOrgPayoutFailed = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
+  parkOrgPayoutForOperator: vi.fn(async () => "parked"),
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
   markOrgPayoutFailed: (...a: unknown[]) => markOrgPayoutFailed(...a),
-  applyOrgGatewayStatus: jest.fn(async () => false),
+  applyOrgGatewayStatus: vi.fn(async () => false),
 }));
 // The expert park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
-jest.mock("../../lib/payments/payouts/payout-service", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/payout-service"),
-  parkConsultantPayoutForOperator: jest.fn(async () => "parked"),
+vi.mock("../../lib/payments/payouts/payout-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/payout-service")
+  >("../../lib/payments/payouts/payout-service")),
+  parkConsultantPayoutForOperator: vi.fn(async () => "parked"),
 }));
 
 // A held payout is reported once per run through the run failure reporter.
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
@@ -76,42 +87,49 @@ const STUCK_PAYOUT: Row = {
 
 let payoutRow: Row;
 
-// The stub is built inside the hoisted jest.mock factory (which runs before any
-// `const` below is initialised) and read back through jest.requireMock after
-// the imports, so no `var` hoisting trick is needed.
+// The stub is built inside the hoisted vi.mock factory (which runs before any `const` below is
+// initialised) and read back from the mocked module, so no `var` hoisting trick is needed.
 type PrismaStub = {
   expertPayout: {
-    findMany: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
+    findMany: Mock;
+    update: Mock;
+    updateMany: Mock;
   };
-  expertEarnings: { updateMany: jest.Mock };
-  organizationPayout: { findMany: jest.Mock };
-  $disconnect: jest.Mock;
-  $executeRaw: jest.Mock;
+  expertEarnings: { updateMany: Mock };
+  organizationPayout: { findMany: Mock };
+  $disconnect: Mock;
+  $executeRaw: Mock;
 };
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
     expertPayout: {
-      findMany: jest.fn(async () => [payoutRow]),
-      update: jest.fn(async ({ data }: { data: Row }) => {
+      findMany: vi.fn(async () => [payoutRow]),
+      update: vi.fn(async ({ data }: { data: Row }) => {
         Object.assign(payoutRow, data);
         return payoutRow;
       }),
       // #1407 — the retry reset is a CAS updateMany now; the count is what
       // each test decides the race produced.
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     expertEarnings: {
-      updateMany: jest.fn(async () => ({ count: 0 })),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
-    organizationPayout: { findMany: jest.fn(async () => []) },
-    $disconnect: jest.fn(async () => {}),
-    $executeRaw: jest.fn(async () => 0),
+    organizationPayout: { findMany: vi.fn(async () => []) },
+    $disconnect: vi.fn(async () => {}),
+    $executeRaw: vi.fn(async () => 0),
   };
   return { __esModule: true, default: prismaStub };
 });
@@ -122,14 +140,19 @@ import {
 } from "../fixtures/payout-reconcile-world";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
 
-const prismaStub = (
-  jest.requireMock("../../lib/prisma") as { default: PrismaStub }
-).default;
+const prismaStub = await vi.hoisted(
+  async () =>
+    ((await import("../../lib/prisma")) as unknown as { default: PrismaStub })
+      .default,
+);
 
-beforeEach(() => {
-  jest.clearAllMocks();
+beforeEach(async () => {
+  vi.clearAllMocks();
   // Sent under the debit account configured now.
-  payoutRow = { ...STUCK_PAYOUT, debitAccountHash: configureDebitAccount() };
+  payoutRow = {
+    ...STUCK_PAYOUT,
+    debitAccountHash: await configureDebitAccount(),
+  };
   stubGatewayFetch({
     ok: true,
     json: async () => ({ status: "processed", utr: "UTR1234567890" }),
@@ -157,14 +180,13 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write
     // and no direct earnings→PAID write on the reconciler.
-    const directCompletedFlip = prismaStub.expertPayout.update.mock.calls.some(
-      ([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED",
-    );
+    const directCompletedFlip = (
+      prismaStub.expertPayout.update.mock.calls as [{ data?: Row }][]
+    ).some(([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED");
     expect(directCompletedFlip).toBe(false);
-    const directEarningsPaid =
-      prismaStub.expertEarnings.updateMany.mock.calls.some(
-        ([arg]: [{ data?: Row }]) => arg?.data?.status === "PAID",
-      );
+    const directEarningsPaid = (
+      prismaStub.expertEarnings.updateMany.mock.calls as [{ data?: Row }][]
+    ).some(([arg]: [{ data?: Row }]) => arg?.data?.status === "PAID");
     expect(directEarningsPaid).toBe(false);
   });
 
@@ -283,7 +305,7 @@ describe("#1407 — retry reset loses the CAS", () => {
     expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledTimes(1);
     expect(result.retriedCount).toBe(1);
     expect(result.skippedCount).toBe(0);
-    const [url] = (global as unknown as { fetch: jest.Mock }).fetch.mock
+    const [url] = (global as unknown as { fetch: Mock }).fetch.mock
       .calls[0] as [string];
     expect(url).toContain("reference_id=po_stuck_1");
     expect(prismaStub.expertPayout.update).not.toHaveBeenCalled();
@@ -358,9 +380,11 @@ it("an unknown id holds a stuck organisation payout too", async () => {
     {
       id: "op_stuck_1",
       gatewayPayoutId: "pout_org_1",
-      debitAccountHash: jest
-        .requireActual("../../lib/payments/payouts/razorpay-payouts")
-        .debitAccountFingerprint(),
+      debitAccountHash: (
+        await vi.importActual<
+          typeof import("../../lib/payments/payouts/razorpay-payouts")
+        >("../../lib/payments/payouts/razorpay-payouts")
+      ).debitAccountFingerprint(),
       updatedAt: new Date(0),
     },
   ]);

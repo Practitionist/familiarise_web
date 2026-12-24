@@ -88,7 +88,7 @@ a surface cannot drift into the "tab shown, page redirects, API 403s" state the
 
 **Where it is enforced.** `hasOrgPermission({ role, persona }, surface)`,
 `hasAnyOrgPermission`, and `rolesWithOrgPermission` — consumed by
-`requireOrgAccess(orgId, …)` and by the layout's visibility check. A jest pin
+`requireOrgAccess(orgId, …)` and by the layout's visibility check. A unit pin
 walks `app/api/organizations/**` and fails on a handler with no matrix key or a
 raw rank check.
 
@@ -214,7 +214,7 @@ at all — they say which side of a session a member sits on. `70 > 60` is true 
 
 `MAINTAINER` (80) outranking `BILLING_ADMIN` (70) while holding **no money
 write** is the same fact from the other side. #1851 moved every org gate onto the
-matrix and the jest pin refuses a rank check under `app/api/organizations`.
+matrix and the unit pin refuses a rank check under `app/api/organizations`.
 
 ### Why not BetterAuth's `ac` / `hasPermission`
 

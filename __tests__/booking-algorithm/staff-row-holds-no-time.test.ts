@@ -4,6 +4,7 @@
  * nobody's time.
  */
 
+import { describe, expect, it } from "vitest";
 import { buildConsultantOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
 import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 

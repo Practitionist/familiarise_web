@@ -4,21 +4,24 @@
  * and the invitee setup page. A submit that overlaps the erasure is refused
  * and puts none of the person's details back on the scrubbed account.
  */
+import { describe, expect, it, vi } from "vitest";
 import "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 
-const mockCaller = {
+const mockCaller = vi.hoisted(() => ({
   id: "",
   email: "",
   emailVerified: true,
   onboardingCompleted: false,
-};
-jest.mock("../../lib/auth-server", () => ({
+}));
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => ({ user: { ...mockCaller }, session: {} }),
 }));
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../lib/rate-limit"),
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/rate-limit")>(
+    "../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
 

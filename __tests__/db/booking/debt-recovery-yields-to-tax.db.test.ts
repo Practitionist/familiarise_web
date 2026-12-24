@@ -4,6 +4,7 @@
  * ₹250 and never carried. The preview quotes the same figures, and the ledger and the debt read agree.
  */
 // First: the payout doubles must be registered before any module below loads.
+import { describe, expect, it } from "vitest";
 import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

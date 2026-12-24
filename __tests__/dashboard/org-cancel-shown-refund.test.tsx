@@ -1,21 +1,22 @@
+import { expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPost = jest.fn();
-jest.mock("../../lib/auth/identity-header", () => ({
+const mockPost = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (...a: unknown[]) => mockPost(...a),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/appointments/AllocateOrgBookingDialog",
   () => ({ AllocateOrgBookingDialog: () => null }),
 );
@@ -39,13 +40,13 @@ const answer = (status: number, body: unknown) => ({
   json: async () => body,
 });
 
-let mockPreview: jest.Mock;
+let mockPreview: Mock;
 /** Opens the organisation's cancel dialog on a booking of `kind`; the preview answers `previews` in turn. */
 function openCancel(
   kind: "CONSULTATION" | "WEBINAR" | "TRIAL",
   ...previews: ReturnType<typeof answer>[]
 ) {
-  const preview = jest.fn();
+  const preview = vi.fn();
   previews.forEach((p) => preview.mockResolvedValueOnce(p));
   globalThis.fetch = preview as unknown as typeof fetch;
   mockPreview = preview;

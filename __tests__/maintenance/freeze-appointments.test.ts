@@ -13,6 +13,7 @@
  * 5. Open reschedule proposals are closed so openForAppointmentId frees.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

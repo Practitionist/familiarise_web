@@ -1,4 +1,5 @@
 /** Webinar sales close when the session starts, through the real checkout on Postgres. */
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -9,17 +10,27 @@ import {
 } from "./harness-seats";
 import { priorSeatRead as mockPriorSeatRead } from "./harness-edges";
 
-jest.mock("../../../lib/payments/checkout/seats", () =>
-  jest.requireActual("./harness-edges").priorSeatReadMock(),
+vi.mock("../../../lib/payments/checkout/seats", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).priorSeatReadMock(),
 );
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { PrismaClient } from "@prisma/client";

@@ -3,6 +3,7 @@
  * them: the public plan lists, the plan pages, /explore/programs and the
  * organisation member catalog leave them out, each read through its real reader.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { ExpertVerificationStatus } from "@prisma/client";
@@ -10,29 +11,37 @@ import { z } from "zod";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost, type SeededHost } from "./harness";
 
-const mockSession = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => {
+const mockSession = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => {
   const viewerSession = async () =>
     mockSession.current ? { user: mockSession.current } : null;
   return { getSession: viewerSession, getOptionalSession: viewerSession };
 });
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: mockSession.current } }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
 // React 18 exports `cache` only in the RSC build; the detail readers are wrapped in it.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T>(fn: T) => fn,
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
 import { GET as listConsultationPlans } from "../../../app/api/plans/consultations/route";

@@ -1,8 +1,9 @@
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { MyAlerts } from "@/components/appointments/consultee/MyAlerts";
@@ -42,7 +43,7 @@ function fakeResponse(status: number, body: unknown) {
 let calls: { url: string; method: string; body?: string }[] = [];
 function mockApi(waitlist: unknown[], backup: unknown[]) {
   calls = [];
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     calls.push({ url, method, body: init?.body as string | undefined });
     const data = url.startsWith("/api/scheduling/event-waitlist")

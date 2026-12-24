@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * An open partial-credit row stays on the Refunds queue however many newer,
  * already-answered rows exist: settled rows are dropped before any cut.
  */
+import { expect, it, vi } from "vitest";
 type Event = {
   id: string;
   message: string;
@@ -14,8 +15,8 @@ type Event = {
   correlationId: string;
 };
 
-const base = new Date("2026-01-01T00:00:00Z").getTime();
-const creditEvents: Event[] = [
+const base = vi.hoisted(() => new Date("2026-01-01T00:00:00Z").getTime());
+const creditEvents: Event[] = vi.hoisted(() => [
   {
     id: "evt-open",
     message: "Credit seat pay-open needs a partial credit return",
@@ -31,21 +32,20 @@ const creditEvents: Event[] = [
     createdAt: new Date(base + (i + 1) * 3_600_000),
     correlationId: `partial-credit:pay-${i}`,
   })),
-];
+]);
 
 /** The rows as Postgres would answer the query's order and cap. */
-const answer = (args: {
-  orderBy?: { createdAt: "asc" | "desc" };
-  take?: number;
-}) => {
-  const sorted = [...creditEvents].sort(
-    (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
-  );
-  if (args.orderBy?.createdAt === "desc") sorted.reverse();
-  return args.take === undefined ? sorted : sorted.slice(0, args.take);
-};
+const answer = vi.hoisted(
+  () => (args: { orderBy?: { createdAt: "asc" | "desc" }; take?: number }) => {
+    const sorted = [...creditEvents].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    if (args.orderBy?.createdAt === "desc") sorted.reverse();
+    return args.take === undefined ? sorted : sorted.slice(0, args.take);
+  },
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemEvent: {

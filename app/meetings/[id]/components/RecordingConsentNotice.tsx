@@ -1,202 +1,129 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Loader2, Video } from "lucide-react";
+import { useState } from "react";
+import { Video } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import type {
+  ConsentAudience,
+  ConsentDecision,
+  RecordingNotice,
+} from "@/lib/stream/recording-consent-contract";
 import { cn } from "@/utils/tailwind";
 
-import {
-  useRecordingConsentDecision,
-  type RecordingConsentChoice,
-} from "../hooks/useRecordingConsentDecision";
+import type { RecordingChoice } from "../hooks/useRecordingNotice";
 
-type Decision = RecordingConsentChoice;
-type Regime = "OPT_OUT" | "ACKNOWLEDGE";
+/** What saying yes or no means for each person; the in-call choice shows the same words. */
+export const CONSENT_COPY: Record<ConsentAudience, string> = {
+  LEARNER:
+    "Your expert can record this session, with your voice and video, only if you allow it. You can join either way.",
+  HOST: "The recording is shared with the learner. You can be heard and seen in it only if you allow it. If you say no you can still join, but you can't speak while a recording is running.",
+  SPEAKER:
+    "The recording is shared with everyone enrolled. You can be heard and seen in it only if you allow it. If you say no you can still join, but you can't speak while a recording is running.",
+  VIEWER:
+    "The recording is shared with everyone enrolled. You join as a viewer, so you are not heard or seen in it. If you ask to speak, you need to allow recording first.",
+};
 
-interface Notice {
-  required: boolean;
-  regime: Regime;
-  noticeVersion: number;
-  decision: Decision | null;
+const ANSWERED: Record<ConsentDecision, string> = {
+  GRANTED: "You allowed recording. You can change this at any time.",
+  DECLINED: "You will not be recorded. You can change this at any time.",
+};
+
+const CHOICES: { decision: ConsentDecision; label: string }[] = [
+  { decision: "GRANTED", label: "Allow recording" },
+  { decision: "DECLINED", label: "Don't record me" },
+];
+
+/** What the lobby says to someone who can't be heard: a viewer, or a host or speaker a running recording keeps silent. */
+export function silentLobbyText(notice: RecordingNotice | null): string {
+  if (!notice?.required || notice.audience === "VIEWER") {
+    return "You'll join to listen and watch. Raise your hand in the room to ask to speak.";
+  }
+  return notice.decision === "GRANTED"
+    ? "You allowed recording, so you can turn on your microphone once you join."
+    : "This session is being recorded, so you'll join without being heard until you allow recording.";
 }
 
-export interface ConsentGate {
-  /** False while we are still asking, or while a decision is outstanding. */
-  satisfied: boolean;
-  /**
-   * True only for the fetch. `satisfied` is false in this window too, so the
-   * Join button is disabled while `node` is still null — the caller needs to
-   * tell that apart from a real outstanding decision, or the button sits dead
-   * with nothing on screen accounting for it.
-   */
-  loading: boolean;
-  node: React.ReactNode;
-}
-
-/**
- * #1134 P1-7 — the pre-join recording notice.
- *
- * Before this, a learner's first sign that a session was being recorded was a
- * small `REC hh:mm` pill that appeared once recording had already started. No
- * notice, no way to refuse, no record that anyone had been told — on a product
- * whose 1:1 sessions are career and health conversations.
- *
- * Two regimes, because one wording cannot be honest for both:
- *
- *   OPT_OUT     1:1. Declining is real and costs nothing: they still join, and
- *               the host's recording endpoint refuses. Both buttons are equally
- *               weighted, because a nudge here is a dark pattern.
- *   ACKNOWLEDGE Group. The recording IS the product — attendees buy the replay
- *               and it was disclosed at purchase — so the only action is to
- *               understand it. Refusing means cancelling for a refund, which the
- *               copy says plainly rather than hiding.
- */
-export function useRecordingConsent(meetingId: string): ConsentGate {
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const { submit, pending: saving } = useRecordingConsentDecision(meetingId);
+/** The lobby's recording question. It never blocks joining: no answer means not recorded. */
+export function RecordingConsentNotice({
+  choice,
+}: Readonly<{ choice: RecordingChoice }>) {
+  const { status, notice, saving, decide } = choice;
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(
-          `/api/meetings/${encodeURIComponent(meetingId)}/recording-consent`,
-        );
-        if (cancelled) return;
-        if (!res.ok) {
-          // Never trap someone in the lobby because the notice failed to load.
-          // Recording itself is separately gated server-side, so failing open
-          // here cannot cause an unconsented recording.
-          setNotice({
-            required: false,
-            regime: "OPT_OUT",
-            noticeVersion: 0,
-            decision: null,
-          });
-          return;
-        }
-        // Second await, second check. `res.json()` is a fresh suspension point,
-        // so a meetingId change between the header arriving and the body
-        // parsing would land the OLD meeting's notice in state — and this
-        // component decides whether the Join button unlocks.
-        const body = (await res.json()) as Notice;
-        if (cancelled) return;
-        setNotice(body);
-      } catch {
-        if (!cancelled) {
-          setNotice({
-            required: false,
-            regime: "OPT_OUT",
-            noticeVersion: 0,
-            decision: null,
-          });
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [meetingId]);
-
-  const decide = useCallback(
-    async (decision: Decision) => {
-      setError(null);
-      const result = await submit(decision);
-      if (!result) return;
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setNotice((prev) => (prev ? { ...prev, decision } : prev));
-    },
-    [submit],
-  );
-
-  // Still loading, or nothing to disclose: do not block, do not render.
-  if (!notice) return { satisfied: false, loading: true, node: null };
-  if (!notice.required) return { satisfied: true, loading: false, node: null };
-
-  const isOptOut = notice.regime === "OPT_OUT";
-  const answered = notice.decision !== null;
-
-  return {
-    satisfied: answered,
-    loading: false,
-    node: (
-      <div
-        className={cn(
-          "rounded-xl border p-4",
-          answered
-            ? "border-border bg-muted/40"
-            : "border-amber-500/40 bg-amber-500/10",
-        )}
+  if (status === "failed") {
+    return (
+      <p
+        role="status"
+        className="mt-4 rounded-xl border border-border bg-muted/40 p-4 text-xs text-muted-foreground"
       >
-        <div className="flex items-start gap-3">
-          <Video
-            className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-foreground">
-              {isOptOut
-                ? "This session may be recorded"
-                : "This session is recorded"}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {isOptOut
-                ? "Your expert may record this session for their notes. You can decline and still join — the recording simply will not be available to them."
-                : "A recording is part of what attendees receive, and it will be shared with everyone enrolled. If you would rather not be recorded, cancel your booking for a refund instead of joining."}
-            </p>
+        We could not load the recording choice. Unless you allowed recording
+        earlier, you will not be recorded.
+      </p>
+    );
+  }
+  if (!notice?.required) return null;
 
-            {error && (
-              <p role="alert" className="mt-2 text-xs text-red-500">
-                {error}
-              </p>
-            )}
+  const choose = async (decision: ConsentDecision) => {
+    setError(null);
+    const result = await decide(decision);
+    if (result && !result.ok) setError(result.error);
+  };
 
-            {answered ? (
-              <p className="mt-2 text-xs font-medium text-muted-foreground">
-                {notice.decision === "GRANTED"
-                  ? isOptOut
-                    ? "You allowed recording. You can change this before joining."
-                    : "Acknowledged."
-                  : "You declined. Your expert will not be able to record."}
-              </p>
-            ) : (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {isOptOut && (
-                  // Equal visual weight with Allow, deliberately. Making the
-                  // refusal quieter than the acceptance is how a consent prompt
-                  // becomes a dark pattern.
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => decide("DECLINED")}
-                  >
-                    Decline
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant={isOptOut ? "outline" : "default"}
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => decide("GRANTED")}
-                >
-                  {saving && (
-                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                  )}
-                  {isOptOut ? "Allow" : "I understand"}
-                </Button>
-              </div>
-            )}
+  return (
+    <div
+      className={cn(
+        "mt-4 rounded-xl border p-4",
+        notice.decision
+          ? "border-border bg-muted/40"
+          : "border-amber-500/40 bg-amber-500/10",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <Video
+          className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground">
+            This session may be recorded
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {CONSENT_COPY[notice.audience]}
+          </p>
+
+          {/* Both answers look the same, so neither one is nudged. */}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {CHOICES.map(({ decision, label }) => (
+              <Button
+                key={decision}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving || !notice.canChange}
+                aria-pressed={notice.decision === decision}
+                className="aria-pressed:border-foreground aria-pressed:bg-muted"
+                onClick={() => void choose(decision)}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
+
+          {notice.decision && (
+            <p role="status" className="mt-2 text-xs text-muted-foreground">
+              {notice.canChange
+                ? ANSWERED[notice.decision]
+                : "You will not be recorded, and this can't be changed now: part of this session was already recorded when you said no."}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="mt-2 text-xs text-red-500">
+              {error}
+            </p>
+          )}
         </div>
       </div>
-    ),
-  };
+    </div>
+  );
 }

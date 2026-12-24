@@ -8,6 +8,7 @@
  *  - co-host accept × allocator on the co-host's own calendar (both orders);
  *  - a reschedule hold × a webinar published at the original time.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -23,51 +24,77 @@ import {
 } from "./harness";
 import { halfHourStarts, publishEveryHour, seedRequest } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
+vi.mock("../../../lib/email", () => {
+  const noop = vi.fn(async function () {
+    return { success: true };
+  });
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
+const sessionUser = vi.hoisted(() => ({
+  current: { id: "" } as Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: sessionUser.current }),
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
 
 /** Parks the allocator at the top of its write transaction, slot batch held. */
-const allocatorGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/guards", () => {
-  const actual = jest.requireActual("../../../lib/booking/allocation/guards");
+const allocatorGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/guards", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/guards")
+  >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = allocatorGate.current;
       if (g) {
         allocatorGate.current = null;
@@ -78,12 +105,18 @@ jest.mock("../../../lib/booking/allocation/guards", () => {
   };
 });
 /** Parks a webinar publish inside its transaction, host atoms held. */
-const publishGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/collaborators/availability", () => {
-  const actual = jest.requireActual("../../../lib/collaborators/availability");
+const publishGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/collaborators/availability", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/collaborators/availability")
+  >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (...args: unknown[]) => {
+    assertConsultantAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    ) => {
       const g = publishGate.current;
       if (g) {
         publishGate.current = null;
@@ -94,12 +127,18 @@ jest.mock("../../../lib/collaborators/availability", () => {
   };
 });
 /** Parks a request-for-approval inside its transaction, atoms held. */
-const requestGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/request-caps", () => {
-  const actual = jest.requireActual("../../../lib/booking/request-caps");
+const requestGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/request-caps", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/request-caps")
+  >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       const g = requestGate.current;
       if (g) {
         requestGate.current = null;

@@ -4,16 +4,25 @@
  * refund owed in the same commit once 48 h pass after the released session's
  * original start; a strike lands only when the expert started the move.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { cancelAgedParkedConsultations } from "../../../lib/booking/parked-consultation-sweep";

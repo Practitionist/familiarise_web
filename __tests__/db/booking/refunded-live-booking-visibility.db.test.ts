@@ -7,6 +7,7 @@
  *  - Not listed: a partial dashboard refund, a cancelled or completed session, an ended seat, a full
  *    refund on a booking the app cancelled, or a full refund an app door made on a live booking.
  */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -22,23 +23,34 @@ import {
 } from "./harness";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
-const mockCreateRefund = jest.fn(async (params: { amount: number }) => ({
-  refundId: `rfnd_dbtier_${randomUUID()}`,
-  amount: params.amount,
-  currency: "INR",
-  status: "SUCCEEDED" as const,
-}));
-jest.mock("../../../lib/payments/index", () => ({
+const mockCreateRefund = await vi.hoisted(async () => {
+  const { randomUUID } = await import("node:crypto");
+  return vi.fn(async function (params: { amount: number }) {
+    return {
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      amount: params.amount,
+      currency: "INR",
+      status: "SUCCEEDED" as const,
+    };
+  });
+});
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createRefund: (params: { amount: number }) => mockCreateRefund(params),
 }));
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
@@ -54,12 +66,15 @@ type RefundDoor = (input: {
   keepSeat?: boolean;
   keepSeatIfPartial?: boolean;
 }) => Promise<unknown>;
-const { refundBookingPayment } = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: RefundDoor };
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const { refundBookingPayment } = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>("../../../lib/payments/operations/booking-refund")) as {
+  refundBookingPayment: RefundDoor;
+};
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 const PRICE_PAISE = 50_000;
 

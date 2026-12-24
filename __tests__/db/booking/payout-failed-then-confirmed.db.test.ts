@@ -4,20 +4,25 @@
  * netted from it), once, however late the confirmation is and whatever the
  * released earnings were paid through meanwhile.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
@@ -341,7 +346,7 @@ describe("an organisation payout", () => {
   it("keeps the operator event when every write after the commit fails", async () => {
     const { payout, payee } = await submitted();
     await markOrgPayoutFailed(payout.id, "bank refused");
-    const afterCommit = jest
+    const afterCommit = vi
       .spyOn(prisma.systemEvent, "create")
       .mockRejectedValue(new Error("connection lost after commit"));
 

@@ -1,84 +1,91 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-const mockModerationReport = {
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-  findUnique: jest.fn(),
-  create: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn(),
-  count: jest.fn(),
-};
-const mockConsultantReview = {
-  findFirst: jest.fn(),
-  findUnique: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockUser = {
-  findUnique: jest.fn().mockResolvedValue({ id: "user-1" }),
-  findMany: jest.fn().mockResolvedValue([]),
-};
-const mockMember = {
-  findFirst: jest.fn(),
-};
-const mockAppointment = {
-  findUnique: jest.fn(),
-};
-const mockAppointmentOccurrence = {
-  findMany: jest.fn(),
-};
-const mockAppointmentFeedback = {
-  findMany: jest.fn(),
-  findUnique: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockAppointmentSupportThread = {
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-  count: jest.fn(),
-};
-const mockSupportCase = {
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-  count: jest.fn(),
-};
-const mockRefund = {
-  findMany: jest.fn(),
-};
-const mockDispute = {
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-};
-const mockPlatformFeedback = {
-  findUnique: jest.fn(),
-  findUniqueOrThrow: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockNotificationOutbox = {
-  upsert: jest.fn(),
-};
-const mockTransaction = jest.fn();
+const mockModerationReport = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+  findUnique: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+  count: vi.fn(),
+}));
+const mockConsultantReview = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockUser = vi.hoisted(() => ({
+  findUnique: vi.fn().mockResolvedValue({ id: "user-1" }),
+  findMany: vi.fn().mockResolvedValue([]),
+}));
+const mockMember = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+}));
+const mockAppointment = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+}));
+const mockAppointmentOccurrence = vi.hoisted(() => ({
+  findMany: vi.fn(),
+}));
+const mockAppointmentFeedback = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockAppointmentSupportThread = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+  count: vi.fn(),
+}));
+const mockSupportCase = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+  count: vi.fn(),
+}));
+const mockRefund = vi.hoisted(() => ({
+  findMany: vi.fn(),
+}));
+const mockDispute = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+}));
+const mockPlatformFeedback = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findUniqueOrThrow: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockNotificationOutbox = vi.hoisted(() => ({
+  upsert: vi.fn(),
+}));
+const mockTransaction = vi.hoisted(() => vi.fn());
 
-const mockGetSession = jest.fn();
-const mockRequireBackofficeSurface = jest.fn();
-const mockAuthorizeAppointment = jest.fn();
-const mockAttemptTrigger = jest.fn().mockResolvedValue({ success: true });
-const mockStageTrigger = jest.fn().mockResolvedValue({
-  id: "outbox-1",
-  workflowId: "test-workflow",
-  kind: "SINGLE",
-  recipients: ["user-1"],
-  payload: {},
-  dedupeKey: "dedupe-1",
-});
-const mockNotifyModerationWarning = jest
-  .fn()
-  .mockResolvedValue({ success: true });
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockRequireBackofficeSurface = vi.hoisted(() => vi.fn());
+const mockAuthorizeAppointment = vi.hoisted(() => vi.fn());
+const mockAttemptTrigger = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ success: true }),
+);
+const mockStageTrigger = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    id: "outbox-1",
+    workflowId: "test-workflow",
+    kind: "SINGLE",
+    recipients: ["user-1"],
+    payload: {},
+    dedupeKey: "dedupe-1",
+  }),
+);
+const mockNotifyModerationWarning = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ success: true }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
   __esModule: true,
   default: {
     get moderationReport() {
@@ -125,11 +132,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...args: unknown[]) =>
     mockRequireBackofficeSurface(...args),
   requireApiAuth: async () => {
@@ -141,44 +148,42 @@ jest.mock("../../lib/auth-helpers", () => ({
     }
     return { session };
   },
-  isPrivileged: jest.fn().mockReturnValue(false),
+  isPrivileged: vi.fn().mockReturnValue(false),
 }));
 
-jest.mock("../../lib/api/appointment-access", () => ({
+vi.mock("../../lib/api/appointment-access", () => ({
   authorizeAppointment: (...args: unknown[]) =>
     mockAuthorizeAppointment(...args),
-  appointmentAuthzError: jest.fn(),
+  appointmentAuthzError: vi.fn(),
 }));
 
-jest.mock("../../lib/data/appointment-detail", () => ({
-  appointmentRaterRole: jest.fn().mockReturnValue("LEARNER"),
-  heldOccurrence: jest.fn().mockReturnValue({}),
+vi.mock("../../lib/data/appointment-detail", () => ({
+  appointmentRaterRole: vi.fn().mockReturnValue("LEARNER"),
+  heldOccurrence: vi.fn().mockReturnValue({}),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   spamLimiter: {},
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
 
-jest.mock("../../lib/novu/outbox", () => ({
+vi.mock("../../lib/novu/outbox", () => ({
   attemptTrigger: (...args: unknown[]) => mockAttemptTrigger(...args),
   stageTrigger: (...args: unknown[]) => mockStageTrigger(...args),
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   notifyModerationWarning: (...args: unknown[]) =>
     mockNotifyModerationWarning(...args),
-  notifyAccountSuspended: jest.fn().mockResolvedValue({ success: true }),
-  notifyAccountBanned: jest.fn().mockResolvedValue({ success: true }),
-  notifyVerificationStatusChanged: jest
-    .fn()
-    .mockResolvedValue({ success: true }),
+  notifyAccountSuspended: vi.fn().mockResolvedValue({ success: true }),
+  notifyAccountBanned: vi.fn().mockResolvedValue({ success: true }),
+  notifyVerificationStatusChanged: vi.fn().mockResolvedValue({ success: true }),
 }));
 
-jest.mock("../../lib/reviews", () => ({
-  recomputeConsultantRating: jest.fn().mockResolvedValue(undefined),
-  heldOccurrence: jest.fn().mockReturnValue({}),
-  settleRecentAttendance: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/reviews", () => ({
+  recomputeConsultantRating: vi.fn().mockResolvedValue(undefined),
+  heldOccurrence: vi.fn().mockReturnValue({}),
+  settleRecentAttendance: vi.fn().mockResolvedValue(undefined),
 }));
 
 import prisma from "@/lib/prisma";
@@ -200,7 +205,7 @@ import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 
 describe("Moderation transparency, review context & feedback CAS invariants", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockTransaction.mockImplementation(
       (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
     );
@@ -210,7 +215,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     it("formats deterministic uppercase RPT- references stripping hyphens", () => {
       expect(
         formatReportReference("a1b2c3d4-e5f6-7890-abcd-ef1234567890"),
-      ).toBe("RPT-A1B2C3D4");
+      ).toBe("RPT-34567890");
     });
   });
 
@@ -251,7 +256,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       const res = await postReport(req);
       expect(res.status).toBe(201);
       const body = await res.json();
-      expect(body.reportReference).toBe("RPT-12345678");
+      expect(body.reportReference).toBe("RPT-90ABCDEF");
     });
   });
 
@@ -301,7 +306,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       expect(body.reports).toEqual([
         {
           reportId: "abcdef12-3456-7890-abcd-ef1234567890",
-          reference: "RPT-ABCDEF12",
+          reference: "RPT-34567890",
           type: "REVIEW",
           status: "DISMISSED",
           createdAt: "2026-10-01T10:00:00.000Z",
@@ -312,7 +317,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         },
         {
           reportId: "fedcba98-7654-3210-fedc-ba9876543210",
-          reference: "RPT-FEDCBA98",
+          reference: "RPT-76543210",
           type: "REVIEW",
           status: "ACTION_TAKEN",
           createdAt: "2026-10-03T10:00:00.000Z",
@@ -503,7 +508,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           dedupeKey:
             "report-disposition:11223344-5566-7788-99aa-bbccddeeff00:act-999",
           payload: expect.objectContaining({
-            reference: "RPT-11223344",
+            reference: "RPT-DDEEFF00",
             outcome: "decided: action taken",
           }),
         }),
@@ -539,8 +544,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     });
     const staged = () =>
       mockStageTrigger.mock.calls.map(
-        ([a]: [{ workflowId: string; recipients: string[] }]) =>
-          `${a.workflowId}>${a.recipients.join(",")}`,
+        ([a]) => `${a.workflowId}>${a.recipients.join(",")}`,
       );
 
     beforeEach(() => {

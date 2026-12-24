@@ -2,6 +2,7 @@
  * One key per checkout attempt: a retry of what the page shows reuses it, and
  * a class page that shows other sessions starts a new attempt.
  */
+import { expect, it } from "vitest";
 import { renderHook } from "@testing-library/react";
 
 import { useCheckoutAttemptKey } from "@/app/checkout/plans/utils";

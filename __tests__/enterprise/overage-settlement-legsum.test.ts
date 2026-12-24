@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,9 +12,11 @@
  * and broke the leg-sum invariant). Only the surcharge is genuinely-additional.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 import { recordOverageAtCheckout } from "@/lib/payments/billing/overage-settlement";
+import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   holdNewEarningsForUnpaidMemberOverage,
   restoreOverageBaseCarve,
@@ -22,27 +24,26 @@ import {
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 
-// jest.mock resolves via jest's resolver (no `@/` path mapping) — use relative
-// paths that resolve to the same module files the SUT imports as `@/…`.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   // only the MEMBER notify fire-and-forget touches the outer client; null ctx
   // short-circuits it (.then(ctx => if(!ctx) return)).
   default: { programAssignment: { findUnique: () => Promise.resolve(null) } },
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgProgramOverageDue: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgProgramOverageDue: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletDebit: jest
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  WalletInsufficientFundsError: undefined,
+  walletDebit: vi
     .fn()
     .mockResolvedValue({ balanceAfter: 0, ownerOrgId: "org_w" }),
-  walletCredit: jest
+  walletCredit: vi
     .fn()
     .mockResolvedValue({ balanceAfter: 0, ownerOrgId: "org_w" }),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn().mockResolvedValue({ created: true }),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn().mockResolvedValue({ created: true }),
 }));
 
 type Leg = { source: string; amountPaise: number };
@@ -91,10 +92,10 @@ function makeTx(opts: {
     tx: {
       ...holds.db,
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ dataResidencyRegion: "IN" }),
+        findUnique: vi.fn().mockResolvedValue({ dataResidencyRegion: "IN" }),
       },
       program: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           licensedSeatConfig: {
             overageBehavior: opts.overageBehavior ?? "CHARGE_ORG",
             priceCapPerEngagementPaise: opts.priceCap ?? null,
@@ -106,29 +107,29 @@ function makeTx(opts: {
         }),
       },
       overageEvent: {
-        aggregate: jest
+        aggregate: vi
           .fn()
           .mockResolvedValue({ _sum: { basePaise: 0, surchargePaise: 0 } }),
-        create: jest.fn().mockResolvedValue({ id: "ev1" }),
+        create: vi.fn().mockResolvedValue({ id: "ev1" }),
         // The side payment the recorder minted is still unpaid.
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       bookingUtilization: {
-        findUnique: jest.fn().mockResolvedValue({ id: "bu1" }),
+        findUnique: vi.fn().mockResolvedValue({ id: "bu1" }),
       },
       ledgerTransaction: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValue(
             opts.bookingJournal ? { id: "txn_booking" } : null,
           ),
       },
       paymentLeg: {
-        findUnique: jest.fn(async ({ where }: LegWhere) => {
+        findUnique: vi.fn(async ({ where }: LegWhere) => {
           const src = where.paymentId_source.source;
           return legs.find((l) => l.source === src) ?? null;
         }),
-        update: jest.fn(
+        update: vi.fn(
           async ({
             where,
             data,
@@ -139,12 +140,12 @@ function makeTx(opts: {
               (data.amountPaise.decrement ?? 0);
           },
         ),
-        create: jest.fn(async ({ data }: { data: Leg }) => {
+        create: vi.fn(async ({ data }: { data: Leg }) => {
           legs.push({ source: data.source, amountPaise: data.amountPaise });
         }),
       },
       payment: {
-        create: jest.fn(
+        create: vi.fn(
           async ({
             data,
           }: {
@@ -165,7 +166,7 @@ function makeTx(opts: {
             return { id: `child${++childSeq}` };
           },
         ),
-        update: jest.fn(
+        update: vi.fn(
           async ({
             data,
           }: {
@@ -176,17 +177,18 @@ function makeTx(opts: {
             payment.amountPaise -= data.amountPaise?.decrement ?? 0;
           },
         ),
-        findUnique: jest.fn<
-          Promise<{
+        findUnique: vi.fn<
+          (...args: [unknown?]) => Promise<{
             amountPaise: number;
             billingAccountId?: string | null;
             billableToOrgInvoiceId?: string | null;
-          } | null>,
-          [unknown?]
-        >(async () => ({
-          amountPaise: payment.amountPaise,
-          billingAccountId: "ba1",
-        })),
+          } | null>
+        >(async function () {
+          return {
+            amountPaise: payment.amountPaise,
+            billingAccountId: "ba1",
+          };
+        }),
       },
     },
   };
@@ -322,8 +324,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
   });
 
   it("WALLET + CHARGE_ORG with surcharge: debits surcharge + 18% GST from wallet, increments WALLET leg, amount, and taxAmountPaise", async () => {
-    const { walletDebit } = jest.requireMock(
-      "../../lib/api/organizations/wallet",
+    const walletDebit = vi.mocked(
+      (await import("../../lib/api/organizations/wallet")).walletDebit,
     );
     walletDebit.mockClear();
     const { state, tx } = makeTx({
@@ -366,9 +368,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
   });
 
   it("WALLET + CHARGE_ORG lazy allocation with surcharge (#2005): debits wallet and posts BOOKING journal crediting PLATFORM_FEE and GST_PAYABLE", async () => {
-    const { postLedgerTxn } = jest.requireMock(
-      "../../lib/payments/ledger/post",
-    );
+    const postLedgerTxn = (await import("../../lib/payments/ledger/post"))
+      .postLedgerTxn as Mock;
     postLedgerTxn.mockClear();
     const { state, tx } = makeTx({
       price: 100_000,
@@ -415,9 +416,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
   });
 
   it("WALLET + CHARGE_ORG surcharge journals against the wallet's owner even with a null organizationId, or leaves it to an unposted booking journal", async () => {
-    const { postLedgerTxn } = jest.requireMock(
-      "../../lib/payments/ledger/post",
-    );
+    const postLedgerTxn = (await import("../../lib/payments/ledger/post"))
+      .postLedgerTxn as Mock;
     const run = (bookingJournal: boolean) => {
       postLedgerTxn.mockClear();
       const { tx } = makeTx({
@@ -669,10 +669,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
 
 describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", () => {
   const carveCreditCalls = () =>
-    (
-      jest.requireMock("../../lib/payments/ledger/post")
-        .postLedgerTxn as jest.Mock
-    ).mock.calls.filter(([, txn]) =>
+    (postLedgerTxn as Mock).mock.calls.filter(([, txn]) =>
       String(txn.idempotencyKey).startsWith("overage-carve-credit:"),
     );
   const memberWalletTx = (bookingJournal: boolean) =>
@@ -685,13 +682,11 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", (
       bookingJournal,
     });
 
-  beforeEach(() => {
-    jest
-      .requireMock("../../lib/payments/ledger/post")
-      .postLedgerTxn.mockClear();
-    jest
-      .requireMock("../../lib/api/organizations/wallet")
-      .walletCredit.mockClear();
+  beforeEach(async () => {
+    vi.mocked(postLedgerTxn).mockClear();
+    vi.mocked(
+      (await import("../../lib/api/organizations/wallet")).walletCredit,
+    ).mockClear();
   });
 
   it("credits the carved base back with a balanced Dr DISCOUNT / Cr WALLET line against the wallet's owner", async () => {
@@ -700,7 +695,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", (
 
     expect(state.legs).toEqual([{ source: "WALLET", amountPaise: 0 }]);
     expect(
-      jest.requireMock("../../lib/api/organizations/wallet").walletCredit,
+      (await import("../../lib/api/organizations/wallet")).walletCredit,
     ).toHaveBeenCalledWith(expect.anything(), {
       billingAccountId: "ba1",
       amountPaise: 100_000,
@@ -753,8 +748,8 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER carve on a WALLET parent", (
 
 describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
   it("WALLET parent: re-debits wallet, increments parent WALLET leg + amount, and releases overage-held earnings", async () => {
-    const { walletDebit } = jest.requireMock(
-      "../../lib/api/organizations/wallet",
+    const walletDebit = vi.mocked(
+      (await import("../../lib/api/organizations/wallet")).walletDebit,
     );
     walletDebit.mockClear();
 
@@ -766,22 +761,22 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       status: "PENDING",
       holdUntilAt: null,
     });
-    const paymentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const legUpdate = jest.fn().mockResolvedValue({});
+    const paymentUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const legUpdate = vi.fn().mockResolvedValue({});
     const mockTx = {
       overageEvent: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: "oe_wallet_1",
           basePaise: 40_000,
           overageBehavior: "CHARGE_MEMBER",
           payment: { id: "side_wallet_1", parentPaymentId: "parent_wallet_1" },
         }),
         // Unpaid when the earning is written; none left once this one fails.
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        count: jest.fn().mockResolvedValue(0),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        count: vi.fn().mockResolvedValue(0),
       },
       payment: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "parent_wallet_1",
           billableToOrgInvoiceId: null,
           billingAccountId: "ba_wallet_1",
@@ -789,7 +784,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
         updateMany: paymentUpdateMany,
       },
       paymentLeg: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockImplementation(
             async ({
@@ -804,13 +799,12 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
         update: legUpdate,
       },
       ledgerTransaction: {
-        findUnique: jest.fn().mockResolvedValue({ id: "txn_booking" }),
+        findUnique: vi.fn().mockResolvedValue({ id: "txn_booking" }),
       },
       ...holds.db,
     };
-    const { postLedgerTxn } = jest.requireMock(
-      "../../lib/payments/ledger/post",
-    );
+    const postLedgerTxn = (await import("../../lib/payments/ledger/post"))
+      .postLedgerTxn as Mock;
     postLedgerTxn.mockClear();
     await holdNewEarningsForUnpaidMemberOverage(
       mockTx as never,
@@ -881,13 +875,13 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       paymentId: "parent_license_1",
       status: "PENDING",
     });
-    const paymentUpdateMany = jest.fn();
-    const legUpdate = jest.fn();
+    const paymentUpdateMany = vi.fn();
+    const legUpdate = vi.fn();
 
     const mockTx = {
       ...holds.db,
       overageEvent: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: "oe_license_1",
           basePaise: 40_000,
           overageBehavior: "CHARGE_MEMBER",
@@ -896,10 +890,10 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
             parentPaymentId: "parent_license_1",
           },
         }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       payment: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "parent_license_1",
           billableToOrgInvoiceId: null,
           billingAccountId: "ba_license_1",
@@ -907,7 +901,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
         updateMany: paymentUpdateMany,
       },
       paymentLeg: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockImplementation(
             async ({

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,13 +7,14 @@
  * about the caller's own plans; staff may ask about anyone's.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 const auth: {
   session: {
     user: { id: string; role: string; expertProfileId: string | null };
   } | null;
-} = { session: null };
-jest.mock("@/lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () =>
+} = vi.hoisted(() => ({ session: null }));
+vi.mock("@/lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async () =>
     auth.session
       ? { session: auth.session }
       : {
@@ -24,8 +25,12 @@ jest.mock("@/lib/auth-helpers", () => ({
   ),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
 }));
-const findFirst = jest.fn(async () => ({ id: "plan-1" }));
-jest.mock("@/lib/prisma", () => ({
+const findFirst = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "plan-1" };
+  }),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     consultationPlan: {
@@ -53,7 +58,7 @@ const req = (consultantProfileId: string) =>
 const ROUTES = { consultations, subscriptions, webinars, classes };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   auth.session = {
     user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-own" },
   };

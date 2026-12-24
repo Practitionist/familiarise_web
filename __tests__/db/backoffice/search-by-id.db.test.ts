@@ -2,17 +2,22 @@
  * Search boxes that also find a row by its id. A uuid column has no substring
  * match, so ordinary text must never reach one, and a whole id must still match.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({
     session: { user: { id: "operator", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_TDS_ADMIN_VIEW: true,
 }));
 

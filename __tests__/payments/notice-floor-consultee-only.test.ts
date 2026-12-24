@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,10 @@
  * the reschedule request (original start against the release instant), and it
  * never stands in for a missing live session.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
 }));
 
 import { unmoved } from "../fixtures/scheduled-starts";
@@ -87,30 +88,32 @@ function fakeDb(args: {
 }) {
   const db = {
     appointment: {
-      findFirst: jest.fn(async () => ({
-        id: "appt-1",
-        cancellationPolicy: null,
-        payments: [
-          {
-            id: "pay-1",
-            amountPaise: 100_000,
-            paymentIntent: "order_1",
-            refunds: [],
-            disputes: [],
-          },
-        ],
-        mentorship: args.sessionsTotal
-          ? {
-              sessionsTotal: args.sessionsTotal,
-              sessionsRefunded: 0,
-              mentorshipPlan: { totalSessions: args.sessionsTotal },
-            }
-          : null,
-        occurrences: args.occurrences,
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "appt-1",
+          cancellationPolicy: null,
+          payments: [
+            {
+              id: "pay-1",
+              amountPaise: 100_000,
+              paymentIntent: "order_1",
+              refunds: [],
+              disputes: [],
+            },
+          ],
+          mentorship: args.sessionsTotal
+            ? {
+                sessionsTotal: args.sessionsTotal,
+                sessionsRefunded: 0,
+                mentorshipPlan: { totalSessions: args.sessionsTotal },
+              }
+            : null,
+          occurrences: args.occurrences,
+        };
+      }),
     },
     rescheduleRequest: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {
@@ -129,7 +132,7 @@ function fakeDb(args: {
           ),
       ),
     },
-    refund: { findMany: jest.fn(async () => []) },
+    refund: { findMany: vi.fn(async () => []) },
   };
   return db as unknown as Tx;
 }
@@ -348,7 +351,7 @@ describe("reschedule notice floor on a plan cancel", () => {
       ],
       [move(1, 24)],
     );
-    const later = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
     try {
       expect(planQuoteFor(ctx).refundPaise).toBe(100_000);
     } finally {

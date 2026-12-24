@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * organizations, payments, newsletter, booking window opened, and verification.
  */
 
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";

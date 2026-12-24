@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * those switches are the only channel control, workspace operators included.
  */
 
-const mockFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,24 +8,27 @@
  * scheduled runs, and the dated scheduled list keeps working.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(async () => ({
-    session: {
-      user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
-    },
-  })),
-  isPrivileged: jest.fn(() => false),
-  forbiddenResponse: jest.fn(
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+      },
+    };
+  }),
+  isPrivileged: vi.fn(() => false),
+  forbiddenResponse: vi.fn(
     (message: string) =>
       new Response(JSON.stringify({ error: message }), { status: 403 }),
   ),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findMany: jest.fn(async () => []) },
-    webinar: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: vi.fn(async () => []) },
+    webinar: { findMany: vi.fn(async () => []) },
   },
 }));
 
@@ -33,13 +36,15 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { GET } from "@/app/api/bookings/webinars/route";
 
-const findMany = prisma.webinar.findMany as jest.Mock;
+const findMany = prisma.webinar.findMany as Mock;
 const RANGE =
   "startDate=2026-11-01T00:00:00.000Z&endDate=2026-11-30T23:59:59.000Z";
 const call = (query: string) =>
   GET(new NextRequest(`http://localhost/api/bookings/webinars?${query}`));
 
-beforeEach(() => findMany.mockClear());
+beforeEach(() => {
+  findMany.mockClear();
+});
 
 describe("GET /api/bookings/webinars — unscheduled and a date range", () => {
   it("answers 400 for unscheduled=1 with a date range and reads nothing", async () => {

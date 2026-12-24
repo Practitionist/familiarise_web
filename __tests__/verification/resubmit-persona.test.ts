@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,21 +8,22 @@
  * an ORG_WORKSPACE expert may file, a STAFF or ADMIN holding a profile may not.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockGetSession = jest.fn();
-const mockFindUser = jest.fn();
-const mockFindExpert = jest.fn();
-const mockSubmit = jest.fn();
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockFindUser = vi.hoisted(() => vi.fn());
+const mockFindExpert = vi.hoisted(() => vi.fn());
+const mockSubmit = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   verificationSubmitLimiter: {},
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: (...args: unknown[]) => mockFindUser(...args) },
@@ -32,11 +33,11 @@ jest.mock("@/lib/prisma", () => ({
     expertProfileVerification: { findUnique: async () => ({ id: "v2" }) },
   },
 }));
-jest.mock("@/lib/verification/submit-request", () => ({
+vi.mock("@/lib/verification/submit-request", () => ({
   submitVerificationRequest: (...args: unknown[]) => mockSubmit(...args),
   SUBMIT_REFUSAL_STATUS: {},
 }));
-jest.mock("@/lib/verification/notify-admins", () => ({
+vi.mock("@/lib/verification/notify-admins", () => ({
   attemptBellsAfterResponse: async () => undefined,
 }));
 
@@ -76,7 +77,7 @@ const doors = [
 ] as const;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "u1" } });
   mockSubmit.mockResolvedValue({
     ok: true,

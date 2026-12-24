@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,13 +11,22 @@
  * `maxCandidates` (#1775 made the twin read it).
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
   MaintenanceActiveError: class MaintenanceActiveError extends Error {
     httpStatus = 503;
@@ -29,8 +38,8 @@ jest.mock("../../lib/maintenance-cron", () => ({
   },
 }));
 
-jest.mock("../../scripts/appointments/detect-consultant-no-shows", () => ({
-  detectConsultantNoShows: jest.fn(),
+vi.mock("../../scripts/appointments/detect-consultant-no-shows", () => ({
+  detectConsultantNoShows: vi.fn(),
 }));
 
 import type { NextRequest } from "next/server";
@@ -38,7 +47,7 @@ import type { NextRequest } from "next/server";
 import { POST } from "../../app/api/cleanup/[job]/route";
 import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
 
-const mockDetect = detectConsultantNoShows as jest.Mock;
+const mockDetect = detectConsultantNoShows as Mock;
 const SECRET = "test-cron-secret";
 
 /**
@@ -75,7 +84,7 @@ describe("POST /api/cleanup/detect-consultant-no-shows", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env = { ...OLD_ENV, CRON_SECRET: SECRET };
   });
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  *    Accepted Co-Presenter/Collaborator, Learner).
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { buildCallSettingsOverride } from "@/lib/meetings/room-ready";
 import { DEFAULT_VIDEO_CONFIG } from "@/lib/stream/video-quality";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
@@ -162,10 +163,10 @@ describe("Issue #2010 Part 1 — Webinar & Class Stream Video Settings Contract"
 
 describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () => {
   it("includes TrialSession and direct occurrence.consultantProfileId in collaborator commitmentClauses", async () => {
-    const findFirst = jest.fn().mockResolvedValue(null);
+    const findFirst = vi.fn().mockResolvedValue(null);
     const db = {
       collaborator: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             expertProfileId: "cp-collab-1",
             expertProfile: {
@@ -214,7 +215,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
   it("assertConsultantAvailableForWindows throws ConsultantScheduleConflictError when an overlapping session exists", async () => {
     const db = {
       appointmentOccurrence: {
-        findFirst: jest.fn().mockResolvedValue({ id: "occ-conflict-1" }),
+        findFirst: vi.fn().mockResolvedValue({ id: "occ-conflict-1" }),
       },
     };
 
@@ -242,7 +243,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
       Math.ceil((now.getTime() + 86_400_000) / 1_800_000) * 1_800_000,
     );
 
-    const createSpy = jest
+    const createSpy = vi
       .fn()
       .mockRejectedValue(
         new Error(
@@ -252,7 +253,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
 
     const mockTx = {
       appointmentOccurrence: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           ordinal: 1,
           startsAt: missedStart,
           endsAt: missedEnd,
@@ -264,39 +265,39 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
         }),
         create: createSpy,
         // The daily cap's read: the class meets on no other day.
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       class: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValue({ schedulingTimezone: "Asia/Kolkata" }),
       },
       collaborator: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       // The host-time try-locks: no atom is held.
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       // The plan row, written before the team is read.
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $executeRaw: vi.fn().mockResolvedValue(1),
     };
 
-    const txSpy = jest
+    const txSpy = vi
       .spyOn(prisma, "$transaction")
       .mockImplementation(async (fn: unknown) =>
         (fn as (tx: unknown) => Promise<unknown>)(mockTx),
       );
     // The slot batch's pre-reads (the source's span, the accepted co-hosts)
     // and the host check run beside the transaction.
-    const spanSpy = jest
+    const spanSpy = vi
       .spyOn(prisma.appointmentOccurrence, "findFirst")
       .mockResolvedValue({
         startsAt: missedStart,
         endsAt: missedEnd,
       } as never);
-    const cohostSpy = jest
+    const cohostSpy = vi
       .spyOn(prisma.collaborator, "findMany")
       .mockResolvedValue([]);
-    const hostCheckSpy = jest
+    const hostCheckSpy = vi
       .spyOn(ScheduleValidationService.prototype, "revalidateConflicts")
       .mockResolvedValue({ isValid: true, errors: [], warnings: [] });
 

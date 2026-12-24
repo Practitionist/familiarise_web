@@ -8,21 +8,22 @@
  * Worked example: a ₹1,000 product (100,000 paise, no GST while unregistered) on
  * a schedule of 20 % marketplace and 10 % own link: ₹200 or ₹100 to the platform.
  */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PaymentAttributionSource } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { handleDigitalProductPurchaseSuccess } from "../../lib/payments/webhooks/digital-product-purchase";
 import { seedConsultee, seedHost } from "./booking/harness";
 
-jest.mock("../../lib/digital-products/purchase-email", () => ({
+vi.mock("../../lib/digital-products/purchase-email", () => ({
   __esModule: true,
-  prepareDigitalProductReceipt: jest.fn(async () => null),
-  stageDigitalProductReceipt: jest.fn(async () => []),
-  flushDigitalProductReceipt: jest.fn(async () => undefined),
+  prepareDigitalProductReceipt: vi.fn(async () => null),
+  stageDigitalProductReceipt: vi.fn(async () => []),
+  flushDigitalProductReceipt: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
-  mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
+  mintConsumerInvoiceBestEffort: vi.fn(async () => undefined),
 }));
 
 const PRICE = 100_000;

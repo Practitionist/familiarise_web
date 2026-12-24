@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,11 @@
  * `__tests__/onboarding/recovery.test.ts`, which owns its mocks.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { expertProfile: { findFirst: jest.fn() } },
+  default: { expertProfile: { findFirst: vi.fn() } },
 }));
 
 import {
@@ -29,7 +30,7 @@ import {
 } from "../../lib/data/consultant-public";
 
 const db = prisma as unknown as {
-  expertProfile: { findFirst: jest.Mock };
+  expertProfile: { findFirst: Mock };
 };
 
 const publicRequest = () =>
@@ -37,7 +38,7 @@ const publicRequest = () =>
 
 describe("GET /api/profiles/consultant", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("selects the public scalars and a user of id, name, image only", async () => {
@@ -88,7 +89,7 @@ describe("GET /api/profiles/consultant", () => {
       udyamNumber: "UDYAM-KA-01-0000001",
       user: { id: "u-1", name: "Ada", image: null },
     });
-    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await GET(publicRequest());
     const text = await res.text();
     expect(res.status).toBe(500);

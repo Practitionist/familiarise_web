@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * assert the business decisions (claims, scoping, transitions, gateway call).
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 type Row = Record<string, unknown>;
 
 interface SlotRow {
@@ -111,7 +112,7 @@ function matchSlots(where: Row): SlotRow[] {
 function makeTx() {
   return {
     payment: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const p = state.payments.get(where.id);
         if (!p) return null;
         // Hydrate the appointment include shape the module selects.
@@ -130,7 +131,7 @@ function makeTx() {
             : null,
         };
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -152,13 +153,13 @@ function makeTx() {
         },
       ),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
     consultation: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           state.consultations.get(where.id) ?? null,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -177,11 +178,11 @@ function makeTx() {
       ),
     },
     mentorship: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           state.subscriptions.get(where.id) ?? null,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -200,13 +201,13 @@ function makeTx() {
       ),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: { where: Row }) =>
+      findMany: vi.fn(async ({ where }: { where: Row }) =>
         matchSlots(where).map((slot) => ({
           id: slot.id,
           completionStatus: slot.completionStatus,
         })),
       ),
-      updateManyAndReturn: jest.fn(
+      updateManyAndReturn: vi.fn(
         async ({ where, data }: { where: Row; data: Row }) => {
           const moved = matchSlots(where);
           for (const slot of moved) Object.assign(slot, data);
@@ -218,16 +219,14 @@ function makeTx() {
       ),
     },
     appointmentParticipant: {
-      updateMany: jest.fn(
-        async ({ where, data }: { where: Row; data: Row }) => {
-          const moved = matchSeats(where);
-          for (const seat of moved) Object.assign(seat, data);
-          return { count: moved.length };
-        },
-      ),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const moved = matchSeats(where);
+        for (const seat of moved) Object.assign(seat, data);
+        return { count: moved.length };
+      }),
     },
     referralCreditUsage: {
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
     },
   };
 }
@@ -235,34 +234,44 @@ function makeTx() {
 let tx: ReturnType<typeof makeTx>;
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(
+    $transaction: vi.fn(
       async (fn: (client: unknown) => unknown, _opts: unknown) => fn(tx),
     ),
   },
 }));
 
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
   __esModule: true,
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
 
-const mockReverseBookingUtilization = jest.fn(async () => ({
-  reversed: false,
-  engagementsReversed: 0,
-  fullyReversed: false,
-}));
+const mockReverseBookingUtilization = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      reversed: false,
+      engagementsReversed: 0,
+      fullyReversed: false,
+    };
+  }),
+);
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   reverseBookingUtilization: (...a: unknown[]) =>
     mockReverseBookingUtilization(...(a as [])),
@@ -312,7 +321,7 @@ function seedConsultationPayment({
 beforeEach(() => {
   state = newStore();
   tx = makeTx();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("cancelPendingCheckout — happy path (consultation)", () => {
@@ -338,7 +347,7 @@ describe("cancelPendingCheckout — happy path (consultation)", () => {
     expect(cancelPaymentIntent).toHaveBeenCalledWith("order_abc", "RAZORPAY");
     // #1333 — the slot history rows name the appointment the rows came back with.
     const slotHistory = (
-      tx.bookingStatusHistory.create as jest.Mock
+      tx.bookingStatusHistory.create as Mock
     ).mock.calls.filter(([call]) => call.data.entity === "OCCURRENCE");
     expect(slotHistory.length).toBeGreaterThan(0);
     for (const [call] of slotHistory) {
@@ -661,7 +670,7 @@ describe("cancelPendingCheckout — class scoping", () => {
 describe("cancelPendingCheckout — gateway cancel failure is non-fatal", () => {
   it("still reports success when the gateway cancel throws", async () => {
     seedConsultationPayment({});
-    (cancelPaymentIntent as jest.Mock).mockRejectedValueOnce(
+    (cancelPaymentIntent as Mock).mockRejectedValueOnce(
       new Error("gateway down"),
     );
 

@@ -3,6 +3,7 @@
  * what depends on the time (the tab a row is filed under, the sessions a plan
  * week can take) moves on without a reload.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryWrapper } from "../fixtures/expert-adapter-world";
 import {
   NEXT_WEEK_1,
@@ -12,12 +13,12 @@ import {
   mentorshipRow,
 } from "../fixtures/mentorship-plan-row";
 
-let mockTick = new Date("2026-10-11T18:29:45Z");
-jest.mock("../../hooks/use-now-tick", () => ({
+let mockTick = vi.hoisted(() => new Date("2026-10-11T18:29:45Z"));
+vi.mock("../../hooks/use-now-tick", () => ({
   useNowTick: () => mockTick,
 }));
-const mockRows: unknown[] = [];
-jest.mock("../../lib/dashboard-queries", () => ({
+const mockRows: unknown[] = vi.hoisted(() => []);
+vi.mock("../../lib/dashboard-queries", () => ({
   createConsultantQueries: () => ({
     appointments: {
       queryKey: ["list"],
@@ -34,7 +35,7 @@ jest.mock("../../lib/dashboard-queries", () => ({
   }),
 }));
 // The list's own markup is not under test: print what each row was mapped to.
-jest.mock("../../components/appointments/AppointmentsShell", () => ({
+vi.mock("../../components/appointments/AppointmentsShell", () => ({
   AppointmentsShell: (props: {
     vms: { id: string; bucket: string; sessionsToPlace?: number }[];
   }) => (
@@ -62,10 +63,12 @@ const page = () => (
 );
 
 beforeEach(() => {
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({ data: [] }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => ({ data: [] }),
+    };
+  }) as unknown as typeof fetch;
   mockRows.length = 0;
 });
 

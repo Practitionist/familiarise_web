@@ -21,6 +21,7 @@ import {
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
 import { soldSessionMinutes } from "@/lib/booking/entitlement";
+import { voidedSessionLabel } from "@/lib/labels/session-labels";
 import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 
 import DetailPageClient from "./DetailPageClient";
@@ -93,6 +94,10 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
         id: o.id,
         startsAt: o.startsAt,
         endsAt: o.endsAt,
+        voidedAs:
+          o.completionStatus === "VOIDED"
+            ? voidedSessionLabel(o.outcome)
+            : null,
       })),
   };
 }

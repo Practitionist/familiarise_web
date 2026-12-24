@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,10 +23,13 @@
  * Modeled on dispute-refund-correctness.test.ts's in-memory tx stub.
  */
 
-const recordSystemError = jest.fn().mockResolvedValue(undefined);
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+const recordSystemError = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemEvent = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemEvent = vi.fn().mockResolvedValue(undefined);
   return {
     __esModule: true,
     recordSystemError: (...args: unknown[]) => recordSystemError(...args),
@@ -35,70 +38,78 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEventSafe: recordSystemEvent,
   };
 });
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
-  razorpayClient: { payments: { fetch: jest.fn() } },
+  razorpayClient: { payments: { fetch: vi.fn() } },
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyRefundProcessed: jest.fn().mockResolvedValue(undefined),
-  notifyRefundFailed: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyRefundProcessed: vi.fn().mockResolvedValue(undefined),
+  notifyRefundFailed: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn().mockResolvedValue(undefined),
-  notifyDisputeCreated: jest.fn(),
-  notifyDisputeResolved: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn().mockResolvedValue(undefined),
+  notifyDisputeCreated: vi.fn(),
+  notifyDisputeResolved: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(),
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(),
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
-  walletCredit: jest.fn(),
-  walletDebit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
+  walletCredit: vi.fn(),
+  walletDebit: vi.fn(),
   WalletInsufficientFundsError: class extends Error {},
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
-  markOrgPayoutCompleted: jest.fn(),
-  markOrgPayoutFailed: jest.fn(),
-  markOrgPayoutReversed: jest.fn(),
-  markConsultantPayoutReversed: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  handlePayoutWebhook: vi.fn(),
+  markOrgPayoutCompleted: vi.fn(),
+  markOrgPayoutFailed: vi.fn(),
+  markOrgPayoutReversed: vi.fn(),
+  markConsultantPayoutReversed: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
-const applyRefundCascade = jest.fn().mockResolvedValue({});
-jest.mock("../../lib/payments/operations/refund", () => ({
+const applyRefundCascade = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+vi.mock("../../lib/payments/operations/refund", () => ({
   applyRefundCascade: (...a: unknown[]) => applyRefundCascade(...a),
-  mintInvoiceRefundCreditNote: jest
+  mintInvoiceRefundCreditNote: vi
     .fn()
     .mockResolvedValue({ creditNoteId: null }),
-  mintRefundCreditNote: jest.fn(),
-  remainingOrgInvoiceCreditPaise: jest.fn().mockResolvedValue(100_000),
+  mintRefundCreditNote: vi.fn(),
+  remainingOrgInvoiceCreditPaise: vi.fn().mockResolvedValue(100_000),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn().mockResolvedValue({ created: true }),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn().mockResolvedValue({ created: true }),
 }));
-const mockBookTopUpRefund = jest.fn(async (..._a: unknown[]) => ({
-  booked: true,
-  clawbackPaise: 5_000,
-  shortfallPaise: 0,
-}));
-jest.mock("../../lib/payments/operations/wallet-refund", () => ({
+const mockBookTopUpRefund = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      booked: true,
+      clawbackPaise: 5_000,
+      shortfallPaise: 0,
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/wallet-refund", () => ({
   bookTopUpRefund: (...a: unknown[]) => mockBookTopUpRefund(...a),
 }));
-const mockStampSeat = jest.fn(async (..._a: unknown[]) => 1);
-jest.mock("../../lib/booking/participants", () => ({
-  ...jest.requireActual("../../lib/booking/participants"),
+const mockStampSeat = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
+vi.mock("../../lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/participants")>(
+    "../../lib/booking/participants",
+  )),
   transitionParticipant: (...a: unknown[]) => mockStampSeat(...a),
 }));
-const mockIntentInTx = jest.fn(async (..._a: unknown[]) => new Date());
-jest.mock("../../lib/stream/revocation-intents", () => ({
+const mockIntentInTx = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => new Date()),
+);
+vi.mock("../../lib/stream/revocation-intents", () => ({
   persistRefundRevocationInTx: (...a: unknown[]) => mockIntentInTx(...a),
 }));
 
@@ -175,7 +186,7 @@ function resetStore() {
   PAYMENT_ROW.paymentStatus = "SUCCEEDED";
 }
 
-const mockMoveMarker = jest.fn(
+const mockMoveMarker = vi.fn(
   async ({ where, data }: { where: OwedMarker; data: Partial<OwedMarker> }) => {
     if (
       where.refundOwedKey !== store.marker.refundOwedKey ||
@@ -190,10 +201,10 @@ const mockMoveMarker = jest.fn(
 
 function txStub() {
   return {
-    user: { findMany: jest.fn(async () => []) },
-    parkedCapture: { findUnique: jest.fn(async () => null) },
+    user: { findMany: vi.fn(async () => []) },
+    parkedCapture: { findUnique: vi.fn(async () => null) },
     systemEvent: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({ where }: { where: { correlationId: string } }) =>
           store.events.find((e) => e.correlationId === where.correlationId) ??
           null,
@@ -203,7 +214,7 @@ function txStub() {
       // #1353 — the handler resolves by EITHER id now, so the stub has to be a
       // real matcher rather than a constant: a test that returns the same row
       // whatever the `where` says cannot tell the two keys apart.
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({ where }: { where: { OR: Array<Record<string, string>> } }) => {
           const matches = where.OR.some(
             (clause) =>
@@ -214,34 +225,48 @@ function txStub() {
         },
       ),
       // The refundable balance a new refund row is checked against: no disputes here.
-      findUniqueOrThrow: jest.fn(async () => ({
-        ...PAYMENT_ROW,
-        refunds: [],
-        disputes: [],
-      })),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          ...PAYMENT_ROW,
+          refunds: [],
+          disputes: [],
+        };
+      }),
       // The owed-refund marker, read and moved by compare-and-set on what was read.
-      findUnique: jest.fn(async () => ({ ...store.marker })),
+      findUnique: vi.fn(async function () {
+        return { ...store.marker };
+      }),
       updateMany: mockMoveMarker,
     },
     creditNote: {
-      findUnique: jest.fn(async () => null),
-      aggregate: jest.fn(async () => ({ _sum: { totalPaise: null } })),
+      findUnique: vi.fn(async () => null),
+      aggregate: vi.fn(async function () {
+        return { _sum: { totalPaise: null } };
+      }),
     },
-    walletTopUp: { findFirst: jest.fn(async () => null) },
+    walletTopUp: { findFirst: vi.fn(async () => null) },
     organizationInvoice: {
-      findUnique: jest.fn(async () => null),
-      update: jest.fn(async () => ({})),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async () => null),
+      update: vi.fn(async function () {
+        return {};
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    ledgerTransaction: { findUnique: jest.fn(async () => null) },
+    ledgerTransaction: { findUnique: vi.fn(async () => null) },
     billingAccount: {
-      findFirst: jest.fn(async () => null),
-      findUniqueOrThrow: jest.fn(),
+      findFirst: vi.fn(async () => null),
+      findUniqueOrThrow: vi.fn(),
     },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     refund: {
       // By gateway id for the handler; by row id, with its payment, for the seat settle.
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { refundId?: string; id?: string } }) => {
           if (where.refundId)
             return (
@@ -265,7 +290,7 @@ function txStub() {
         },
       ),
       // The reservation a refund's notes name, while it still holds its placeholder id.
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({ where }: { where: { id: string; amountPaise: number } }) =>
           store.refunds.find(
             (r) =>
@@ -274,7 +299,7 @@ function txStub() {
               r.refundId.startsWith("pending_"),
           ) ?? null,
       ),
-      create: jest.fn(async ({ data }: { data: Omit<RefundRow, "id"> }) => {
+      create: vi.fn(async ({ data }: { data: Omit<RefundRow, "id"> }) => {
         const created: RefundRow = {
           id: `row_${store.refunds.length + 1}`,
           ...data,
@@ -282,12 +307,12 @@ function txStub() {
         store.refunds.push(created);
         return created;
       }),
-      update: jest.fn(async ({ data }: { data: Partial<RefundRow> }) => {
+      update: vi.fn(async ({ data }: { data: Partial<RefundRow> }) => {
         const row = store.refunds[0];
         if (row) Object.assign(row, data);
         return row ?? {};
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -328,12 +353,14 @@ import { walletCredit } from "../../lib/api/organizations/wallet";
 import { postLedgerTxn } from "../../lib/payments/ledger/post";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetStore();
   applyRefundCascade.mockClear().mockResolvedValue({});
-  jest.mocked(recordSystemEvent).mockImplementation(async (event) => {
-    store.events.push(event);
-  });
+  vi.mocked(recordSystemEvent, { deep: true }).mockImplementation(
+    async (event) => {
+      store.events.push(event);
+    },
+  );
 });
 
 describe("a refund event is applied only to the payment that was captured", () => {
@@ -473,7 +500,9 @@ describe("handleRefundCreated status transition guard", () => {
     );
 
     expect(store.refunds[0].status).toBe("SUCCEEDED");
-    expect(jest.mocked(notifyRefundProcessed)).toHaveBeenCalledWith(
+    expect(
+      vi.mocked(notifyRefundProcessed, { deep: true }),
+    ).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ currency: "INR" }),
       expect.anything(),
@@ -917,9 +946,10 @@ describe("an invoice paid directly at the gateway", () => {
       "pay_inv_2",
     );
 
-    const { mintInvoiceRefundCreditNote } = jest.requireMock<{
-      mintInvoiceRefundCreditNote: jest.Mock;
-    }>("../../lib/payments/operations/refund");
+    const { mintInvoiceRefundCreditNote } =
+      (await import("../../lib/payments/operations/refund")) as unknown as {
+        mintInvoiceRefundCreditNote: Mock;
+      };
     const [, args] = mintInvoiceRefundCreditNote.mock.calls.at(-1) ?? [];
     expect(args).toMatchObject({
       invoiceId: "inv_2",
@@ -943,7 +973,7 @@ describe("an invoice refund whose wallet credit fails aborts the transaction", (
       id: "ba_1",
       fundingSource: "WALLET",
     } as never);
-    (walletCredit as jest.Mock).mockRejectedValueOnce(
+    (walletCredit as Mock).mockRejectedValueOnce(
       new Error("wallet cache write failed"),
     );
     let committed = false;

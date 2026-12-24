@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,31 +9,44 @@
  * redirect for the same four readers and 404 for anyone else.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-const mockGetSession = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-const mockApplyRateLimit = jest.fn(
-  async (..._args: unknown[]): Promise<Response | null> => null,
+const mockApplyRateLimit = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<Response | null> => null),
 );
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: (...a: unknown[]) => mockApplyRateLimit(...a),
   documentUploadLimiter: { name: "upload" },
   documentCommitLimiter: { name: "commit" },
 }));
-const mockCreateSignedUploadUrl = jest.fn(async () => ({
-  data: { signedUrl: "https://proj.supabase.co/sign/x", token: "t" },
-  error: null,
-}));
-const mockDeleteAsset = jest.fn(async (..._a: unknown[]) => true);
-const mockCopy = jest.fn(
-  async (_from: string, to: string, _opts: { destinationBucket: string }) => ({
-    data: { path: to },
-    error: null,
+const mockCreateSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      data: { signedUrl: "https://proj.supabase.co/sign/x", token: "t" },
+      error: null,
+    };
   }),
 );
-jest.mock("@/lib/supabase-storage-core", () => ({
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => true),
+);
+const mockCopy = vi.hoisted(() =>
+  vi.fn(async function (
+    _from: string,
+    to: string,
+    _opts: { destinationBucket: string },
+  ) {
+    return {
+      data: { path: to },
+      error: null,
+    };
+  }),
+);
+vi.mock("@/lib/supabase-storage-core", () => ({
   supabaseAdmin: {
     storage: {
       from: () => ({
@@ -42,51 +55,61 @@ jest.mock("@/lib/supabase-storage-core", () => ({
       }),
     },
   },
-  ensureBucketExists: jest.fn(async () => true),
+  ensureBucketExists: vi.fn(async () => true),
   generateStorageFileName: () => "11111111-2222-4333-8444-555555555555.pdf",
   deleteAsset: (...a: unknown[]) => mockDeleteAsset(...a),
 }));
-const mockVerify = jest.fn();
-const mockSign = jest.fn(async (..._a: unknown[]) => ({
-  ok: true,
-  signedUrl: "https://proj.supabase.co/signed/doc",
-}));
-jest.mock("@/lib/documents/storage-verify", () => ({
+const mockVerify = vi.hoisted(() => vi.fn());
+const mockSign = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      ok: true,
+      signedUrl: "https://proj.supabase.co/signed/doc",
+    };
+  }),
+);
+vi.mock("@/lib/documents/storage-verify", () => ({
   verifyDirectUploadedObject: (...a: unknown[]) => mockVerify(...a),
   createSignedStorageUrl: (...a: unknown[]) => mockSign(...a),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 const MB = 1024 * 1024;
-const counters = { ownedBytes: 0, outstanding: 0 };
-const db = {
+const counters = vi.hoisted(() => ({ ownedBytes: 0, outstanding: 0 }));
+const db = vi.hoisted(() => ({
   // The uploader as the commit first reads it; a live user unless a test says otherwise.
   user: {
-    findUnique: jest.fn(async () => ({ erasedAt: null as Date | null })),
+    findUnique: vi.fn(async function () {
+      return { erasedAt: null as Date | null };
+    }),
   },
-  expertProfile: { findUnique: jest.fn() },
+  expertProfile: { findUnique: vi.fn() },
   profileVerificationDocument: {
-    aggregate: jest.fn(async () => ({
-      _sum: { fileSize: counters.ownedBytes },
-    })),
-    count: jest.fn(async (_args: { where: object }) => counters.outstanding),
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    create: jest.fn(async (args: { data: object }) => ({
-      id: "doc_1",
-      ...args.data,
-    })),
+    aggregate: vi.fn(async function () {
+      return {
+        _sum: { fileSize: counters.ownedBytes },
+      };
+    }),
+    count: vi.fn(async (_args: { where: object }) => counters.outstanding),
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+    create: vi.fn(async function (args: { data: object }) {
+      return {
+        id: "doc_1",
+        ...args.data,
+      };
+    }),
   },
   // The owner's share lock reads no row once erasure has stamped the user.
-  $queryRaw: jest.fn(async (..._a: unknown[]) => [{ id: "u1" }]),
-  $transaction: jest.fn(),
-};
+  $queryRaw: vi.fn(async (..._a: unknown[]) => [{ id: "u1" }]),
+  $transaction: vi.fn(),
+}));
 db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) =>
   fn(db),
 );
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -122,7 +145,7 @@ const declared = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   counters.ownedBytes = 0;
   counters.outstanding = 0;
   mockGetSession.mockResolvedValue({

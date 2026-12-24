@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A price bound is a safe non-negative integer in paise; anything else is ignored, never a 500. */
-const findMany = jest.fn(async (_args: unknown) => []);
-jest.mock("@/lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const findMany = vi.hoisted(() => vi.fn(async (_args: unknown) => []));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
       findMany: (args: unknown) => findMany(args),
-      count: jest.fn(async () => 0),
+      count: vi.fn(async () => 0),
     },
   },
 }));

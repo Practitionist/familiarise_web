@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * a live plan is collected whether or not a session is placed ahead. A banned
  * learner's class or webinar seat is refunded the same way, from its ledger.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { unmoved } from "../fixtures/scheduled-starts";
 import { PLATFORM_DEFAULT_TERMS } from "@/lib/payments/operations/cancellation-policy";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
@@ -17,38 +18,52 @@ type Where = Record<string, unknown> & {
 };
 type Marker = { paymentId: string; amountPaise: number | null; key: string };
 
-const mockUserFindUnique = jest.fn();
-const mockSubscriptionFindMany = jest.fn(
-  async (_args: { where: Where }): Promise<{ id: string }[]> => [],
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
+const mockSubscriptionFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: { where: Where }): Promise<{ id: string }[]> => []),
 );
-const mockConsultationFindMany = jest.fn(
-  async (_args: { where: Where }): Promise<{ id: string }[]> => [],
+const mockConsultationFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: { where: Where }): Promise<{ id: string }[]> => []),
 );
-const mockContext = jest.fn();
-const mockStampOwedOrHeld = jest.fn(
-  async (_tx: unknown, _marker: Marker) => null,
+const mockContext = vi.hoisted(() => vi.fn());
+const mockStampOwedOrHeld = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _marker: Marker) => null),
 );
-const mockDrive = jest.fn();
-const mockStampTranches = jest.fn(async (..._args: unknown[]) => 0);
-const mockTransitionSubscription = jest.fn(async (..._args: unknown[]) => {});
-const mockTransitionConsultation = jest.fn(async (..._args: unknown[]) => {});
-const mockTransitionWebinar = jest.fn(async (..._args: unknown[]) => {});
-const mockHostedWebinars = jest.fn(async (): Promise<{ id: string }[]> => []);
+const mockDrive = vi.hoisted(() => vi.fn());
+const mockStampTranches = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => 0),
+);
+const mockTransitionSubscription = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => {}),
+);
+const mockTransitionConsultation = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => {}),
+);
+const mockTransitionWebinar = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => {}),
+);
+const mockHostedWebinars = vi.hoisted(() =>
+  vi.fn(async (): Promise<{ id: string }[]> => []),
+);
 /** Bookings the ban's search for the host's extra sessions finds. */
-const mockHostedExtras = jest.fn(
-  async (_args: { where: Where }): Promise<Record<string, unknown>[]> => [],
+const mockHostedExtras = vi.hoisted(() =>
+  vi.fn(
+    async (_args: { where: Where }): Promise<Record<string, unknown>[]> => [],
+  ),
 );
-const mockCancelExtra = jest.fn(async (..._args: unknown[]) => {});
-const mockTransaction = jest.fn(
-  async (fn: (tx: unknown) => unknown, _options?: unknown) => fn(mockTx),
+const mockCancelExtra = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => {}),
+);
+const mockTransaction = vi.hoisted(() =>
+  vi.fn(async (fn: (tx: unknown) => unknown, _options?: unknown) => fn(mockTx)),
 );
 
-const mockPlanNow = jest.fn();
-const mockSessionsLeft = jest.fn(
-  async (_args: { where: Record<string, unknown> }) => mockSeat.upcoming,
+const mockPlanNow = vi.hoisted(() => vi.fn());
+const mockSessionsLeft = vi.hoisted(() =>
+  vi.fn(async (_args: { where: Record<string, unknown> }) => mockSeat.upcoming),
 );
 /** The banned learner's seat on a class or webinar, as the removal reads it. */
-const mockSeat = {
+const mockSeat = vi.hoisted(() => ({
   events: [] as { webinarId: string | null; classId: string | null }[],
   upcoming: 0,
   amount: 800_000,
@@ -58,17 +73,19 @@ const mockSeat = {
   totalSessions: 8 as number | null,
   sessionsPurchased: 8 as number | null,
   occurrences: [] as Record<string, unknown>[],
-};
-const mockTx = {
+}));
+const mockTx = vi.hoisted(() => ({
   // The share's lock on the payment row.
-  $queryRaw: jest.fn(async () => []),
+  $queryRaw: vi.fn(async () => []),
   appointmentOccurrence: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    findMany: jest.fn(async () => mockSeat.occurrences),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+    findMany: vi.fn(async () => mockSeat.occurrences),
   },
   // The released seat's row, read with every seat the share sizes.
   appointmentParticipant: {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({
         where,
       }: {
@@ -94,9 +111,9 @@ const mockTx = {
     ),
   },
   // No dispute on the payment.
-  dispute: { findMany: jest.fn(async () => []) },
+  dispute: { findMany: vi.fn(async () => []) },
   appointment: {
-    findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+    findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
       // The class has no extra session ahead.
       "extraOfAppointmentId" in where
         ? []
@@ -113,7 +130,7 @@ const mockTx = {
   },
   payment: {
     // Answers the lookup's own filter, as the database would.
-    findFirst: jest.fn(
+    findFirst: vi.fn(
       async ({ where }: { where: { amountPaise?: { gt: number } } }) =>
         where.amountPaise && mockSeat.amount <= where.amountPaise.gt
           ? null
@@ -128,20 +145,22 @@ const mockTx = {
             },
     ),
     // No owed refund on the payment for the seat's sessions.
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       { id: "pay-seat", refundOwedKey: null, refundOwedPaise: null },
     ]),
   },
-  refund: { findMany: jest.fn(async () => []) },
+  refund: { findMany: vi.fn(async () => []) },
   mentorship: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
   referralCreditUsage: {
-    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
+    aggregate: vi.fn(async function () {
+      return { _sum: { amountPaise: 0 } };
+    }),
   },
   // No held top-up on the payment for the seat's share to settle.
-  systemEvent: { findMany: jest.fn(async () => []) },
-};
+  systemEvent: { findMany: vi.fn(async () => []) },
+}));
 
-const ENGAGEMENT = {
+const ENGAGEMENT = vi.hoisted(() => ({
   requestedBy: { user: { id: "learner-user", name: "Ada" } },
   appointment: {
     id: "appt-1",
@@ -156,17 +175,17 @@ const ENGAGEMENT = {
       },
     ],
   },
-};
-const PLAN_ROW = {
+}));
+const PLAN_ROW = vi.hoisted(() => ({
   title: "Plan",
   expertProfile: { user: { id: "expert-user", name: "Dr Who" } },
-};
-
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({
+
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   ALLOCATION_TX_MAX_WAIT_MS: 8_000,
   ALLOCATION_TX_TIMEOUT_MS: 30_000,
@@ -196,72 +215,75 @@ jest.mock("@/lib/prisma", () => ({
       mockTransaction(fn, options),
   },
 }));
-jest.mock("@/lib/booking/transitions", () => ({
-  ...jest.requireActual("@/lib/booking/transitions"),
+vi.mock("@/lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/transitions")>(
+    "@/lib/booking/transitions",
+  )),
   transitionSubscriptionRequest: (...a: unknown[]) =>
     mockTransitionSubscription(...a),
   transitionConsultationRequest: (...a: unknown[]) =>
     mockTransitionConsultation(...a),
   transitionWebinarEvent: (...a: unknown[]) => mockTransitionWebinar(...a),
-  transitionOccurrenceCompletion: jest.fn(async () => 0),
+  transitionOccurrenceCompletion: vi.fn(async () => 0),
 }));
-jest.mock("@/lib/booking/class-extra-session", () => ({
+vi.mock("@/lib/booking/class-extra-session", () => ({
   cancelClassExtraSession: (...a: unknown[]) => mockCancelExtra(...a),
 }));
-jest.mock("@/lib/booking/class-sessions", () => ({
+vi.mock("@/lib/booking/class-sessions", () => ({
   readHostedClass: async (id: string) => ({
     found: true,
     appointment: { id },
     cls: { id: "class-1" },
   }),
 }));
-jest.mock("@/lib/booking/cancellation-scope", () => ({
+vi.mock("@/lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: (...a: unknown[]) => mockContext(...a),
 }));
-jest.mock("@/lib/booking/subscription-cycle", () => ({
+vi.mock("@/lib/booking/subscription-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => mockStampTranches(...a),
 }));
-jest.mock("@/lib/booking/reschedule-decline", () => ({
-  declineOpenReschedules: jest.fn(async () => {}),
+vi.mock("@/lib/booking/reschedule-decline", () => ({
+  declineOpenReschedules: vi.fn(async () => {}),
 }));
-jest.mock("@/lib/booking/participants", () => ({
+vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   liveParticipant: () => ({}),
-  releaseParticipant: jest.fn(async () => 1),
+  releaseParticipant: vi.fn(async () => 1),
 }));
-jest.mock("@/lib/collaborators/recipients", () => ({
-  collaboratorUserIdsForEvent: jest.fn(async () => []),
+vi.mock("@/lib/collaborators/recipients", () => ({
+  collaboratorUserIdsForEvent: vi.fn(async () => []),
 }));
-jest.mock("@/utils/appointmentlock", () => ({
+vi.mock("@/utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
   withEventCheckoutLock: (_key: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("@/lib/novu", () => ({
-  notifyAppointmentCancelled: jest.fn(async () => []),
+vi.mock("@/lib/novu", () => ({
+  notifyAppointmentCancelled: vi.fn(async () => []),
 }));
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  sendAppointmentCancelledEmail: jest.fn(async () => {}),
+  sendAppointmentCancelledEmail: vi.fn(async () => {}),
 }));
-jest.mock("@/lib/payments/operations/refund-owed", () => ({
+vi.mock("@/lib/payments/operations/refund-owed", () => ({
   driveRefundOwed: (...a: unknown[]) => mockDrive(...a),
   stampOwedOrHeld: (tx: unknown, marker: Marker) =>
     mockStampOwedOrHeld(tx, marker),
   opsHeldMarkerMessage: () => null,
-  recordRefundNeedsSupport: jest.fn(async () => {}),
+  recordRefundNeedsSupport: vi.fn(async () => {}),
 }));
-jest.mock("@/lib/payments/operations/refund", () => ({
+vi.mock("@/lib/payments/operations/refund", () => ({
   isModelledRefundRefusal: () => false,
   RefundValidationError: class extends Error {},
 }));
-jest.mock("@/lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("@/lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => {}),
-  recordSystemEvent: jest.fn(async () => {}),
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => {}),
+  recordSystemEvent: vi.fn(async () => {}),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import { cancelFutureEngagementsForUser } from "@/lib/moderation/cancel-user-engagements";
@@ -327,18 +349,20 @@ const expertIsBanned = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSeat.events = [];
   mockSubscriptionFindMany.mockResolvedValue([{ id: "sub-1" }]);
   mockConsultationFindMany.mockResolvedValue([]);
   // The front door refunds the stamped amount; a null amount is the whole balance.
-  mockDrive.mockImplementation(async (marker: Marker) => ({
-    kind: "refunded",
-    refund: {
-      refundId: "r-1",
-      amountRefundedPaise: marker.amountPaise ?? balancePaise,
-    },
-  }));
+  mockDrive.mockImplementation(async function (marker: Marker) {
+    return {
+      kind: "refunded",
+      refund: {
+        refundId: "r-1",
+        amountRefundedPaise: marker.amountPaise ?? balancePaise,
+      },
+    };
+  });
 });
 
 describe("a ban refunds a plan for what was not delivered", () => {
@@ -400,12 +424,14 @@ describe("a ban refunds a plan for what was not delivered", () => {
     mockContext.mockResolvedValue(
       planContext({ delivered: 8, placedAhead: 2 }),
     );
-    const { notifyAppointmentCancelled } = jest.requireMock("@/lib/novu") as {
-      notifyAppointmentCancelled: jest.Mock;
-    };
-    const { sendAppointmentCancelledEmail } = jest.requireMock(
-      "@/lib/email",
-    ) as { sendAppointmentCancelledEmail: jest.Mock };
+    const { notifyAppointmentCancelled } =
+      (await import("@/lib/novu")) as unknown as {
+        notifyAppointmentCancelled: Mock;
+      };
+    const { sendAppointmentCancelledEmail } =
+      (await import("@/lib/email")) as unknown as {
+        sendAppointmentCancelledEmail: Mock;
+      };
 
     await ban("learner-user");
 

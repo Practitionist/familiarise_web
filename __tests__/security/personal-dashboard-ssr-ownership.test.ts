@@ -23,6 +23,7 @@
  * guard, and what matters is that the call is present and precedes the read.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 

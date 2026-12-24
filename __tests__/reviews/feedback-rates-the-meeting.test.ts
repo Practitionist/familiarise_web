@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,46 +12,52 @@
  * occurrence), guarded by the `appointment_feedback_level_key` sidecar.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
 
-// Fully mocked, not half-mocked: `requireActual` here pulls lib/auth-server ->
-// better-auth, whose ESM the jest transform will not take. These tests never
+// Fully mocked, not half-mocked: `importActual` here pulls lib/auth-server ->
+// better-auth. These tests never
 // exercise the authz-error mapping, so the real module buys nothing.
-jest.mock("../../lib/api/appointment-access", () => ({
+vi.mock("../../lib/api/appointment-access", () => ({
   __esModule: true,
-  authorizeAppointment: jest.fn(),
-  appointmentAuthzError: jest.fn(),
+  authorizeAppointment: vi.fn(),
+  appointmentAuthzError: vi.fn(),
 }));
 
-jest.mock("../../lib/data/appointment-detail", () => ({
+vi.mock("../../lib/data/appointment-detail", () => ({
   __esModule: true,
-  appointmentRaterRole: jest.fn(),
+  appointmentRaterRole: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointmentOccurrence: { findFirst: jest.fn(), findMany: jest.fn() },
+    appointmentOccurrence: { findFirst: vi.fn(), findMany: vi.fn() },
     // No ended room is waiting for Stream's record.
-    meeting: { findMany: jest.fn(async () => []) },
-    supportCase: { findFirst: jest.fn(async () => null) },
+    meeting: { findMany: vi.fn(async () => []) },
+    supportCase: { findFirst: vi.fn(async () => null) },
     appointmentFeedback: {
-      create: jest.fn(async () => ({ id: "fb1" })),
-      update: jest.fn(async () => ({ id: "fb1" })),
-      findMany: jest.fn(),
+      create: vi.fn(async function () {
+        return { id: "fb1" };
+      }),
+      update: vi.fn(async function () {
+        return { id: "fb1" };
+      }),
+      findMany: vi.fn(),
       // #1300 — the route reads the stored row before writing, so it can stamp
       // `updatedAt` only when the opinion actually changed. No prior row here.
-      findFirst: jest.fn(async () => null),
+      findFirst: vi.fn(async () => null),
     },
   },
 }));
@@ -65,15 +71,14 @@ import {
   POST,
 } from "../../app/api/appointments/[appointmentId]/feedback/route";
 
-const mockedAuthorize = authorizeAppointment as jest.Mock;
-const mockedRaterRole = appointmentRaterRole as jest.Mock;
-const mockedFindFirst = prisma.appointmentOccurrence.findFirst as jest.Mock;
-const mockedFindMany = prisma.appointmentOccurrence.findMany as jest.Mock;
-const mockedCreate = prisma.appointmentFeedback.create as jest.Mock;
-const mockedUpdate = prisma.appointmentFeedback.update as jest.Mock;
-const mockedFeedbackFindMany = prisma.appointmentFeedback.findMany as jest.Mock;
-const mockedFeedbackFindFirst = prisma.appointmentFeedback
-  .findFirst as jest.Mock;
+const mockedAuthorize = authorizeAppointment as Mock;
+const mockedRaterRole = appointmentRaterRole as Mock;
+const mockedFindFirst = prisma.appointmentOccurrence.findFirst as Mock;
+const mockedFindMany = prisma.appointmentOccurrence.findMany as Mock;
+const mockedCreate = prisma.appointmentFeedback.create as Mock;
+const mockedUpdate = prisma.appointmentFeedback.update as Mock;
+const mockedFeedbackFindMany = prisma.appointmentFeedback.findMany as Mock;
+const mockedFeedbackFindFirst = prisma.appointmentFeedback.findFirst as Mock;
 
 const APPT = "appt-offline-90";
 
@@ -106,7 +111,7 @@ function post(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuthorize.mockResolvedValue({
     userId: "u1",
     isOrgParty: false,
@@ -115,7 +120,7 @@ beforeEach(() => {
   });
   mockedRaterRole.mockReturnValue("LEARNER");
   mockedFindMany.mockResolvedValue(RUN);
-  // jest.clearAllMocks keeps the factory implementations; only per-test
+  // vi.clearAllMocks keeps the factory implementations; only per-test
   // overrides (mockResolvedValue) need resetting between cases.
   mockedFeedbackFindFirst.mockResolvedValue(null);
   mockedCreate.mockResolvedValue({ id: "fb1" });
@@ -189,7 +194,7 @@ describe("#1540 — one read for the whole booking", () => {
   });
 
   it("softens the prompt only for the caller's live canonical support case", async () => {
-    const support = prisma.supportCase.findFirst as jest.Mock;
+    const support = prisma.supportCase.findFirst as Mock;
     support.mockResolvedValueOnce({ id: "case" });
     const response = await get(`http://x/api/appointments/${APPT}/feedback`);
     expect((await response.json()).supportOpen).toBe(true);

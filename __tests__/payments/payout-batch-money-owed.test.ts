@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a batch never claims an earning while money is owed back on its
@@ -7,6 +7,7 @@
 // earning stays READY for a later batch, and the amount shown as available
 // leaves it out.
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import {
   matchesWhere,
   type memTable,
@@ -18,11 +19,18 @@ const CP = "cp_1";
 const ORG = "org_1";
 const CREATED = new Date("2026-11-01T00:00:00.000Z");
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => {
-  const mem = jest.requireActual("../fixtures/mem-db");
+vi.mock("../../lib/prisma", async () => {
+  const mem =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   const sum = (rows: Row[], key: string) =>
     rows.reduce((s, r) => s + Number(r[key] ?? 0), 0);
   const consultantRows: Row[] = [];
@@ -30,7 +38,7 @@ jest.mock("../../lib/prisma", () => {
     consultantRows.filter((r) => mem.matchesWhere(r, where));
   const expertEarnings = {
     ...mem.memTable(consultantRows, "ce"),
-    groupBy: jest.fn(async ({ where }: { where: Where }) =>
+    groupBy: vi.fn(async ({ where }: { where: Where }) =>
       hits(where).length
         ? [
             {
@@ -42,14 +50,18 @@ jest.mock("../../lib/prisma", () => {
           ]
         : [],
     ),
-    aggregate: jest.fn(async ({ where }: { where: Where }) => ({
-      _sum: {
-        expertSharePaise: sum(hits(where), "expertSharePaise"),
-        refundedSharePaise: sum(hits(where), "refundedSharePaise"),
-      },
-    })),
+    aggregate: vi.fn(async function ({ where }: { where: Where }) {
+      return {
+        _sum: {
+          expertSharePaise: sum(hits(where), "expertSharePaise"),
+          refundedSharePaise: sum(hits(where), "refundedSharePaise"),
+        },
+      };
+    }),
   };
-  const controls = jest.requireActual("../fixtures/payout-controls-open");
+  const controls = await vi.importActual<
+    typeof import("../fixtures/payout-controls-open")
+  >("../fixtures/payout-controls-open");
   const client = {
     platformPayoutConfig: {
       findUnique: async () => controls.OPEN_CONTROLS_ROW,
@@ -58,55 +70,73 @@ jest.mock("../../lib/prisma", () => {
     organizationEarnings: mem.memTable([], "oe"),
     expertPayout: {
       aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
-      create: jest.fn(async ({ data }: { data: Row }) => ({
-        id: "po_1",
-        ...data,
-      })),
+      create: vi.fn(async function ({ data }: { data: Row }) {
+        return {
+          id: "po_1",
+          ...data,
+        };
+      }),
     },
     organizationPayout: {
-      findUnique: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: { data: Row }) => ({
-        id: "op_1",
-        ...data,
-      })),
-      update: jest.fn(async () => ({})),
+      findUnique: vi.fn(async () => null),
+      create: vi.fn(async function ({ data }: { data: Row }) {
+        return {
+          id: "op_1",
+          ...data,
+        };
+      }),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
     payoutAccount: {
-      findFirst: jest.fn(async () => ({
-        id: "pa_1",
-        provider: "RAZORPAY",
-        accountType: "BANK_ACCOUNT",
-        isVerified: true,
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "pa_1",
+          provider: "RAZORPAY",
+          accountType: "BANK_ACCOUNT",
+          isVerified: true,
+        };
+      }),
     },
     organizationPayoutAccount: {
-      findUnique: jest.fn(async () => ({ id: "opa_1", status: "VERIFIED" })),
+      findUnique: vi.fn(async function () {
+        return { id: "opa_1", status: "VERIFIED" };
+      }),
     },
-    expertProfile: { findUnique: jest.fn(async () => null) },
-    expertTaxInfo: { findUnique: jest.fn(async () => null) },
-    organization: { findUnique: jest.fn(async () => null) },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
-    $transaction: jest.fn(
+    expertProfile: { findUnique: vi.fn(async () => null) },
+    expertTaxInfo: { findUnique: vi.fn(async () => null) },
+    organization: { findUnique: vi.fn(async () => null) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    $transaction: vi.fn(
       async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(client),
     ),
   };
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
-  isRedisCircuitOpen: jest.fn(() => false),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
+  isRedisCircuitOpen: vi.fn(() => false),
 }));
-jest.mock("../../lib/compliance/tds", () => ({
-  ...jest.requireActual("../../lib/compliance/tds"),
-  resolveEffectiveTdsRate: jest.fn(async () => 0.001),
+vi.mock("../../lib/compliance/tds", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/compliance/tds")>(
+    "../../lib/compliance/tds",
+  )),
+  resolveEffectiveTdsRate: vi.fn(async () => 0.001),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  outstandingClawbackPaise: jest.fn(async () => 0),
-  recoverClawbackOnPayout: jest.fn(async () => 0),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  outstandingClawbackPaise: vi.fn(async () => 0),
+  recoverClawbackOnPayout: vi.fn(async () => 0),
 }));
 
 import {
@@ -125,10 +155,13 @@ import {
 } from "@/scripts/earnings/release-earnings";
 
 type Table = ReturnType<typeof memTable>;
-const consultantRows = (prisma.expertEarnings as unknown as Table).rows;
+const consultantRows = await vi.hoisted(async () => {
+  const { default: prisma } = await import("@/lib/prisma");
+  return (prisma.expertEarnings as unknown as Table).rows;
+});
 const orgRows = (prisma.organizationEarnings as unknown as Table).rows;
-const consultantPayoutCreate = prisma.expertPayout.create as jest.Mock;
-const orgPayoutUpdate = prisma.organizationPayout.update as jest.Mock;
+const consultantPayoutCreate = prisma.expertPayout.create as Mock;
+const orgPayoutUpdate = prisma.organizationPayout.update as Mock;
 
 const clean = { refundOwedKey: null, refunds: [], disputes: [] };
 const payments: Record<string, Row> = {
@@ -149,7 +182,7 @@ const payments: Record<string, Row> = {
 const GATED = ["marker", "dispute", "refund"] as const;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   consultantRows.splice(
     0,
     consultantRows.length,

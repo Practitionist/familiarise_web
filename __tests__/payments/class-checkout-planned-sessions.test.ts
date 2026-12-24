@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,18 +13,19 @@
  * against a hand-built transaction.
  */
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
-jest.mock("../../lib/events/capacity", () => ({
+vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
-  getWebinarCapacity: jest.fn(),
-  getClassCapacity: jest.fn().mockReturnValue({ isFull: false }),
+  getWebinarCapacity: vi.fn(),
+  getClassCapacity: vi.fn().mockReturnValue({ isFull: false }),
 }));
 
 import "../fixtures/class-checkout-edges";
@@ -69,10 +70,10 @@ function txWith(
   /** The seats already held on the class. */
   participants: { userId: string }[] = [],
 ) {
-  const createMany = jest.fn().mockResolvedValue({ count: 1 });
+  const createMany = vi.fn().mockResolvedValue({ count: 1 });
   const tx = {
     class: {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         id: "class-1",
         classPlan: {
           pricePaise: 100_000,
@@ -85,16 +86,16 @@ function txWith(
       }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue(occurrences),
+      findMany: vi.fn().mockResolvedValue(occurrences),
     },
     appointmentParticipant: {
       createMany,
       // The stamp finds the HELD seat the insert above wrote.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     // The buyer's earlier payment on the class, read before the seat write: none.
-    payment: { findFirst: jest.fn().mockResolvedValue(null) },
+    payment: { findFirst: vi.fn().mockResolvedValue(null) },
   };
   return tx as unknown as Tx;
 }
@@ -129,7 +130,7 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
   );
   // One seat on the class wrapper, held until the payment captures.
   expect(
-    (tx.appointmentParticipant.createMany as jest.Mock).mock.calls[0][0].data,
+    (tx.appointmentParticipant.createMany as Mock).mock.calls[0][0].data,
   ).toEqual([
     expect.objectContaining({
       appointmentId: "appt-class",
@@ -140,7 +141,7 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
   ]);
   // And the read itself keeps the released row: only a cancelled or deleted
   // session is out of the plan.
-  const args = (tx.class.findUnique as jest.Mock).mock.calls[0][0];
+  const args = (tx.class.findUnique as Mock).mock.calls[0][0];
   expect(args.include.appointment.include.occurrences.where).toEqual({
     deletedAt: null,
     completionStatus: { not: "CANCELLED" },
@@ -170,8 +171,7 @@ describe("#1819 — late join", () => {
   const buy = (tx: Tx, quoted: number | null = null, sessions = LAST_FOUR) =>
     handleClassCheckout(tx, shown(...sessions), "buyer-1", false, quoted);
   const stamped = (tx: Tx) =>
-    (tx.appointmentParticipant.updateMany as jest.Mock).mock.calls.at(-1)[0]
-      .data;
+    (tx.appointmentParticipant.updateMany as Mock).mock.calls.at(-1)![0].data;
 
   it("prices an on-time join in full and stamps every session", async () => {
     const tx = txWith(eight(0), { pricePaise: 99_999, totalSessions: 8 });
@@ -346,8 +346,8 @@ describe("a class seat is sold only the session numbers the page showed", () => 
 
 it("refuses a class set back to draft after its price was quoted, and seats nobody", async () => {
   const tx = txWith(PLANNED);
-  const live = await (tx.class.findUnique as jest.Mock)();
-  (tx.class.findUnique as jest.Mock).mockResolvedValue({
+  const live = await (tx.class.findUnique as Mock)();
+  (tx.class.findUnique as Mock).mockResolvedValue({
     ...live,
     status: "DRAFT",
   });

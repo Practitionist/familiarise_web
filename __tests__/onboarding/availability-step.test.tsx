@@ -4,12 +4,22 @@
  * Availability page, with the wizard's own stored hours going in and coming out.
  */
 // TextEncoder for the draft's size gate; jsdom has none.
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../booking-algorithm/setup";
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
-let mockDeviceZone: string | null = "America/Los_Angeles";
-jest.mock("../../hooks/useTimezone", () => ({
+let mockDeviceZone: string | null = vi.hoisted(() => "America/Los_Angeles");
+vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: mockDeviceZone, isLoading: false }),
 }));
 
@@ -41,8 +51,8 @@ import {
 type Stored = Partial<OnboardingFormData>;
 
 function renderStep(initialData: Stored = {}) {
-  const onNext = jest.fn<void, [Stored]>();
-  const onBack = jest.fn();
+  const onNext = vi.fn<(...args: [Stored]) => void>();
+  const onBack = vi.fn();
   const view = render(
     <ConsultantAvailabilityStep
       onNext={onNext}
@@ -56,7 +66,7 @@ function renderStep(initialData: Stored = {}) {
 const continueButton = () => screen.getByRole("button", { name: "Continue" });
 
 /** Presses Continue and returns what the step handed the wizard. */
-function continued(onNext: jest.Mock<void, [Stored]>): Stored {
+function continued(onNext: Mock<(...args: [Stored]) => void>): Stored {
   fireEvent.click(continueButton());
   expect(onNext).toHaveBeenCalledTimes(1);
   return onNext.mock.calls[0][0];
@@ -281,7 +291,7 @@ describe("the wizard's stored hours and the step", () => {
 describe("the custom-dates arm in the wizard", () => {
   // Friday 2 January 2026, midday in Los Angeles.
   beforeEach(() => freezeNow("2026-01-02T20:00:00.000Z"));
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   const pickDate = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name }));
@@ -391,7 +401,7 @@ describe("an account that already has a time zone, on a device in another", () =
   });
 
   describe("custom dates", () => {
-    afterEach(() => jest.useRealTimers());
+    afterEach(() => vi.useRealTimers());
 
     it("are typed in the account's zone too, under the same kind of line", () => {
       freezeNow("2026-01-02T20:00:00.000Z");
@@ -493,7 +503,7 @@ describe("an account that already has a time zone, on a device in another", () =
         },
       ]);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -520,7 +530,7 @@ describe("an account that already has a time zone, on a device in another", () =
         },
       ]);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -605,7 +615,7 @@ describe("the step by keyboard", () => {
         ]),
       );
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 });

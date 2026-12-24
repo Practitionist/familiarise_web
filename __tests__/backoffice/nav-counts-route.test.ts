@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * own count statements, in the same transaction.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { GET } from "@/app/api/backoffice/nav-counts/route";
@@ -47,22 +48,22 @@ type Statement = {
   };
 };
 
-const mockViewer = { role: "ADMIN" };
-const mockStatements: Statement[] = [];
+const mockViewer = vi.hoisted(() => ({ role: "ADMIN" }));
+const mockStatements: Statement[] = vi.hoisted(() => []);
 const mockSize: Record<string, number> = {};
-const mockTransaction = jest.fn();
-const mockRefundItems: { createdAt: Date }[] = [];
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockRefundItems: { createdAt: Date }[] = vi.hoisted(() => []);
 
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   BACKOFFICE_FORBIDDEN_MESSAGE: "forbidden",
   requireApiAuth: async () => ({
     session: { user: { id: "op-1", role: mockViewer.role } },
   }),
 }));
-jest.mock("@/lib/backoffice/needs-human", () => ({
+vi.mock("@/lib/backoffice/needs-human", () => ({
   readRefundNeedsHuman: async () => mockRefundItems,
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const model = (name: string) => {
     const statement =
       (op: Statement["op"]) =>
@@ -153,9 +154,9 @@ const statementFor = (model: string) =>
 
 beforeEach(() => {
   // Only the clock is fixed; promises and timers run as usual.
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: NOW,
-    doNotFake: [
+    toNotFake: [
       "nextTick",
       "queueMicrotask",
       "setImmediate",
@@ -176,7 +177,7 @@ beforeEach(() => {
     reads.map(answer),
   );
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("the badge call", () => {
   it("counts only the badge queues, one count each, in one transaction", async () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,48 +10,57 @@
  * and each rail's send path goes through it and through `decidePayoutSend`.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const handlePayoutWebhook = jest.fn().mockResolvedValue(undefined);
-const applyOrgGatewayStatus = jest.fn().mockResolvedValue(true);
+const handlePayoutWebhook = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const applyOrgGatewayStatus = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
   // The debit account these runs see is the one the job last recorded.
-  readJobCheckpoint: jest.fn(async () =>
-    jest
-      .requireActual<
+  readJobCheckpoint: vi.fn(async () =>
+    (
+      await vi.importActual<
         typeof import("../../lib/payments/payouts/razorpay-payouts")
       >("../../lib/payments/payouts/razorpay-payouts")
-      .debitAccountFingerprint(),
+    ).debitAccountFingerprint(),
   ),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
+  parkOrgPayoutForOperator: vi.fn(async () => "parked"),
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
   applyOrgGatewayStatus: (...a: unknown[]) => applyOrgGatewayStatus(...a),
 }));
 // The expert park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
-jest.mock("../../lib/payments/payouts/payout-service", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/payout-service"),
-  parkConsultantPayoutForOperator: jest.fn(async () => "parked"),
+vi.mock("../../lib/payments/payouts/payout-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/payout-service")
+  >("../../lib/payments/payouts/payout-service")),
+  parkConsultantPayoutForOperator: vi.fn(async () => "parked"),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "po_1",
           provider: "RAZORPAY",
@@ -61,9 +70,11 @@ jest.mock("../../lib/prisma", () => ({
           netAmountPaise: 90_000,
           amountPaise: 100_000,
           // Sent under the debit account configured now.
-          debitAccountHash: jest
-            .requireActual("../../lib/payments/payouts/razorpay-payouts")
-            .debitAccountFingerprint(),
+          debitAccountHash: (
+            await vi.importActual<
+              typeof import("../../lib/payments/payouts/razorpay-payouts")
+            >("../../lib/payments/payouts/razorpay-payouts")
+          ).debitAccountFingerprint(),
           currency: "INR",
           updatedAt: new Date(0),
           expertProfile: { user: { name: "Asha", email: "asha@x.com" } },
@@ -71,19 +82,21 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     organizationPayout: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "op_1",
           gatewayPayoutId: "pout_org",
           retryCount: 0,
-          debitAccountHash: jest
-            .requireActual("../../lib/payments/payouts/razorpay-payouts")
-            .debitAccountFingerprint(),
+          debitAccountHash: (
+            await vi.importActual<
+              typeof import("../../lib/payments/payouts/razorpay-payouts")
+            >("../../lib/payments/payouts/razorpay-payouts")
+          ).debitAccountFingerprint(),
         },
       ]),
     },
-    $disconnect: jest.fn(async () => {}),
-    $executeRaw: jest.fn(async () => 0),
+    $disconnect: vi.fn(async () => {}),
+    $executeRaw: vi.fn(async () => 0),
   },
 }));
 
@@ -132,7 +145,7 @@ const ANSWERS: [string, GatewayResponse, Kind][] = [
 ];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.RAZORPAY_KEY_ID = "k";
   process.env.RAZORPAY_SECRET = "s";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
@@ -141,7 +154,7 @@ beforeEach(() => {
 it.each(ANSWERS)(
   "%s: the expert and the organisation payout get the same class",
   async (_label, response, kind) => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
+    (global as unknown as { fetch: Mock }).fetch = vi
       .fn()
       .mockResolvedValue(response);
 
@@ -251,16 +264,14 @@ it("each rail's send path goes through the shared classifiers and the shared gat
 });
 
 it("a status read takes the failure code from the legacy error object when status_details has none, as the webhook does", async () => {
-  (global as unknown as { fetch: jest.Mock }).fetch = jest
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        status: "failed",
-        error: { reason: "bank_account_closed", source: "beneficiary_bank" },
-      }),
-    });
+  (global as unknown as { fetch: Mock }).fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      status: "failed",
+      error: { reason: "bank_account_closed", source: "beneficiary_bank" },
+    }),
+  });
 
   await handleStuckPayouts();
 

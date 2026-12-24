@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * a resolved hand-off tells the customer that a reply will not reopen it.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import * as React from "react";
@@ -31,13 +32,13 @@ function render(t: ThreadState): string {
 
 function thread(over: Partial<ThreadState>): ThreadState {
   const base = {
-    query: { isError: false, isFetching: false, refetch: jest.fn() },
+    query: { isError: false, isFetching: false, refetch: vi.fn() },
     messages: [],
     history: {
       timeline: [],
       hasMore: false,
       loading: false,
-      loadOlder: jest.fn(),
+      loadOlder: vi.fn(),
     },
     availableIntents: [
       { category: "RECORDING_ACCESS", label: "Recording access" },
@@ -49,10 +50,10 @@ function thread(over: Partial<ThreadState>): ThreadState {
     isClosed: false,
     started: true,
     turnPending: false,
-    submitTurn: jest.fn(),
+    submitTurn: vi.fn(),
     failedTurns: {},
     sessionReports: [],
-    retryTurn: jest.fn(),
+    retryTurn: vi.fn(),
     lastActions: [],
     waitingLine: "",
     handoffIndex: -1,

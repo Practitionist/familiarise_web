@@ -4,6 +4,7 @@
  * goes straight on to the next pending application of the list the reviewer
  * came from, and the page asks nothing of any other site.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -16,10 +17,10 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-const mockRefresh = jest.fn();
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+const mockRefresh = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/verification/x",
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
   useSearchParams: () => new URLSearchParams(mockSearch),
@@ -27,7 +28,7 @@ jest.mock("next/navigation", () => ({
     throw new Error("NOT_FOUND");
   },
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -36,19 +37,19 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-const mockGetVerificationItem = jest.fn();
-jest.mock("../../lib/api/operators", () => ({
+const mockGetVerificationItem = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/api/operators", () => ({
   getVerificationItem: (...args: unknown[]) => mockGetVerificationItem(...args),
 }));
-const mockRequirePage = jest.fn();
-jest.mock("../../lib/auth-guard", () => ({
+const mockRequirePage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-guard", () => ({
   requireBackofficePage: (...args: unknown[]) => mockRequirePage(...args),
 }));
 
@@ -83,7 +84,7 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const reviewBody = ReviewVerificationSchema.extend({ reason: opsReasonSchema });
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 
 /** Every write the page made: its method, path and parsed body. */
 const writes = () =>

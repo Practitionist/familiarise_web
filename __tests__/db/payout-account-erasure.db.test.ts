@@ -5,6 +5,7 @@
  * reply) writes nothing back, nor can new payout details be saved for the erased expert, and an
  * add that commits while the erasure waits for it is scrubbed with the rest.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import { mockRazorpayX } from "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -22,18 +23,27 @@ import {
   saveExpertPayoutAccount,
 } from "../../lib/payments/payouts/payout-account-change";
 
-const mockSession = { user: { id: "", role: "USER" }, session: {} };
-jest.mock("../../lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => ({
+  user: { id: "", role: "USER" },
+  session: {},
+}));
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession,
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-jest.mock("../../lib/email/render", () =>
-  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+vi.mock("../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
-jest.mock("../../lib/redis", () => ({
-  ...jest.requireActual("../../lib/redis"),
+vi.mock("../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/redis")>(
+    "../../lib/redis",
+  )),
   acquireLock: async () => "token",
   releaseLock: async () => undefined,
 }));

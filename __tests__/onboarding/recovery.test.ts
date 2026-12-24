@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,37 +8,40 @@
  * already holds the submitted path's profile.
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/verification/notify-admins", () => ({
-  attemptBellsAfterResponse: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/verification/notify-admins", () => ({
+  attemptBellsAfterResponse: vi.fn(),
 }));
-jest.mock("../../lib/verification/submit-request", () => ({
-  submitVerificationRequest: jest.fn(),
+vi.mock("../../lib/verification/submit-request", () => ({
+  submitVerificationRequest: vi.fn(),
 }));
-jest.mock("../../lib/profiles/profile-completion", () => ({
-  recomputeProfileCompletion: jest.fn(),
+vi.mock("../../lib/profiles/profile-completion", () => ({
+  recomputeProfileCompletion: vi.fn(),
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
-  ensureConsentPurposes: jest.fn(),
+vi.mock("../../lib/compliance/dpdp", () => ({
+  ensureConsentPurposes: vi.fn(),
 }));
 
 const tx = {
   user: {
-    updateMany: jest.fn(),
-    update: jest.fn(),
+    updateMany: vi.fn(),
+    update: vi.fn(),
     // The back-office refusal reads the role before the profile write.
-    findUnique: jest.fn(async () => ({ role: "USER" })),
-    findUniqueOrThrow: jest.fn(),
+    findUnique: vi.fn(async function () {
+      return { role: "USER" };
+    }),
+    findUniqueOrThrow: vi.fn(),
   },
-  newsletterMailingListMember: { upsert: jest.fn() },
-  learnerProfile: { upsert: jest.fn() },
+  newsletterMailingListMember: { upsert: vi.fn() },
+  learnerProfile: { upsert: vi.fn() },
 };
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
-    user: { findUnique: jest.fn() },
+    $transaction: vi.fn(),
+    user: { findUnique: vi.fn() },
   },
 }));
 
@@ -48,10 +51,10 @@ import { ensureConsentPurposes } from "../../lib/compliance/dpdp";
 import { processOnboardingData } from "../../utils/onboarding-server";
 
 const USER_ID = "user-1";
-const PROVENANCE = { ip: "203.0.113.9", userAgent: "Jest" };
-const mockTransaction = prisma.$transaction as unknown as jest.Mock;
-const mockFindUnique = prisma.user.findUnique as unknown as jest.Mock;
-const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
+const PROVENANCE = { ip: "203.0.113.9", userAgent: "Test" };
+const mockTransaction = prisma.$transaction as unknown as Mock;
+const mockFindUnique = prisma.user.findUnique as unknown as Mock;
+const mockEnsureConsent = ensureConsentPurposes as unknown as Mock;
 
 const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
   path: "LEARNER",
@@ -76,7 +79,7 @@ function storedUser(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTransaction.mockImplementation(async (fn: (t: typeof tx) => unknown) =>
     fn(tx),
   );
@@ -284,7 +287,7 @@ describe("processOnboardingData result handed to the browser", () => {
   it("reads the expert profile through an id-only select", async () => {
     await processOnboardingData(USER_ID, consulteeBody(), PROVENANCE);
     const read = tx.user.findUniqueOrThrow.mock.calls.find(
-      ([args]: [{ include?: { expertProfile?: unknown } }]) => args.include,
+      ([args]: { include?: { expertProfile?: unknown } }[]) => args.include,
     );
     expect(read?.[0].include.expertProfile).toEqual({ select: { id: true } });
   });

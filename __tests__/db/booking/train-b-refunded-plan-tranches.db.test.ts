@@ -4,14 +4,17 @@
  * all delivered, completion stamps every tranche left, including the retained
  * part of the one the refund cut short, so none is stranded unreleasable.
  */
+import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
 
-// @react-email/render needs --experimental-vm-modules under Jest; the static markup is the same tree.
-jest.mock("../../../lib/email/render", () => {
+// Static markup stands in for @react-email/render; it is the same tree.
+vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -19,17 +22,29 @@ jest.mock("../../../lib/email/render", () => {
     },
   };
 });
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";

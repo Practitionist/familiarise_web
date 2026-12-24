@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,23 @@
  * nothing live or paid behind it), and an edit that omits a list leaves the
  * stored list alone.
  */
-const caller = { id: "u-buyer", role: "USER", learnerProfileId: "cee-1" };
-jest.mock("../../lib/prisma", () => {
-  const count = () => ({ count: jest.fn(async () => 0) });
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const caller = vi.hoisted(() => ({
+  id: "u-buyer",
+  role: "USER",
+  learnerProfileId: "cee-1",
+}));
+vi.mock("../../lib/prisma", () => {
+  const count = () => ({ count: vi.fn(async () => 0) });
   return {
     __esModule: true,
     default: {
       learnerProfile: {
-        findUnique: jest.fn(),
-        update: jest.fn(async () => ({ id: "cee-1" })),
-        delete: jest.fn(),
+        findUnique: vi.fn(),
+        update: vi.fn(async function () {
+          return { id: "cee-1" };
+        }),
+        delete: vi.fn(),
       },
       consultation: count(),
       mentorship: count(),
@@ -29,11 +36,13 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: caller } }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
@@ -43,8 +52,8 @@ import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 const { DELETE, GET, PATCH } = route;
 
 const db = prisma as unknown as {
-  learnerProfile: Record<"findUnique" | "update" | "delete", jest.Mock>;
-  consultation: { count: jest.Mock };
+  learnerProfile: Record<"findUnique" | "update" | "delete", Mock>;
+  consultation: { count: Mock };
 };
 
 const params = { params: Promise.resolve({ id: "cee-1" }) };
@@ -55,7 +64,7 @@ const call = (method: string, body?: unknown) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   Object.assign(caller, {
     id: "u-buyer",
     role: "USER",

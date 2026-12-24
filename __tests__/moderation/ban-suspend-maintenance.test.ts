@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A ban or suspension cancels the account's bookings after commit, which can
@@ -8,16 +8,17 @@
 // need CANCEL typed, whatever the account has booked, and a sign-in from the last
 // 15 minutes, as the Team page's suspension does.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockRole = { current: "ADMIN" };
+const mockRole = vi.hoisted(() => ({ current: "ADMIN" }));
 /** When the operator last signed in; the step-up window is 15 minutes. */
-const mockSignedInAt = { current: new Date() };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockSignedInAt = vi.hoisted(() => ({ current: new Date() }));
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
   requireBackofficeSurface: async () => ({
     session: {
@@ -27,49 +28,69 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-const mockPhase = jest.fn<Promise<string | null>, unknown[]>();
-jest.mock("../../lib/maintenance-cron", () => ({
+const mockPhase = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+);
+vi.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
 }));
 
-const mockTransaction = jest.fn();
-const mockDb = {
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockDb = vi.hoisted(() => ({
   opsActionLog: {
-    create: jest.fn(async () => ({ id: "ops-row" })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    create: vi.fn(async function () {
+      return { id: "ops-row" };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
   moderationReport: {
-    findUnique: jest.fn(async () => ({
-      id: "report-1",
-      type: "PROFILE",
-      reason: "OTHER",
-      status: "PENDING",
-      reportedById: "u-2",
-      targetUserId: "u-target",
-      reviewId: null,
-      streamMessageId: null,
-      review: null,
-    })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUniqueOrThrow: jest.fn(async () => ({
-      id: "report-1",
-      status: "ACTION_TAKEN",
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "report-1",
+        type: "PROFILE",
+        reason: "OTHER",
+        status: "PENDING",
+        reportedById: "u-2",
+        targetUserId: "u-target",
+        reviewId: null,
+        streamMessageId: null,
+        review: null,
+      };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        id: "report-1",
+        status: "ACTION_TAKEN",
+      };
+    }),
   },
-  moderationAction: { create: jest.fn(async () => ({ id: "act-1" })) },
+  moderationAction: {
+    create: vi.fn(async function () {
+      return { id: "act-1" };
+    }),
+  },
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "u-staff",
-      role: "STAFF",
-      email: "staff@example.test",
-      banned: false,
-      banExpires: null,
-    })),
-    count: jest.fn(async () => 2),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "u-staff",
+        role: "STAFF",
+        email: "staff@example.test",
+        banned: false,
+        banExpires: null,
+      };
+    }),
+    count: vi.fn(async () => 2),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return {
@@ -81,20 +102,20 @@ jest.mock("../../lib/prisma", () => ({
     };
   },
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/moderation/side-effects", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/moderation/side-effects", () => ({
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({}),
   applyBestEffortEffects: async (_input: unknown, t: unknown) => t,
-  persistActionSideEffects: jest.fn(),
-  restoreStreamAccess: jest.fn(),
+  persistActionSideEffects: vi.fn(),
+  restoreStreamAccess: vi.fn(),
 }));
 
 import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
@@ -132,7 +153,7 @@ const team = (
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole.current = "ADMIN";
   mockSignedInAt.current = new Date();
   mockPhase.mockResolvedValue("OFF");

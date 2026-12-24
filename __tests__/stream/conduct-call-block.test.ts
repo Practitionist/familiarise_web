@@ -1,46 +1,56 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** A room whose Stream call does not exist has nothing to block; a genuine failure is recorded on the intent. */
 
-const notFound = () =>
-  Object.assign(new Error("call not found"), { status: 404 });
-const mockCall = {
-  kickUser: jest.fn(async (_req: unknown): Promise<unknown> => {
+import { beforeEach, expect, it, vi } from "vitest";
+const notFound = vi.hoisted(
+  () => () => Object.assign(new Error("call not found"), { status: 404 }),
+);
+const mockCall = vi.hoisted(() => ({
+  kickUser: vi.fn(async (_req: unknown): Promise<unknown> => {
     throw notFound();
   }),
-  blockUser: jest.fn(async (_req: unknown): Promise<unknown> => {
+  blockUser: vi.fn(async (_req: unknown): Promise<unknown> => {
     throw notFound();
   }),
-  unblockUser: jest.fn(async () => ({})),
-};
-const mockRetry = {
-  findFirst: jest.fn(async () => null),
-  updateMany: jest.fn(async (_args: unknown) => ({ count: 1 })),
-  createMany: jest.fn(async () => ({ count: 1 })),
-};
-jest.mock("@/lib/prisma", () => ({
+  unblockUser: vi.fn(async function () {
+    return {};
+  }),
+}));
+const mockRetry = vi.hoisted(() => ({
+  findFirst: vi.fn(async () => null),
+  updateMany: vi.fn(async function (_args: unknown) {
+    return { count: 1 };
+  }),
+  createMany: vi.fn(async function () {
+    return { count: 1 };
+  }),
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
-      findMany: jest.fn(async () => [{ id: "m-1", streamCallId: "call-1" }]),
+      findMany: vi.fn(async () => [{ id: "m-1", streamCallId: "call-1" }]),
     },
     get streamRevocationOutbox() {
       return mockRetry;
     },
   },
 }));
-jest.mock("@/lib/stream-client", () => ({
-  ...jest.requireActual("@/lib/stream-client"),
+vi.mock("@/lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/stream-client")>(
+    "@/lib/stream-client",
+  )),
   isStreamConfigured: () => true,
   getStreamVideoClient: () => ({ video: { call: () => mockCall } }),
 }));
-jest.mock("@/lib/support/conduct-removal-state", () => ({
-  conductRemovalStands: jest.fn(async () => true),
+vi.mock("@/lib/support/conduct-removal-state", () => ({
+  conductRemovalStands: vi.fn(async () => true),
 }));
 
 import { driveConductCallBlock } from "@/lib/stream/conduct-call-block";
 import { syncConductCallBlock } from "@/lib/stream/access-revocation";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("settles a room whose Stream call does not exist", async () => {
   await expect(

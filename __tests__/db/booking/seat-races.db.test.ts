@@ -7,6 +7,15 @@
  *  - a whole-event cancel and a seat checkout serialise on the event key, so no
  *    seat is left held on a cancelled event.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -20,16 +29,16 @@ import {
 } from "./harness-seats";
 
 /** The mock gateway: a fixed delay, and how many mints were in flight at once. */
-const gateway = {
+const gateway = vi.hoisted(() => ({
   delayMs: 0,
   inFlight: 0,
   maxInFlight: 0,
   /** The id the next mint returns, when a test needs to know it. */
   nextOrderId: null as string | null,
-};
-jest.mock("../../../lib/payments/index", () => ({
+}));
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => {
+  createPaymentIntent: vi.fn(async () => {
     gateway.inFlight += 1;
     gateway.maxInFlight = Math.max(gateway.maxInFlight, gateway.inFlight);
     await new Promise((resolve) => setTimeout(resolve, gateway.delayMs));
@@ -38,51 +47,69 @@ jest.mock("../../../lib/payments/index", () => ({
     gateway.nextOrderId = null;
     return { id, client_secret: null };
   }),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
 // Every gateway order cancel is recorded, then runs as it would.
-const gatewayCancels = jest.fn();
-jest.mock("../../../lib/booking/pending-payment-expiry", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/pending-payment-expiry",
-  );
+const gatewayCancels = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/pending-payment-expiry", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/pending-payment-expiry")
+  >("../../../lib/booking/pending-payment-expiry");
   return {
     ...actual,
-    cancelGatewayOrders: async (...args: unknown[]) => {
+    cancelGatewayOrders: async (
+      ...args: Parameters<typeof actual.cancelGatewayOrders>
+    ) => {
       gatewayCancels(...args);
       return actual.cancelGatewayOrders(...args);
     },
   };
 });
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
 // Every bell is a no-op: notifications are outside the race under test.
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const sessionUser = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 /** Parks a whole-event cancel inside its transaction, event key held. */
-const cancelGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/payments/operations/event-refunds", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/operations/event-refunds",
-  );
+const cancelGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/payments/operations/event-refunds", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/operations/event-refunds")
+  >("../../../lib/payments/operations/event-refunds");
   return {
     ...actual,
-    stampWholeEventRefundsOwed: async (...args: unknown[]) => {
+    stampWholeEventRefundsOwed: async (
+      ...args: Parameters<typeof actual.stampWholeEventRefundsOwed>
+    ) => {
       const g = cancelGate.current;
       if (g) {
         cancelGate.current = null;
@@ -94,9 +121,13 @@ jest.mock("../../../lib/payments/operations/event-refunds", () => {
 });
 
 // The free seat's booked notice is outside the races under test.
-jest.mock("../../../lib/payments/checkout/booked-notice", () => ({
-  ...jest.requireActual("../../../lib/payments/checkout/booked-notice"),
-  stageSeatNoticeTx: jest.fn(async () => ({})),
+vi.mock("../../../lib/payments/checkout/booked-notice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/checkout/booked-notice")
+  >("../../../lib/payments/checkout/booked-notice")),
+  stageSeatNoticeTx: vi.fn(async function () {
+    return {};
+  }),
 }));
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -138,7 +169,7 @@ function classify(error: unknown): Outcome {
   if (typeof code === "string" && BUSY.has(code)) return { kind: "busy" };
   if (error instanceof Error && /currently booking/i.test(error.message))
     return { kind: "busy" };
-  // All fifty buyers share this jest process's one 10-connection pool; on a
+  // All fifty buyers share this test process's one 10-connection pool; on a
   // loaded machine a transaction can wait past its maxWait before it starts.
   // Nothing was written, so the buyer retries it like any busy answer.
   if (isPoolExhaustion(error)) return { kind: "busy" };
@@ -196,9 +227,7 @@ describe("seat checkout", () => {
     );
     gateway.delayMs = 800;
     // Fifty buyers' structured lock logs would drown the run's own output.
-    const quiet = jest
-      .spyOn(console, "log")
-      .mockImplementation(() => undefined);
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     soldAt.length = 0;
     const started = Date.now();

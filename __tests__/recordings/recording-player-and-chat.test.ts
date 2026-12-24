@@ -1,36 +1,37 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockConsultantProfileFindUnique = jest.fn();
-const mockRequireApiAuth = jest.fn();
-const mockRecordingCount = jest.fn();
-const mockRecordingFindMany = jest.fn();
-const mockConsulteeProfileFindUnique = jest.fn();
-const mockConsultationFindMany = jest.fn();
-const mockSubscriptionFindMany = jest.fn();
-const mockWebinarFindMany = jest.fn();
-const mockClassFindMany = jest.fn();
-const mockTrialFindMany = jest.fn();
-const mockGetBestRecordingUrl = jest.fn();
-const mockRecordingFindUnique = jest.fn();
-const mockAuditOperatorRecordingAccess = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockConsultantProfileFindUnique = vi.hoisted(() => vi.fn());
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockRecordingCount = vi.hoisted(() => vi.fn());
+const mockRecordingFindMany = vi.hoisted(() => vi.fn());
+const mockConsulteeProfileFindUnique = vi.hoisted(() => vi.fn());
+const mockConsultationFindMany = vi.hoisted(() => vi.fn());
+const mockSubscriptionFindMany = vi.hoisted(() => vi.fn());
+const mockWebinarFindMany = vi.hoisted(() => vi.fn());
+const mockClassFindMany = vi.hoisted(() => vi.fn());
+const mockTrialFindMany = vi.hoisted(() => vi.fn());
+const mockGetBestRecordingUrl = vi.hoisted(() => vi.fn());
+const mockRecordingFindUnique = vi.hoisted(() => vi.fn());
+const mockAuditOperatorRecordingAccess = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
-  useSession: jest.fn(),
-  getSession: jest.fn(),
+  useSession: vi.fn(),
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
   forbiddenResponse: (msg: string) =>
     new Response(JSON.stringify({ error: msg }), { status: 403 }),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
@@ -65,8 +66,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/stream/recording-storage", () => {
-  const actual = jest.requireActual("../../lib/stream/recording-storage");
+vi.mock("../../lib/stream/recording-storage", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/stream/recording-storage")
+  >("../../lib/stream/recording-storage");
   return {
     __esModule: true,
     ...actual,
@@ -75,10 +78,10 @@ jest.mock("../../lib/stream/recording-storage", () => {
   };
 });
 
-jest.mock("../../lib/stream/recording-operator-access", () => {
-  const actual = jest.requireActual(
-    "../../lib/stream/recording-operator-access",
-  );
+vi.mock("../../lib/stream/recording-operator-access", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/stream/recording-operator-access")
+  >("../../lib/stream/recording-operator-access");
   return {
     __esModule: true,
     ...actual,
@@ -87,7 +90,7 @@ jest.mock("../../lib/stream/recording-operator-access", () => {
   };
 });
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
@@ -99,7 +102,7 @@ import type { AppointmentVM } from "@/lib/appointments/view-model";
 
 describe("Recordings Library & Contextual Appointment Chat", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockGetBestRecordingUrl.mockReturnValue(
       "https://signed.example.com/rec.mp4",
     );
@@ -149,7 +152,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         vm: baseConsultationVm,
         messagesBasePath: "/dashboard/consultee/ce-1/messages",
         role: "consultee",
-        push: jest.fn(),
+        push: vi.fn(),
       });
       expect(consulteeDmItems).toEqual([
         expect.objectContaining({
@@ -163,7 +166,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         vm: baseConsultationVm,
         messagesBasePath: "/dashboard/consultant/cp-1/messages",
         role: "consultant",
-        push: jest.fn(),
+        push: vi.fn(),
       });
       expect(consultantDmItems).toEqual([
         expect.objectContaining({
@@ -183,7 +186,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
           vm: missingCounterpartyVm,
           messagesBasePath: "/dashboard/consultee/ce-1/messages",
           role: "consultee",
-          push: jest.fn(),
+          push: vi.fn(),
         }),
       ).toEqual([]);
 
@@ -209,7 +212,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         vm: webinarVm,
         messagesBasePath: "/dashboard/consultee/ce-1/messages",
         role: "consultee",
-        push: jest.fn(),
+        push: vi.fn(),
       });
       expect(webinarItems.map((i) => i.label)).toEqual([
         "Webinar chat",
@@ -227,7 +230,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
           vm: trialVm,
           messagesBasePath: "/dashboard/consultee/ce-1/messages",
           role: "consultee",
-          push: jest.fn(),
+          push: vi.fn(),
         }),
       ).toEqual([]);
     });

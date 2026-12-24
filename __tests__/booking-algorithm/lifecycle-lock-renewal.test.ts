@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * A lifecycle mutation's retry loop must not outlive its lock.
  *
@@ -19,55 +19,56 @@
  * through `renewApprovalLock` (#1319).
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     // The withdrawal's ownership read, and the CAS body. `updateMany` matching
     // zero rows is the honest answer here — the request is not
     // APPROVED_PENDING_PAYMENT — and it is exactly what makes the pin below
     // about the RENEWAL rather than about a successful withdrawal.
     consultation: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     appointment: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn().mockResolvedValue([]),
-      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     appointmentOccurrence: {
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
-      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     // `refusalFor` reads this to tell NOT_ABANDONABLE from ALREADY_PAID once the
     // CAS misses, so without it the withdrawal ends on a TypeError instead of the
     // typed refusal the renewal is then asserted against.
     payment: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      count: jest.fn().mockResolvedValue(0),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      count: vi.fn().mockResolvedValue(0),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
   };
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 });
 
-const lockRenewals: unknown[] = [];
-jest.mock("../../utils/appointmentlock", () => ({
+const lockRenewals: unknown[] = vi.hoisted(() => []);
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: async (
     id: string,
     fn: (lock: unknown) => Promise<unknown>,
   ) => fn({ key: `appointment-lock:${id}` }),
-  renewAppointmentLock: jest.fn(async (lock: unknown) => {
+  renewAppointmentLock: vi.fn(async (lock: unknown) => {
     lockRenewals.push(lock);
     return true;
   }),
 }));
 
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
-  cancelPaymentIntent: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+  cancelPaymentIntent: vi.fn().mockResolvedValue(undefined),
 }));
 
 // Both modules under test reach the notification and refund world only AFTER
@@ -80,15 +81,15 @@ jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
 // jsdom environment lacks. The suite then dies with `ReferenceError: Request is
 // not defined` before a single test runs. The shared `./setup` mock of the
 // `lib/novu` barrel is not enough: these chains import the leaves directly.
-jest.mock("../../lib/booking/backup-interest", () => ({
-  flushBackupInterestNotices: jest.fn().mockResolvedValue(undefined),
-  stageNoticesForAppointmentHolds: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/booking/backup-interest", () => ({
+  flushBackupInterestNotices: vi.fn().mockResolvedValue(undefined),
+  stageNoticesForAppointmentHolds: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/booking/expiry-notices", () => ({
+  notifyConsulteeRequestExpired: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/trials/cancellation", () => ({
-  softCancelTrialAppointmentInTx: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/trials/cancellation", () => ({
+  softCancelTrialAppointmentInTx: vi.fn().mockResolvedValue(0),
 }));
 
 import { abandonBooking } from "@/lib/booking/abandon";
@@ -96,8 +97,8 @@ import { withdrawApproval } from "@/lib/booking/lapse-approved-request";
 import prisma from "@/lib/prisma";
 
 const db = prisma as unknown as {
-  appointment: { findFirst: jest.Mock; findUnique: jest.Mock };
-  consultation: { findUnique: jest.Mock };
+  appointment: { findFirst: Mock; findUnique: Mock };
+  consultation: { findUnique: Mock };
 };
 
 const CONSULTATION_ROW = {
@@ -113,7 +114,7 @@ const CONSULTATION_ROW = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   lockRenewals.length = 0;
   db.appointment.findUnique.mockResolvedValue(null);
   db.appointment.findFirst.mockResolvedValue(null);
@@ -155,7 +156,7 @@ describe("abandon re-grants the appointment lock on every attempt", () => {
 
 describe("withdrawApproval re-grants it too", () => {
   it("calls it once per attempt, with the grant the lock handed over", async () => {
-    const renewLock = jest.fn().mockResolvedValue(undefined);
+    const renewLock = vi.fn().mockResolvedValue(undefined);
 
     // The renewal is the first statement of the attempt, so it fires even
     // though the CAS below then refuses (this request is not

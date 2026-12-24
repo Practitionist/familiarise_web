@@ -4,6 +4,7 @@
  * who paid for that time is confirmed, not refunded. A live confirmed row
  * still blocks.
  */
+import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";

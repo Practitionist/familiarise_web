@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * Form 26Q→140 label switch at FY 2026-27.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   buildTdsReturnCsv,
   buildTdsReturnDraft,
@@ -23,7 +24,7 @@ import {
 } from "../../jobs/compliance/tds-26q-draft-export";
 
 // The seeded TdsRate rows: 194O ends at the IT Act 2025 cutover with no code.
-const mockSeededRates = [
+const mockSeededRates = vi.hoisted(() => [
   {
     section: "194O",
     paymentCode: null,
@@ -34,8 +35,8 @@ const mockSeededRates = [
     paymentCode: "1035",
     effectiveFrom: new Date("2026-04-01T00:00:00+05:30"),
   },
-];
-jest.mock("../../lib/prisma", () => ({
+]);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     tdsRate: {

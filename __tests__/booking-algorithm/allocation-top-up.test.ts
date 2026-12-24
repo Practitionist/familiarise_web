@@ -11,6 +11,15 @@
  * `deleteExistingAppointments` throws instead of quietly passing.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -48,12 +57,12 @@ function morningOn(day: DayOfWeek) {
 }
 
 const mockPrisma = prisma as unknown as {
-  $transaction: jest.Mock;
-  mentorship: { findUnique: jest.Mock };
-  appointment: { findMany: jest.Mock; findUnique: jest.Mock };
+  $transaction: Mock;
+  mentorship: { findUnique: Mock };
+  appointment: { findMany: Mock; findUnique: Mock };
 };
 
-const notifyBooked = notifyAppointmentBooked as jest.Mock;
+const notifyBooked = notifyAppointmentBooked as Mock;
 const STAGED_ROW = { id: "outbox-1" };
 
 /** One 1-hour session = one confirmed occurrence row (#1554). */
@@ -132,25 +141,25 @@ function makeSubscription(
 function makeNoDeleteTx() {
   return {
     // The expert-standing read under a share lock; no row reads as standing.
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: vi.fn(async () => []),
     mentorship: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     expertProfile: {
-      findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     appointment: {
       // #1569 — the earnings-hold recompute reads the wrapper; none paid here.
-      findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       // #1554 — createAppointments finds the purchase wrapper and attaches
       // the new rows to it (the #1499 policy read shares the same mock).
-      findFirst: jest
+      findFirst: vi
         .fn()
         .mockResolvedValue({ id: WRAPPER_ID, cancellationPolicyId: null }),
-      create: jest.fn(),
-      update: jest
+      create: vi.fn(),
+      update: vi
         .fn()
         .mockImplementation(
           ({
@@ -172,22 +181,22 @@ function makeNoDeleteTx() {
     },
     appointmentWaitlist: { findFirst: async () => null },
     appointmentParticipant: {
-      createMany: jest.fn().mockResolvedValue({ count: 2 }),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 2 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       // #1554 — the top-up reads the surviving seats off the roster.
-      findMany: jest.fn().mockResolvedValue([{ userId: "consultee-1" }]),
+      findMany: vi.fn().mockResolvedValue([{ userId: "consultee-1" }]),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      findMany: jest.fn().mockResolvedValue([]),
+      create: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
       // #1554 — nextOrdinal continues the wrapper's numbering.
-      aggregate: jest.fn().mockResolvedValue({ _max: { ordinal: 1 } }),
+      aggregate: vi.fn().mockResolvedValue({ _max: { ordinal: 1 } }),
     },
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   };
 }
 
@@ -196,7 +205,7 @@ let mockTx: ReturnType<typeof makeNoDeleteTx>;
 /** Start times, in order, of every occurrence this run attached to the wrapper. */
 function createdSlotStarts(): string[] {
   return mockTx.appointment.update.mock.calls.flatMap(
-    ([args]: [{ data: { occurrences: { create: { startsAt: Date }[] } } }]) =>
+    ([args]: { data: { occurrences: { create: { startsAt: Date }[] } } }[]) =>
       args.data.occurrences.create.map((slot) => slot.startsAt.toISOString()),
   );
 }
@@ -209,9 +218,9 @@ async function flushNotifications(): Promise<void> {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+  vi.clearAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
 
   mockTx = makeNoDeleteTx();
   mockPrisma.$transaction.mockImplementation(
@@ -238,7 +247,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("#1206 top-up allocation", () => {

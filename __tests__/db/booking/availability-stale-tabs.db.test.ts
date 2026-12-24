@@ -5,6 +5,7 @@
  * zone after a conversion each leave the newer hours standing. A stored custom
  * date that has ended is left off the page and never makes the page stale.
  */
+import { expect, it } from "vitest";
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";

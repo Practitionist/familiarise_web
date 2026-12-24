@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** The staff drawer reads the requester's own seat, so a removed attendee's booking reads Cancelled, not Registered. */
+import { expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
-const mockAppointment = {
+const mockAppointment = vi.hoisted(() => ({
   id: "appt-1",
   appointmentType: "CLASS",
   occurrences: [{ startsAt: new Date("2026-11-20T10:00:00Z") }],
@@ -21,12 +22,12 @@ const mockAppointment = {
     { userId: "u-learner", role: "LEARNER", status: "CANCELLED" },
     { userId: "u-other", role: "LEARNER", status: "CONFIRMED" },
   ],
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
-      findUnique: jest.fn(async (args: Record<string, unknown>) =>
+      findUnique: vi.fn(async (args: Record<string, unknown>) =>
         projectRow(mockAppointment, args),
       ),
     },

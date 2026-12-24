@@ -15,6 +15,7 @@
  *    validates and stamps organizationId, and the payment carries it.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

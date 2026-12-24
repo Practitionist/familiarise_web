@@ -7,6 +7,7 @@
  * Every case here was verified against the running code before the fix.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

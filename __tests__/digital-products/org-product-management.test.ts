@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,22 +12,23 @@
  * enabled and refuse a visibility in the body.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Actor = {
   id: string;
   role: "USER" | "ADMIN";
   expertProfileId: string | null;
 };
-const ACTORS: Record<string, Actor> = {
+const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
   otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
   consultant: { id: "u_cp", role: "USER", expertProfileId: "cp_x" },
   operator: { id: "u_admin", role: "ADMIN", expertProfileId: null },
-};
+}));
 // null is a signed-out caller.
-let mockActor: Actor | null = ACTORS.manager;
+let mockActor: Actor | null = vi.hoisted(() => ACTORS.manager);
 
-jest.mock("../../lib/auth-session-lookup", () => ({
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () =>
     mockActor
@@ -37,36 +38,45 @@ jest.mock("../../lib/auth-session-lookup", () => ({
         }
       : { kind: "none" },
 }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
   unstable_cache: <T>(fn: T) => fn,
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductDownloadLimiter: {},
   digitalProductUploadLimiter: {},
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
+  listR2Keys: undefined,
   createR2PresignedGetUrl: () => "https://r2/signed",
 }));
-const mockAccess = { entitled: false, mimeType: "application/pdf" };
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/digital-products/delivery", () => ({
-  ...jest.requireActual("../../lib/digital-products/delivery"),
+const mockAccess = vi.hoisted(() => ({
+  entitled: false,
+  mimeType: "application/pdf",
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/digital-products/delivery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/digital-products/delivery")
+  >("../../lib/digital-products/delivery")),
   recordBuyerAccess: async () => mockAccess.entitled,
 }));
 
-const orgs: Record<string, { status: string; canHost: boolean }> = {
-  org_a: { status: "ACTIVE", canHost: true },
-  org_b: { status: "ACTIVE", canHost: true },
-};
-const memberships: Record<string, { status: string; role: string }> = {
-  "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
-  "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
-  "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
-};
-const mockProduct = {
+const orgs: Record<string, { status: string; canHost: boolean }> = vi.hoisted(
+  () => ({
+    org_a: { status: "ACTIVE", canHost: true },
+    org_b: { status: "ACTIVE", canHost: true },
+  }),
+);
+const memberships: Record<string, { status: string; role: string }> =
+  vi.hoisted(() => ({
+    "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
+    "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
+    "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
+  }));
+const mockProduct = vi.hoisted(() => ({
   id: "dp_org",
   expertProfileId: null,
   organizationId: "org_a",
@@ -86,9 +96,9 @@ const mockProduct = {
   takedownReason: null,
   publishedAt: null,
   archivedAt: null,
-};
-const mockCreated: Array<Record<string, unknown>> = [];
-const mockWrites: string[] = [];
+}));
+const mockCreated: Array<Record<string, unknown>> = vi.hoisted(() => []);
+const mockWrites: string[] = vi.hoisted(() => []);
 
 /** Evaluates the product `where` shapes these routes send against `mockProduct` and `orgs`. */
 function mockMatches(where: Record<string, unknown>): boolean {
@@ -130,7 +140,7 @@ function mockMatches(where: Record<string, unknown>): boolean {
   });
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const product = {
     findUnique: async () => ({ ...mockProduct }),
     findUniqueOrThrow: async () => ({ ...mockProduct }),

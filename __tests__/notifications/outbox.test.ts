@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * nothing overwrites SENT; and the drain takes urgent workflows first.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type WireEvent = { to: string; transactionId: string; payload: unknown };
 type SentRequest = {
   endpoint: "trigger" | "bulk";
@@ -21,19 +22,19 @@ type SentRequest = {
   key: string;
 };
 
-const mockTrigger = jest.fn();
-const mockTriggerBulk = jest.fn();
-const mockRequestLog: SentRequest[] = [];
-const mockUpsert = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockCreateMany = jest.fn();
-const mockFindUnique = jest.fn();
-const mockUserFindMany = jest.fn();
-const mockCaptureException = jest.fn();
-const mockPostOpsChat = jest.fn();
-const mockFindMany = jest.fn();
+const mockTrigger = vi.hoisted(() => vi.fn());
+const mockTriggerBulk = vi.hoisted(() => vi.fn());
+const mockRequestLog: SentRequest[] = vi.hoisted(() => []);
+const mockUpsert = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockCreateMany = vi.hoisted(() => vi.fn());
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockUserFindMany = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
+const mockPostOpsChat = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({
     trigger: (event: WireEvent, key: string) => {
@@ -47,7 +48,7 @@ jest.mock("../../lib/novu/client", () => ({
   }),
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const notificationOutbox = {
     upsert: (...args: unknown[]) => mockUpsert(...args),
     updateMany: (...args: unknown[]) => mockUpdateMany(...args),
@@ -68,19 +69,27 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
-jest.mock("../../lib/observability/ops-chat", () => ({
+vi.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => mockPostOpsChat(...args),
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  metrics: undefined,
+  startSpan: undefined,
   captureException: (...args: unknown[]) => mockCaptureException(...args),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import {
@@ -157,7 +166,7 @@ type UpdateManyArgs = {
 };
 
 const updateCalls = (): UpdateManyArgs[] =>
-  mockUpdateMany.mock.calls.map(([args]: [UpdateManyArgs]) => args);
+  (mockUpdateMany.mock.calls as [UpdateManyArgs][]).map(([args]) => args);
 
 /** The conditional update that stamps `firstAttemptAt` on the first attempt. */
 const stampCall = () =>
@@ -170,9 +179,9 @@ function settleData(): Record<string, unknown> | undefined {
 
 /** Rows inserted beside a settle (the terminal split). */
 const insertedRows = (): Array<Record<string, unknown>> =>
-  mockCreateMany.mock.calls.flatMap(
-    ([args]: [{ data: Array<Record<string, unknown>> }]) => args.data,
-  );
+  (
+    mockCreateMany.mock.calls as [{ data: Array<Record<string, unknown>> }][]
+  ).flatMap(([args]) => args.data);
 
 beforeEach(() => {
   mockUpdateMany.mockResolvedValue({ count: 1 });
@@ -182,13 +191,17 @@ beforeEach(() => {
       args.where.id.in.map(allowed),
   );
   mockTrigger.mockResolvedValue({ headers: {}, result: processed });
-  mockTriggerBulk.mockImplementation(async (body: { events: unknown[] }) => ({
-    headers: {},
-    result: body.events.map(() => processed),
-  }));
+  mockTriggerBulk.mockImplementation(async function (body: {
+    events: unknown[];
+  }) {
+    return {
+      headers: {},
+      result: body.events.map(() => processed),
+    };
+  });
 });
 afterEach(() => {
-  jest.resetAllMocks();
+  vi.resetAllMocks();
   mockRequestLog.length = 0;
 });
 
@@ -199,10 +212,12 @@ describe("stageTrigger + attemptTrigger", () => {
       ["u2", "u1"],
       payload,
     );
-    mockUpsert.mockImplementation(async (args) => ({
-      id: "nx-1",
-      ...args.create,
-    }));
+    mockUpsert.mockImplementation(async function (args) {
+      return {
+        id: "nx-1",
+        ...args.create,
+      };
+    });
 
     const staged = await stageTrigger({
       workflowId: "appointment-booked",
@@ -1331,7 +1346,7 @@ describe("time-bound bells", () => {
 
   it("checks again just before sending, after the recipient reads", async () => {
     const endsAt = Date.now();
-    const clock = jest
+    const clock = vi
       .fn()
       .mockReturnValueOnce(endsAt - 1000)
       .mockReturnValue(endsAt + 1000);
@@ -1349,7 +1364,7 @@ describe("time-bound bells", () => {
   });
 
   it("reads the end of an older host-live row's session, once per run", async () => {
-    const occurrences = jest
+    const occurrences = vi
       .fn()
       .mockResolvedValue([
         { id: "occ-9", endsAt: new Date(Date.now() - HOUR) },
@@ -1358,7 +1373,7 @@ describe("time-bound bells", () => {
       workflowId: "session-host-live",
       entityRef: "occurrence:occ-9",
     });
-    const findMany = jest
+    const findMany = vi
       .fn()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([legacy, { ...legacy, id: "nx-2" }]);
@@ -1416,14 +1431,14 @@ describe("runNotificationDrainTick", () => {
   it("asks for due urgent rows first, then fills the batch with routine ones", async () => {
     const urgent = row({ id: "urgent", workflowId: "payment-failed" });
     const routine = row({ id: "routine" });
-    const findMany = jest
+    const findMany = vi
       .fn()
       .mockResolvedValueOnce([urgent])
       .mockResolvedValueOnce([routine]);
     const store: NotificationOutboxStore = {
       notificationOutbox: { findMany },
     };
-    const attempt = jest.fn().mockResolvedValue({ outcome: "SENT" });
+    const attempt = vi.fn().mockResolvedValue({ outcome: "SENT" });
 
     const result = await runNotificationDrainTick({
       prisma: store,
@@ -1448,11 +1463,11 @@ describe("runNotificationDrainTick", () => {
   });
 
   it("counts an expected policy skip without alerting on it", async () => {
-    const findMany = jest
+    const findMany = vi
       .fn()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([row()]);
-    const attempt = jest.fn().mockResolvedValue({
+    const attempt = vi.fn().mockResolvedValue({
       success: true,
       outcome: "DEAD_LETTER",
       deadLetterReason: "policy:audience_revoked",
@@ -1470,11 +1485,11 @@ describe("runNotificationDrainTick", () => {
   });
 
   it("counts and alerts on a terminal split even though its parent only retries", async () => {
-    const findMany = jest
+    const findMany = vi
       .fn()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([row()]);
-    const attempt = jest.fn().mockResolvedValue({
+    const attempt = vi.fn().mockResolvedValue({
       success: false,
       outcome: "RETRY",
       terminalSplit: "Novu refused 1 recipient(s) terminally (novu_x)",
@@ -1492,11 +1507,11 @@ describe("runNotificationDrainTick", () => {
 
   it("starts no further wave after Novu answers 429, but records the whole wave", async () => {
     const rows = Array.from({ length: 12 }, (_, i) => row({ id: `r${i}` }));
-    const findMany = jest
+    const findMany = vi
       .fn()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(rows);
-    const attempt = jest.fn(async (r: StagedTrigger) =>
+    const attempt = vi.fn(async (r: StagedTrigger) =>
       r.id === "r2"
         ? { success: false, outcome: "RETRY" as const, retryAfterMs: 30_000 }
         : { success: true, outcome: "SENT" as const },
@@ -1575,7 +1590,7 @@ describe("registered drain with a rejected Novu key", () => {
 });
 
 describe("deriveTransactionId", () => {
-  it("is stable and locale-independent for mixed-case recipient ids and payload keys", () => {
+  it("is stable and locale-independent for mixed-case recipient ids and payload keys", async () => {
     // Code-point order puts every upper-case letter before every lower-case
     // one, which is what a locale-aware sort does NOT do; the expectation is
     // hand-computed from that order, so a localeCompare regression fails it.
@@ -1585,7 +1600,7 @@ describe("deriveTransactionId", () => {
       beta: 3,
     });
     const { createHash } =
-      jest.requireActual<typeof import("node:crypto")>("node:crypto");
+      await vi.importActual<typeof import("node:crypto")>("node:crypto");
     const expected = createHash("sha256")
       .update(`wf|A,B,a,b|${JSON.stringify({ Alpha: 2, beta: 3, zeta: 1 })}`)
       .digest("hex")
@@ -1636,10 +1651,12 @@ describe("deriveTransactionId", () => {
 
   it("derives entityRef from payload when omitted and sets a 60s inline lease on nextRetryAt", async () => {
     const before = Date.now();
-    mockUpsert.mockImplementation(async (args) => ({
-      id: "nx-lease",
-      ...args.create,
-    }));
+    mockUpsert.mockImplementation(async function (args) {
+      return {
+        id: "nx-lease",
+        ...args.create,
+      };
+    });
 
     await stageTrigger({
       workflowId: "appointment-booked",
@@ -1698,10 +1715,12 @@ describe("deriveTransactionId", () => {
 
 describe("notifyPayoutFailed", () => {
   it("keeps distinct failed payouts distinct when amount and reason match", async () => {
-    mockUpsert.mockImplementation(async (args) => ({
-      id: args.create.transactionId,
-      ...args.create,
-    }));
+    mockUpsert.mockImplementation(async function (args) {
+      return {
+        id: args.create.transactionId,
+        ...args.create,
+      };
+    });
     const details = {
       amount: 10000,
       currency: "INR",

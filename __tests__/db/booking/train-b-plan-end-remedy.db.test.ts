@@ -5,6 +5,7 @@
  * settled without them, the remedy's refund is still owed: a retry pays it and
  * a void is refused. The buyer ends whole in every order.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -18,14 +19,24 @@ import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 import { refundDoor } from "./harness-edges";
 import { seedCardPayment } from "./harness-plans";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 import {
@@ -216,13 +227,15 @@ async function retryAsDecider(
 
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();
-  refundDoor.refundBookingPayment.mockImplementation(
-    async (args: { amountPaise?: number }) => ({
+  refundDoor.refundBookingPayment.mockImplementation(async function (args: {
+    amountPaise?: number;
+  }) {
+    return {
       refundId: `rf_${randomUUID()}`,
       amountRefundedPaise: args.amountPaise ?? PRICE,
       status: "SUCCEEDED",
-    }),
-  );
+    };
+  });
 });
 
 describe("plan end vs a session-count remedy", () => {

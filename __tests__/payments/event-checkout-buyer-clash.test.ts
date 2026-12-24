@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the commit, in as many reads for a long class as for a short one.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -20,10 +21,10 @@ import {
 } from "../booking/repro/checkout-harness/mocks/setup";
 
 /** Runs at the commit's first read of its own, after the check under the lock. */
-const mockAtCommit = { land: () => {} };
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+const mockAtCommit = vi.hoisted(() => ({ land: () => {} }));
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
-  ensurePlatformCancellationPolicy: jest.fn(async () => undefined),
+  ensurePlatformCancellationPolicy: vi.fn(async () => undefined),
   resolveCheckoutCancellationPolicyId: async () => {
     mockAtCommit.land();
     return "policy-1";
@@ -218,7 +219,7 @@ beforeEach(() => {
   mockAtCommit.land = () => {};
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe.each(["under the lock", "in the commit"] as const)(
   "the buyer's calendar %s",

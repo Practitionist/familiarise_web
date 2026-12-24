@@ -11,7 +11,7 @@ import {
 } from "@/lib/booking/participants";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
-import { planWhere, type PlanRef } from "@/lib/collaborators/team";
+import { planWhere, teamPlanOf, type PlanRef } from "@/lib/collaborators/team";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import {
@@ -490,14 +490,7 @@ export async function resolveMeetingAccess(
   }
 
   if (callerProfileId && mayHost) {
-    const webinarPlanId = appointment.webinar?.webinarPlan?.id;
-    const classPlanId = appointment.class?.classPlan?.id;
-    const teamPlan: PlanRef | null = webinarPlanId
-      ? { planType: "webinar", planId: webinarPlanId }
-      : classPlanId
-        ? { planType: "class", planId: classPlanId }
-        : null;
-
+    const teamPlan = teamPlanOf(appointment);
     if (teamPlan) {
       const collab = await prisma.collaborator.findFirst({
         where: {

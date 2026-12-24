@@ -6,6 +6,7 @@
  * tombstone. Another buyer's order id is refused. The refund door is stubbed
  * suite-wide, so each case gives it the answer the gateway would.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import prisma from "../../../lib/prisma";
@@ -19,20 +20,34 @@ import {
 import { refundDoor, sessionUser } from "./harness-edges";
 import { LATE_CAPTURE_ANSWERS } from "../../fixtures/late-capture-status-answers";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).authHelpersMock(),
 );
 
 import { GET as statusPoll } from "../../../app/api/checkout/verify/route";
@@ -135,7 +150,7 @@ async function poll(orderId: string) {
 }
 
 describe("the status poll after a payment lands past its hold", () => {
-  beforeEach(() => refundDoor.refundBookingPayment.mockReset());
+  beforeEach(() => void refundDoor.refundBookingPayment.mockReset());
 
   it("answers the expired row as not completed while the capture has not landed", async () => {
     const request = await lapsedRequest();

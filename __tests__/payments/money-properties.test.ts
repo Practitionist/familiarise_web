@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * access are covered; see the money-races suite for the CAS-guarded paths.
  */
 
+import { describe, expect, it } from "vitest";
 import { unmoved } from "../fixtures/scheduled-starts";
 import fc from "fast-check";
 import { prorate, sumPaise } from "../../lib/payments/utils/money";
@@ -22,6 +23,7 @@ import {
   type ClawbackRow,
 } from "../../lib/payments/payouts/earnings-reversal";
 import { refundableBalancePaise } from "../../lib/payments/refundable-balance";
+import { sessionOutstandingPaise } from "../../lib/booking/session-number-refunds";
 import {
   PLATFORM_DEFAULT_TERMS,
   computeRefundPct,
@@ -644,9 +646,11 @@ describe("sequences of partial refunds", () => {
             const quote = quoteClassSeatRefund({
               policy,
               isConsultantInitiated: false,
-              unitPaise: BigInt(unit),
-              remainingStartsMs: startHours.map((h) => NOW + h * 3_600_000),
-              neverScheduled,
+              remaining: startHours.map((h) => ({
+                startsAtMs: NOW + h * 3_600_000,
+                pricePaise: unit,
+              })),
+              neverScheduledPaise: unit * neverScheduled,
               alreadyRefundedPaise: cumulative,
               refundablePaise: refundable,
               nowMs: NOW + step.nowShiftHours * 3_600_000,
@@ -656,6 +660,68 @@ describe("sequences of partial refunds", () => {
             cumulative += quote.refundPaise;
             expect(cumulative).toBeLessThanOrEqual(unit * sessions);
           }
+        },
+      ),
+      CONFIG,
+    );
+  });
+
+  it("a class seat's sessions refunded one by one, in any order, in parts or already at the plain floor, add up to exactly its price", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1_000, max: 100_000_000 }),
+        fc.uniqueArray(fc.integer({ min: 1, max: 40 }), {
+          minLength: 1,
+          maxLength: 12,
+        }),
+        fc.array(fc.constantFrom("floor", "part", "whole"), {
+          minLength: 12,
+          maxLength: 12,
+        }),
+        (amountPaise, sessionsSold, how) => {
+          const carriers = sessionsSold.map((n) => ({
+            id: `o${n}`,
+            ordinal: n,
+          }));
+          const refunds: {
+            dedupeKey: string;
+            amountPaise: number;
+            metadata: unknown;
+          }[] = [];
+          const payment = {
+            id: "pay",
+            amountPaise,
+            refundOwedKey: null,
+            refunds,
+          };
+          const keyOf = (n: number) => `occ:o${n}:pay:pay`;
+          const outstanding = (ordinal: number) =>
+            sessionOutstandingPaise({
+              payment,
+              sessionsSold,
+              ordinal,
+              carriers,
+            });
+          const send = (dedupeKey: string, paise: number, metadata?: unknown) =>
+            refunds.push({ dedupeKey, amountPaise: paise, metadata });
+          // Refunded under the earlier rule first, then the rest by today's.
+          sessionsSold.forEach((n, i) => {
+            if (how[i] === "floor" && sessionsSold.length > 1 && i > 0) {
+              send(keyOf(n), Math.floor(amountPaise / sessionsSold.length));
+            }
+          });
+          sessionsSold.forEach((n, i) => {
+            if (how[i] === "part") {
+              const paise = Math.floor(outstanding(n) / 3);
+              send(`ops:${n}`, paise, {
+                paysSession: { key: keyOf(n), paise },
+              });
+            }
+            const rest = outstanding(n);
+            if (rest > 0) send(keyOf(n), rest);
+            expect(outstanding(n)).toBe(0);
+          });
+          expect(sum(refunds.map((r) => r.amountPaise))).toBe(amountPaise);
         },
       ),
       CONFIG,

@@ -4,6 +4,7 @@
  * or an organisation member to its view, never a host to a Library.
  */
 
+import { describe, expect, it } from "vitest";
 import { resolveGoHref, type GoViewer } from "@/lib/dashboard/go";
 import { appointmentRecordingsHref } from "@/lib/novu/resolve-href";
 

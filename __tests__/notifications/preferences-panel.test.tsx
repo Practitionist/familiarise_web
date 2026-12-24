@@ -4,6 +4,7 @@
  * categories.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -22,12 +23,12 @@ type SessionUser = {
   organizationMemberships?: { organizationName: string }[];
 };
 
-let mockUser: SessionUser = { id: "u1", role: "LEARNER" };
-const mockToast = jest.fn();
-jest.mock("@/lib/auth-client", () => ({
+let mockUser: SessionUser = vi.hoisted(() => ({ id: "u1", role: "LEARNER" }));
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockUser } }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -40,7 +41,7 @@ beforeEach(() => {
   mockUser = { id: "u1", role: "LEARNER" };
   stored = {};
   putResponse = async () => ({ ok: true, json: async () => stored });
-  global.fetch = jest.fn((_url: string, init?: RequestInit) =>
+  global.fetch = vi.fn((_url: string, init?: RequestInit) =>
     init?.method === "PUT"
       ? putResponse()
       : Promise.resolve({ ok: true, json: async () => stored }),

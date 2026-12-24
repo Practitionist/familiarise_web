@@ -4,22 +4,27 @@
  * sweep's unconfirmed void raises nothing, ops Confirm raises both once, and an
  * outage void counts toward the exit right as before with no flag.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
-const mockFlush = jest.fn();
-jest.mock("../../../lib/booking/session-outcome-sweep", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/session-outcome-sweep",
-  );
+const mockFlush = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep");
   return {
     ...actual,
-    flushClassVoidNotices: (...a: unknown[]) => {
+    flushClassVoidNotices: (
+      ...a: Parameters<typeof actual.flushClassVoidNotices>
+    ) => {
       mockFlush(...a);
       return actual.flushClassVoidNotices(...a);
     },

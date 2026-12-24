@@ -1,30 +1,45 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // One 22 s request deadline bounds every checkout stage: the checks end by
 // 12 s, the gateway order waits at most 6 s, and the commit gets the rest, so a
 // slow database or gateway ends in the typed 503 inside the edge budget, not a 504.
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 type TxOptions = { maxWait: number; timeout: number };
 
-const T0 = Date.UTC(2026, 11, 1, 9);
-const clock = { now: T0 };
+const T0 = vi.hoisted(() => Date.UTC(2026, 11, 1, 9));
+const clock = vi.hoisted(() => ({ now: T0 }));
 /** Controlled-clock cost of each awaited step after the early stages. */
-const delays = { renew: 0, policy: 0, notice: 0, admission: 0, commit: 0 };
+const delays = vi.hoisted(() => ({
+  renew: 0,
+  policy: 0,
+  notice: 0,
+  admission: 0,
+  commit: 0,
+}));
 /** The ~26 s edge 504 measured on this host. */
 const EDGE_504_MS = 26_000;
 /** Each stage's own limit before the request deadline existed. */
 const FIXED_STAGE_LIMIT: TxOptions = { maxWait: 2_000, timeout: 8_000 };
 
-const $transaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const $transaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
-    expertProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: vi.fn(async () => null) },
     payment: {
-      findMany: jest.fn(async () => [{ id: "pay-seat" }]),
+      findMany: vi.fn(async () => [{ id: "pay-seat" }]),
     },
   },
 }));
@@ -39,125 +54,143 @@ const PRICED = {
   discountCodeId: null,
   subscriptionSchedulingPeriod: null,
 };
-const calculateAmountAndValidate = jest.fn();
-jest.mock("../../lib/payments/checkout/pricing", () => ({
+const calculateAmountAndValidate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/pricing", () => ({
   calculateAmountAndValidate: (...a: unknown[]) =>
     calculateAmountAndValidate(...a),
 }));
-const revalidateInsideLock = jest.fn();
-jest.mock("../../lib/payments/checkout/revalidate", () => ({
+const revalidateInsideLock = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/revalidate", () => ({
   revalidateInsideLock: (...a: unknown[]) => revalidateInsideLock(...a),
 }));
-const acquireCheckoutLock = jest.fn(async () => ({ key: "k", token: "t" }));
-jest.mock("../../lib/payments/checkout/locks", () => ({
-  getPlanDataForLock: jest.fn(async () => ({})),
+const acquireCheckoutLock = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { key: "k", token: "t" };
+  }),
+);
+vi.mock("../../lib/payments/checkout/locks", () => ({
+  getPlanDataForLock: vi.fn(async function () {
+    return {};
+  }),
   acquireCheckoutLock: (...a: unknown[]) => acquireCheckoutLock(...(a as [])),
-  releaseCheckoutLock: jest.fn(),
-  lockBuyerSeatAtoms: jest.fn(async () => null),
-  lockExpertPlanSales: jest.fn(async () => null),
+  releaseCheckoutLock: vi.fn(),
+  lockBuyerSeatAtoms: vi.fn(async () => null),
+  lockExpertPlanSales: vi.fn(async () => null),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../utils/appointmentlock"),
-  lockConsulteeBooking: jest.fn(async () => null),
-  unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(async () => {
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
+    "../../utils/appointmentlock",
+  )),
+  lockConsulteeBooking: vi.fn(async () => null),
+  unlockConsulteeBooking: vi.fn(),
+  extendLock: vi.fn(async () => {
     clock.now += delays.renew;
     return true;
   }),
 }));
-const findReusablePendingOrderPayment = jest.fn();
-const releaseSupersededHolds = jest.fn();
-jest.mock("../../lib/payments/checkout/order-reuse", () => ({
+const findReusablePendingOrderPayment = vi.hoisted(() => vi.fn());
+const releaseSupersededHolds = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/order-reuse", () => ({
   openOrderTargetOf: () => ({ userId: "buyer" }),
   findReusablePendingOrderPayment: (...a: unknown[]) =>
     findReusablePendingOrderPayment(...a),
   releaseSupersededHolds: (...a: unknown[]) => releaseSupersededHolds(...a),
-  ownOpenOrderSubscriptionIds: jest.fn(async () => []),
+  ownOpenOrderSubscriptionIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/payments/checkout/handlers/webinar", () => ({
-  assertWebinarOnSale: jest.fn(),
+vi.mock("../../lib/payments/checkout/handlers/webinar", () => ({
+  assertWebinarOnSale: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
-  ensurePlatformCancellationPolicy: jest.fn(async () => {
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+  ensurePlatformCancellationPolicy: vi.fn(async () => {
     clock.now += delays.policy;
   }),
-  resolveCheckoutCancellationPolicyId: jest.fn(),
+  resolveCheckoutCancellationPolicyId: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-settlement", () => ({
-  notifyOverageDueAfterCommit: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-settlement", () => ({
+  notifyOverageDueAfterCommit: vi.fn(),
 }));
-jest.mock("../../lib/payments/checkout/booked-notice", () => ({
-  prepareSeatNotice: jest.fn(async () => {
+vi.mock("../../lib/payments/checkout/booked-notice", () => ({
+  prepareSeatNotice: vi.fn(async () => {
     clock.now += delays.notice;
     return null;
   }),
 }));
-jest.mock("../../lib/payments/checkout/subscription-demand", () => ({
-  resolveSubscriptionPurchase: jest.fn(async () => {
+vi.mock("../../lib/payments/checkout/subscription-demand", () => ({
+  resolveSubscriptionPurchase: vi.fn(async () => {
     clock.now += delays.admission;
     return {};
   }),
-  assertPlanNotHeldWithSessionsLeft: jest.fn(async () => {
+  assertPlanNotHeldWithSessionsLeft: vi.fn(async () => {
     clock.now += delays.admission;
   }),
-  assertSubscriptionDemandRoom: jest.fn(async () => {
+  assertSubscriptionDemandRoom: vi.fn(async () => {
     clock.now += delays.admission;
   }),
 }));
-jest.mock("../../lib/payments/tax/gst-regime", () => ({
-  ...jest.requireActual("../../lib/payments/tax/gst-regime"),
-  assertOrgBillingAvailable: jest.fn(),
+vi.mock("../../lib/payments/tax/gst-regime", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/tax/gst-regime")>(
+    "../../lib/payments/tax/gst-regime",
+  )),
+  assertOrgBillingAvailable: vi.fn(),
 }));
-const createPaymentIntent = jest.fn(
-  async (_order: unknown, _timeoutMs?: number) => ({
-    id: "order_new",
-    client_secret: null,
+const createPaymentIntent = vi.hoisted(() =>
+  vi.fn(async function (_order: unknown, _timeoutMs?: number) {
+    return {
+      id: "order_new",
+      client_secret: null,
+    };
   }),
 );
-const cancelPaymentIntent = jest.fn();
-jest.mock("../../lib/payments/index", () => ({
+const cancelPaymentIntent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/index", () => ({
   createPaymentIntent: (order: unknown, timeoutMs?: number) =>
     createPaymentIntent(order, timeoutMs),
   cancelPaymentIntent: (id: string) => cancelPaymentIntent(id),
 }));
-const tombstoneAbortedGatewayOrder = jest.fn();
-jest.mock("../../lib/payments/checkout/gateway-intent", () => ({
+const tombstoneAbortedGatewayOrder = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/gateway-intent", () => ({
   tombstoneAbortedGatewayOrder: (...a: unknown[]) =>
     tombstoneAbortedGatewayOrder(...a),
 }));
-jest.mock("../../lib/booking/pending-payment-expiry", () => ({
-  cancelGatewayOrders: jest.fn(),
+vi.mock("../../lib/booking/pending-payment-expiry", () => ({
+  cancelGatewayOrders: vi.fn(),
 }));
 /** Booking transactions started: the commit renews its locks, then writes. */
-const writes = { count: 0 };
-const commitCheckout = jest.fn(
-  async (input: {
-    renewOrAbort: (ttl: number) => Promise<void>;
-    perAttemptTtl: number;
-  }) => {
-    await input.renewOrAbort(input.perAttemptTtl);
-    clock.now += delays.commit;
-    writes.count += 1;
-    return {
-      paymentId: "pay-new",
-      appointmentId: "appt-new",
-      holdExpiresAt: null,
-      creditNotices: { bells: [], emails: [] },
-    };
-  },
+const writes = vi.hoisted(() => ({ count: 0 }));
+const commitCheckout = await vi.hoisted(async () =>
+  vi.fn(
+    async (input: {
+      renewOrAbort: (ttl: number) => Promise<void>;
+      perAttemptTtl: number;
+    }) => {
+      await input.renewOrAbort(input.perAttemptTtl);
+      clock.now += delays.commit;
+      writes.count += 1;
+      return {
+        paymentId: "pay-new",
+        appointmentId: "appt-new",
+        holdExpiresAt: null,
+        creditNotices: { bells: [], emails: [] },
+      };
+    },
+  ),
 );
-jest.mock("../../lib/payments/checkout/commit", () => ({
+vi.mock("../../lib/payments/checkout/commit", () => ({
   commitCheckout: (input: Parameters<typeof commitCheckout>[0]) =>
     commitCheckout(input),
 }));
-const flushNotificationsAfter = jest.fn(async (..._a: unknown[]) => {});
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  ...jest.requireActual("../../lib/novu/stage-then-attempt"),
+const flushNotificationsAfter = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+vi.mock("../../lib/novu/stage-then-attempt", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/stage-then-attempt")>(
+    "../../lib/novu/stage-then-attempt",
+  )),
   flushNotificationsAfter: (...a: unknown[]) => flushNotificationsAfter(...a),
 }));
-jest.mock("../../hooks/use-toast", () => ({
+vi.mock("../../hooks/use-toast", () => ({
   __esModule: true,
-  useToast: jest.fn(),
+  useToast: vi.fn(),
 }));
 import { captureException } from "../fixtures/checkout-route-boundary";
 import { NextRequest } from "next/server";
@@ -255,23 +288,25 @@ const DATABASE_BUSY_BODY = {
 
 /** The checkout is paid by an organisation, on the rail named. */
 const orgPays = (fundingSource: "WALLET" | "INVOICE" | "LICENSE") =>
-  jest
-    .mocked(resolveOrgFunding)
-    .mockImplementationOnce(async (validatedData) => ({
-      validatedData,
-      organizationId: "org-1",
-      organizationName: "Acme Corp",
-      programAssignmentId: "pa-1",
-      fundingProgramId: "prog-1",
-      callerMembershipId: "mem-1",
-      referralCreditsDropped: false,
-      billingAccountId: "ba-1",
-      fundingSource,
-      creditEffectiveLimit: null,
-    }));
+  vi
+    .mocked(resolveOrgFunding, { deep: true })
+    .mockImplementationOnce(async function (validatedData) {
+      return {
+        validatedData,
+        organizationId: "org-1",
+        organizationName: "Acme Corp",
+        programAssignmentId: "pa-1",
+        fundingProgramId: "prog-1",
+        callerMembershipId: "mem-1",
+        referralCreditsDropped: false,
+        billingAccountId: "ba-1",
+        fundingSource,
+        creditEffectiveLimit: null,
+      };
+    });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   clock.now = T0;
   writes.count = 0;
   Object.assign(delays, {
@@ -281,17 +316,17 @@ beforeEach(() => {
     admission: 0,
     commit: 0,
   });
-  jest.spyOn(Date, "now").mockImplementation(() => clock.now);
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(Date, "now").mockImplementation(() => clock.now);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   findReusablePendingOrderPayment.mockResolvedValue({
     reusable: null,
     supersede: [{ id: "pay-old", reason: "amount-mismatch" }],
   });
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("three slow stages that each fit their own limit end in the typed 503 inside the edge budget", async () => {
   stages({ pricing: 9_000, revalidate: 9_000, release: 9_000 });
@@ -474,9 +509,9 @@ describe("a stage's connection wait as the deadline nears", () => {
   });
 });
 
-describe("a lock wait the deadline cuts short", () => {
-  const sentry = jest.requireMock("@sentry/nextjs") as {
-    metrics: { count: jest.Mock };
+describe("a lock wait the deadline cuts short", async () => {
+  const sentry = (await import("@sentry/nextjs")) as unknown as {
+    metrics: { count: Mock };
   };
   const conflictsCounted = () =>
     sentry.metrics.count.mock.calls.filter(
@@ -487,12 +522,12 @@ describe("a lock wait the deadline cuts short", () => {
   function consulteeTierRefusedAt(
     at: (budget: { deadlineAt: number }) => number,
   ) {
-    jest
-      .mocked(lockConsulteeBooking)
-      .mockImplementationOnce(async (_user, _ttl, budget) => {
+    vi.mocked(lockConsulteeBooking, { deep: true }).mockImplementationOnce(
+      async (_user, _ttl, budget) => {
         clock.now = at(budget as { deadlineAt: number });
         throw new ConsulteeBookingBusyError();
-      });
+      },
+    );
   }
 
   it("at the checks' deadline answers the busy retry, not another device's checkout", async () => {

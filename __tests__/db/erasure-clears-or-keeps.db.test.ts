@@ -2,6 +2,7 @@
  * What an erasure must clear and what it must keep, side by side: tax identity, the referral code,
  * the person's own words on bookings, and the text of plans nobody booked.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import "../fixtures/erasure-vendors-succeed";

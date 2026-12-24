@@ -2,13 +2,14 @@
  * The TOO_EARLY card re-checks the join route after the room opens, up to
  * MAX_AUTO_RETRIES times, even when each check is answered with the same refusal.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, render, screen } from "@testing-library/react";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { timezone: "UTC" } } }),
 }));
 
@@ -18,14 +19,14 @@ import { MeetingLobbyGateCard } from "../../app/meetings/[id]/components/Meeting
 const NOW = new Date("2026-10-24T10:00:00.000Z").getTime();
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(NOW);
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
   it("re-arms after each refused check until the budget is spent", async () => {
-    const onRetryJoin = jest.fn();
+    const onRetryJoin = vi.fn();
     const startsAt = new Date(NOW + CONSULTEE_JOIN_WINDOW_MS + 2_000);
     render(
       <MeetingLobbyGateCard
@@ -45,7 +46,7 @@ describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
 
     for (let second = 0; second < 40; second++) {
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(1_000);
       });
     }
 
@@ -60,7 +61,7 @@ describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
     render(
       <MeetingLobbyGateCard
         meetingId="m1"
-        onRetryJoin={jest.fn()}
+        onRetryJoin={vi.fn()}
         access={{
           hasAccess: false,
           role: "participant",
@@ -72,7 +73,7 @@ describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
     );
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(2_000);
     });
 
     expect(screen.getByTestId("early-lobby-rechecking").textContent).toContain(

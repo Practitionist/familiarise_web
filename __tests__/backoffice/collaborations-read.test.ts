@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // User 360 reads one expert's collaborations in a single joined statement,
 // newest change first, and names the plan and whoever ended each one.
 
-const mockFindMany = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     collaborator: {
@@ -22,7 +23,7 @@ const ACCEPTED_AT = new Date("2026-11-01T10:00:00Z");
 const ENDED_AT = new Date("2026-11-09T10:00:00Z");
 const admin = { id: "u-asha", name: "Asha", email: "asha@example.com" };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("reads only the expert's rows in a stable order, joined, and maps each for the table", async () => {
   mockFindMany.mockResolvedValue([

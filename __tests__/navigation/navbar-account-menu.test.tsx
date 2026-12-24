@@ -1,18 +1,19 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockSignOut = jest.fn();
-const mockUseSession = jest.fn();
+const mockSignOut = vi.hoisted(() => vi.fn());
+const mockUseSession = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/auth-client", () => ({ useSession: () => mockUseSession() }));
-jest.mock("@/lib/auth/sign-out", () => ({
+vi.mock("@/lib/auth-client", () => ({ useSession: () => mockUseSession() }));
+vi.mock("@/lib/auth/sign-out", () => ({
   signOutEverywhere: (to: string) => mockSignOut(to),
 }));
-jest.mock("next/navigation", () => ({ usePathname: () => "/explore/experts" }));
-jest.mock("@/hooks/useRememberedAuth", () => ({
+vi.mock("next/navigation", () => ({ usePathname: () => "/explore/experts" }));
+vi.mock("@/hooks/useRememberedAuth", () => ({
   useRememberedAuth: () => null,
   resolveAuthView: ({
     user,
@@ -23,13 +24,20 @@ jest.mock("@/hooks/useRememberedAuth", () => ({
       ? { mode: "authed", name: user.name ?? null, image: user.image ?? null }
       : { mode: "anonymous", name: null, image: null },
 }));
-jest.mock("@/providers/AnnouncementBarProvider", () => ({
+vi.mock("@/providers/AnnouncementBarProvider", () => ({
   useAnnouncementBar: () => ({ isVisible: false }),
 }));
 
 import Navbar from "@/components/Navbar";
 
-const mockFetch = jest.fn();
+// jsdom has no media queries; the drawer watches one to close itself on desktop.
+window.matchMedia = vi.fn().mockReturnValue({
+  matches: false,
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+});
+
+const mockFetch = vi.fn();
 const tree = (client: QueryClient) => (
   <QueryClientProvider client={client}>
     <Navbar />
@@ -78,7 +86,7 @@ describe("Navbar account menu", () => {
     mockUseSession.mockReturnValue({ data: { user: USER }, isPending: false });
   });
 
-  it("shows the personal doors and a skeleton while the facets load, then My library, Settings and Sign out", () => {
+  it("shows the personal doors and a skeleton while the facets load, then My library, Settings, Help Center and Sign out", () => {
     mockFetch.mockReturnValue(new Promise(() => undefined));
     renderNavbar();
     openMenu();
@@ -89,6 +97,7 @@ describe("Navbar account menu", () => {
     ).toBeTruthy();
     expect(href("My library")).toBe("/dashboard/go/library");
     expect(href("Settings")).toBe("/dashboard/consultant/c1/settings/account");
+    expect(href("Help Center")).toBe("/support");
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(mockSignOut).toHaveBeenCalledWith("/auth/signin");
   });
@@ -143,7 +152,7 @@ describe("Navbar account menu", () => {
 
   it("refetches on reopen once the cached facets are older than 30 seconds", async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => FACETS });
-    const now = jest.spyOn(Date, "now");
+    const now = vi.spyOn(Date, "now");
     const start = Date.now();
     now.mockReturnValue(start);
     renderNavbar();
@@ -168,5 +177,73 @@ describe("Navbar currency", () => {
     expect(screen.getAllByRole("button", { name: "Close menu" })).toBeTruthy();
     expect(screen.queryByText("Currency")).toBeNull();
     expect(screen.queryByRole("button", { name: /INR/ })).toBeNull();
+  });
+});
+
+describe("Navbar signed out", () => {
+  beforeEach(() => {
+    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  });
+
+  it("offers Sign in and Join free in the bar and in the drawer, and Escape closes it", () => {
+    renderNavbar();
+    const join = () =>
+      screen.getByRole("link", { name: "Join free" }).getAttribute("href");
+    expect(join()).toBe("/auth/signup");
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Navigation" }));
+    const drawer = screen.getByRole("dialog", { name: "Menu" });
+    // The open drawer hides the bar from the accessibility tree.
+    expect(join()).toBe("/auth/signup");
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Pricing" })).toBeTruthy();
+
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("Navbar desktop menus", () => {
+  beforeEach(() => {
+    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  });
+
+  const explore = () => screen.getByRole("button", { name: "Explore" });
+  const expanded = () => explore().getAttribute("aria-expanded");
+  // jsdom has no PointerEvent, so `pointerType` is set on a plain event.
+  const enter = (pointerType: string) => {
+    const event = new MouseEvent("pointerover", { bubbles: true });
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    fireEvent(explore(), event);
+  };
+
+  it("stays open when a mouse hovers and then clicks", () => {
+    renderNavbar();
+    enter("mouse");
+    expect(expanded()).toBe("true");
+    fireEvent.click(explore());
+    expect(expanded()).toBe("true");
+  });
+
+  it("toggles on a touch tap or a key press", () => {
+    renderNavbar();
+    enter("touch");
+    expect(expanded()).toBe("false");
+    fireEvent.click(explore());
+    expect(expanded()).toBe("true");
+    fireEvent.click(explore());
+    expect(expanded()).toBe("false");
+  });
+
+  it("draws the solid bar when the page loads already scrolled", () => {
+    Object.defineProperty(window, "scrollY", {
+      value: 400,
+      configurable: true,
+    });
+    renderNavbar();
+    expect(screen.getByRole("navigation").className).toContain(
+      "bg-background/90",
+    );
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
   });
 });

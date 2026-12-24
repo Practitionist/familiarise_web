@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,11 +18,14 @@
  * razorpay client + system-events recorder so we assert side effects directly.
  */
 
-const recordSystemError = jest.fn().mockResolvedValue(undefined);
-const razorpayPaymentsFetch = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const recordSystemError = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const razorpayPaymentsFetch = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemEvent = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemEvent = vi.fn().mockResolvedValue(undefined);
   return {
     __esModule: true,
     recordSystemError: (...args: unknown[]) => recordSystemError(...args),
@@ -37,23 +40,29 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-const freezePlanForDispute = jest.fn(async (..._a: unknown[]) => ({
-  bells: [],
-  emails: [],
-  waiters: { bells: [], emails: [] },
-}));
-const flushFreezeNotices = jest.fn(async (..._a: unknown[]) => undefined);
-const applyDisputeVerdictToBooking = jest.fn(
-  async (..._a: unknown[]) => undefined,
+const freezePlanForDispute = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+      waiters: { bells: [], emails: [] },
+    };
+  }),
 );
-jest.mock("../../lib/booking/dispute-freeze", () => ({
+const flushFreezeNotices = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+const applyDisputeVerdictToBooking = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/booking/dispute-freeze", () => ({
   freezePlanForDispute: (...a: unknown[]) => freezePlanForDispute(...a),
   flushFreezeNotices: (...a: unknown[]) => flushFreezeNotices(...a),
   applyDisputeVerdictToBooking: (...a: unknown[]) =>
     applyDisputeVerdictToBooking(...a),
 }));
 
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   razorpayClient: {
     payments: { fetch: (...a: unknown[]) => razorpayPaymentsFetch(...a) },
@@ -65,50 +74,50 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 // Minimal stubs for the rest of utils.ts's import graph so module load works.
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(),
-  notifyDisputeCreated: jest.fn(),
-  notifyDisputeResolved: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(),
+  notifyDisputeCreated: vi.fn(),
+  notifyDisputeResolved: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(),
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(),
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
 // #1653 — the refund receipt is staged through the tx, and the stub has no user model.
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { WEBHOOK: 3_000 },
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "REFUND_PROCESSED" },
-  stageRefundProcessedEmail: jest.fn(async () => []),
+  stageRefundProcessedEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
-  walletCredit: jest.fn(),
-  walletDebit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
+  walletCredit: vi.fn(),
+  walletDebit: vi.fn(),
   WalletInsufficientFundsError: class extends Error {},
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
-  markOrgPayoutCompleted: jest.fn(),
-  markOrgPayoutFailed: jest.fn(),
-  markOrgPayoutReversed: jest.fn(),
-  markConsultantPayoutReversed: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  handlePayoutWebhook: vi.fn(),
+  markOrgPayoutCompleted: vi.fn(),
+  markOrgPayoutFailed: vi.fn(),
+  markOrgPayoutReversed: vi.fn(),
+  markConsultantPayoutReversed: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
 // PM-13 — the SUCCEEDED-refund test only needs to prove a Refund row is
 // created; the canonical cascade's money work is owned by refund-operation.test.
-jest.mock("../../lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn().mockResolvedValue({}),
-  mintInvoiceRefundCreditNote: jest.fn(),
-  mintRefundCreditNote: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn().mockResolvedValue({}),
+  mintInvoiceRefundCreditNote: vi.fn(),
+  mintRefundCreditNote: vi.fn(),
 }));
 
 // In-memory store for the tx stub.
@@ -130,7 +139,7 @@ function txStub() {
     payment: {
       // #1353 — the handlers resolve by EITHER id now (order id or the gateway
       // payment id), so the stub answers the `OR` shape they actually send.
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({
           where,
         }: {
@@ -151,12 +160,14 @@ function txStub() {
         },
       ),
       // The refundable balance a new refund row is checked against: no lost dispute here.
-      findUniqueOrThrow: jest.fn(async ({ where }: { where: Row }) => ({
-        ...store.payments.get(where.id as string),
-        refunds: [],
-        disputes: [],
-      })),
-      findUnique: jest.fn(async ({ where }: { where: Row }) => {
+      findUniqueOrThrow: vi.fn(async function ({ where }: { where: Row }) {
+        return {
+          ...store.payments.get(where.id as string),
+          refunds: [],
+          disputes: [],
+        };
+      }),
+      findUnique: vi.fn(async ({ where }: { where: Row }) => {
         // Lookup is by paymentIntent for the B2C path.
         if (where.paymentIntent) {
           return (
@@ -169,47 +180,59 @@ function txStub() {
       }),
     },
     dispute: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: Row }) =>
           store.disputes.find((d) => d.disputeId === where.disputeId) ?? null,
       ),
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      create: vi.fn(async ({ data }: { data: Row }) => {
         store.disputes.push(data);
         return data;
       }),
     },
-    parkedCapture: { findUnique: jest.fn(async () => null) },
+    parkedCapture: { findUnique: vi.fn(async () => null) },
     refund: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: Row }) =>
           store.refunds.find((r) => r.refundId === where.refundId) ?? null,
       ),
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      create: vi.fn(async ({ data }: { data: Row }) => {
         const created = { id: `refund_${store.refunds.length + 1}`, ...data };
         store.refunds.push(created);
         return created;
       }),
-      update: jest.fn(async () => ({})),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
     expertEarnings: {
-      updateMany: jest.fn(async () => ({ count: 0 })),
-      findMany: jest.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      findMany: vi.fn(async () => []),
     },
-    expertEarningsReversal: { create: jest.fn(async () => ({})) },
-    // org earnings hold/release/refund mirror the expert side.
+    expertEarningsReversal: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    // #1008 — org earnings hold/release/refund mirror the expert side.
     organizationEarnings: {
-      updateMany: jest.fn(async () => ({ count: 0 })),
-      findMany: jest.fn(async () => []),
-      update: jest.fn(async () => ({})),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      findMany: vi.fn(async () => []),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
   };
 }
 
-const stub = txStub();
+const stub = vi.hoisted(() => txStub());
 /** Called when a transaction's callback has returned: its commit point. */
-const mockCommitted = jest.fn();
+const mockCommitted = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => {
@@ -226,7 +249,7 @@ import {
 } from "../../app/api/webhooks/utils";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   store.payments.clear();
   store.disputes.length = 0;
   store.refunds.length = 0;

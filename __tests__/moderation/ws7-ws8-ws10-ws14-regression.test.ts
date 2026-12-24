@@ -1,57 +1,60 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockModerationReport = {
-  findFirst: jest.fn(),
-  findUnique: jest.fn(),
-  create: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockConsultantReview = {
-  findFirst: jest.fn(),
-  findUnique: jest.fn(),
-  findMany: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockMembership = {
-  findFirst: jest.fn(),
-  findMany: jest.fn().mockResolvedValue([]),
-};
-const mockUser = {
-  findUnique: jest.fn().mockResolvedValue({ id: "reviewer-user" }),
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-};
-const mockDispute = {
-  findUnique: jest.fn(),
-  findMany: jest.fn(),
-  count: jest.fn(),
-  groupBy: jest.fn(),
-};
-const mockAppointment = {
-  findMany: jest.fn(),
-};
-const mockSupportTicket = {
-  create: jest.fn(),
-};
-const mockSupportCase = {
-  create: jest.fn(),
-};
-const mockTransaction = jest.fn();
+const mockModerationReport = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockConsultantReview = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  findMany: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockMembership = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findMany: vi.fn().mockResolvedValue([]),
+}));
+const mockUser = vi.hoisted(() => ({
+  findUnique: vi.fn().mockResolvedValue({ id: "reviewer-user" }),
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+}));
+const mockDispute = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findMany: vi.fn(),
+  count: vi.fn(),
+  groupBy: vi.fn(),
+}));
+const mockAppointment = vi.hoisted(() => ({
+  findMany: vi.fn(),
+}));
+const mockSupportTicket = vi.hoisted(() => ({
+  create: vi.fn(),
+}));
+const mockSupportCase = vi.hoisted(() => ({
+  create: vi.fn(),
+}));
+const mockTransaction = vi.hoisted(() => vi.fn());
 
-const mockGetSession = jest.fn();
-const mockRequireApiAuth = jest.fn();
-const mockRequireBackofficeSurface = jest.fn();
-const mockApplyRateLimit = jest.fn().mockResolvedValue(null);
-const mockPurgeReviewSurfaces = jest.fn();
-const mockAllocateTicketReference = jest.fn();
-const mockSendContactInquiryEmail = jest.fn();
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockRequireBackofficeSurface = vi.hoisted(() => vi.fn());
+const mockApplyRateLimit = vi.hoisted(() => vi.fn().mockResolvedValue(null));
+const mockPurgeReviewSurfaces = vi.hoisted(() => vi.fn());
+const mockAllocateTicketReference = vi.hoisted(() => vi.fn());
+const mockSendContactInquiryEmail = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
   __esModule: true,
   default: {
     get moderationReport() {
@@ -84,12 +87,14 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
-  const actual = jest.requireActual("../../lib/auth-helpers");
+vi.mock("../../lib/auth-helpers", async () => {
+  const actual = await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  );
   return {
     ...actual,
     requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
@@ -98,7 +103,7 @@ jest.mock("../../lib/auth-helpers", () => {
   };
 });
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: (...args: unknown[]) => mockApplyRateLimit(...args),
   getClientIp: () => "127.0.0.1",
   spamLimiter: { name: "spamLimiter" },
@@ -106,20 +111,20 @@ jest.mock("../../lib/rate-limit", () => ({
   reviewWriteLimiter: { name: "reviewWriteLimiter" },
 }));
 
-jest.mock("../../lib/email/recipient-cap", () => ({
+vi.mock("../../lib/email/recipient-cap", () => ({
   overRecipientCap: async () => false,
 }));
 
-jest.mock("../../lib/data/public-cache", () => ({
+vi.mock("../../lib/data/public-cache", () => ({
   purgeReviewSurfaces: (...args: unknown[]) => mockPurgeReviewSurfaces(...args),
 }));
 
-jest.mock("../../lib/support/reference", () => ({
+vi.mock("../../lib/support/reference", () => ({
   allocateTicketReference: (...args: unknown[]) =>
     mockAllocateTicketReference(...args),
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   sendContactInquiryEmail: (...args: unknown[]) =>
     mockSendContactInquiryEmail(...args),
 }));
@@ -217,7 +222,7 @@ const PAST_SESSION = {
 
 describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     delete process.env.TURNSTILE_SECRET_KEY;
     delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     mockApplyRateLimit.mockResolvedValue(null);
@@ -226,12 +231,12 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         fn({
           moderationReport: mockModerationReport,
           expertReview: mockConsultantReview,
-          moderationAction: { create: jest.fn() },
-          expertProfile: { update: jest.fn() },
+          moderationAction: { create: vi.fn() },
+          expertProfile: { update: vi.fn() },
           user: mockUser,
           supportTicket: mockSupportTicket,
           supportCase: mockSupportCase,
-          notificationOutbox: { upsert: jest.fn() },
+          notificationOutbox: { upsert: vi.fn() },
         }),
     );
   });
@@ -425,7 +430,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(notice).toContain("Coercion, extortion, or retaliatory pressure");
     expect(notice).toContain("human moderator");
     expect(notice).toContain("no automated decision was used");
-    expect(notice).toContain("RPT-ABCDEF12");
+    expect(notice).toContain("RPT-EF123456");
     expect(notice).not.toContain("Details:");
   });
 
@@ -578,10 +583,10 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       user: mockUser,
       supportCase: mockSupportCase,
       orgMembership: mockMembership,
-      notificationOutbox: { upsert: jest.fn() },
-      emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
+      notificationOutbox: { upsert: vi.fn() },
+      emailSuppression: { findUnique: vi.fn().mockResolvedValue(null) },
       emailOutbox: {
-        create: jest.fn().mockResolvedValue({ id: "staged-email" }),
+        create: vi.fn().mockResolvedValue({ id: "staged-email" }),
       },
     };
     mockTransaction.mockImplementationOnce(

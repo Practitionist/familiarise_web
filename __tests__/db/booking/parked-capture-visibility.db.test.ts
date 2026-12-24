@@ -7,16 +7,25 @@
  *  - it does not list a confirmed payment, a parked payment refunded in full, or one the
  *    owed-refund queue already lists.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PaymentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { seedConsultee } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";

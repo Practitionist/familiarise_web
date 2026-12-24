@@ -9,6 +9,7 @@
  * sent back unverified before release re-dates the weeks from the sessions
  * still held, so no week releases on the voided session's clock.
  */
+import { expect, it } from "vitest";
 import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {

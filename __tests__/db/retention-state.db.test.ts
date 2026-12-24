@@ -1,4 +1,5 @@
 /** Retention never deletes state a reader still needs; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { isWalletFrozen } from "../../lib/payments/wallet-freeze";

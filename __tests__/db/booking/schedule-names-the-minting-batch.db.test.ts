@@ -6,24 +6,31 @@
  * does it while payouts are stopped or the expert is paused. Under a cap per
  * payout each earning names the window whose payout takes it.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
 
 import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";

@@ -3,18 +3,23 @@
  * confirmation: an unconfirmed host-attributed void is not in the cohort, and a
  * confirmed one, an outage void and a void with no outcome are.
  */
+import { expect, it, vi } from "vitest";
 import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { refundOnRowsEachTest } from "./harness-refunds";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 refundOnRowsEachTest();

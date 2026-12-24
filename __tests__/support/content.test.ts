@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Guards the public `/support` content model: categories resolve, slugs are
  * unique, related links point at real articles, and escalation categories
  * stay in sync with the contact form's INQUIRY_CATEGORIES.
  */
+import { describe, expect, it } from "vitest";
 import { INQUIRY_CATEGORIES } from "@/app/(pages)/constants";
 import {
   articleLinksByTopic,

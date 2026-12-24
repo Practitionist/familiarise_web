@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,15 +9,16 @@
  * row, and a former collaborator's old participant row lists nothing.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import prisma from "@/lib/prisma";
 import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { appointment: { findMany: jest.fn() }, $queryRaw: jest.fn() },
+  default: { appointment: { findMany: vi.fn() }, $queryRaw: vi.fn() },
 }));
 
-const findMany = prisma.appointment.findMany as jest.Mock;
+const findMany = prisma.appointment.findMany as Mock;
 
 /** A stored collaborator row, every column. */
 const STORED_COLLABORATOR = {
@@ -76,7 +77,7 @@ const GROUP_ROWS_CARRY_NO_OTHER_BUYER = {
   appointment: { appointmentType: { notIn: ["WEBINAR", "CLASS"] } },
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("appointments list by audience", () => {
   it("a collaborator's list row names each co-host's role and never a share", async () => {

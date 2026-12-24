@@ -1,25 +1,28 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a mentorship is paid at purchase, so no approval, allocation,
 // allocation replay or pay page ever mints it a pay link.
 
+import { afterEach, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 
-const mockCreateApprovalPaymentIntent = jest.fn();
-jest.mock("../../lib/payments/operations/approval-payment", () => ({
-  ...jest.requireActual("../../lib/payments/operations/approval-payment"),
+const mockCreateApprovalPaymentIntent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/approval-payment", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/operations/approval-payment")
+  >("../../lib/payments/operations/approval-payment")),
   createApprovalPaymentIntent: (...a: unknown[]) =>
     mockCreateApprovalPaymentIntent(...a),
 }));
-const mockPaymentRow = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockPaymentRow = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
       findUnique: (...a: unknown[]) => mockPaymentRow(...a),
-      findFirst: jest.fn(async () => null),
+      findFirst: vi.fn(async () => null),
     },
   },
 }));
@@ -35,17 +38,21 @@ const unpaid = { code: "SUBSCRIPTION_UNPAID", httpStatus: 409 };
 afterEach(() => mockCreateApprovalPaymentIntent.mockReset());
 
 it("allocating an unpaid plan is refused and never parks it awaiting payment", async () => {
-  const updateMany = jest.fn(async () => ({ count: 0 }));
+  const updateMany = vi.fn(async function () {
+    return { count: 0 };
+  });
   const tx = {
     mentorship: {
-      findUnique: jest.fn(async () => ({
-        status: "PENDING",
-        appointment: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "PENDING",
+          appointment: null,
+        };
+      }),
       updateMany,
-      count: jest.fn(async () => 1),
+      count: vi.fn(async () => 1),
     },
-    bookingStatusHistory: { create: jest.fn() },
+    bookingStatusHistory: { create: vi.fn() },
   } as unknown as Tx;
 
   await expect(
@@ -68,7 +75,9 @@ it("allocating an unpaid plan is refused and never parks it awaiting payment", a
 it("replaying the allocation of a legacy unpaid plan answers the same refusal", async () => {
   const db = {
     mentorship: {
-      findUnique: jest.fn(async () => ({ status: "APPROVED_PENDING_PAYMENT" })),
+      findUnique: vi.fn(async function () {
+        return { status: "APPROVED_PENDING_PAYMENT" };
+      }),
     },
   } as unknown as PrismaLike;
   await expect(

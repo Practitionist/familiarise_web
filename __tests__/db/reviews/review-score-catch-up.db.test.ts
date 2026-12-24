@@ -3,6 +3,7 @@
  * score was computed is found, the score is recomputed without the refunded
  * review, a second run finds nothing, and only the expert a review names moves.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
@@ -11,9 +12,11 @@ import type { Tx } from "../../../lib/prisma";
 const mockRouting: {
   tx: Tx | null;
   beforeTransaction: ((tx: Tx) => Promise<void>) | null;
-} = { tx: null, beforeTransaction: null };
-jest.mock("../../../lib/prisma", () => {
-  const actual = jest.requireActual("../../../lib/prisma");
+} = vi.hoisted(() => ({ tx: null, beforeTransaction: null }));
+vi.mock("../../../lib/prisma", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/prisma")>(
+    "../../../lib/prisma",
+  );
   const client = actual.default;
   const routed = new Proxy(client, {
     get(target, prop) {
@@ -33,22 +36,34 @@ jest.mock("../../../lib/prisma", () => {
   return { ...actual, __esModule: true, default: routed };
 });
 /** The checkpoint the last run left, standing in for the run history the lock double does not write. */
-const mockCheckpoint: { value: string | null } = { value: null };
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+const mockCheckpoint: { value: string | null } = vi.hoisted(() => ({
+  value: null,
+}));
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   readJobCheckpoint: async () => mockCheckpoint.value,
 }));
 /** Experts whose recompute throws, to prove they do not block the experts after them. */
-const mockFailing = new Set<string>();
-jest.mock("../../../lib/reviews", () => {
-  const actual = jest.requireActual("../../../lib/reviews");
+const mockFailing = vi.hoisted(() => new Set<string>());
+vi.mock("../../../lib/reviews", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/reviews")>(
+    "../../../lib/reviews",
+  );
   return {
     ...actual,
-    recomputeConsultantRating: (tx: unknown, id: string, now?: Date) =>
-      mockFailing.has(id)
-        ? Promise.reject(new Error(`recompute of ${id} failed`))
-        : actual.recomputeConsultantRating(tx, id, now),
+    recomputeConsultantRating: (
+      ...args: Parameters<typeof actual.recomputeConsultantRating>
+    ) =>
+      mockFailing.has(args[1])
+        ? Promise.reject(new Error(`recompute of ${args[1]} failed`))
+        : actual.recomputeConsultantRating(...args),
   };
 });
 

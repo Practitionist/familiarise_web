@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { resolvePersonalDashboardHref } from "@/lib/labels/personal-dashboard";
 
 describe("resolvePersonalDashboardHref", () => {

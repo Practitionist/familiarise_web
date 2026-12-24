@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { blockingFindings } from "../../scripts/ci/check-npm-audit";
 
 const advisory = (id: string, severity: string) => ({

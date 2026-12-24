@@ -4,6 +4,7 @@
  * release run leaves every dated tranche and the host organisation's earning
  * PENDING; once the verdict is confirmed, the next run releases them all.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";

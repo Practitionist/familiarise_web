@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,16 +7,17 @@
  * changed guard reads the same key as the page/tab that shows it.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import type { OrgRole } from "@prisma/client";
 
-const mockRequireOrgAccess = jest.fn();
-const mockProgramFindFirst = jest.fn();
-const mockAssignmentFindMany = jest.fn();
-const mockAuditFindMany = jest.fn();
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockProgramFindFirst = vi.hoisted(() => vi.fn());
+const mockAssignmentFindMany = vi.hoisted(() => vi.fn());
+const mockAuditFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     program: { findFirst: (...a: unknown[]) => mockProgramFindFirst(...a) },
@@ -26,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
     orgAuditLog: { findMany: (...a: unknown[]) => mockAuditFindMany(...a) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));

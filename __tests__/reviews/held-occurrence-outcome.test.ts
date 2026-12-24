@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A forfeit (LEARNER_ABSENT, COMPLETED) needs you in Stream's settled record of
 // the call, and the no-attendance arm only admits sessions nobody could record.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { heldOccurrence } from "@/lib/reviews";
 

@@ -3,6 +3,7 @@
  * through the sessions the allocator confirmed, and through nothing else: the
  * one definition every occupancy reader shares.
  */
+import { describe, expect, it } from "vitest";
 import {
   buildConsultantOccupancyWhere,
   buildOccupiedAppointmentFilter,

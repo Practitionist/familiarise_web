@@ -5,6 +5,7 @@
  * reaches another product's review; and a buyer's erasure keeps their review
  * under "Deleted user".
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import {
@@ -26,9 +27,10 @@ import { readLapsedProductReviews } from "../../lib/data/digital-product-library
 import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
 import { seedConsultee, seedHost } from "./booking/harness";
 
-jest.mock("server-only", () => ({}));
-let mockSessionUser: { id: string; expertProfileId: string } | null = null;
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("server-only", () => ({}));
+let mockSessionUser: { id: string; expertProfileId: string } | null =
+  vi.hoisted(() => null);
+vi.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
     mockSessionUser ? { user: mockSessionUser } : null,
 }));
@@ -486,7 +488,7 @@ describe("every review stays in reach", () => {
     const first = await readProductReviews(product.id);
 
     const realQueryRaw = prisma.$queryRaw.bind(prisma);
-    const queryRaw = jest.spyOn(prisma, "$queryRaw").mockImplementation((async (
+    const queryRaw = vi.spyOn(prisma, "$queryRaw").mockImplementation((async (
       ...args: Parameters<typeof prisma.$queryRaw>
     ) => {
       const rows: unknown = await realQueryRaw(...args);

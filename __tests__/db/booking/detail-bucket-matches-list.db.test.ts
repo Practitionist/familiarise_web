@@ -3,6 +3,7 @@
  * readers' real output, mapped, gives one bucket. A lapsed hold is Cancelled on
  * both, so its page offers "Book again".
  */
+import { describe, expect, it } from "vitest";
 import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
 import {
   readAppointmentDetail,

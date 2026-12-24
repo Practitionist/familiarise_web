@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,36 +8,37 @@
  * that is not theirs both answer 404, before any write.
  */
 
-const mockGetSession = jest.fn();
-const mockFindProfile = jest.fn();
-const mockFindAccount = jest.fn();
-const mockPendingCount = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockFindProfile = vi.hoisted(() => vi.fn());
+const mockFindAccount = vi.hoisted(() => vi.fn());
+const mockPendingCount = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
-jest.mock("@/lib/auth/step-up", () => ({ requireFreshSession: () => null }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/auth/step-up", () => ({ requireFreshSession: () => null }));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: { findUnique: (...a: unknown[]) => mockFindProfile(...a) },
     payoutAccount: {
       findUnique: (...a: unknown[]) => mockFindAccount(...a),
-      delete: jest.fn(),
+      delete: vi.fn(),
     },
     expertPayout: { count: (...a: unknown[]) => mockPendingCount(...a) },
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("@/lib/payments/payouts/payout-account-change", () => ({
-  consultantDefaultSwitchStamp: jest.fn(),
-  consultantPayoutFreezeUrl: jest.fn(),
-  prepareAccountChangedNotice: jest.fn(),
+vi.mock("@/lib/payments/payouts/payout-account-change", () => ({
+  consultantDefaultSwitchStamp: vi.fn(),
+  consultantPayoutFreezeUrl: vi.fn(),
+  prepareAccountChangedNotice: vi.fn(),
 }));
-jest.mock("@/lib/payments/payouts/razorpay-payouts", () => ({
-  getRazorpayPayoutsService: jest.fn(),
+vi.mock("@/lib/payments/payouts/razorpay-payouts", () => ({
+  getRazorpayPayoutsService: vi.fn(),
   isRazorpayPayoutsConfigured: () => false,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
@@ -61,7 +62,7 @@ const del = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "u1" } });
   mockFindProfile.mockResolvedValue({ id: "cp-1" });
   mockFindAccount.mockResolvedValue({

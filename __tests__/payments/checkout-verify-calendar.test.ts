@@ -1,31 +1,34 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The success page's calendar links follow the buyer's own paid seat, not the shared event's sessions.
 // Every order the pay page opens is named only once its capture booked it.
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "buyer" } },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "buyer" } },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  checkoutLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn(async () => null),
+  checkoutLimiter: { limit: vi.fn() },
 }));
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
-  routeCapturedPayment: jest.fn(),
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+  routeCapturedPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => ({}),
-  withRazorpaySdkTimeout: jest.fn(),
+  withRazorpaySdkTimeout: vi.fn(),
 }));
-const paymentFindUnique = jest.fn();
-const refundFindMany = jest.fn();
-const seatFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const paymentFindUnique = vi.hoisted(() => vi.fn());
+const refundFindMany = vi.hoisted(() => vi.fn());
+const seatFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -41,9 +44,9 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
+  captureException: vi.fn(),
 }));
 
 import * as Sentry from "@sentry/nextjs";
@@ -58,7 +61,7 @@ const startsAt = new Date(Date.now() + 3 * 24 * 3600_000);
 const createdAt = new Date(Date.now() - 3600_000);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   paymentFindUnique.mockResolvedValue({
     id: "pay-1",
     userId: "buyer",
@@ -228,15 +231,14 @@ it("keeps the poll waiting, unreported, while another door holds the order's cap
   paymentFindUnique.mockResolvedValue(
     payPageOrder("CONSULTATION", "PENDING", false),
   );
-  jest
-    .mocked(withRazorpaySdkTimeout)
+  vi.mocked(withRazorpaySdkTimeout, { deep: true })
     .mockResolvedValueOnce({ status: "paid", notes: {} } as never)
     .mockResolvedValueOnce({
       items: [{ id: "pay_1", status: "captured", amount: 11_300, notes: {} }],
     } as never);
-  jest
-    .mocked(routeCapturedPayment)
-    .mockRejectedValueOnce(new CaptureLockBusyError("order_1"));
+  vi.mocked(routeCapturedPayment, { deep: true }).mockRejectedValueOnce(
+    new CaptureLockBusyError("order_1"),
+  );
 
   const res = await GET(
     new NextRequest(
@@ -254,8 +256,7 @@ it("reports a lock timeout from a later statement and keeps the poll waiting", a
   paymentFindUnique.mockResolvedValue(
     payPageOrder("CONSULTATION", "PENDING", false),
   );
-  jest
-    .mocked(withRazorpaySdkTimeout)
+  vi.mocked(withRazorpaySdkTimeout, { deep: true })
     .mockResolvedValueOnce({ status: "paid", notes: {} } as never)
     .mockResolvedValueOnce({
       items: [{ id: "pay_1", status: "captured", amount: 11_300, notes: {} }],
@@ -267,7 +268,9 @@ it("reports a lock timeout from a later statement and keeps the poll waiting", a
       cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
     },
   );
-  jest.mocked(routeCapturedPayment).mockRejectedValueOnce(rowLockTimeout);
+  vi.mocked(routeCapturedPayment, { deep: true }).mockRejectedValueOnce(
+    rowLockTimeout,
+  );
 
   const res = await GET(
     new NextRequest(

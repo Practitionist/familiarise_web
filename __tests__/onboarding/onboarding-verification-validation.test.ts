@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #1869 — the write path validates verification fields.
  *
@@ -9,6 +9,7 @@
  * `z.array(z.any())` — not insecure, but a schema that claimed to validate
  * nothing it did not.
  */
+import { describe, expect, it } from "vitest";
 import {
   normaliseLinkedinProfileUrl,
   linkedinProfileUrlSchema,
@@ -77,8 +78,7 @@ describe("normaliseLinkedinProfileUrl", () => {
 
   it.each(accept)("accepts and canonicalises %s", (input, expected) => {
     // Asserted as a whole object rather than `ok` then a guarded `url`: an
-    // unconditional assertion that also pins the absence of a `reason` field,
-    // and it satisfies jest/no-conditional-expect, which blocks `next build`.
+    // unconditional assertion that also pins the absence of a `reason` field.
     expect(normaliseLinkedinProfileUrl(input)).toEqual({
       ok: true,
       url: expected,

@@ -4,6 +4,7 @@
  * learner's agreement), cancelling, refunding once and striking once in one
  * claim, and an expert's dispute leaves no refund and no strike.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";
 import {
@@ -31,20 +32,35 @@ import {
   waitFor,
 } from "./harness-rooms";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () => jest.requireActual("./harness-stream").fakeStreamClient,
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-stream")>(
+        "./harness-stream",
+      )
+    ).fakeStreamClient,
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-// @react-email/render needs --experimental-vm-modules under Jest; the static markup is the same tree.
-jest.mock("../../../lib/email/render", () => {
+// Static markup stands in for @react-email/render; it is the same tree.
+vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -52,10 +68,16 @@ jest.mock("../../../lib/email/render", () => {
     },
   };
 });
-jest.mock("../../../lib/email", () => ({
-  ...jest.requireActual("../../../lib/email"),
-  sendAppointmentCancelledEmail: jest.fn(async () => ({ sent: 0 })),
-  sendRefundProcessedEmail: jest.fn(async () => ({ sent: 0 })),
+vi.mock("../../../lib/email", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/email")>(
+    "../../../lib/email",
+  )),
+  sendAppointmentCancelledEmail: vi.fn(async function () {
+    return { sent: 0 };
+  }),
+  sendRefundProcessedEmail: vi.fn(async function () {
+    return { sent: 0 };
+  }),
 }));
 
 refundOnRowsEachTest();

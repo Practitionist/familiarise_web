@@ -14,10 +14,11 @@
  * - slotDurationMinutes fix verification
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeConflict } from "@/lib/booking/validate-conflict-view";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
@@ -47,28 +48,28 @@ import {
 
 const mockPrisma = {
   appointment: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    findMany: jest.fn().mockResolvedValue([]),
+    findFirst: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   // #1554 — the weekly/daily seeds read the event's occurrence rows directly.
   appointmentOccurrence: {
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   mentorship: {
-    findUnique: jest.fn().mockResolvedValue(null),
+    findUnique: vi.fn().mockResolvedValue(null),
   },
   // Whether the learner is an expert too.
   expertProfile: {
-    findUnique: jest.fn().mockResolvedValue(null),
+    findUnique: vi.fn().mockResolvedValue(null),
   },
 };
 
 let service: ScheduleValidationService;
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   // A month before the June 2025 fixtures: inside the 90-day booking horizon.
-  jest.setSystemTime(new Date("2025-05-01T00:00:00Z"));
+  vi.setSystemTime(new Date("2025-05-01T00:00:00Z"));
   service = new ScheduleValidationService(mockPrisma as never);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
@@ -77,7 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 // ─── Helper ─────────────────────────────────────────────────────────────────
@@ -632,7 +633,7 @@ describe("validate: future slot validation", () => {
   });
 
   it("should reject slots inside the 15-minute settled lead time", async () => {
-    jest.setSystemTime(new Date("2025-06-01T10:00:00Z"));
+    vi.setSystemTime(new Date("2025-06-01T10:00:00Z"));
     const tooSoonSlot = [new Date("2025-06-01T10:14:00.000Z")];
     const result = await service.validate(
       "consultation",

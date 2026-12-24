@@ -126,6 +126,7 @@ import {
 } from "./outcome-notices";
 import { isId } from "@/schemas/common/id";
 import { lockBookingPayments } from "./plan-advances";
+import { settleCancelledClassMissTx } from "./cancelled-class-miss";
 import { oweReleasedSeats } from "./released-seat-outage";
 import {
   lockPlanTranches,
@@ -1343,11 +1344,13 @@ async function confirmClassVoid(
 ): Promise<boolean> {
   const seatEmail = await prepareClassVoidEmail(row.appointmentId, row.id, now);
   const voided = await prisma.$transaction(async (tx) => {
+    await lockBookingPayments(tx, row.appointmentId);
     const { count } = await tx.appointmentOccurrence.updateMany({
       where: confirmGuard(where, row),
       data: { outcomeConfirmedAt: now },
     });
     if (count === 0) return null;
+    await settleCancelledClassMissTx(tx, row.id);
     return onClassVoidConfirmed(tx, {
       appointmentId: row.appointmentId,
       occurrenceId: row.id,

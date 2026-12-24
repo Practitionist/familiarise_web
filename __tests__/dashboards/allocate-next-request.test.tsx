@@ -2,18 +2,19 @@
  * The allocate page's way on: a "Next request" link in its header and on the
  * saved page when another booking awaits the expert, the list otherwise.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const push = jest.fn();
-const refresh = jest.fn();
-jest.mock("next/navigation", () => ({
+const push = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh }),
 }));
-jest.mock("@/components/dashboard/breadcrumb-override", () => ({
+vi.mock("@/components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => {},
 }));
-jest.mock("@/components/scheduling/TimePicker", () => ({
+vi.mock("@/components/scheduling/TimePicker", () => ({
   TimePicker: (props: { policy: { onSubmit: (s: object) => void } }) => (
     <button type="button" onClick={() => props.policy.onSubmit({})}>
       Grid saved

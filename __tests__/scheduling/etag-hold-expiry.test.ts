@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * expert is soft-deleted, or pollers keep a stale grid through 304s.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   availabilityGridEtag,
   leadTimeBucket,

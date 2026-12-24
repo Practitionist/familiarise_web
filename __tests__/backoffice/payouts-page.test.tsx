@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,15 @@
  * Organisations tabs with a picker where a typed id used to be.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -20,15 +29,15 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const PAGE = "/dashboard/admin/money/payouts";
-let mockSurfaces: "all" | string[] = "all";
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/money/payouts",
   // The page reads the address the test set, as the App Router would hand it over.
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -41,14 +50,18 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: Parameters<typeof fetch>) => global.fetch(...args),
 }));
-jest.mock("../../components/ui/select", () =>
-  jest.requireActual("../fixtures/native-select"),
+vi.mock(
+  "../../components/ui/select",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/native-select")>(
+      "../fixtures/native-select",
+    ),
 );
 
 import { PayoutsPage } from "../../components/dashboard/backoffice/payouts/PayoutsPage";
@@ -150,19 +163,17 @@ function bodyFor(url: string, served: Served): unknown {
 
 function serve(served: Served = {}) {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      return {
-        ok: true,
-        status: 200,
-        json: async () => bodyFor(url, served),
-        headers: { get: () => null },
-        blob: async () => new Blob(["csv"]),
-      };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => bodyFor(url, served),
+      headers: { get: () => null },
+      blob: async () => new Blob(["csv"]),
+    };
+  }) as unknown as typeof fetch;
 }
 
 function renderPage(search = "") {
@@ -173,7 +184,7 @@ function renderPage(search = "") {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <PayoutsPage />
+      <PayoutsPage livePayoutsEnabled />
     </QueryClientProvider>,
   );
 }

@@ -4,6 +4,7 @@
  * the columns and rows the scrub step clears, and the verification-document
  * retention filter's decision clock.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { adminStorage, removeObjects } from "../../lib/supabase-storage-core";
@@ -210,25 +211,29 @@ describe("purgeProfileFiles", () => {
       [`profile-images:avatars/${host.userId}`, ["a.webp"]],
       [`documents:verification/${host.userId}`, ["v.pdf"]],
     ]);
-    const list = jest.fn(async (bucket: string, folder: string) => ({
-      data: (held.get(`${bucket}:${folder}`) ?? []).map((name) => ({
-        id: name,
-        name,
-      })),
-      error: null,
-    }));
-    jest.mocked(adminStorage).mockReturnValue({
+    const list = vi.fn(async function (bucket: string, folder: string) {
+      return {
+        data: (held.get(`${bucket}:${folder}`) ?? []).map((name) => ({
+          id: name,
+          name,
+        })),
+        error: null,
+      };
+    });
+    vi.mocked(adminStorage, { deep: true }).mockReturnValue({
       from: (bucket: string) => ({
         list: (folder: string) => list(bucket, folder),
       }),
     } as unknown as ReturnType<typeof adminStorage>);
-    jest.mocked(removeObjects).mockImplementation(async (bucket, paths) => {
-      for (const path of paths) {
-        const slash = path.lastIndexOf("/");
-        held.delete(`${bucket}:${path.slice(0, slash)}`);
-      }
-      return true;
-    });
+    vi.mocked(removeObjects, { deep: true }).mockImplementation(
+      async (bucket, paths) => {
+        for (const path of paths) {
+          const slash = path.lastIndexOf("/");
+          held.delete(`${bucket}:${path.slice(0, slash)}`);
+        }
+        return true;
+      },
+    );
 
     expect(await purgeProfileFiles(prisma, host.userId)).toEqual([]);
     expect(removeObjects).toHaveBeenCalledWith("profile-images", [
@@ -237,7 +242,7 @@ describe("purgeProfileFiles", () => {
     expect(removeObjects).toHaveBeenCalledWith("documents", [
       `verification/${host.userId}/v.pdf`,
     ]);
-    jest.mocked(removeObjects).mockClear();
+    vi.mocked(removeObjects, { deep: true }).mockClear();
 
     expect(await purgeProfileFiles(prisma, host.userId)).toEqual([]);
     expect(removeObjects).not.toHaveBeenCalled();

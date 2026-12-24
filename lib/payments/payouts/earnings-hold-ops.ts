@@ -4,8 +4,8 @@
  * Hold places an OPERATOR hold on a PENDING or READY row. Release clears the
  * operator and moderation holds (the ones an admin disposes of) and is refused
  * while the payment has an open refund or dispute; a dispute or overage hold
- * stays until its own settlement releases it, and a held top-up's hold until
- * its own door releases it.
+ * stays until its own settlement releases it, and the hold of a held top-up or
+ * of a refund left to a person until that item is answered.
  */
 
 import {
@@ -25,6 +25,12 @@ import {
   type EarningsSide,
 } from "./earnings-holds";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import {
+  CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
+  PARTIAL_CREDIT_PREFIX,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+} from "@/lib/payments/operations/refund-purpose";
 
 const HOLDABLE_FROM = new Set<EarningStatus>([
   EarningStatus.PENDING,
@@ -36,6 +42,15 @@ const OPERATOR_RELEASABLE: EarningsHoldReason[] = [
   EarningsHoldReason.OPERATOR,
   EarningsHoldReason.MODERATION,
 ];
+
+/** OPERATOR holds keyed on an item of Refunds → Needs human: the item's answer ends them. */
+const HELD_FOR_AN_ANSWER = [
+  OWED_ALREADY_HELD_PREFIX,
+  SEAT_SHARE_UNRECORDED_PREFIX,
+  CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
+  PARTIAL_CREDIT_PREFIX,
+] as const;
 
 const OPEN_CLAIMS = {
   select: {
@@ -136,31 +151,39 @@ export async function releaseHeldEarnings(
       "This payment has a refund or dispute still open — release once it settles.",
     );
   }
-  // A held top-up's hold is released by its own door once that top-up is paid.
   const out = await releaseEarningsHolds(
     db,
     row.side,
     [id],
     {
       reasons: OPERATOR_RELEASABLE,
-      exceptSourceRefPrefix: OWED_ALREADY_HELD_PREFIX,
+      exceptSourceRefPrefixes: HELD_FOR_AN_ANSWER,
     },
     { releasedById: actorUserId, now },
   );
   if (out.released.length === 0) {
-    const topUp = await db.earningsHold.findMany({
+    const [waiting] = await db.earningsHold.findMany({
       where: {
         ...(row.side === "consultant"
           ? { expertEarningsId: id }
           : { organizationEarningsId: id }),
         reason: EarningsHoldReason.OPERATOR,
-        sourceRef: { startsWith: OWED_ALREADY_HELD_PREFIX },
+        OR: HELD_FOR_AN_ANSWER.map((prefix) => ({
+          sourceRef: { startsWith: prefix },
+        })),
         releasedAt: null,
       },
-      select: { id: true },
+      orderBy: { placedAt: "asc" },
+      select: { sourceRef: true },
       take: 1,
     });
-    if (topUp.length > 0) {
+    if (waiting && !waiting.sourceRef.startsWith(OWED_ALREADY_HELD_PREFIX)) {
+      throw new OpsRefusal(
+        "EARNING_HELD_FOR_SHARE",
+        "A refund on this payment is left to a person and holds this earning; answer it in Refunds → Needs human and the hold ends.",
+      );
+    }
+    if (waiting) {
       throw new OpsRefusal(
         "EARNING_HELD_FOR_TOP_UP",
         "A refund top-up on this payment holds this earning; release it from Refunds → Needs human once the top-up is paid.",

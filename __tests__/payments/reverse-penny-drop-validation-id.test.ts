@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,21 +8,22 @@
  * same validation returns that account without minting a second fund account.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const payoutAccount = {
-  findUnique: jest.fn(),
-  findUniqueOrThrow: jest.fn(),
-};
-const mockSave = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const payoutAccount = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findUniqueOrThrow: vi.fn(),
+}));
+const mockSave = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get payoutAccount() {
       return payoutAccount;
     },
     expertProfile: {
-      findUniqueOrThrow: jest.fn().mockResolvedValue({
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
         userId: "u-1",
         user: { name: "Asha Rao", email: "asha@example.com" },
         payoutAccounts: [{ razorpayContactId: "cont_1" }],
@@ -30,24 +31,24 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("token"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn().mockResolvedValue("token"),
+  releaseLock: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/payments/payouts/payout-account-change", () => ({
+vi.mock("../../lib/payments/payouts/payout-account-change", () => ({
   saveExpertPayoutAccount: (...a: unknown[]) => mockSave(...a),
 }));
 
-const createFundAccount = jest.fn();
-const fetchFundAccountValidation = jest.fn();
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+const createFundAccount = vi.hoisted(() => vi.fn());
+const fetchFundAccountValidation = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   isRazorpayPayoutsConfigured: () => true,
   getRazorpayPayoutsService: () => ({
     fetchFundAccountValidation,
     createFundAccount,
-    createContact: jest.fn(),
+    createContact: vi.fn(),
   }),
-  summariseFundAccountValidation: jest.fn(),
+  summariseFundAccountValidation: vi.fn(),
 }));
 
 import { settleReversePennyDrop } from "../../lib/payments/payouts/reverse-penny-drop";
@@ -91,7 +92,7 @@ const EXPERT_ACCOUNT = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fetchFundAccountValidation.mockResolvedValue({
     id: VALIDATION,
     status: "completed",

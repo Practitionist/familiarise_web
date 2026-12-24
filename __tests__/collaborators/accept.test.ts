@@ -1,39 +1,54 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Answering an invitation through the real service: an accept applies only
 // with the terms the invitee saw, on the schedule their calendar was held at.
 
-const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
-const mockGrant = jest.fn(async (..._args: unknown[]) => undefined);
-const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
-const mockWithHostSlotBatch = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockStageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+const mockGrant = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+const mockSendOwed = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+const mockWithHostSlotBatch = vi.hoisted(() => vi.fn());
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/collaborators/notifications", () => ({
+vi.mock("@sentry/nextjs", () => ({
+  logger: undefined,
+  metrics: undefined,
+  captureException: vi.fn(),
+}));
+vi.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
   sendOwedCohostEmails: (...args: unknown[]) => mockSendOwed(...args),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/stream/chat-channel/after-commit", () => ({
+vi.mock("@/lib/stream/chat-channel/after-commit", () => ({
   scheduleChatPass: (...args: unknown[]) => mockGrant(...args),
 }));
-jest.mock("@/lib/stream/access-revocation", () => ({
-  persistCollaboratorRevocationInTx: jest.fn(),
-  revokeCollaboratorAccess: jest.fn(),
+vi.mock("@/lib/stream/access-revocation", () => ({
+  persistCollaboratorRevocationInTx: vi.fn(),
+  revokeCollaboratorAccess: vi.fn(),
 }));
-jest.mock("@/lib/booking/host-slot-batch", () => ({
-  ...jest.requireActual("@/lib/booking/host-slot-batch"),
+vi.mock("@/lib/booking/host-slot-batch", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/host-slot-batch")>(
+    "@/lib/booking/host-slot-batch",
+  )),
   withHostSlotBatch: (...args: unknown[]) => mockWithHostSlotBatch(...args),
 }));
 
@@ -63,10 +78,12 @@ const session = (appointmentId: string, hour: number): Window => ({
   startsAt: at(hour),
   endsAt: at(hour + 1),
 });
-const DAY_MS = 86_400_000;
-const sentDaysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
+const DAY_MS = vi.hoisted(() => 86_400_000);
+const sentDaysAgo = vi.hoisted(
+  () => (days: number) => new Date(Date.now() - days * DAY_MS),
+);
 
-const eligible = () => ({
+const eligible = vi.hoisted(() => () => ({
   userId: "u-guest",
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
@@ -77,8 +94,8 @@ const eligible = () => ({
     banExpires: null as Date | null,
     erasedAt: null as Date | null,
   },
-});
-const pending = (): Invitation => ({
+}));
+const pending = vi.hoisted(() => (): Invitation => ({
   id: "c-1",
   expertProfileId: "cp-guest",
   webinarPlanId: "plan-1",
@@ -89,9 +106,9 @@ const pending = (): Invitation => ({
   revenueShareBps: 2500,
   acceptedAt: null,
   updatedAt: sentDaysAgo(2),
-});
+}));
 
-const world = {
+const world = vi.hoisted(() => ({
   invitation: pending(),
   plan: { archivedAt: null as Date | null, expertProfileId: "cp-host" },
   invitee: eligible(),
@@ -100,7 +117,7 @@ const world = {
   windowsInTx: [] as Window[],
   clash: null as { id: string; startsAt?: Date; endsAt?: Date } | null,
   batchRefusal: null as Error | null,
-};
+}));
 
 function matches(where: Where): boolean {
   const { status, updatedAt, ...scalars } = where;
@@ -115,60 +132,60 @@ function matches(where: Where): boolean {
   return Object.entries(scalars).every(([key, value]) => row[key] === value);
 }
 
-const mockLock = jest.fn(
-  async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1,
+const mockLock = vi.hoisted(() =>
+  vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1),
 );
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
   $queryRaw: mockLock,
   $executeRaw: mockLock,
-  webinarPlan: { findUnique: jest.fn(async () => world.plan) },
-  expertProfile: { findUnique: jest.fn(async () => world.invitee) },
+  webinarPlan: { findUnique: vi.fn(async () => world.plan) },
+  expertProfile: { findUnique: vi.fn(async () => world.invitee) },
   appointmentParticipant: {
-    findFirst: jest.fn(async () => world.seat),
-    create: jest.fn(),
-    createMany: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-    upsert: jest.fn(),
+    findFirst: vi.fn(async () => world.seat),
+    create: vi.fn(),
+    createMany: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    upsert: vi.fn(),
   },
   appointmentOccurrence: {
-    findMany: jest.fn(async () => world.windowsInTx),
-    findFirst: jest.fn(async () => world.clash),
+    findMany: vi.fn(async () => world.windowsInTx),
+    findFirst: vi.fn(async () => world.clash),
   },
-  chatChannelDirtyMark: { createMany: jest.fn() },
+  chatChannelDirtyMark: { createMany: vi.fn() },
   collaborator: {
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({ where, data }: Query & { data: Partial<Invitation> }) => {
         if (!matches(where)) return { count: 0 };
         Object.assign(world.invitation, data);
         return { count: 1 };
       },
     ),
-    updateManyAndReturn: jest.fn(
+    updateManyAndReturn: vi.fn(
       async ({ where, data }: Query & { data: Partial<Invitation> }) => {
         if (!matches(where)) return [];
         Object.assign(world.invitation, data);
         return [world.invitation];
       },
     ),
-    findUniqueOrThrow: jest.fn(async () => world.invitation),
+    findUniqueOrThrow: vi.fn(async () => world.invitation),
   },
-};
-const mockTransaction = jest.fn(
-  async (run: (tx: unknown) => unknown, _opts?: unknown) => run(mockTx),
+}));
+const mockTransaction = vi.hoisted(() =>
+  vi.fn(async (run: (tx: unknown) => unknown, _opts?: unknown) => run(mockTx)),
 );
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => unknown, opts?: unknown) =>
       mockTransaction(run, opts),
     collaborator: {
-      findFirst: jest.fn(async ({ where }: Query) =>
+      findFirst: vi.fn(async ({ where }: Query) =>
         matches(where) ? world.invitation : null,
       ),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => world.heldWindows),
+      findMany: vi.fn(async () => world.heldWindows),
     },
   },
 }));
@@ -209,7 +226,7 @@ const participantWrites = () => {
 };
 const statementOrder = () =>
   [mockLock, ...Object.values(mockTx).flatMap((m) => Object.values(m))].flatMap(
-    (fn) => (jest.isMockFunction(fn) ? fn.mock.invocationCallOrder : []),
+    (fn) => (vi.isMockFunction(fn) ? fn.mock.invocationCallOrder : []),
   );
 
 beforeEach(() => {
@@ -293,7 +310,7 @@ describe("accepting an invitation", () => {
   it("stages the seat holders' emails of the new co-presenter once the accept has committed", async () => {
     const owed = { collaboratorId: "c-1", userIds: ["u-l1"] };
     mockStageNotices.mockResolvedValueOnce({ learnerEmails: owed });
-    const committed = jest.fn();
+    const committed = vi.fn();
     mockTransaction.mockImplementationOnce(async (run) => {
       const result = await run(mockTx);
       committed();

@@ -5,6 +5,7 @@
  * day's caps, and never makes the weekly batch skip the expert's other earnings.
  */
 // First: the payout doubles must be registered before any module below loads.
+import { expect, it, vi } from "vitest";
 import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -90,7 +91,7 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
   });
   // The run also sends any other suite's approved payouts; this expert's money went out under two references.
   const references = createPayout.mock.calls.map(
-    ([req]: [{ referenceId: string }]) => req.referenceId,
+    ([req]: { referenceId: string }[]) => req.referenceId,
   );
   expect(references.filter((r) => r === first.id)).toHaveLength(1);
   expect(references.filter((r) => r === second!.id)).toHaveLength(1);
@@ -422,7 +423,7 @@ it("one retry whose transaction fails is reported and skipped; the run still sen
   const payee = await seedPayee();
   await seedReadyEarning(payee.host.expertProfileId, payee.buyer.userId, SHARE);
   const other = await mintApproved(payee.host.expertProfileId);
-  const transaction = jest
+  const transaction = vi
     .spyOn(prisma, "$transaction")
     .mockImplementationOnce(async () => {
       throw new Error("the candidate's transaction timed out");
@@ -608,7 +609,7 @@ it("the ₹250 minimum is read net of refunds: ₹250 left is retried, ₹249.99
 it("a hold placed between the pick and the mint still stops the retry", async () => {
   const picked = await failedWithReleased(await seedPayee(), SHARE, 61);
   const transaction = prisma.$transaction.bind(prisma);
-  const spy = jest.spyOn(prisma, "$transaction").mockImplementationOnce((async (
+  const spy = vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (
     ...args: Parameters<typeof transaction>
   ) => {
     await BLOCKS.refundOwed(picked);

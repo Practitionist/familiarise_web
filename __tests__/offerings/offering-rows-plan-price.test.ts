@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The Offerings list prices a weeks plan for the whole plan and a months plan
  * per month.
  */
+import { expect, it } from "vitest";
 import { buildOfferingRows } from "@/components/offerings/list/offering-rows";
 
 const subscription = (plan: Record<string, unknown>) =>

@@ -1,25 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The allocator's write transaction refuses a 1:1 booking whose payment is
  * under a dispute, and places a class or a webinar whatever one seat disputes.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/booking/allocation/idempotency", () => ({
-  findIdempotentAllocation: jest.fn(async () => null),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/booking/allocation/idempotency", () => ({
+  findIdempotentAllocation: vi.fn(async () => null),
 }));
 
 import type { Tx } from "@/lib/prisma";
 import { guardAllocationInTx } from "@/lib/booking/allocation/guards";
 
 function txWithDispute(open: boolean) {
-  const findFirst = jest.fn(async (_args: unknown) =>
+  const findFirst = vi.fn(async (_args: unknown) =>
     open ? { id: "dispute-1" } : null,
   );
   const tx = {
-    $executeRaw: jest.fn(async () => 1),
+    $executeRaw: vi.fn(async () => 1),
     dispute: { findFirst },
   } as unknown as Tx;
   return { tx, findFirst };

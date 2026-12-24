@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * deterministic channel cheap and safe on a money-adjacent surface.
  */
 
+import { describe, expect, it } from "vitest";
 import { FlowchartResolver } from "@/lib/support/resolvers/flowchart-resolver";
 import { flowForCategory, flowsForContext } from "@/lib/support/flows";
 import { decideEscalation } from "@/lib/support/escalation";

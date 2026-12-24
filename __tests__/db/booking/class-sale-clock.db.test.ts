@@ -2,6 +2,7 @@
  * A class seat is sold on one instant, on real Postgres: the sessions it pays for and the hold that dates it
  * come from the same clock, so a session that starts while checkout waits is not sold under a later hold.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost, seedOneToOne } from "./harness";
@@ -10,28 +11,42 @@ import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
 import { expectOpenOrderPayable } from "./harness-open-order";
 import { priorSeatRead as mockPriorSeatRead } from "./harness-edges";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/payments/checkout/seats", () =>
-  jest.requireActual("./harness-edges").priorSeatReadMock(),
+vi.mock("../../../lib/payments/checkout/seats", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).priorSeatReadMock(),
 );
 
 /** Holds the commit after the seat handler, before the payment row is inserted, until `release` resolves. */
-const mockBeforePaymentRow = { release: null as null | (() => Promise<void>) };
-jest.mock("../../../lib/payments/checkout/occupancy-validate", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/occupancy-validate",
-  );
+const mockBeforePaymentRow = vi.hoisted(() => ({
+  release: null as null | (() => Promise<void>),
+}));
+vi.mock("../../../lib/payments/checkout/occupancy-validate", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/occupancy-validate")
+  >("../../../lib/payments/checkout/occupancy-validate");
   return {
     ...actual,
-    assertConsulteeHasNoOverlappingSession: async (...args: unknown[]) => {
+    assertConsulteeHasNoOverlappingSession: async (
+      ...args: Parameters<typeof actual.assertConsulteeHasNoOverlappingSession>
+    ) => {
       const release = mockBeforePaymentRow.release;
       mockBeforePaymentRow.release = null;
       await release?.();

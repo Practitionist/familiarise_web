@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,31 +8,32 @@
  * streaming.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    organizationPayout: { findMany: jest.fn() },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    ledgerTransaction: { findMany: jest.fn() },
+    organizationPayout: { findMany: vi.fn() },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    ledgerTransaction: { findMany: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
 import { requireOrgAccess } from "../../lib/auth-helpers";
 import { GET } from "../../app/api/organizations/[orgId]/payouts/export/route";
 
-const m = jest.mocked(prisma) as unknown as {
-  organizationPayout: { findMany: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  ledgerTransaction: { findMany: jest.Mock };
+const m = vi.mocked(prisma, { deep: true }) as unknown as {
+  organizationPayout: { findMany: Mock };
+  orgAuditLog: { create: Mock };
+  ledgerTransaction: { findMany: Mock };
 };
-const mockedAccess = requireOrgAccess as jest.Mock;
+const mockedAccess = requireOrgAccess as Mock;
 
 const ROW = {
   id: "po_1",
@@ -54,7 +55,7 @@ beforeEach(() => {
   // resetAllMocks (not clearAllMocks): the keyset contract can stop
   // consuming a test's queued pages mid-queue, and clearAllMocks leaves
   // stale ResolvedValueOnce entries that poison the NEXT test's first pull.
-  jest.resetAllMocks();
+  vi.resetAllMocks();
   m.orgAuditLog.create.mockResolvedValue({});
   m.ledgerTransaction.findMany.mockResolvedValue([]);
   mockedAccess.mockResolvedValue({
@@ -65,7 +66,9 @@ beforeEach(() => {
 });
 
 function drive() {
-  const req = new NextRequest("http://localhost/api/organizations/org-1/payouts/export");
+  const req = new NextRequest(
+    "http://localhost/api/organizations/org-1/payouts/export",
+  );
   return GET(req, { params: Promise.resolve({ orgId: "org-1" }) });
 }
 

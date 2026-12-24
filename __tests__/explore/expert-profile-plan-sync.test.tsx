@@ -5,21 +5,23 @@
  * plan this expert doesn't sell falling back to the defaults.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 // The address bar as Next exposes it: `replaceUrl` writes it and every
 // `useSearchParams` reader re-renders, as Next's patched replaceState does.
-const mockUrl = {
+const mockUrl = vi.hoisted(() => ({
   search: new URLSearchParams(),
   listeners: new Set<() => void>(),
   set(search: URLSearchParams) {
     this.search = search;
     for (const listener of this.listeners) listener();
   },
-};
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => {
-  const { useSyncExternalStore } = jest.requireActual("react");
+}));
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } =
+    await vi.importActual<typeof import("react")>("react");
   const subscribe = (listener: () => void) => {
     mockUrl.listeners.add(listener);
     return () => mockUrl.listeners.delete(listener);
@@ -31,26 +33,26 @@ jest.mock("next/navigation", () => {
       useSyncExternalStore(subscribe, () => mockUrl.search),
   };
 });
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     const url = new URL(target, "https://x.test");
     window.history.replaceState(null, "", url.pathname + url.search);
     mockUrl.set(url.searchParams);
   },
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
 }));
-jest.mock("@/lib/time/use-display-zone", () => ({
+vi.mock("@/lib/time/use-display-zone", () => ({
   useDisplayZone: () => ({
     zone: "UTC",
     usingDeviceZone: false,
@@ -58,52 +60,49 @@ jest.mock("@/lib/time/use-display-zone", () => ({
     toggle: () => undefined,
   }),
 }));
-jest.mock("@/lib/scheduling/use-availability-window", () => ({
-  invalidateAvailability: jest.fn(),
+vi.mock("@/lib/scheduling/use-availability-window", () => ({
+  invalidateAvailability: vi.fn(),
 }));
-jest.mock("@/app/explore/experts/[consultantId]/use-next-available", () => ({
+vi.mock("@/app/explore/experts/[consultantId]/use-next-available", () => ({
   useNextAvailableLabel: () => null,
 }));
 // The sections around the plans are not under test.
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/ProfileHeader",
   () => ({
     ProfileHeader: () => null,
   }),
 );
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/AboutSection",
-  () => ({
-    AboutSection: () => null,
-  }),
-);
-jest.mock(
+vi.mock("@/app/explore/experts/[consultantId]/components/AboutSection", () => ({
+  AboutSection: () => null,
+}));
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/ExperienceSection",
   () => ({ ExperienceSection: () => null }),
 );
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars",
   () => ({ ClassesAndWebinars: () => null }),
 );
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/DigitalProductsSection",
   () => ({ DigitalProductsSection: () => null }),
 );
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/ReviewsSection",
   () => ({
     ReviewsSection: () => null,
   }),
 );
-jest.mock("@/components/reviews/ProfileReviewComposer", () => ({
+vi.mock("@/components/reviews/ProfileReviewComposer", () => ({
   ProfileReviewComposer: () => null,
 }));
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs",
-  () => ({
-    ...jest.requireActual(
-      "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs",
-    ),
+  async () => ({
+    ...(await vi.importActual<
+      typeof import("@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs")
+    >("@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs")),
     ProfileAnchorTabs: ({ present }: { present: Record<string, boolean> }) => (
       <nav aria-label="Profile sections">
         {Object.keys(present)
@@ -164,7 +163,7 @@ function mockSidebar(kind: string) {
     );
   };
 }
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle",
   () => {
     const Sidebar = mockSidebar("consultation");
@@ -176,7 +175,7 @@ jest.mock(
     };
   },
 );
-jest.mock(
+vi.mock(
   "@/app/explore/experts/[consultantId]/components/SubscriptionPricingToggle",
   () => {
     const Sidebar = mockSidebar("mentorship");

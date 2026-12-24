@@ -9,6 +9,7 @@
 
 // Deliberately hostile process timezone: if any bucketing accidentally uses
 // local time, these tests fail under UTC while production browsers run IST.
+import { describe, expect, it } from "vitest";
 process.env.TZ = "UTC";
 
 import "./setup";

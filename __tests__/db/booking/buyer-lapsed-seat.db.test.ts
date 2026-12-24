@@ -3,11 +3,13 @@
  * time only by seats that still hold it: a lapsed seat hold (its payment
  * PENDING past its deadline) never blocks their own next booking.
  */
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
     {
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },

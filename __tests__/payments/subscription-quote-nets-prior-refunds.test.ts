@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A mentorship cancel must not pay twice for a session already refunded on
  * its own (a void settled one unit, an incident refund).
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
 }));
 
 import { unmoved } from "../fixtures/scheduled-starts";
@@ -74,7 +75,7 @@ describe("mentorship quote nets per-session refunds already paid", () => {
       supportRecommendation: null,
       ...over,
     });
-    const refundFindMany = jest.fn(async () => [
+    const refundFindMany = vi.fn(async () => [
       refund({ dedupeKey: "occ:o-1:pay:pay-sub", amountPaise: 100_000 }),
       refund({
         dedupeKey: "case-recommendation:r-1",
@@ -91,36 +92,38 @@ describe("mentorship quote nets per-session refunds already paid", () => {
     ]);
     const db = {
       appointment: {
-        findFirst: jest.fn(async () => ({
-          id: "appt-sub",
-          cancellationPolicy: null,
-          payments: [
-            {
-              id: "pay-sub",
-              amountPaise: GROSS,
-              paymentIntent: "order_sub",
-              refunds: [{ amountPaise: 100_000, status: "SUCCEEDED" }],
-              disputes: [],
+        findFirst: vi.fn(async function () {
+          return {
+            id: "appt-sub",
+            cancellationPolicy: null,
+            payments: [
+              {
+                id: "pay-sub",
+                amountPaise: GROSS,
+                paymentIntent: "order_sub",
+                refunds: [{ amountPaise: 100_000, status: "SUCCEEDED" }],
+                disputes: [],
+              },
+            ],
+            mentorship: {
+              sessionsTotal: 10,
+              mentorshipPlan: { totalSessions: 10 },
+              requestedBy: { userId: "user-buyer" },
             },
-          ],
-          mentorship: {
-            sessionsTotal: 10,
-            mentorshipPlan: { totalSessions: 10 },
-            requestedBy: { userId: "user-buyer" },
-          },
-          consultation: null,
-          trial: null,
-          occurrences: [1, 2].map((n) => ({
-            startsAt: new Date(Date.now() - n * 7 * 24 * HOUR),
-            endsAt: new Date(Date.now() - n * 7 * 24 * HOUR + HOUR),
-            ordinal: n,
-            completionStatus: "COMPLETED",
-            isTentative: false,
-          })),
-        })),
+            consultation: null,
+            trial: null,
+            occurrences: [1, 2].map((n) => ({
+              startsAt: new Date(Date.now() - n * 7 * 24 * HOUR),
+              endsAt: new Date(Date.now() - n * 7 * 24 * HOUR + HOUR),
+              ordinal: n,
+              completionStatus: "COMPLETED",
+              isTentative: false,
+            })),
+          };
+        }),
       },
-      appointmentOccurrence: { findMany: jest.fn(async () => []) },
-      rescheduleRequest: { findMany: jest.fn(async () => []) },
+      appointmentOccurrence: { findMany: vi.fn(async () => []) },
+      rescheduleRequest: { findMany: vi.fn(async () => []) },
       refund: { findMany: refundFindMany },
     } as unknown as Tx;
 

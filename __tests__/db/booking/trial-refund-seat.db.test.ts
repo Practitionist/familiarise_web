@@ -5,6 +5,7 @@
  *  - a request-mode consultation's capture links both seats;
  *  - a webinar seat's capture links no other row on the event.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { transitionTrial } from "../../../lib/booking/transitions";
 import { softCancelTrialAppointmentInTx } from "../../../lib/trials/cancellation";
@@ -17,20 +18,34 @@ import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 
 const seatsOf = (appointmentId: string) =>

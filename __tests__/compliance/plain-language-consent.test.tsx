@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,7 @@
  * visibly links that open in a new tab.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -50,8 +51,8 @@ describe("onboarding consent copy", () => {
       "learner agreement step",
       <ConsulteeAgreementForm
         key="c"
-        onNext={jest.fn()}
-        onBack={jest.fn()}
+        onNext={vi.fn()}
+        onBack={vi.fn()}
         formData={{}}
       />,
     ],
@@ -59,9 +60,9 @@ describe("onboarding consent copy", () => {
       "expert agreement block",
       <TermsAndPrivacyAgreement
         key="d"
-        onTermsChange={jest.fn()}
-        onPrivacyChange={jest.fn()}
-        onMarketingChange={jest.fn()}
+        onTermsChange={vi.fn()}
+        onPrivacyChange={vi.fn()}
+        onMarketingChange={vi.fn()}
         termsChecked={false}
         privacyChecked={false}
         marketingChecked={false}
@@ -102,9 +103,9 @@ describe("legal links", () => {
         termsChecked={false}
         privacyChecked={false}
         marketingChecked={false}
-        onTermsChange={jest.fn()}
-        onPrivacyChange={jest.fn()}
-        onMarketingChange={jest.fn()}
+        onTermsChange={vi.fn()}
+        onPrivacyChange={vi.fn()}
+        onMarketingChange={vi.fn()}
       />,
     );
     const links = Array.from(container.querySelectorAll("a"));

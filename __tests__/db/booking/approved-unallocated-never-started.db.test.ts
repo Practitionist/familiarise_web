@@ -4,6 +4,7 @@
  * that ever had one (returned, cancelled, tombstoned or released) is a
  * mid-plan straggler and waits for plan-end settlement.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
@@ -13,11 +14,19 @@ import {
 } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { expireStaleRequests } from "../../../scripts/appointments/expire-stale-requests";

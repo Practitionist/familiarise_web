@@ -18,13 +18,24 @@
  *    fresh shared deadline, aborting if any ownership was already lost.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import fs from "fs";
 import path from "path";
 
 // The repository's in-memory Redis (it runs the slot-batch scripts), wrapped so
 // a test can count round trips and fail closed.
-jest.mock("../../lib/redis", () => {
-  const { MockRedis } = jest.requireActual("../../lib/redis-mock");
+vi.mock("../../lib/redis", async () => {
+  const { MockRedis } = await vi.importActual<
+    typeof import("../../lib/redis-mock")
+  >("../../lib/redis-mock");
   const client = new MockRedis();
   const evalCalls: string[][] = [];
   const realEval = client.eval.bind(client);
@@ -35,8 +46,8 @@ jest.mock("../../lib/redis", () => {
   return {
     __esModule: true,
     default: client,
-    withCircuitBreaker: jest.fn(async (fn: () => unknown) => fn()),
-    checkRedisHealth: jest.fn(async () => true),
+    withCircuitBreaker: vi.fn(async (fn: () => unknown) => fn()),
+    checkRedisHealth: vi.fn(async () => true),
     __test: { client, evalCalls },
   };
 });
@@ -57,8 +68,8 @@ import {
   getClassCapacity,
 } from "../../lib/events/capacity";
 
-const redisMock = jest.requireMock("../../lib/redis") as {
-  checkRedisHealth: jest.Mock;
+const redisMock = (await import("../../lib/redis")) as unknown as {
+  checkRedisHealth: Mock;
   __test: { client: MockRedis; evalCalls: string[][] };
 };
 const redisTest = redisMock.__test;
@@ -182,7 +193,7 @@ async function settleWithTimers<T>(p: Promise<T>): Promise<T | Error> {
   // 6 attempts per atom; drain every pending backoff timer until it settles.
   for (let i = 0; i < 12; i++) {
     await Promise.resolve();
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
   }
   const r = await tracked;
   return r.ok ? r.v : r.e;
@@ -199,7 +210,7 @@ describe("lockSlotInterval — one atomic batch over every atom", () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it("takes every atom in one round trip under one shared value", async () => {
@@ -221,7 +232,7 @@ describe("lockSlotInterval — one atomic batch over every atom", () => {
   });
 
   it("sets nothing on contention and names the held atom", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     // A foreign writer holds the MIDDLE atom of 10:00–11:30.
     const heldISO = "2026-09-01T10:30:00.000Z";
     await redisTest.client.set(key(heldISO), "someone-else", { px: 3_600_000 });
@@ -265,7 +276,7 @@ describe("lockSlotInterval — one atomic batch over every atom", () => {
   });
 
   it("gives back a batch whose acquire landed after the timeout", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const realEval = redisTest.client.eval;
     // The acquire reaches Redis only after the caller has given up on it.
     redisTest.client.eval = (async (

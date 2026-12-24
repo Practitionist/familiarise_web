@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,15 +18,16 @@
  * belongs to neither.
  */
 
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
   refundBookingPayment: (...a: unknown[]) =>
     refundBookingPayment(...(a as [never])),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn(async () => undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn(async () => undefined);
   return {
     __esModule: true,
     recordSystemError,
@@ -34,16 +35,18 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   __esModule: true,
-  notifyAppointmentCompleted: jest.fn(async () => undefined),
-  notifyAppointmentCancelled: jest.fn(async () => undefined),
-  notifyRefundProcessed: jest.fn(async () => undefined),
+  notifyAppointmentCompleted: vi.fn(async () => undefined),
+  notifyAppointmentCancelled: vi.fn(async () => undefined),
+  notifyRefundProcessed: vi.fn(async () => undefined),
 }));
 
-jest.mock("../../lib/support/create-ticket", () => ({
+vi.mock("../../lib/support/create-ticket", () => ({
   __esModule: true,
-  createSupportTicket: jest.fn(async () => ({ id: "ticket-1" })),
+  createSupportTicket: vi.fn(async function () {
+    return { id: "ticket-1" };
+  }),
 }));
 
 // The detector moves money only on Stream's settled record; this is what it stored.
@@ -53,29 +56,40 @@ const settlement: {
       typeof import("../../lib/meetings/settle-attendance").settleOccurrenceAttendance
     >
   >;
-} = { current: { kind: "settled", intervals: [] } };
-jest.mock("../../lib/meetings/settle-attendance", () => ({
-  ...jest.requireActual("../../lib/meetings/settle-attendance"),
-  settleOccurrenceAttendance: jest.fn(async () => settlement.current),
+} = vi.hoisted(() => ({ current: { kind: "settled", intervals: [] } }));
+vi.mock("../../lib/meetings/settle-attendance", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/meetings/settle-attendance")
+  >("../../lib/meetings/settle-attendance")),
+  settleOccurrenceAttendance: vi.fn(async () => settlement.current),
 }));
 
-const reportStandingFinding = jest.fn(async (..._args: unknown[]) => true);
+const reportStandingFinding = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
+);
 // The proposed-verdict notices are rendered and staged with the proposal; this suite judges only who writes it.
-jest.mock("../../lib/booking/outcome-notices", () => ({
-  prepareProposedOutcomeNotices: jest.fn(async () => null),
-  stageOutcomeNotices: jest.fn(async () => ({ bells: [], emails: [] })),
+vi.mock("../../lib/booking/outcome-notices", () => ({
+  prepareProposedOutcomeNotices: vi.fn(async () => null),
+  stageOutcomeNotices: vi.fn(async function () {
+    return { bells: [], emails: [] };
+  }),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   __esModule: true,
   reportStandingFinding: (...a: unknown[]) => reportStandingFinding(...a),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  readJobCheckpoint: undefined,
   __esModule: true,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 
@@ -83,31 +97,35 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 // transitionConsultationRequest inside prisma.$transaction, which needs
 // consultation.findUnique (the helper's pre-read) and bookingStatusHistory
 // (the audit row it appends) alongside $transaction itself.
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     consultation: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
-      findUnique: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
     },
-    webinar: { findMany: jest.fn(), updateMany: jest.fn() },
-    class: { findMany: jest.fn(), updateMany: jest.fn() },
-    mentorship: { findMany: jest.fn(), updateMany: jest.fn() },
-    trial: { findMany: jest.fn() },
+    webinar: { findMany: vi.fn(), updateMany: vi.fn() },
+    class: { findMany: vi.fn(), updateMany: vi.fn() },
+    mentorship: { findMany: vi.fn(), updateMany: vi.fn() },
+    trial: { findMany: vi.fn() },
     // #1583 A-P0-05 — the no-show release now runs through
     // transitionOccurrenceCompletion (pre-read + updateManyAndReturn).
     appointmentOccurrence: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
-      updateManyAndReturn: jest.fn(),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      updateManyAndReturn: vi.fn(),
+      count: vi.fn(async () => 0),
     },
-    supportCase: { findFirst: jest.fn() },
-    maintenanceWindow: { findMany: jest.fn(async () => []) },
-    platformIncident: { findMany: jest.fn(async () => []) },
-    bookingStatusHistory: { create: jest.fn() },
+    supportCase: { findFirst: vi.fn() },
+    maintenanceWindow: { findMany: vi.fn(async () => []) },
+    platformIncident: { findMany: vi.fn(async () => []) },
+    bookingStatusHistory: { create: vi.fn() },
     // The claim writes the expert's reliability strike.
-    systemEvent: { create: jest.fn(async () => ({})) },
+    systemEvent: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     // The claim stamps the owed refund; the drive clears it by CAS.
     payment: { updateMany: async () => ({ count: 1 }) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
@@ -115,10 +133,10 @@ jest.mock("../../lib/prisma", () => {
     organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
     // The completion stages its email in its transaction; no recipient reads back here.
-    user: { findMany: jest.fn(async () => []) },
-    $disconnect: jest.fn(),
+    user: { findMany: vi.fn(async () => []) },
+    $disconnect: vi.fn(),
   };
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
 
@@ -135,8 +153,8 @@ const CONSULTANT = "user-consultant";
 const LEARNER = "user-consultee";
 const HOURLY_MINUTES = 60;
 
-const db = prisma as unknown as Record<string, Record<string, jest.Mock>> & {
-  $disconnect: jest.Mock;
+const db = prisma as unknown as Record<string, Record<string, Mock>> & {
+  $disconnect: Mock;
 };
 
 function minutesAgo(minutes: number): Date {
@@ -203,7 +221,7 @@ function consultation(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const model of [
     "consultation",
     "webinar",

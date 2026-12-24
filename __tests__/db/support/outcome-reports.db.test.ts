@@ -1,4 +1,5 @@
 /** A no-show report on a negative verdict, through the window-close pass and the needs-human read on real Postgres. */
+import { describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { createOrReuseSupportCase } from "../../../lib/support/case-service";
 import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";

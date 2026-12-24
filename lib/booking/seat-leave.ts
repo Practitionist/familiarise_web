@@ -82,7 +82,7 @@ export type SeatRefundPlan = ({ mode: "full" } | { amountPaise: number }) & {
    * nothing-delivered and credit checks agree with the price.
    */
   deliveredHeld?: number;
-  /** The price of each remaining session number the notice ladder pays under its unit. */
+  /** What each remaining session number the notice ladder pays under its price is paid. */
   sessionPrices?: ReadonlyMap<number, number>;
 };
 
@@ -187,6 +187,15 @@ async function lockSeatThenPaymentTx(
   }
 }
 
+/** The ledger's undelivered sessions as the class quote prices them. */
+const pricedSessions = (ledger: SeatLedger) => ({
+  remaining: ledger.remaining.map(({ ordinal, startsAt }) => ({
+    startsAtMs: startsAt.getTime(),
+    pricePaise: ledger.prices.get(ordinal) ?? 0,
+  })),
+  neverScheduledPaise: ledger.neverScheduledPaise,
+});
+
 /**
  * A class leave from its ledger on the platform ladder, never the booking's own
  * policy. A next session moved on the buyer refunds in full unless the class
@@ -204,11 +213,7 @@ function classSeatPricing(
   return quoteClassSeatRefund({
     policy: PLATFORM_DEFAULT_TERMS,
     isConsultantInitiated: false,
-    unitPaise: ledger.unitPaise,
-    amountPaise: payment.amountPaise,
-    heldCount: ledger.heldCount,
-    remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-    neverScheduled: ledger.neverScheduled,
+    ...pricedSessions(ledger),
     movedStartsMs:
       movesForgive && next && movedAfter(next.movedAt, joinedAt)
         ? [next.startsAt.getTime()]
@@ -227,14 +232,14 @@ export const classSeatQuote = (
   ...args: Parameters<typeof classSeatPricing>
 ): number => classSeatPricing(...args).refundPaise;
 
-/** The remaining session numbers a leave prices under their unit, from the quote itself. */
+/** The remaining session numbers a leave pays under their price, from the quote itself. */
 function shortNoticePrices(
   ledger: SeatLedger,
   startPricesPaise: readonly number[],
 ): ReadonlyMap<number, number> | undefined {
   // The ledger lists its remaining sessions earliest first, as the quote prices them.
   const short = ledger.remaining.flatMap(({ ordinal }, i) =>
-    startPricesPaise[i] < Number(ledger.unitPaise)
+    startPricesPaise[i] < (ledger.prices.get(ordinal) ?? 0)
       ? [[ordinal, startPricesPaise[i]] as const]
       : [],
   );
@@ -382,7 +387,7 @@ async function planSeriesExit(
   };
 }
 
-/** Every undelivered session at its full unit. */
+/** Every undelivered session at its full price. */
 function fullUndeliveredQuote(
   ledger: SeatLedger,
   payment: SeatPayment,
@@ -391,11 +396,7 @@ function fullUndeliveredQuote(
   const quote = quoteClassSeatRefund({
     policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
     isConsultantInitiated: true,
-    unitPaise: ledger.unitPaise,
-    amountPaise: payment.amountPaise,
-    heldCount: ledger.heldCount,
-    remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-    neverScheduled: ledger.neverScheduled,
+    ...pricedSessions(ledger),
     refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),
   });

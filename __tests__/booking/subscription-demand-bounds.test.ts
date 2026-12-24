@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,9 +10,12 @@
  * new client at the limit but never a buyer who already holds a plan.
  */
 
-jest.mock("../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../utils/appointmentlock");
-  return { ...actual, lockRequestCap: jest.fn() };
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../utils/appointmentlock")
+  >("../../utils/appointmentlock");
+  return { ...actual, lockRequestCap: vi.fn() };
 });
 
 import { assessFeasibility, type TimeSpan } from "@/lib/booking/feasibility";
@@ -106,10 +109,8 @@ function plan(placedStarts: number[] = []) {
 }
 
 function fakeDb(rows: unknown[], limit: number | null = null) {
-  const findMany = jest.fn().mockResolvedValue(rows);
-  const findUnique = jest
-    .fn()
-    .mockResolvedValue({ maxActivePlanClients: limit });
+  const findMany = vi.fn().mockResolvedValue(rows);
+  const findUnique = vi.fn().mockResolvedValue({ maxActivePlanClients: limit });
   return {
     db: {
       mentorship: { findMany },
@@ -155,16 +156,13 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
   });
 
   it("maps a busy request-cap key to the retried plan-checkout answer", async () => {
-    (lockRequestCap as jest.Mock).mockRejectedValueOnce(
-      new RequestCapBusyError(),
-    );
+    (lockRequestCap as Mock).mockRejectedValueOnce(new RequestCapBusyError());
     await expect(lockExpertPlanSales("cp-1")).rejects.toBeInstanceOf(
       EventCheckoutBusyError,
     );
-    expect(jest.mocked(lockRequestCap).mock.calls[0].slice(0, 2)).toEqual([
-      "cp-1",
-      45_000,
-    ]);
+    expect(
+      vi.mocked(lockRequestCap, { deep: true }).mock.calls[0].slice(0, 2),
+    ).toEqual(["cp-1", 45_000]);
   });
 });
 
@@ -212,7 +210,7 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
   });
 
   it("answers per viewer whether they already hold a plan with the expert", async () => {
-    const count = jest.fn().mockResolvedValue(1);
+    const count = vi.fn().mockResolvedValue(1);
     const db = { mentorship: { count } } as unknown as Tx;
     await expect(holdsPlanWith(db, "cp-1", "user-a", NOW)).resolves.toBe(true);
     expect(count.mock.calls[0][0].where).toEqual({

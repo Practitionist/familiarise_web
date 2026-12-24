@@ -12,6 +12,7 @@
  * and a class by its series re-time or cancel + make-up; never by Timings.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   allowsManageTimings,
   occurrencesAllowReschedule,

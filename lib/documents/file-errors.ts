@@ -162,11 +162,14 @@ export interface FileErrorViewer {
   role?: "consultee" | "consultant";
   /** ISO date the upload window closed, when the server sent one. */
   closedAt?: string;
+  /** How many people a live recording waits for, when the server sent it. */
+  waiting?: number;
 }
 
 const LOOSE_ERROR_BODY = z.object({
   code: z.string().optional(),
   closedAt: z.string().optional(),
+  waiting: z.number().int().positive().optional().catch(undefined),
 });
 
 function codeFromStatus(status: number): FileErrorCode {
@@ -424,9 +427,15 @@ export function friendlyFileError(
         "This session already has the most uploaded recordings it can hold. Remove one first.",
       );
     case "RECORDING_CONSENT_MISSING":
+      if (viewer.waiting) {
+        return copy(
+          `Waiting for consent from ${viewer.waiting} ${viewer.waiting === 1 ? "person" : "people"}`,
+          "You can record once everyone here who can be heard has allowed it. They can choose Allow recording in the call.",
+        );
+      }
       return copy(
-        "Learner consent needed",
-        "You can upload a recording only when the learner agreed to recording in the session lobby.",
+        "Consent needed",
+        "You can upload a recording only when the learner, and any other host who took part, allowed recording in the session.",
       );
     case "RECORDING_ATTESTATION_REQUIRED":
       return copy(
@@ -502,6 +511,7 @@ export async function friendlyErrorFromResponse(
   return friendlyFileError(code, {
     ...viewer,
     closedAt: viewer.closedAt ?? body.closedAt,
+    waiting: viewer.waiting ?? body.waiting,
   });
 }
 
@@ -568,7 +578,7 @@ export const FILE_ERROR_MESSAGE: Record<
   SESSION_OUTCOME_PENDING: "The session's outcome is not decided yet.",
   RECORDING_RETENTION_PASSED: "The session's recording retention has passed.",
   RECORDING_UPLOAD_LIMIT: "The session's uploaded recording limit is reached.",
-  RECORDING_CONSENT_MISSING: "The learner has not consented to recording.",
+  RECORDING_CONSENT_MISSING: "Not everyone has allowed recording.",
   RECORDING_ATTESTATION_REQUIRED:
     "The host's recording attestation is required.",
   UPLOAD_IN_PROGRESS: "An upload for this session is already in progress.",

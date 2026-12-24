@@ -1,10 +1,11 @@
-/** @jest-environment node */
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { $transaction: jest.fn() },
+  default: { $transaction: vi.fn() },
 }));
 
 import { NextRequest, NextResponse } from "next/server";
@@ -14,9 +15,9 @@ import { PATCH } from "../../app/api/admin/disputes/[disputeId]/route";
 
 const updatedAt = new Date("2026-10-01T00:00:00Z");
 const tx = {
-  dispute: { findUnique: jest.fn(), updateMany: jest.fn() },
-  user: { findFirst: jest.fn() },
-  opsActionLog: { create: jest.fn() },
+  dispute: { findUnique: vi.fn(), updateMany: vi.fn() },
+  user: { findFirst: vi.fn() },
+  opsActionLog: { create: vi.fn() },
 };
 const patch = (body: unknown) =>
   PATCH(
@@ -37,11 +38,11 @@ const assignment = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   });
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
   );
   tx.dispute.findUnique.mockResolvedValue({
@@ -106,7 +107,7 @@ it("requires a reason before opening the transaction", async () => {
 });
 
 it("preserves a surface authorization or mandatory 2FA refusal", async () => {
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     error: NextResponse.json(
       { error: "Set up two-factor authentication" },
       { status: 428 },

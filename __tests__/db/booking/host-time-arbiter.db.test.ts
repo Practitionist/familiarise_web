@@ -13,6 +13,7 @@
  * A last case holds one half-hour and asks for the hour around it: the walk
  * refuses on the held atom, not only on the first.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -37,35 +38,51 @@ import {
   seedRequest,
 } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest
-    .requireActual("../../fixtures/noop-module")
-    .noopModule({ success: true }),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule({ success: true }),
 );
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
+const sessionUser = vi.hoisted(() => ({
+  current: { id: "" } as Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: sessionUser.current }),
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 
 /**
@@ -73,10 +90,13 @@ jest.mock("../../../lib/rate-limit", () =>
  * learner grant is given, renewed and released, so one learner's two
  * bookings reach their transactions together.
  */
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   const LEARNER = "consultee-booking:";
-  const granted = (entries: unknown[]) =>
+  type Entries = Parameters<typeof actual.slotBatchKeys>[0];
+  const granted = (entries: Entries) =>
     actual.slotBatchKeys(entries).map((key: string) => ({
       key,
       value: "lapsed",
@@ -86,11 +106,11 @@ jest.mock("../../../utils/appointmentlock", () => {
     }));
   return {
     ...actual,
-    tryLockSlotBatch: async (entries: unknown[]) => ({
+    tryLockSlotBatch: async (entries: Entries) => ({
       ok: true,
       grant: granted(entries),
     }),
-    lockSlotBatch: async (entries: unknown[]) => granted(entries),
+    lockSlotBatch: async (entries: Entries) => granted(entries),
     extendSlotInterval: async () => true,
     unlockSlotInterval: async () => undefined,
     unlockSlotBooking: async () => undefined,
@@ -103,62 +123,80 @@ jest.mock("../../../utils/appointmentlock", () => {
     }),
     renewConsulteeBooking: async () => undefined,
     unlockConsulteeBooking: async () => undefined,
-    extendLock: async (lock: { key: string }, ttl?: number) =>
-      lock.key.startsWith(LEARNER) ? true : actual.extendLock(lock, ttl),
+    extendLock: async (
+      lock: Parameters<typeof actual.extendLock>[0],
+      ttl?: number,
+    ) => (lock.key.startsWith(LEARNER) ? true : actual.extendLock(lock, ttl)),
   };
 });
 
 type Gate = ReturnType<typeof gate>;
-const parkOnce = async (slot: { current: Gate | null }) => {
+const parkOnce = vi.hoisted(() => async (slot: { current: Gate | null }) => {
   const g = slot.current;
   if (!g) return;
   slot.current = null;
   await g.park();
-};
+});
 
 /** Parks the allocator after its try-locks, before the event's advisory lock. */
-const allocatorGate = { current: null as Gate | null };
-jest.mock("../../../lib/booking/allocation/guards", () => {
-  const actual = jest.requireActual("../../../lib/booking/allocation/guards");
+const allocatorGate = vi.hoisted(() => ({ current: null as Gate | null }));
+vi.mock("../../../lib/booking/allocation/guards", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/guards")
+  >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       await parkOnce(allocatorGate);
       return actual.guardAllocationInTx(...args);
     },
   };
 });
 /** Parks a checkout after its try-locks, at the expert's standing read. */
-const checkoutGate = { current: null as Gate | null };
-jest.mock("../../../lib/booking/expert-standing", () => {
-  const actual = jest.requireActual("../../../lib/booking/expert-standing");
+const checkoutGate = vi.hoisted(() => ({ current: null as Gate | null }));
+vi.mock("../../../lib/booking/expert-standing", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/expert-standing")
+  >("../../../lib/booking/expert-standing");
   return {
     ...actual,
-    assertPlanExpertStandsInTx: async (...args: unknown[]) => {
+    assertPlanExpertStandsInTx: async (
+      ...args: Parameters<typeof actual.assertPlanExpertStandsInTx>
+    ) => {
       await parkOnce(checkoutGate);
       return actual.assertPlanExpertStandsInTx(...args);
     },
   };
 });
 /** Parks a request-for-approval after its try-locks, at the cap read. */
-const requestGate = { current: null as Gate | null };
-jest.mock("../../../lib/booking/request-caps", () => {
-  const actual = jest.requireActual("../../../lib/booking/request-caps");
+const requestGate = vi.hoisted(() => ({ current: null as Gate | null }));
+vi.mock("../../../lib/booking/request-caps", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/request-caps")
+  >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       await parkOnce(requestGate);
       return actual.capacityRefusal(...args);
     },
   };
 });
 /** Parks a class creation after its try-locks, at the host's calendar check. */
-const classGate = { current: null as Gate | null };
-jest.mock("../../../lib/collaborators/availability", () => {
-  const actual = jest.requireActual("../../../lib/collaborators/availability");
+const classGate = vi.hoisted(() => ({ current: null as Gate | null }));
+vi.mock("../../../lib/collaborators/availability", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/collaborators/availability")
+  >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (...args: unknown[]) => {
+    assertConsultantAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    ) => {
       await parkOnce(classGate);
       return actual.assertConsultantAvailableForWindows(...args);
     },

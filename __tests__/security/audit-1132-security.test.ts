@@ -5,6 +5,7 @@
  * or an ordering, because that is exactly what review missed the first time.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

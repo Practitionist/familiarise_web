@@ -8,19 +8,28 @@
  * spends no attempt, the reconciled refund clears its own marker, and a hand
  * refund after the owed refund went out is refused rather than paid twice.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import { Prisma } from "@prisma/client";
@@ -44,9 +53,10 @@ import {
 } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 const DAY_MS = 24 * HOUR_MS;
 const PRICE = 100_000;
@@ -251,13 +261,15 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
     expect(now.consultant.status).toBe("PENDING");
     expect(now.org.status).toBe("PENDING");
 
-    refundDoor.refundBookingPayment.mockImplementation(
-      async (args: { amountPaise?: number }) => ({
+    refundDoor.refundBookingPayment.mockImplementation(async function (args: {
+      amountPaise?: number;
+    }) {
+      return {
         refundId: `rf_${randomUUID()}`,
         amountRefundedPaise: args.amountPaise ?? PRICE,
         status: "SUCCEEDED",
-      }),
-    );
+      };
+    });
     expect((await redrive(s.paymentId)).kind).toBe("refunded");
     expect(
       (

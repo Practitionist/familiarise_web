@@ -1,9 +1,9 @@
 /**
- * The one status a booking or seat shows to every viewer: one of eight words
+ * The one status a booking or seat shows to every viewer: one of ten words
  * (Requested, Awaiting payment, Confirmed or Registered, Being moved, Waiting
- * on a decision, Completed, Cancelled, Refunded) with one plain reason line. A
- * host's own webinar or class keeps its event words, except Waiting on a
- * decision. Prisma-free: lists, the detail page
+ * on a decision, Completed, Missed, Cancelled, Refunded, Partly refunded) with
+ * one plain reason line. A host's own webinar or class keeps its event words, except Waiting on
+ * a decision and Missed. Prisma-free: lists, the detail page
  * and the back office all call it. It names what the rows say; legality lives
  * in `lib/booking/transitions.ts`.
  */
@@ -31,7 +31,7 @@ export const BOOKING_STAGES = [
 ] as const;
 export type BookingStage = (typeof BOOKING_STAGES)[number];
 
-/** The eight words; "Registered" is how a seat says Confirmed. */
+/** The ten words; "Registered" is how a seat says Confirmed. */
 export const BOOKING_WORDS = [
   "Requested",
   "Awaiting payment",
@@ -40,8 +40,10 @@ export const BOOKING_WORDS = [
   "Being moved",
   "Waiting on a decision",
   "Completed",
+  "Missed",
   "Cancelled",
   "Refunded",
+  "Partly refunded",
 ] as const;
 export type BookingWord = (typeof BOOKING_WORDS)[number];
 
@@ -88,9 +90,10 @@ export interface BookingStatusFacts {
   /** An unpaid pay link was minted at some point (reads a history-less EXPIRED row). */
   unpaidLinkSeen?: boolean;
   reschedule?: OpenRescheduleInput | null;
-  /** Refunds that have landed, summed. */
+  /** Refunds that have landed, summed, beside what was paid. */
   refunded?: {
     paise: number;
+    paidPaise: number;
     currency: string;
     at: Date | string | null;
   } | null;
@@ -106,6 +109,8 @@ export interface BookingStatusFacts {
   };
   /** Sessions parked for ops (`AWAITING_HUMAN`); the booking settles only once they decide. */
   parkedSessions?: number;
+  /** From `missedSessionOf`: a one-session booking whose session was voided. */
+  missed?: { outcome: string | null };
   /** A plan's end has passed; until then held sessions never complete the plan. */
   planEnded?: boolean;
   /** A paid plan waiting for its first or its next placement. */
@@ -142,8 +147,10 @@ const WORD_TONE: Record<BookingWord, Tone> = {
   "Being moved": "info",
   "Waiting on a decision": "caution",
   Completed: "success",
+  Missed: "warning",
   Cancelled: "neutral",
   Refunded: "neutral",
+  "Partly refunded": "neutral",
 };
 
 const EVENT_TONE: Record<string, Tone> = {
@@ -186,6 +193,36 @@ type EndCause =
   | "APPROVAL_WITHDRAWN"
   | "SEAT_RELEASED"
   | "CANCELLED";
+
+/**
+ * Set when every live session of a one-session booking was voided: nothing was
+ * given, so it never reads Completed. A plan or class says so on its own rows.
+ */
+export function missedSessionOf(
+  kind: string,
+  live: ReadonlyArray<{
+    completionStatus?: string | null;
+    outcome?: string | null;
+  }>,
+): BookingStatusFacts["missed"] {
+  if (!ONE_SESSION_KINDS.has(upper(kind)) || live.length === 0) return;
+  if (!live.every((s) => s.completionStatus === "VOIDED")) return;
+  return { outcome: live.at(-1)?.outcome ?? null };
+}
+
+function missedLine(outcome: string | null, viewer: StatusViewer): string {
+  if (outcome === "PLATFORM_OUTAGE") {
+    return "The session was lost to a platform problem on our side.";
+  }
+  if (outcome === "HOST_ABSENT") {
+    return viewer === "EXPERT"
+      ? "You did not join, so the session does not count."
+      : "The expert did not join, so the session does not count.";
+  }
+  return outcome === "CUT_SHORT"
+    ? "The session ended early, so it does not count."
+    : "The session does not count.";
+}
 
 /** Is this a host looking at their own webinar or class? */
 function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
@@ -339,8 +376,12 @@ function wordOf(
       return GROUP_KINDS.has(upper(f.kind)) && viewer !== "EXPERT"
         ? "Registered"
         : "Confirmed";
-    default:
-      return (f.refunded?.paise ?? 0) > 0 ? "Refunded" : "Cancelled";
+    default: {
+      const back = f.refunded;
+      if (!back || back.paise <= 0) return "Cancelled";
+      // Billing's words: Refunded only once everything paid has come back.
+      return back.paise < back.paidPaise ? "Partly refunded" : "Refunded";
+    }
   }
 }
 
@@ -393,7 +434,7 @@ function reasonOf(
       ? `${formatCurrencyAmount(f.refundOnItsWay.paise, f.refundOnItsWay.currency)} refund on its way.`
       : "";
 
-  if (word === "Refunded" && f.refunded) {
+  if ((word === "Refunded" || word === "Partly refunded") && f.refunded) {
     const at = asDate(f.refunded.at);
     const amount = formatCurrencyAmount(f.refunded.paise, f.refunded.currency);
     const money = at
@@ -576,6 +617,15 @@ export function bookingStatus(
   const zone = zoneOf(options.zone);
   const { stage, cause } = stageOf(f, now);
   const status = upper(f.status);
+  // A voided session reads Missed to every viewer, whatever status is stored.
+  if (f.missed && (stage === "COMPLETED" || stage === "CONFIRMED")) {
+    return {
+      stage,
+      label: "Missed",
+      tone: WORD_TONE.Missed,
+      line: missedLine(f.missed.outcome, viewer),
+    };
+  }
   if (
     isHostEvent(f, viewer) &&
     status in EVENT_TONE &&

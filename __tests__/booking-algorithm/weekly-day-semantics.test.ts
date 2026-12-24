@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * from its local columns in its own zone.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

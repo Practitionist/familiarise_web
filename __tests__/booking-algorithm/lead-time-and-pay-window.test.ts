@@ -4,13 +4,14 @@
  * past 15 min before the first session, and a window under 30 min is refused.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
 
 import {
@@ -71,14 +72,14 @@ describe("validator lead time", () => {
     availabilityWindowsCustom: [],
   };
   const service = new ScheduleValidationService({
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
   } as never);
 
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2030-01-01T10:00:00Z"));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2030-01-01T10:00:00Z"));
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("refuses a time 1 hour out for an unpaid approval, as plain TOO_SOON", async () => {
     const result = await service.validate(

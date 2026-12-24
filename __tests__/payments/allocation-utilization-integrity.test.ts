@@ -9,6 +9,15 @@
  * debited by a session booked months later.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "../booking-algorithm/setup";
@@ -19,21 +28,25 @@ import {
   mockValidateFn,
 } from "../fixtures/allocator-world";
 
-const recordBookingUtilization = jest.fn().mockResolvedValue({
-  wasOverage: false,
-  engagementsConsumedDelta: 0,
-  engagementsUsedAfter: 0,
-  cap: null,
-  programType: "LICENSED_SEAT",
-  consumedPaiseAfter: 0,
-  creditBudgetPaise: null,
-});
-const reverseBookingUtilization = jest.fn().mockResolvedValue({
-  reversed: true,
-  engagementsReversed: 1,
-  fullyReversed: false,
-});
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+const recordBookingUtilization = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    wasOverage: false,
+    engagementsConsumedDelta: 0,
+    engagementsUsedAfter: 0,
+    cap: null,
+    programType: "LICENSED_SEAT",
+    consumedPaiseAfter: 0,
+    creditBudgetPaise: null,
+  }),
+);
+const reverseBookingUtilization = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    reversed: true,
+    engagementsReversed: 1,
+    fullyReversed: false,
+  }),
+);
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   recordBookingUtilization: (...args: unknown[]) =>
     recordBookingUtilization(...args),
@@ -42,16 +55,18 @@ jest.mock("../../lib/api/organizations/program-helpers", () => ({
   ProgramAssignmentLimitError: class ProgramAssignmentLimitError extends Error {},
 }));
 
-const mockNotifyOverageDue = jest.fn();
-jest.mock("../../lib/payments/billing/overage-settlement", () => ({
+const mockNotifyOverageDue = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   __esModule: true,
-  recordOverageAtCheckout: jest.fn(async () => ({
-    userId: "consultee-1",
-    programAssignmentId: "assign-live",
-    marginalPaise: 50_000,
-    currency: "INR",
-    overageEventId: "overage-1",
-  })),
+  recordOverageAtCheckout: vi.fn(async function () {
+    return {
+      userId: "consultee-1",
+      programAssignmentId: "assign-live",
+      marginalPaise: 50_000,
+      currency: "INR",
+      overageEventId: "overage-1",
+    };
+  }),
   notifyOverageDueAfterCommit: (...args: unknown[]) =>
     mockNotifyOverageDue(...args),
 }));
@@ -60,7 +75,7 @@ import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 import { ScheduleType, DayOfWeek } from "@prisma/client";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const MON_0900 = "2025-01-06T09:00:00.000Z";
 const MON_0930 = "2025-01-06T09:30:00.000Z";
@@ -122,59 +137,59 @@ function subscriptionFixture(
 
 const mockTx = {
   mentorship: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    update: jest.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    update: vi.fn(),
   },
   expertProfile: {
-    findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
-  collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-  orgMembership: { findUnique: jest.fn() },
-  programAssignment: { findFirst: jest.fn() },
-  bookingUtilization: { findUnique: jest.fn(), update: jest.fn() },
+  collaborator: { findMany: vi.fn().mockResolvedValue([]) },
+  orgMembership: { findUnique: vi.fn() },
+  programAssignment: { findFirst: vi.fn() },
+  bookingUtilization: { findUnique: vi.fn(), update: vi.fn() },
   // #1319 A9/A12 — allocation shadow-writes the participant edge and
   // appends status history inside the CAS helpers.
   appointmentParticipant: {
-    createMany: jest.fn().mockResolvedValue({ count: 1 }),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   bookingStatusHistory: {
-    create: jest.fn().mockResolvedValue({}),
-    findMany: jest.fn().mockResolvedValue([]),
+    create: vi.fn().mockResolvedValue({}),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   appointment: {
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: vi.fn().mockResolvedValue([]),
     // #1569 — the earnings-hold recompute reads the wrapper; none paid here.
-    findUnique: jest.fn().mockResolvedValue(null),
+    findUnique: vi.fn().mockResolvedValue(null),
     // #1554 — createAppointments attaches to the purchase wrapper checkout
     // minted (the #1499 policy read shares this mock).
-    findFirst: jest
+    findFirst: vi
       .fn()
       .mockResolvedValue({ id: "placeholder-apt", cancellationPolicyId: null }),
-    create: jest.fn(),
-    update: jest.fn(),
-    deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    create: vi.fn(),
+    update: vi.fn(),
+    deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   appointmentOccurrence: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-    deleteMany: jest.fn(),
-    count: jest.fn().mockResolvedValue(0),
-    aggregate: jest.fn().mockResolvedValue({ _max: { ordinal: null } }),
+    findFirst: vi.fn().mockResolvedValue(null),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    deleteMany: vi.fn(),
+    count: vi.fn().mockResolvedValue(0),
+    aggregate: vi.fn().mockResolvedValue({ _max: { ordinal: null } }),
   },
-  $executeRaw: jest.fn().mockResolvedValue(1),
+  $executeRaw: vi.fn().mockResolvedValue(1),
 };
 
 /** The dead assignment whose period window still covers "now". */
 const ROLLED_ASSIGNMENT = { id: "assign-rolled" };
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
 
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
@@ -213,7 +228,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 async function allocateOneSession() {

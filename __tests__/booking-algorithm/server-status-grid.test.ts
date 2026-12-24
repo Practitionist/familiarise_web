@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,13 +18,14 @@
  * doesn't require a live DB/session (mirrors authorization.test.ts).
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
 
 import {

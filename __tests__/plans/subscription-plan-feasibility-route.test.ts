@@ -1,33 +1,38 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The buyer's feasibility read: counts only, signed-in only, and the same
  * first-week rule checkout enforces.
  */
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   checkoutContextLimiter: {},
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    mentorshipPlan: { findUnique: jest.fn() },
-    learnerProfile: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn(), findMany: jest.fn() },
+    mentorshipPlan: { findUnique: vi.fn() },
+    learnerProfile: { findUnique: vi.fn() },
+    mentorship: { findUnique: vi.fn(), findMany: vi.fn() },
   },
 }));
-const mockPlanBuyBlockedFor = jest.fn(async () => false);
-jest.mock("../../lib/booking/plan-demand", () => ({
-  ...jest.requireActual("../../lib/booking/plan-demand"),
+const mockPlanBuyBlockedFor = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("../../lib/booking/plan-demand", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/plan-demand")>(
+    "../../lib/booking/plan-demand",
+  )),
   planBuyBlockedFor: (...a: unknown[]) => mockPlanBuyBlockedFor(...(a as [])),
 }));
-jest.mock("../../lib/booking/feasibility", () => {
-  const actual = jest.requireActual("../../lib/booking/feasibility");
-  return { ...actual, assessExpertFeasibility: jest.fn() };
+vi.mock("../../lib/booking/feasibility", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/booking/feasibility")
+  >("../../lib/booking/feasibility");
+  return { ...actual, assessExpertFeasibility: vi.fn() };
 });
 
 import { NextRequest } from "next/server";
@@ -37,9 +42,9 @@ import { assessExpertFeasibility } from "@/lib/booking/feasibility";
 import { GET } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/feasibility/route";
 
 const db = prisma as unknown as {
-  mentorshipPlan: { findUnique: jest.Mock };
-  learnerProfile: { findUnique: jest.Mock };
-  mentorship: { findUnique: jest.Mock; findMany: jest.Mock };
+  mentorshipPlan: { findUnique: Mock };
+  learnerProfile: { findUnique: Mock };
+  mentorship: { findUnique: Mock; findMany: Mock };
 };
 
 const PLAN_ID = "0190f5d2-7c1a-7b3e-9a4f-2d6c8e1b5a71";
@@ -78,8 +83,8 @@ const week = (placeable: number) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (getSession as jest.Mock).mockResolvedValue({ user: { id: "buyer" } });
+  vi.clearAllMocks();
+  (getSession as Mock).mockResolvedValue({ user: { id: "buyer" } });
   db.mentorship.findMany.mockResolvedValue([]);
   // The route's select: a published public plan of a verified expert.
   db.mentorshipPlan.findUnique.mockResolvedValue({
@@ -99,12 +104,12 @@ beforeEach(() => {
 });
 
 it("refuses an anonymous caller", async () => {
-  (getSession as jest.Mock).mockResolvedValue(null);
+  (getSession as Mock).mockResolvedValue(null);
   expect((await read()).status).toBe(401);
 });
 
 it("tells the buyer about thin weeks, counting today's bookings", async () => {
-  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+  (assessExpertFeasibility as Mock).mockResolvedValue({
     verdict: "tight",
     weeks: [week(3), week(1), week(3), week(3)],
     longestWindowMinutes: 120,
@@ -138,7 +143,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
 });
 
 it("says nothing when every week fits", async () => {
-  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+  (assessExpertFeasibility as Mock).mockResolvedValue({
     verdict: "ok",
     weeks: [week(3), week(3), week(3), week(3)],
     longestWindowMinutes: 240,
@@ -150,7 +155,7 @@ it("says nothing when every week fits", async () => {
 });
 
 it("tells a buyer the expert's plan-client limit turns them away, before they pay", async () => {
-  (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+  (assessExpertFeasibility as Mock).mockResolvedValue({
     verdict: "ok",
     weeks: [week(3), week(3), week(3), week(3)],
     longestWindowMinutes: 240,
@@ -169,11 +174,11 @@ it("tells a buyer the expert's plan-client limit turns them away, before they pa
 
 describe("the viewer's own plans of this offering", () => {
   const demandIds = () =>
-    (assessExpertFeasibility as jest.Mock).mock.calls[0][1].planDemand
+    (assessExpertFeasibility as Mock).mock.calls[0][1].planDemand
       .excludeSubscriptionIds;
 
   beforeEach(() => {
-    (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+    (assessExpertFeasibility as Mock).mockResolvedValue({
       verdict: "tight",
       weeks: [week(0), week(3), week(3), week(3)],
       longestWindowMinutes: 240,
@@ -246,7 +251,7 @@ describe("a renewal's start", () => {
   });
 
   beforeEach(() => {
-    (assessExpertFeasibility as jest.Mock).mockResolvedValue({
+    (assessExpertFeasibility as Mock).mockResolvedValue({
       verdict: "ok",
       weeks: [week(3), week(3), week(3), week(3)],
       longestWindowMinutes: 240,

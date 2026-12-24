@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,26 +23,29 @@
  * against the unfixed code and passes once the gate reads through `tx`.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckoutInput } from "@/schemas/checkout";
 
-let mockTxDepth = 0;
-const mockGlobalTouches: string[] = [];
+let mockTxDepth = vi.hoisted(() => 0);
+const mockGlobalTouches: string[] = vi.hoisted(() => []);
 
-const mockTxClient = {
+const mockTxClient = vi.hoisted(() => ({
   consentArtifact: {
-    findFirst: jest.fn(async () => ({ id: "consent-artifact-1" })),
+    findFirst: vi.fn(async function () {
+      return { id: "consent-artifact-1" };
+    }),
   },
   appointmentOccurrence: {
-    findFirst: jest.fn(async () => null),
+    findFirst: vi.fn(async () => null),
   },
   // #1463 — the self-hold lookup is a fourth read on this helper's path, and
   // it must ride the transaction client like every other one.
   appointment: {
-    findMany: jest.fn(async (): Promise<never[]> => []),
+    findMany: vi.fn(async (): Promise<never[]> => []),
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   // Any model reached on the global client answers through this proxy, so the
   // test does not have to enumerate the models a future call site might touch.
   const globalModel = (model: string) =>
@@ -79,36 +82,32 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only and cannot be
-// required under this Jest transform; the gateway and the Redis lock helpers
-// are infrastructure this suite never exercises. Note that
-// `lib/compliance/dpdp` is deliberately NOT mocked — its real body is the code
-// under test.
-jest.mock("../../lib/payments/payouts", () => ({
+// Boundary mocks: the gateway and the Redis lock helpers are infrastructure this suite never
+// exercises. `lib/compliance/dpdp` is deliberately NOT mocked: its real body is the code under test.
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/index", () => ({
+vi.mock("../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(),
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   CHECKOUT_WAIT_RETRY_CONFIG: { retryCount: 5 },
   CHECKOUT_LOCK_TTL_MS: {},
   EventFullError: class extends Error {},
-  lockSlotBooking: jest.fn(),
-  unlockSlotBooking: jest.fn(),
-  lockEventCheckout: jest.fn(),
-  unlockEventCheckout: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(),
-  extendSlotInterval: jest.fn(),
+  lockSlotBooking: vi.fn(),
+  unlockSlotBooking: vi.fn(),
+  lockEventCheckout: vi.fn(),
+  unlockEventCheckout: vi.fn(),
+  lockConsulteeBooking: vi.fn(),
+  unlockConsulteeBooking: vi.fn(),
+  extendLock: vi.fn(),
+  extendSlotInterval: vi.fn(),
 }));
 
 import prisma, { type Tx } from "../../lib/prisma";

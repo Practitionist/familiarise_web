@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,41 +12,58 @@
  * request-hold-hygiene.test.ts.
  */
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/abandoned-payments-db").abandonedPaymentsDb(),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/abandoned-payments-db")>(
+      "../fixtures/abandoned-payments-db",
+    )
+  ).abandonedPaymentsDb(),
 );
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   // #1861 L2 — the sweep expires only an order proven to hold no payment.
-  cancelRazorpayOrder: jest.fn().mockResolvedValue("no_live_payment"),
+  cancelRazorpayOrder: vi.fn().mockResolvedValue("no_live_payment"),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
 }));
-const mockSendPaymentLinkEmail = jest.fn();
-jest.mock("../../lib/email", () => ({
+const mockSendPaymentLinkEmail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email", () => ({
   PAYMENT_LINK_REMINDER_EMAIL_TYPE: "PAYMENT_LINK_REMINDER",
   sendPaymentLinkEmail: (...a: unknown[]) =>
     mockSendPaymentLinkEmail(...(a as [])),
 }));
-const mockNotifyExpired = jest.fn();
-jest.mock("../../lib/booking/expiry-notices", () => ({
+const mockNotifyExpired = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/expiry-notices", () => ({
   PAY_LINK_LAPSED_REASON: "lapsed",
   notifyConsulteeRequestExpired: (...a: unknown[]) =>
     mockNotifyExpired(...(a as [])),
 }));
 
-const mockNotifyPaymentLink = jest.fn();
-jest.mock("../../lib/novu/service", () => ({
+const mockNotifyPaymentLink = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/service", () => ({
   notifyPaymentLink: (...a: unknown[]) => mockNotifyPaymentLink(...(a as [])),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -58,22 +75,22 @@ import {
 import { APPROVAL_PAYMENT_EXPIRATION_MS } from "../../lib/payments/constants";
 
 const db = prisma as unknown as {
-  appointment: { findMany: jest.Mock };
-  consultation: { findMany: jest.Mock };
-  mentorship: { findMany: jest.Mock };
-  emailOutbox: { findMany: jest.Mock };
+  appointment: { findMany: Mock };
+  consultation: { findMany: Mock };
+  mentorship: { findMany: Mock };
+  emailOutbox: { findMany: Mock };
   __tx: {
-    payment: { findUnique: jest.Mock; updateMany: jest.Mock };
+    payment: { findUnique: Mock; updateMany: Mock };
     appointmentOccurrence: {
-      updateManyAndReturn: jest.Mock;
-      findMany: jest.Mock;
-      update: jest.Mock;
-      count: jest.Mock;
+      updateManyAndReturn: Mock;
+      findMany: Mock;
+      update: Mock;
+      count: Mock;
     };
-    appointment: { updateMany: jest.Mock };
-    consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    mentorship: { findUnique: jest.Mock; updateMany: jest.Mock };
-    bookingStatusHistory: { create: jest.Mock };
+    appointment: { updateMany: Mock };
+    consultation: { findUnique: Mock; updateMany: Mock };
+    mentorship: { findUnique: Mock; updateMany: Mock };
+    bookingStatusHistory: { create: Mock };
   };
 };
 const tx = db.__tx;
@@ -104,9 +121,9 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   db.mentorship.findMany.mockResolvedValue([]);
   db.appointment.findMany.mockResolvedValue([]);
   db.emailOutbox.findMany.mockResolvedValue([]);
@@ -117,7 +134,7 @@ beforeEach(() => {
   mockSendPaymentLinkEmail.mockResolvedValue({ success: true, staged: true });
   mockNotifyPaymentLink.mockResolvedValue({});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("pay-link window", () => {
   it("is 24 hours", () => {
@@ -381,10 +398,12 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
     tx.appointmentOccurrence.findMany.mockResolvedValue([]);
     tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
     tx.appointment.updateMany.mockResolvedValue({ count: 1 });
-    tx.consultation.findUnique.mockImplementation(async () => ({
-      status,
-      appointment: { id: "apt_1", organizationId: null },
-    }));
+    tx.consultation.findUnique.mockImplementation(async function () {
+      return {
+        status,
+        appointment: { id: "apt_1", organizationId: null },
+      };
+    });
     // A real CAS: the write lands only while the row is still in the from-set.
     tx.consultation.updateMany.mockImplementation(
       async (args: {

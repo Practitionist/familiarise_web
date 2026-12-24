@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a checkout rule refusal is titled by its own copy, never the
 // gateway's "Payment Failed … contact your bank" fallback.
 
+import { beforeEach, expect, it } from "vitest";
 import { createRazorpayCheckoutHandlers } from "@/app/checkout/plans/utils";
 import { PLAN_CLIENTS_FULL_MESSAGE } from "@/schemas/plan-clients";
 

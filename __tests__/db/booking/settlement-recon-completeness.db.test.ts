@@ -6,6 +6,7 @@
  * spent, and its payment and refund lines match the parked rows. The gateway
  * is a fake report keyed by IST day.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -17,9 +18,9 @@ import {
 } from "./harness";
 
 /** Report pages by `YYYY-M-D`, and settlement entity amounts by id. */
-const mockPagesByDay = new Map<string, unknown[]>();
-const mockSettlements = new Map<string, number>();
-jest.mock("../../../lib/payments/core/razorpay", () => ({
+const mockPagesByDay = vi.hoisted(() => new Map<string, unknown[]>());
+const mockSettlements = vi.hoisted(() => new Map<string, number>());
+vi.mock("../../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({
     settlements: {

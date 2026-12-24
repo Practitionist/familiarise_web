@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PlanMaterial } from "@prisma/client";
 import {
   handleUploadMaterial,
@@ -11,7 +12,7 @@ import { deleteAsset } from "../../lib/supabase-storage-core";
 import { requireOrgAccess } from "../../lib/auth-helpers";
 import { matchesWhere } from "../fixtures/fake-object-storage";
 
-const mockCreate = jest.fn();
+const mockCreate = vi.hoisted(() => vi.fn());
 let mockUserId: string | null;
 let mockOwnerId: string;
 let mockPlanExists: boolean;
@@ -31,21 +32,23 @@ function mockFindMaterial(query: { where: Record<string, unknown> }) {
   );
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
-    $executeRaw: jest.fn().mockResolvedValue(1),
-    $queryRaw: jest.fn(async () => (mockCommitterErased ? [] : [{ id: "x" }])),
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn(async () => (mockCommitterErased ? [] : [{ id: "x" }])),
     planMaterial: {
-      findFirst: jest.fn(async (query: { where: Record<string, unknown> }) =>
+      findFirst: vi.fn(async (query: { where: Record<string, unknown> }) =>
         mockFindMaterial(query),
       ),
-      count: jest.fn(async () => mockMaterialCount),
-      aggregate: jest.fn(async () => ({ _max: { order: 0 } })),
-      create: jest.fn(async (query: unknown) => mockCreate(query)),
+      count: vi.fn(async () => mockMaterialCount),
+      aggregate: vi.fn(async function () {
+        return { _max: { order: 0 } };
+      }),
+      create: vi.fn(async (query: unknown) => mockCreate(query)),
     },
   };
   const plan = {
-    findFirst: jest.fn(async ({ where }: { where: { id: string } }) =>
+    findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
       mockPlanExists
         ? {
             id: where.id,
@@ -58,23 +61,25 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+      user: {
+        findUnique: vi.fn(async function () {
+          return { erasedAt: null };
+        }),
+      },
       consultationPlan: plan,
       mentorshipPlan: plan,
       webinarPlan: plan,
       classPlan: plan,
       planMaterial: {
-        findFirst: jest.fn(
-          async (query: { where: Record<string, unknown> }) => {
-            if (mockInTransaction)
-              throw new Error("Global DB read inside transaction");
-            return mockFindMaterial(query);
-          },
-        ),
-        count: jest.fn(async () => mockRows.length),
+        findFirst: vi.fn(async (query: { where: Record<string, unknown> }) => {
+          if (mockInTransaction)
+            throw new Error("Global DB read inside transaction");
+          return mockFindMaterial(query);
+        }),
+        count: vi.fn(async () => mockRows.length),
       },
-      orgMembership: { count: jest.fn(async () => (mockActiveExpert ? 1 : 0)) },
-      $transaction: jest.fn(
+      orgMembership: { count: vi.fn(async () => (mockActiveExpert ? 1 : 0)) },
+      $transaction: vi.fn(
         async (run: (client: typeof tx) => Promise<unknown>) => {
           mockInTransaction = true;
           try {
@@ -87,37 +92,41 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () =>
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async () =>
     mockUserId ? { user: { id: mockUserId } } : null,
   ),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi
     .fn()
     .mockRejectedValue(new Error("Unexpected org access")),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn().mockResolvedValue(null),
   documentCommitLimiter: {},
   documentUploadLimiter: {},
 }));
-jest.mock("../../lib/documents/storage-verify", () => ({
-  verifyDirectUploadedObject: jest.fn(),
+vi.mock("../../lib/documents/storage-verify", () => ({
+  verifyDirectUploadedObject: vi.fn(),
 }));
-jest.mock("../../lib/supabase", () => ({
-  deletePlanMaterial: jest.fn().mockResolvedValue(true),
+vi.mock("../../lib/supabase", () => ({
+  deletePlanMaterial: vi.fn().mockResolvedValue(true),
 }));
-const mockCopy = jest.fn(async (_from: string, to: string) => ({
-  data: { path: to },
-  error: null,
-}));
-jest.mock("../../lib/supabase-storage-core", () => ({
-  generateStorageFileName: jest.fn(),
-  deleteAsset: jest.fn(async () => true),
+const mockCopy = vi.hoisted(() =>
+  vi.fn(async function (_from: string, to: string) {
+    return {
+      data: { path: to },
+      error: null,
+    };
+  }),
+);
+vi.mock("../../lib/supabase-storage-core", () => ({
+  generateStorageFileName: vi.fn(),
+  deleteAsset: vi.fn(async () => true),
   supabaseAdmin: {
     storage: {
-      from: jest.fn((bucket: string) => {
+      from: vi.fn((bucket: string) => {
         if (bucket !== "upload-staging") {
           throw new Error("Unexpected direct storage call");
         }
@@ -126,9 +135,9 @@ jest.mock("../../lib/supabase-storage-core", () => ({
     },
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 const configs: PlanMaterialsConfig[] = [
@@ -203,7 +212,7 @@ async function commit(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUserId = "expert";
   mockOwnerId = "expert";
   mockPlanExists = true;
@@ -214,16 +223,14 @@ beforeEach(() => {
   mockActiveExpert = false;
   mockCommitterErased = false;
   mockCreate.mockResolvedValue(material());
-  jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
+  vi.mocked(verifyDirectUploadedObject, { deep: true }).mockResolvedValue({
     ok: false,
     code: "STORAGE_UNAVAILABLE",
   });
-  jest
-    .spyOn(globalThis, "fetch")
-    .mockRejectedValue(new Error("Network denied"));
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network denied"));
 });
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it.each(configs)(
@@ -258,9 +265,10 @@ it.each(configs)(
 
 it("replays a committed object even when storage now reports it missing", async () => {
   mockRows = [material()];
-  jest
-    .mocked(verifyDirectUploadedObject)
-    .mockResolvedValue({ ok: false, code: "STORAGE_MISSING" });
+  vi.mocked(verifyDirectUploadedObject, { deep: true }).mockResolvedValue({
+    ok: false,
+    code: "STORAGE_MISSING",
+  });
   expect((await commit()).status).toBe(200);
   expect(verifyDirectUploadedObject).not.toHaveBeenCalled();
 });
@@ -316,9 +324,9 @@ it.each([
 );
 
 it("preserves an unreferenced upload when the replay lookup fails", async () => {
-  jest
-    .mocked(prisma.planMaterial.findFirst)
-    .mockRejectedValueOnce(new Error("Database unavailable"));
+  vi.mocked(prisma.planMaterial.findFirst, {
+    deep: true,
+  }).mockRejectedValueOnce(new Error("Database unavailable"));
   expect((await commit()).status).toBe(500);
   expect(deletePlanMaterial).not.toHaveBeenCalled();
   expect(verifyDirectUploadedObject).not.toHaveBeenCalled();
@@ -365,7 +373,7 @@ it("keeps verifying first attachments before entering a transaction", async () =
 });
 
 it("creates a first attachment with verified storage metadata", async () => {
-  jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
+  vi.mocked(verifyDirectUploadedObject, { deep: true }).mockResolvedValue({
     ok: true,
     fileName: "upload.pdf",
     fileSize: 99,
@@ -385,7 +393,7 @@ it("creates a first attachment with verified storage metadata", async () => {
 });
 
 it("attaches nothing when the committing owner is erased while the commit is in flight, and deletes its fresh copy and staged object", async () => {
-  jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
+  vi.mocked(verifyDirectUploadedObject, { deep: true }).mockResolvedValue({
     ok: true,
     fileName: "upload.pdf",
     fileSize: 99,
@@ -395,7 +403,7 @@ it("attaches nothing when the committing owner is erased while the commit is in 
   expect((await commit()).status).toBe(403);
   expect(mockCreate).not.toHaveBeenCalled();
   const [[, claim], [, published]] = mockCopy.mock.calls;
-  expect(jest.mocked(deleteAsset).mock.calls).toEqual([
+  expect(vi.mocked(deleteAsset, { deep: true }).mock.calls).toEqual([
     ["upload-staging", claim],
     ["documents", published],
     ["upload-staging", `documents/${storagePath()}`],
@@ -405,15 +413,17 @@ it("attaches nothing when the committing owner is erased while the commit is in 
 
 it("retains the locked replay check for a concurrent first commit", async () => {
   mockMaterialCount = 25;
-  jest.mocked(verifyDirectUploadedObject).mockImplementation(async () => {
-    mockRows = [material()];
-    return {
-      ok: true,
-      fileName: "upload.pdf",
-      fileSize: 100,
-      mimeType: "application/pdf",
-    };
-  });
+  vi.mocked(verifyDirectUploadedObject, { deep: true }).mockImplementation(
+    async () => {
+      mockRows = [material()];
+      return {
+        ok: true,
+        fileName: "upload.pdf",
+        fileSize: 100,
+        mimeType: "application/pdf",
+      };
+    },
+  );
   const response = await commit();
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ data: { id: "material-1" } });
@@ -424,7 +434,7 @@ it("retains the locked replay check for a concurrent first commit", async () => 
 
 it("refuses the expert of an organisation's plan once no longer an active member", async () => {
   mockPlanOrgId = "org-1";
-  jest.mocked(requireOrgAccess).mockResolvedValueOnce({
+  vi.mocked(requireOrgAccess, { deep: true }).mockResolvedValueOnce({
     error: new Response(null, { status: 403 }),
   } as never);
   mockRows = [material()];

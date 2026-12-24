@@ -6,29 +6,42 @@
  *  - a plan that is already COMPLETED with an unsettled void goes through the
  *    same money settlement instead of a no-money stamp.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { AppointmentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 // A past session left SCHEDULED is one the slot pass has not decided yet.
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  decideSlotOutcome: jest.fn(async () => ({
-    kind: "deferred",
-    reason: "stream-budget",
-  })),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep")),
+  decideSlotOutcome: vi.fn(async function () {
+    return {
+      kind: "deferred",
+      reason: "stream-budget",
+    };
+  }),
+  alertStaleNeedsHuman: vi.fn(async () => undefined),
 }));
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
@@ -43,9 +56,10 @@ import {
   settleCancelledSessions,
 } from "../../../scripts/appointments/settle-cancelled-sessions";
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 const DAY_MS = 24 * HOUR_MS;
 const PRICE = 100_000;
@@ -161,13 +175,15 @@ const endPlan = (subscriptionId: string) =>
 
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();
-  refundDoor.refundBookingPayment.mockImplementation(
-    async (args: { amountPaise?: number }) => ({
+  refundDoor.refundBookingPayment.mockImplementation(async function (args: {
+    amountPaise?: number;
+  }) {
+    return {
       refundId: `rf_${randomUUID()}`,
       amountRefundedPaise: args.amountPaise ?? PRICE,
       status: "SUCCEEDED",
-    }),
-  );
+    };
+  });
 });
 
 describe("mentorship completion vs voids", () => {

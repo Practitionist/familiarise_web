@@ -1,4 +1,5 @@
 /** The support reads that run inside a transaction: none queues a query on its connection, and each returns the right rows. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type {
   CollaboratorRole,

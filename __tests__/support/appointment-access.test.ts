@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,49 +15,50 @@
  *   + the already-loaded detail.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  isPrivileged: jest.fn(),
+  isPrivileged: vi.fn(),
 }));
 
-jest.mock("../../lib/auth/org-permissions", () => ({
+vi.mock("../../lib/auth/org-permissions", () => ({
   __esModule: true,
-  hasOrgPermission: jest.fn(),
+  hasOrgPermission: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findFirst: jest.fn() },
-    appointment: { count: jest.fn() },
-    appointmentParticipant: { findUnique: jest.fn() },
+    orgMembership: { findFirst: vi.fn() },
+    appointment: { count: vi.fn() },
+    appointmentParticipant: { findUnique: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/data/appointment-detail", () => ({
+vi.mock("../../lib/data/appointment-detail", () => ({
   __esModule: true,
-  readAppointmentDetail: jest.fn(),
-  canAccessAppointment: jest.fn(),
+  readAppointmentDetail: vi.fn(),
+  canAccessAppointment: vi.fn(),
   // The participant branch scopes the payment rows; identity here, since
   // this suite is about who gets in, not what they see of the money.
-  scopeAppointmentDetail: jest.fn((detail: unknown) => detail),
+  scopeAppointmentDetail: vi.fn((detail: unknown) => detail),
   // No open reschedule in this suite, so nobody has one to withdraw.
-  viewerMayWithdrawReschedule: jest.fn(async () => false),
+  viewerMayWithdrawReschedule: vi.fn(async () => false),
 }));
 
 import { scopeAppointmentDetail as mockedScopeFn } from "../../lib/data/appointment-detail";
-const mockedScope = mockedScopeFn as jest.Mock;
+const mockedScope = mockedScopeFn as Mock;
 
 import { getSession } from "../../lib/auth-server";
 import { isPrivileged } from "../../lib/auth-helpers";
@@ -71,13 +72,13 @@ import { authorizeAppointment } from "../../lib/api/appointment-access";
 import { orgOwnedAppointmentWhere } from "../../lib/api/scope/list-appointments";
 import type { TAppointmentDetail } from "../../lib/data/appointment-detail";
 
-const mockedGetSession = getSession as jest.Mock;
-const mockedIsPrivileged = isPrivileged as jest.Mock;
-const mockedHasOrgPermission = hasOrgPermission as jest.Mock;
-const mockedMembershipFind = prisma.orgMembership.findFirst as jest.Mock;
-const mockedOwnedCount = prisma.appointment.count as jest.Mock;
-const mockedReadDetail = readAppointmentDetail as jest.Mock;
-const mockedCanAccess = canAccessAppointment as jest.Mock;
+const mockedGetSession = getSession as Mock;
+const mockedIsPrivileged = isPrivileged as Mock;
+const mockedHasOrgPermission = hasOrgPermission as Mock;
+const mockedMembershipFind = prisma.orgMembership.findFirst as Mock;
+const mockedOwnedCount = prisma.appointment.count as Mock;
+const mockedReadDetail = readAppointmentDetail as Mock;
+const mockedCanAccess = canAccessAppointment as Mock;
 
 const DETAIL = {
   appointment: {
@@ -258,7 +259,7 @@ describe("authorizeAppointment — seat-org attribution (#1852)", () => {
       organizationId: "host-org",
     },
   } as unknown as TAppointmentDetail;
-  const seatFind = prisma.appointmentParticipant.findUnique as jest.Mock;
+  const seatFind = prisma.appointmentParticipant.findUnique as Mock;
 
   it("a B2C rating of an org-hosted public webinar leaves the host org's aggregate unchanged", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "b2c-1" } });

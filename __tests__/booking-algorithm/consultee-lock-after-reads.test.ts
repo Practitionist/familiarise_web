@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * picks are being read; the in-transaction recheck reads the learner's
  * calendar under the key, so the move widens no race.
  */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

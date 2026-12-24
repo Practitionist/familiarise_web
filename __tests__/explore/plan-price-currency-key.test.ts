@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The explore cards and the organisation member catalog name a plan price's
  * currency under `currency`, the key every other money payload uses.
  */
+import { expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
 type Row = Record<string, unknown>;
-const mockPlan = {
+const mockPlan = vi.hoisted(() => ({
   id: "plan-1",
   title: "Plan",
   subtitle: null,
@@ -23,8 +24,8 @@ const mockPlan = {
   totalSessions: 4,
   trialEnabled: false,
   trialPricePaise: 0,
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},

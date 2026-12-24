@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Every app/api write whose path names money, or that imports a money or
 // booking writer module directly, must be refused in DEGRADED (and so when the
 // phase is unreadable), or be listed below with a reviewed reason.
 
+import { expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

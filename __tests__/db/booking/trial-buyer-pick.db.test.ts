@@ -5,6 +5,7 @@
  * time for everyone else until it is paid or lapses; and the capture confirms
  * the hold in place.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { transitionTrial } from "../../../lib/booking/transitions";
 import { isExclusionViolation } from "../../../lib/db/pg-errors";
@@ -15,11 +16,17 @@ import {
 import { futureAt, seedHost, type SeededHost } from "./harness";
 import { publishEveryHour, seedBuyer } from "./harness-host";
 
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 

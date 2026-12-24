@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * the issued document — those return "invoiced" for the caller to surface.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import {
   restoreOverageBaseCarve,
   recarveOverageBase,
@@ -17,14 +18,14 @@ import {
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 
-const mockWalletCredit = jest.fn();
-const mockOpenShortfall = jest.fn();
-jest.mock("../../lib/api/organizations/wallet", () => ({
+const mockWalletCredit = vi.hoisted(() => vi.fn());
+const mockOpenShortfall = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/api/organizations/wallet", () => ({
   walletCredit: (...a: unknown[]) => mockWalletCredit(...a),
   openShortfallReceivablePaise: (...a: unknown[]) => mockOpenShortfall(...a),
 }));
-const mockPostLedgerTxn = jest.fn();
-jest.mock("../../lib/payments/ledger/post", () => ({
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
 
@@ -52,18 +53,18 @@ function mockTx(opts: MockOpts = {}) {
     opts.parent === undefined
       ? { id: "parent1", billableToOrgInvoiceId: null }
       : opts.parent;
-  const legUpdate = jest.fn().mockResolvedValue({});
-  const legUpdateMany = jest
+  const legUpdate = vi.fn().mockResolvedValue({});
+  const legUpdateMany = vi
     .fn()
     .mockResolvedValue({ count: opts.legUpdateManyCount ?? 1 });
-  const paymentUpdate = jest.fn().mockResolvedValue({});
-  const paymentUpdateMany = jest
+  const paymentUpdate = vi.fn().mockResolvedValue({});
+  const paymentUpdateMany = vi
     .fn()
     .mockResolvedValue({ count: opts.parentUpdateManyCount ?? 1 });
-  const invoiceUpdateMany = jest
+  const invoiceUpdateMany = vi
     .fn()
     .mockResolvedValue({ count: opts.draftCount ?? 0 });
-  const eventCount = jest.fn().mockResolvedValue(opts.unpaidSiblings ?? 0);
+  const eventCount = vi.fn().mockResolvedValue(opts.unpaidSiblings ?? 0);
   // The parent's one expert earning, held by its member overage.
   const holds = createEarningsHoldStore();
   holds.consultant.push({
@@ -84,7 +85,7 @@ function mockTx(opts: MockOpts = {}) {
     releasedById: null,
     note: null,
   });
-  const earningsUpdateMany = jest.fn(holds.db.expertEarnings.updateMany);
+  const earningsUpdateMany = vi.fn(holds.db.expertEarnings.updateMany);
   return {
     holds,
     legUpdate,
@@ -96,8 +97,8 @@ function mockTx(opts: MockOpts = {}) {
     earningsUpdateMany,
     tx: {
       overageEvent: {
-        findFirst: jest.fn().mockResolvedValue(event),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirst: vi.fn().mockResolvedValue(event),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         count: eventCount,
       },
       ...holds.db,
@@ -106,12 +107,12 @@ function mockTx(opts: MockOpts = {}) {
         updateMany: earningsUpdateMany,
       },
       payment: {
-        findUnique: jest.fn().mockResolvedValue(parent),
+        findUnique: vi.fn().mockResolvedValue(parent),
         update: paymentUpdate,
         updateMany: paymentUpdateMany,
       },
       paymentLeg: {
-        findUnique: jest.fn().mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(null),
         update: legUpdate,
         updateMany: legUpdateMany,
       },
@@ -227,7 +228,7 @@ describe("restoreOverageBaseCarve", () => {
     const m = mockTx();
     await restoreOverageBaseCarve(m.tx, { sidePaymentId: "side1" });
     expect(
-      (m.tx as never as { overageEvent: { findFirst: jest.Mock } }).overageEvent
+      (m.tx as never as { overageEvent: { findFirst: Mock } }).overageEvent
         .findFirst,
     ).toHaveBeenCalledWith(
       expect.objectContaining({ where: { paymentId: "side1" } }),
@@ -284,24 +285,26 @@ describe("recarveOverageBase", () => {
       },
     });
     const t = m.tx as unknown as Record<string, Record<string, unknown>>;
-    t.paymentLeg.findUnique = jest.fn(
+    t.paymentLeg.findUnique = vi.fn(
       async (a: { where: { paymentId_source: { source: string } } }) =>
         a.where.paymentId_source.source === "WALLET"
           ? { amountPaise: 1_200 }
           : null,
     );
-    m.legUpdateMany.mockImplementation(
-      async (a: { where: { source: string } }) => ({
+    m.legUpdateMany.mockImplementation(async function (a: {
+      where: { source: string };
+    }) {
+      return {
         count: a.where.source === "WALLET" ? 1 : 0,
-      }),
-    );
+      };
+    });
     t.ledgerEntry = {
-      findFirst: jest.fn().mockResolvedValue({ amountPaise: 100 }),
+      findFirst: vi.fn().mockResolvedValue({ amountPaise: 100 }),
     };
     t.ledgerTransaction = {
-      findUnique: jest.fn().mockResolvedValue({ id: "booking-txn" }),
+      findUnique: vi.fn().mockResolvedValue({ id: "booking-txn" }),
     };
-    const accountLock = jest.fn().mockResolvedValue({ ownerOrgId: "org1" });
+    const accountLock = vi.fn().mockResolvedValue({ ownerOrgId: "org1" });
     t.billingAccount = { update: accountLock };
     mockOpenShortfall.mockResolvedValue(40);
     mockWalletCredit.mockResolvedValue({ ownerOrgId: "org1" });
@@ -390,7 +393,7 @@ describe("recarveOverageBase", () => {
 
 describe("transitionOverage fromIn narrowing (#812)", () => {
   function txWithSpy() {
-    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     return { updateMany, tx: { overageEvent: { updateMany } } as never };
   }
 

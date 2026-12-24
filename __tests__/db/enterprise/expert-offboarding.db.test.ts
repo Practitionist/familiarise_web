@@ -5,6 +5,7 @@
  * slip past it, and afterwards the expert hosts nothing there and the plans
  * are off sale.
  */
+import { describe, expect, it, vi } from "vitest";
 import "../booking/harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -34,37 +35,53 @@ import {
   type SeededOrg,
 } from "./harness-org";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("../booking/harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/stream/org-access-revocation", () => ({
-  revokeMemberStreamAccess: jest.fn(async () => ({
-    complete: true,
-    failures: [],
-  })),
+vi.mock("../../../lib/stream/org-access-revocation", () => ({
+  revokeMemberStreamAccess: vi.fn(async function () {
+    return {
+      complete: true,
+      failures: [],
+    };
+  }),
 }));
-jest.mock("../../../lib/api/after-safe", () => ({
+vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
 
 // The room doors run up to their first Stream call, which nothing here reaches.
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => true,
 }));
-jest.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn(async () => ({ droppedIds: [] })),
+vi.mock("../../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: vi.fn(async function () {
+    return { droppedIds: [] };
+  }),
 }));
 
 /** Parks a request door inside its write transaction, once it has judged the expert. */
-const afterJudged: { current: (() => Promise<void>) | null } = {
-  current: null,
-};
-jest.mock("../../../lib/booking/request-caps", () => {
-  const actual = jest.requireActual("../../../lib/booking/request-caps");
+const afterJudged: { current: (() => Promise<void>) | null } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
+vi.mock("../../../lib/booking/request-caps", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/request-caps")
+  >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       const refusal = await actual.capacityRefusal(...args);
       const park = afterJudged.current;
       afterJudged.current = null;
@@ -75,16 +92,20 @@ jest.mock("../../../lib/booking/request-caps", () => {
 });
 
 /** Parks a checkout inside its commit, once the booking is written. */
-const afterBooked: { current: (() => Promise<void>) | null } = {
-  current: null,
-};
-jest.mock("../../../lib/payments/checkout/commit/payment-row", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/commit/payment-row",
-  );
+const afterBooked: { current: (() => Promise<void>) | null } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
+vi.mock("../../../lib/payments/checkout/commit/payment-row", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/commit/payment-row")
+  >("../../../lib/payments/checkout/commit/payment-row");
   return {
     ...actual,
-    writeCheckoutPayment: async (...args: unknown[]) => {
+    writeCheckoutPayment: async (
+      ...args: Parameters<typeof actual.writeCheckoutPayment>
+    ) => {
       const row = await actual.writeCheckoutPayment(...args);
       const park = afterBooked.current;
       afterBooked.current = null;
@@ -678,7 +699,7 @@ describe("the room of a session that is on now", () => {
     sessionUser.current = { id: booked.learner.userId, role: "USER" };
     const slot = await readSlotForCaller(booked.occurrenceId);
     if (!slot) throw new Error("the learner is on this session");
-    const { payload } = await buildRoomCallPlan(slot, {
+    const payload = await buildRoomCallPlan(slot, {
       extendedSeconds: 0,
       extensionsUsed: 0,
     });

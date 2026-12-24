@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A Razorpay evidence draft is `Dispute.evidence` parsed as `{ action: "draft" }`
  * with no submission stamp; any other stored shape is not a draft.
  */
+import { describe, expect, it } from "vitest";
 import { isRazorpayEvidenceDraft } from "@/lib/payments/dispute-status";
 
 describe("isRazorpayEvidenceDraft", () => {

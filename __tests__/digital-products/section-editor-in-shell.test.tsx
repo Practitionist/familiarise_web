@@ -4,26 +4,31 @@
  * create request, never submits the offering form or navigates, and the
  * editor renders no form nested in that form.
  */
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: mockPush,
     replace: mockPush,
-    back: jest.fn(),
-    refresh: jest.fn(),
+    back: vi.fn(),
+    refresh: vi.fn(),
   }),
   usePathname: () => "/dashboard",
   useSearchParams: () => new URLSearchParams(),
 }));
 // schemas/plans loads the ESM-only bad-words checker; its validations are not under test here.
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 // The editor container imports the product list, whose share link reads the session.
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "user_1" } } }),
 }));
 
@@ -59,7 +64,7 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => unknown>();
 beforeEach(() => {
   mockPush.mockReset();
   fetchMock.mockReset();
@@ -82,13 +87,13 @@ function mountEditor() {
   );
   const outer = view.container.querySelector("form");
   if (!outer) throw new Error("The offering editor renders no form");
-  const submits = jest.fn();
+  const submits = vi.fn();
   outer.addEventListener("submit", submits);
   return { outer, submits };
 }
 
 const requests = () =>
-  fetchMock.mock.calls.map(([url, init]: [string, RequestInit]) => ({
+  fetchMock.mock.calls.map(([url, init]) => ({
     url,
     method: init?.method,
     body: init?.body ? (JSON.parse(String(init.body)) as unknown) : null,

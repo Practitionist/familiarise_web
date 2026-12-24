@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * reads as "all sessions were placed" or "0 of N now have times".
  */
 
+import { describe, expect, it } from "vitest";
 import { autoScheduleOutcome } from "@/lib/scheduling/allocationMessages";
 
 describe("autoScheduleOutcome", () => {

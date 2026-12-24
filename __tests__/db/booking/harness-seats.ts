@@ -1,4 +1,5 @@
 /** Group-event seeds for the database tier: a verified host's webinar and its seat holders. */
+import { afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma, type PaymentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";

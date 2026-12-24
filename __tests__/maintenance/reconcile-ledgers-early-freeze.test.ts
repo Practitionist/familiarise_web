@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,15 +7,22 @@
  * finishes, so a run cut off in a later step has already acted on it.
  */
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
-const programAssignmentFindMany = jest.fn(async (_a: unknown) => {
-  throw new Error("cut off");
-});
-const db = {
+const programAssignmentFindMany = vi.hoisted(() =>
+  vi.fn(async (_a: unknown) => {
+    throw new Error("cut off");
+  }),
+);
+const db = vi.hoisted(() => ({
   ledgerReconciliationReport: {
     findFirst: async () => null,
     create: async ({
@@ -29,12 +36,14 @@ const db = {
       durationMs: 0,
       isBalanced: false,
     }),
-    update: jest.fn(async (_a: unknown) => ({
-      id: "rep_1",
-      runAt: new Date(),
-      durationMs: 0,
-      isBalanced: false,
-    })),
+    update: vi.fn(async function (_a: unknown) {
+      return {
+        id: "rep_1",
+        runAt: new Date(),
+        durationMs: 0,
+        isBalanced: false,
+      };
+    }),
   },
   billingAccount: {
     findMany: async () => [
@@ -53,8 +62,8 @@ const db = {
   },
   $executeRaw: async () => 0,
   $transaction: (fn: (tx: unknown) => unknown) => fn(db),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -65,7 +74,7 @@ import { runReconcileLedgers } from "../../scripts/reconcile/reconcile-ledgers";
 
 describe("runReconcileLedgers onWalletDrift", () => {
   it("reports wallet drift before a later step fails", async () => {
-    const onWalletDrift = jest.fn(async () => undefined);
+    const onWalletDrift = vi.fn(async () => undefined);
 
     await expect(
       runReconcileLedgers({ scope: "full", onWalletDrift }),

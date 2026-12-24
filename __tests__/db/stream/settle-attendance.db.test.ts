@@ -4,6 +4,7 @@
  * short of final stores nothing, and the sweep, the 72-hour park, the ops
  * re-read and the host's attendance view all read the stored rows.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { decideSlotOutcome } from "../../../lib/booking/session-outcome-sweep";
 import { readSessionAttendance } from "../../../lib/booking/session-attendance";
@@ -30,10 +31,12 @@ import {
   waitFor,
 } from "./harness-rooms";
 
-// @react-email/render needs --experimental-vm-modules under Jest; the static markup is the same tree.
-jest.mock("../../../lib/email/render", () => {
+// Static markup stands in for @react-email/render; it is the same tree.
+vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -41,9 +44,14 @@ jest.mock("../../../lib/email/render", () => {
     },
   };
 });
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () => jest.requireActual("./harness-stream").fakeStreamClient,
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-stream")>(
+        "./harness-stream",
+      )
+    ).fakeStreamClient,
 );
 
 /** The first slot pass after Stream's record becomes readable. */
@@ -392,7 +400,7 @@ it("Stream unreachable defers for 72 hours, then parks INCONCLUSIVE; the ops re-
   });
   expect(early).toEqual({ kind: "deferred", reason: "attendance-unsettled" });
 
-  const onUnreadable = jest.fn();
+  const onUnreadable = vi.fn();
   const parked = await decideSlotOutcome(await loadSlot(room.occurrenceId), {
     now: new Date(room.endsAt.getTime() + 73 * HOUR),
     outages: [],

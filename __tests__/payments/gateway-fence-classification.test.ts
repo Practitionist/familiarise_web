@@ -2,6 +2,7 @@
  * A stub gateway must reach the caller as a business rejection, not a 500
  * UNKNOWN_ERROR recorded by Sentry as an unexpected exception.
  */
+import { describe, expect, it } from "vitest";
 import {
   classifyError,
   ErrorTypes,

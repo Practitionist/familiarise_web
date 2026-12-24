@@ -17,11 +17,12 @@
  * still gets a 404.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import type { OrgRole } from "@prisma/client";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { mayCancelForOrg } from "../../lib/booking/org-actor";
 

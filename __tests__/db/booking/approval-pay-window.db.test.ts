@@ -5,72 +5,80 @@
  *  - a pay-link mint that can no longer open a window lapses the approval
  *    (EXPIRED, holds released) instead of leaving it awaiting payment.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: `order_${randomUUID()}`,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: `order_${randomUUID()}`,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
+vi.mock("../../../lib/email", () => {
+  const noop = vi.fn(async function () {
+    return { success: true };
+  });
   return new Proxy(
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const sessionUser = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-const mockRefundPayment = jest.fn(async (_input: unknown) => ({
-  status: "SUCCEEDED",
-}));
-// Lazy: the real module is read on first use, after the import cycle settles.
-jest.mock("../../../lib/payments/operations/refund", () => {
-  const actual = () =>
-    jest.requireActual("../../../lib/payments/operations/refund");
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "__esModule") return true;
-        if (prop === "then") return undefined;
-        if (prop === "refundPayment")
-          return (input: unknown) => mockRefundPayment(input);
-        return actual()[prop];
-      },
-    },
-  );
-});
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+const mockRefundPayment = vi.hoisted(() =>
+  vi.fn(async function (_input: unknown) {
+    return {
+      status: "SUCCEEDED",
+    };
+  }),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/payments/operations/refund", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/refund")
+  >("../../../lib/payments/operations/refund")),
+  refundPayment: (input: unknown) => mockRefundPayment(input),
+}));
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
+);
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
@@ -191,11 +199,11 @@ describe("unpaid approval pay window", () => {
         isTentative: true,
       },
     );
-    const email = jest.requireMock("../../../lib/email") as {
-      sendPaymentLinkEmail: jest.Mock;
+    const email = (await import("../../../lib/email")) as unknown as {
+      sendPaymentLinkEmail: Mock;
     };
-    const novu = jest.requireMock("../../../lib/novu") as {
-      notifyPaymentLink: jest.Mock;
+    const novu = (await import("../../../lib/novu")) as unknown as {
+      notifyPaymentLink: Mock;
     };
     email.sendPaymentLinkEmail.mockClear();
     novu.notifyPaymentLink.mockClear();
@@ -323,8 +331,7 @@ describe("unpaid approval pay window", () => {
     expect(JSON.stringify(bells[0].payload)).toContain(
       "already started when your payment arrived",
     );
-    // The email is staged next to the bell; jest's VM cannot render React
-    // email (no dynamic import), so only the bell row is observable here.
+    // The email is staged next to the bell; only the bell row is observed here.
   }, 30_000);
 
   it.each([

@@ -3,26 +3,27 @@
  * dashboard, so it works whether or not the expert's public profile is live.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReviewableSession } from "@/lib/reviews";
 
-const mockSessionUser: Record<string, unknown> = {
+const mockSessionUser: Record<string, unknown> = vi.hoisted(() => ({
   id: "u_daniel",
   role: "LEARNER",
   timezone: "Asia/Kolkata",
   learnerProfileId: "ce_daniel",
   expertProfileId: null,
   organizationMemberships: [],
-};
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
   usePathname: () => "/dashboard/consultee/ce_daniel/home",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockSessionUser }, isPending: false }),
 }));
 
@@ -59,13 +60,15 @@ const answerFor = (url: string): unknown => {
 };
 const originalFetch = global.fetch;
 beforeEach(() => {
-  global.fetch = jest
-    .fn()
-    .mockImplementation(async (input: RequestInfo | URL) => ({
+  global.fetch = vi.fn().mockImplementation(async function (
+    input: RequestInfo | URL,
+  ) {
+    return {
       ok: true,
       status: 200,
       json: async () => answerFor(String(input)),
-    }));
+    };
+  });
 });
 afterEach(() => {
   global.fetch = originalFetch;

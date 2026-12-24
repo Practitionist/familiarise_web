@@ -2,6 +2,7 @@
  * A case opened from a booking offers a refund on the payment it is about: the booking's one payment
  * on a 1:1, and on a class or webinar only the payment of the person the case is about.
  */
+import { expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readCaseResolution } from "../../../lib/support/case-actions";
 import { readCaseWorkspace } from "../../../lib/support/case-workspace";

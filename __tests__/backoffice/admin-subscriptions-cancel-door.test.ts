@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,33 +8,46 @@
  * seats and refund belong to the booking's cancel.
  */
 
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 type Door = {
   run: (ctx: {
     body: { mentorshipId: string; action: "CANCEL"; reason: string };
     actor: { userId: string };
   }) => Promise<{ status: number; response: unknown }>;
 };
-const mockDoors: Door[] = [];
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({ error: null })),
+const mockDoors: Door[] = vi.hoisted(() => []);
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return { error: null };
+  }),
 }));
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   withOpsAction: (_p: string, _a: string, _shape: object, door: Door) => {
     mockDoors.push(door);
-    return jest.fn();
+    return vi.fn();
   },
 }));
-const mockTransition = jest.fn();
-jest.mock("../../lib/booking/transitions", () => ({
-  ...jest.requireActual("../../lib/booking/transitions"),
+const mockTransition = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
+    "../../lib/booking/transitions",
+  )),
   transitionSubscriptionRequest: (...args: unknown[]) =>
     mockTransition(...args),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
-    mentorship: { findUnique: jest.fn() },
+    mentorship: { findUnique: vi.fn() },
   };
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
 
@@ -42,7 +55,7 @@ import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 
 const m = prisma as unknown as {
-  mentorship: { findUnique: jest.Mock };
+  mentorship: { findUnique: Mock };
 };
 
 const cancel = () =>
@@ -59,7 +72,7 @@ const cancel = () =>
 beforeAll(async () => {
   await import("@/app/api/admin/subscriptions/route");
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("POST /api/admin/subscriptions CANCEL", () => {
   it("refuses a mentorship that has a booking and writes nothing", async () => {

@@ -4,6 +4,7 @@
  * CAS on `Subscription.sessionsRefunded` (directly and through the support
  * refund door).
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";

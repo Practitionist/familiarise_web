@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * gate, the batched approver and target reads, and the TDS experts paging.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
@@ -16,15 +17,15 @@ import {
   orgPayoutListPageSchema,
 } from "@/lib/backoffice/money-list-schemas";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
-const mockViewer = { id: "staff-1", role: "STAFF" };
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
+const mockViewer = vi.hoisted(() => ({ id: "staff-1", role: "STAFF" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
 }));
 
-const mockAt = new Date("2026-11-01T04:30:00Z");
-const mockAppointment = {
+const mockAt = vi.hoisted(() => new Date("2026-11-01T04:30:00Z"));
+const mockAppointment = vi.hoisted(() => ({
   id: "0190a000-0000-7000-8000-000000000006",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
@@ -32,14 +33,14 @@ const mockAppointment = {
   webinar: null,
   class: null,
   trial: null,
-};
-const mockBuyer = {
+}));
+const mockBuyer = vi.hoisted(() => ({
   id: "0190a000-0000-7000-8000-000000000004",
   name: "Priya Anderson",
   email: "priya@example.test",
-};
+}));
 
-const mockCalls: Record<string, unknown[]> = {};
+const mockCalls: Record<string, unknown[]> = vi.hoisted(() => ({}));
 function mockSpy(name: string, rows: () => unknown) {
   return async (args: unknown) => {
     mockCalls[name] = [...(mockCalls[name] ?? []), args];
@@ -47,7 +48,7 @@ function mockSpy(name: string, rows: () => unknown) {
   };
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     dispute: {
@@ -206,7 +207,7 @@ import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
 import { GET as tdsGet } from "../../app/api/admin/tds/route";
 import { getOperatorPayouts } from "../../lib/api/operators/payouts";
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   getPayoutStats: async () => ({}),
 }));
 

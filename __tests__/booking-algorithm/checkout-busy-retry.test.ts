@@ -6,39 +6,36 @@
  * - the client's single automatic retry on a structured BUSY 409.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
-// appointmentlock pulls @upstash/redis (→ uncrypto, an ESM-only module Jest
-// cannot parse). Only its TYPES and the retry config are under test, so stub
-// the Redis client + breaker at the module boundary. Relative paths required
-// — @/ aliases fail in jest.mock.
-jest.mock("../../lib/redis", () => ({
+// Only the types and the retry config of appointmentlock are under test, so the Redis client and
+// breaker are stubbed at the module boundary.
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
 
-// app/checkout/plans/utils imports useToast only for its TYPE; the real
-// module pulls the whole Radix toast stack, which Jest cannot parse here.
-// Relative path required — @/ aliases fail in jest.mock.
-jest.mock("../../hooks/use-toast", () => ({
+// app/checkout/plans/utils imports useToast only for its type.
+vi.mock("../../hooks/use-toast", () => ({
   __esModule: true,
-  useToast: jest.fn(),
+  useToast: vi.fn(),
 }));
 
 // utils.ts also drags Sentry (via the error-classification import) and
 // better-auth's uncrypto through the schema chain; neither is needed to test
 // the retry helper. Neutralize them so only the helper's own code loads.
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import {
@@ -77,11 +74,10 @@ describe("bounded checkout lock budgets (B4/B8c)", () => {
 });
 
 describe("fetchCheckoutWithBusyRetry (B5)", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
-  // The jest environment has no fetch globals; the helper only touches
-  // status / clone().json(), so a structural stub is faithful.
+  // The helper only touches status / clone().json(), so a structural stub is faithful.
   function jsonResponse(
     status: number,
     body: Record<string, unknown>,
@@ -99,17 +95,17 @@ describe("fetchCheckoutWithBusyRetry (B5)", () => {
   it("retries on a structured BUSY 409 and returns the next answer", async () => {
     const okResponse = jsonResponse(200, { success: true });
     let attempts = 0;
-    const attempt = jest.fn(() => {
+    const attempt = vi.fn(() => {
       attempts += 1;
       return Promise.resolve(
         attempts === 1 ? busyResponse("EVENT_CHECKOUT_BUSY", 1) : okResponse,
       );
     });
-    const notify = jest.fn();
+    const notify = vi.fn();
 
     const promise = fetchCheckoutWithBusyRetry(attempt, notify);
     // The advised second plus up to a second of jitter.
-    await jest.advanceTimersByTimeAsync(2100);
+    await vi.advanceTimersByTimeAsync(2100);
     const result = await promise;
 
     expect(attempts).toBe(2);
@@ -119,13 +115,13 @@ describe("fetchCheckoutWithBusyRetry (B5)", () => {
 
   it("retries a replay whose seat order is still being minted", async () => {
     const okResponse = jsonResponse(200, { success: true });
-    const attempt = jest
+    const attempt = vi
       .fn()
       .mockResolvedValueOnce(busyResponse("CHECKOUT_IN_PROGRESS", 2))
       .mockResolvedValueOnce(okResponse);
 
-    const promise = fetchCheckoutWithBusyRetry(attempt, jest.fn());
-    await jest.advanceTimersByTimeAsync(3100);
+    const promise = fetchCheckoutWithBusyRetry(attempt, vi.fn());
+    await vi.advanceTimersByTimeAsync(3100);
 
     expect((await promise).status).toBe(200);
     expect(attempt).toHaveBeenCalledTimes(2);
@@ -133,45 +129,45 @@ describe("fetchCheckoutWithBusyRetry (B5)", () => {
 
   it("passes non-409 responses through untouched", async () => {
     const okResponse = jsonResponse(200, {});
-    const attempt = jest.fn(() => Promise.resolve(okResponse));
+    const attempt = vi.fn(() => Promise.resolve(okResponse));
 
-    const result = await fetchCheckoutWithBusyRetry(attempt, jest.fn());
+    const result = await fetchCheckoutWithBusyRetry(attempt, vi.fn());
 
     expect(attempt).toHaveBeenCalledTimes(1);
     expect(result).toBe(okResponse);
   });
 
   it("does not retry a 409 that is not one of the BUSY types", async () => {
-    const attempt = jest.fn(() =>
+    const attempt = vi.fn(() =>
       Promise.resolve(busyResponse("AVAILABILITY_ERROR", 10)),
     );
 
-    const result = await fetchCheckoutWithBusyRetry(attempt, jest.fn());
+    const result = await fetchCheckoutWithBusyRetry(attempt, vi.fn());
 
     expect(attempt).toHaveBeenCalledTimes(1);
     expect(result.status).toBe(409);
   });
 
   it("caps the advised wait at 20s regardless of the server value", async () => {
-    const attempt = jest.fn(() =>
+    const attempt = vi.fn(() =>
       Promise.resolve(busyResponse("CONSULTEE_BOOKING_BUSY", 120)),
     );
-    const notify = jest.fn();
+    const notify = vi.fn();
 
     const promise = fetchCheckoutWithBusyRetry(attempt, notify);
-    await jest.advanceTimersByTimeAsync(3 * 21_100);
+    await vi.advanceTimersByTimeAsync(3 * 21_100);
     await promise;
 
     expect(notify).toHaveBeenCalledWith(20, "CONSULTEE_BOOKING_BUSY");
   });
 
   it("gives up after three automatic retries and returns the last BUSY answer", async () => {
-    const attempt = jest.fn(() =>
+    const attempt = vi.fn(() =>
       Promise.resolve(busyResponse("EVENT_CHECKOUT_BUSY", 1)),
     );
 
-    const promise = fetchCheckoutWithBusyRetry(attempt, jest.fn());
-    await jest.advanceTimersByTimeAsync(3 * 2100);
+    const promise = fetchCheckoutWithBusyRetry(attempt, vi.fn());
+    await vi.advanceTimersByTimeAsync(3 * 2100);
     const result = await promise;
 
     expect(attempt).toHaveBeenCalledTimes(4);
@@ -189,8 +185,8 @@ describe("busy-retry copy", () => {
 });
 
 describe("slot batch key order", () => {
-  it("is code-unit order, never locale order", () => {
-    const { byCodeUnit } = jest.requireActual<{
+  it("is code-unit order, never locale order", async () => {
+    const { byCodeUnit } = await vi.importActual<{
       byCodeUnit: (a: string, b: string) => number;
     }>("../../utils/appointmentlock");
     expect(

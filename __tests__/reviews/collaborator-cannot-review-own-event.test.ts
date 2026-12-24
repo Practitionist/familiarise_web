@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,14 +10,15 @@
  * keyed on the reviewing user, so their own event never reaches the list.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findMany: jest.fn(async () => []) },
-    orgMembership: { findMany: jest.fn(async () => []) },
+    appointment: { findMany: vi.fn(async () => []) },
+    orgMembership: { findMany: vi.fn(async () => []) },
     // No ended room is waiting for Stream's record.
-    meeting: { findMany: jest.fn(async () => []) },
-    expertReview: { findMany: jest.fn(async () => []) },
+    meeting: { findMany: vi.fn(async () => []) },
+    expertReview: { findMany: vi.fn(async () => []) },
   },
 }));
 
@@ -40,7 +41,7 @@ describe("a collaborator's own event is not reviewable", () => {
   it("excludes webinar and class appointments whose plan lists the user as an ACCEPTED collaborator", async () => {
     await listReviewableSessions("consultee-1", "user-1");
 
-    const findMany = prisma.appointment.findMany as jest.Mock;
+    const findMany = prisma.appointment.findMany as Mock;
     expect(findMany).toHaveBeenCalledTimes(1);
     const arms: Arm[] = findMany.mock.calls[0][0].where.OR;
 

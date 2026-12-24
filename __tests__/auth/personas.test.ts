@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it } from "vitest";
 import { personasOf } from "@/lib/auth/personas";
 
 // customSession spreads the user row and maps each missing profile id to undefined.

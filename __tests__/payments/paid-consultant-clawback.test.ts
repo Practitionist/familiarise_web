@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,18 +7,23 @@
  * payout row before its journal is posted.
  */
 
-const postLedgerTxn = jest.fn(async (..._a: unknown[]) => ({ id: "ltx_1" }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const postLedgerTxn = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return { id: "ltx_1" };
+  }),
+);
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => postLedgerTxn(...a),
 }));
-jest.mock("../../lib/payments/payouts/clawback-notifications", () => ({
-  stageRaisedClawback: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/payouts/clawback-notifications", () => ({
+  stageRaisedClawback: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
 
 import {
@@ -40,10 +45,12 @@ const owed = () =>
   ]);
 const input = { refundId: "rf_1", reason: "refund after payout" };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("adds the clawback to the payout row and stamps when it began", async () => {
-  const update = jest.fn(async (_a: unknown) => ({}));
+  const update = vi.fn(async function (_a: unknown) {
+    return {};
+  });
   const tx = { expertPayout: { update } } as unknown as Tx;
 
   await expect(applyPaidConsultantClawbacks(tx, owed(), input)).resolves.toBe(

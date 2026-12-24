@@ -4,7 +4,6 @@ import tseslint from "typescript-eslint";
 import pluginReact from "eslint-plugin-react";
 import pluginReactHooks from "eslint-plugin-react-hooks";
 import pluginNext from "@next/eslint-plugin-next";
-import pluginJest from "eslint-plugin-jest";
 import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 /** @type {import('eslint').Linter.Config[]} */
@@ -44,24 +43,6 @@ export default [
           "ts-check": false,
         },
       ],
-    },
-  },
-
-  // Jest test files configuration
-  {
-    files: ["**/*.{test,spec}.{js,ts,jsx,tsx}", "jest.setup.ts"],
-    // Playwright journeys are not Jest tests: their assertions live in the screens' `expect`.
-    ignores: ["tests/e2e/**"],
-    languageOptions: {
-      globals: {
-        ...globals.jest,
-      },
-    },
-    plugins: {
-      jest: pluginJest,
-    },
-    rules: {
-      ...pluginJest.configs.recommended.rules,
     },
   },
 

@@ -3,20 +3,25 @@
  * the old time, an unchanged session stages once, and a pending reminder for a superseded start
  * is skipped instead of sent.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 
-const novuTrigger = jest.fn();
-jest.mock("../../../lib/novu/client", () => ({
+const novuTrigger = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
   getNovuClient: () => ({ trigger: novuTrigger, triggerBulk: novuTrigger }),
 }));
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).renderedEmailMock(),
 );
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 
 import { sendAppointmentReminders } from "../../../scripts/appointments/send-appointment-reminders";
@@ -64,14 +69,14 @@ async function remindersOf(occurrenceId: string) {
 
 const sweep = () => sendAppointmentReminders({ pageSize: 500 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("stages nothing for the old time when the session moves after the sweep read it", async () => {
   const { occurrenceId, buyerId } = await sessionIn(60);
   // The window's recipient read sits between its cohort read and the staging commit.
   const findMany = prisma.user.findMany.bind(prisma.user);
   let moved = false;
-  jest.spyOn(prisma.user, "findMany").mockImplementation((async (
+  vi.spyOn(prisma.user, "findMany").mockImplementation((async (
     args: Parameters<typeof findMany>[0],
   ) => {
     if (!moved && JSON.stringify(args?.where ?? {}).includes(buyerId)) {
@@ -120,7 +125,7 @@ it("skips a pending reminder whose session has since moved, by bell and by email
     data: { status: "PENDING", firstAttemptAt: null, sentAt: null },
   });
   novuTrigger.mockClear();
-  const send = jest.fn();
+  const send = vi.fn();
 
   const bell = await attemptTrigger(pendingBell, { relay: true });
   await runEmailRetryTick({

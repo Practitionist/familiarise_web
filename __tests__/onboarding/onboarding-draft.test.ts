@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,20 +10,21 @@
  * column, and the size gate.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     onboardingDraft: {
-      updateMany: jest.fn(),
-      create: jest.fn(),
-      findUnique: jest.fn(),
-      deleteMany: jest.fn(),
+      updateMany: vi.fn(),
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      deleteMany: vi.fn(),
     },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
 
 import {
@@ -54,14 +55,11 @@ import {
 } from "../../schemas/user";
 import { AchievementCreateInputSchema } from "../../utils/onboarding";
 
-const mockGetSession = getSession as unknown as jest.Mock;
-const mockUpdateMany = prisma.onboardingDraft
-  .updateMany as unknown as jest.Mock;
-const mockCreate = prisma.onboardingDraft.create as unknown as jest.Mock;
-const mockFindUnique = prisma.onboardingDraft
-  .findUnique as unknown as jest.Mock;
-const mockDeleteMany = prisma.onboardingDraft
-  .deleteMany as unknown as jest.Mock;
+const mockGetSession = getSession as unknown as Mock;
+const mockUpdateMany = prisma.onboardingDraft.updateMany as unknown as Mock;
+const mockCreate = prisma.onboardingDraft.create as unknown as Mock;
+const mockFindUnique = prisma.onboardingDraft.findUnique as unknown as Mock;
+const mockDeleteMany = prisma.onboardingDraft.deleteMany as unknown as Mock;
 
 // A class NAMED File exercises the structural recognizer without needing the
 // DOM File global in the node environment.

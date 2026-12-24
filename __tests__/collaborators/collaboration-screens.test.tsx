@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -11,8 +12,8 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-const toast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 import { ActiveCollaborationCard } from "@/components/collaborators/ActiveCollaborationCard";
 import { CollaboratorsTab } from "@/components/collaborators/CollaboratorsTab";
@@ -56,13 +57,13 @@ beforeEach(() => {
     matches: true,
     media: query,
     onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
   });
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -435,12 +436,12 @@ it("the expert search opens finished results only while its field has focus", as
       },
     },
   ];
-  const onListOpenChange = jest.fn();
+  const onListOpenChange = vi.fn();
   render(
     <ConsultantSearchInput
       label="Expert"
       selected={null}
-      onSelect={jest.fn()}
+      onSelect={vi.fn()}
       onListOpenChange={onListOpenChange}
     />,
   );

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * catches a revert during a merge conflict that a mocked unit test would miss.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

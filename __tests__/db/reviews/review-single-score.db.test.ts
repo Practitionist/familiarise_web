@@ -7,6 +7,7 @@
  * is not scored, the range CHECKs refuse 0 and 6, and "Recently reviewed"
  * follows the newest counted review, not the last recompute.
  */
+import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "../../../lib/prisma";

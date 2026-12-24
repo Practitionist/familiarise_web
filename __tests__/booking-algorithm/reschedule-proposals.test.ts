@@ -6,6 +6,7 @@
  * bounds rather than one.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 import {
   PROPOSAL_MAX_LIFETIME_HOURS,

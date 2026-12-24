@@ -5,6 +5,7 @@
  * the endpoint on an alt-tab flick — is pinned without a DOM.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import {
@@ -107,7 +108,7 @@ describe("createAvailabilityPoller", () => {
       msSinceLastFetch: overrides.msSinceLastFetch ?? 0,
     };
     const fetches: Array<() => void> = [];
-    const fetchFn = jest.fn(
+    const fetchFn = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           fetches.push(resolve);
@@ -124,12 +125,12 @@ describe("createAvailabilityPoller", () => {
   };
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    jest.clearAllTimers();
-    jest.useRealTimers();
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   it("fires exactly one tick when a stale return races the armed timer", () => {
@@ -146,7 +147,7 @@ describe("createAvailabilityPoller", () => {
 
     // The old timeout must be gone. Before the fix it was still pending here
     // and this drain fired a second poll behind the in-flight one.
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
     expect(h.fetchFn).toHaveBeenCalledTimes(1);
 
     h.poller.dispose();
@@ -161,7 +162,7 @@ describe("createAvailabilityPoller", () => {
     h.poller.onVisibilityChange();
     expect(h.fetchFn).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS);
     expect(h.fetchFn).toHaveBeenCalledTimes(1);
 
     h.poller.dispose();
@@ -170,12 +171,12 @@ describe("createAvailabilityPoller", () => {
   it("honours the enable gate the hook used to hardcode to true", () => {
     const h = makeHarness({ enabled: false });
     h.poller.arm();
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
     expect(h.fetchFn).not.toHaveBeenCalled();
 
     // And a return while disabled neither fetches nor arms anything.
     h.poller.onReturn();
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
     expect(h.fetchFn).not.toHaveBeenCalled();
 
     h.poller.dispose();
@@ -187,7 +188,7 @@ describe("createAvailabilityPoller", () => {
 
     h.state.visibility = "hidden";
     h.poller.onVisibilityChange();
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 3);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 3);
     expect(h.fetchFn).not.toHaveBeenCalled();
 
     h.poller.dispose();
@@ -197,21 +198,21 @@ describe("createAvailabilityPoller", () => {
     const h = makeHarness({ msSinceLastFetch: 0 });
     h.poller.arm();
     h.poller.dispose();
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS * 2);
     expect(h.fetchFn).not.toHaveBeenCalled();
   });
 });
 
 describe("rate-limit backoff and jitter (#1697)", () => {
-  beforeEach(() => jest.useFakeTimers());
+  beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
-    jest.clearAllTimers();
-    jest.useRealTimers();
+    vi.clearAllTimers();
+    vi.useRealTimers();
   });
 
   it("waits out a 429's Retry-After and adds the injected jitter to ordinary ticks", async () => {
-    const fetch = jest
-      .fn<Promise<{ rateLimitedForMs?: number } | void>, []>()
+    const fetch = vi
+      .fn<() => Promise<{ rateLimitedForMs?: number } | void>>()
       .mockResolvedValueOnce({ rateLimitedForMs: 5 * 60_000 })
       .mockResolvedValue(undefined);
     let msSinceLastFetch = 0;
@@ -226,18 +227,18 @@ describe("rate-limit backoff and jitter (#1697)", () => {
 
     // Jitter rides the first arm: the tick lands 12 s after the interval.
     poller.arm();
-    await jest.advanceTimersByTimeAsync(AVAILABILITY_POLL_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(AVAILABILITY_POLL_INTERVAL_MS);
     expect(fetch).not.toHaveBeenCalled();
-    await jest.advanceTimersByTimeAsync(12_000);
+    await vi.advanceTimersByTimeAsync(12_000);
     expect(fetch).toHaveBeenCalledTimes(1);
 
     // That fetch was limited for five minutes: neither the cadence nor a
     // stale return may fire inside the window; the tick lands once it ends.
     msSinceLastFetch = AVAILABILITY_POLL_INTERVAL_MS * 3;
     poller.onReturn();
-    await jest.advanceTimersByTimeAsync(4 * 60_000);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
     expect(fetch).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(60_000 + 1);
+    await vi.advanceTimersByTimeAsync(60_000 + 1);
     expect(fetch).toHaveBeenCalledTimes(2);
 
     poller.dispose();

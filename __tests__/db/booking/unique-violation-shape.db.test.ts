@@ -4,6 +4,7 @@
  * told apart, and createAppointments turns a live-ordinal clash into a typed
  * ALREADY_ALLOCATED instead of a taken slot or a fault.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {

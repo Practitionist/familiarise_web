@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // One 22 s deadline per checkout request: the checks end by 12 s, the gateway
 // order waits at most 6 s and leaves the commit 4 s, a commit retry needs 3 s.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertChecksInTime,
   checkoutDeadline,
@@ -21,13 +22,13 @@ import { REQUEST_PATH_RETRY_CONFIG } from "../../utils/appointmentlock";
 const T0 = Date.UTC(2026, 11, 3, 9);
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(T0);
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** Moves the request clock to `ms` after route entry. */
-const at = (ms: number) => jest.setSystemTime(T0 + ms);
+const at = (ms: number) => vi.setSystemTime(T0 + ms);
 
 describe("the checks end by 12 s", () => {
   it("a stage started at 10 s runs on what is left of the 12 s, not of the 22 s", () => {
@@ -153,16 +154,16 @@ describe("an optional call between pricing and the locks", () => {
   it("is cut at 10 s, leaving the lock stage its 2 s, and answers its fallback", async () => {
     const deadline = checkoutDeadline(T0);
     at(9_000);
-    const never = jest.fn(() => new Promise<string>(() => {}));
+    const never = vi.fn(() => new Promise<string>(() => {}));
 
     const answer = withinChecks(deadline, never, "fallback");
-    jest.advanceTimersByTime(999);
+    vi.advanceTimersByTime(999);
     await Promise.resolve();
     let settled = false;
     void answer.then(() => (settled = true));
     await Promise.resolve();
     expect(settled).toBe(false);
-    jest.advanceTimersByTime(1);
+    vi.advanceTimersByTime(1);
 
     await expect(answer).resolves.toBe("fallback");
     expect(never).toHaveBeenCalledTimes(1);
@@ -181,7 +182,7 @@ describe("an optional call between pricing and the locks", () => {
   it("is not called at all once it would eat into the lock stage's 2 s", async () => {
     const deadline = checkoutDeadline(T0);
     at(10_000);
-    const call = jest.fn(async () => "late");
+    const call = vi.fn(async () => "late");
     await expect(withinChecks(deadline, call, null)).resolves.toBeNull();
     expect(call).not.toHaveBeenCalled();
   });

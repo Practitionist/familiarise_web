@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * it issues no database read of its own.
  */
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -35,7 +36,9 @@ function session(user: Record<string, unknown>) {
   mockGetSession.mockResolvedValue({ user: { id: "u1", ...user } });
 }
 
-beforeEach(() => mockGetSession.mockReset());
+beforeEach(() => {
+  mockGetSession.mockReset();
+});
 
 describe("requirePersonalProfileAccess", () => {
   it("lets a learner open their own learner profile", async () => {

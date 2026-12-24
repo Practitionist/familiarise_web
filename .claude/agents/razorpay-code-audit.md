@@ -131,5 +131,5 @@ Output your findings in this exact structure:
 
 ### Coverage & Drift Check
 
-- Summary of `bash .claude/skills/finance/references/razorpay/scripts/check-doc-drift.sh` and relevant Jest test suites
+- Summary of `bash .claude/skills/finance/references/razorpay/scripts/check-doc-drift.sh` and relevant Vitest suites
 ```

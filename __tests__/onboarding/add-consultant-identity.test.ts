@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 /**
  * Who may add an expert identity to an onboarded account. The
  * layout guard, the action and the server core share this one decision.
  */
 
+import { describe, expect, it } from "vitest";
 import { canAddConsultantIdentity } from "../../utils/onboarding-shared";
 
 describe("canAddConsultantIdentity", () => {

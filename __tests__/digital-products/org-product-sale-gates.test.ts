@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * the rows, so a gate that names a wrong field fails here.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Org = { status: string; canHost: boolean };
 type Row = {
   id: string;
@@ -23,8 +24,9 @@ type Row = {
   pricePaise: number;
   verifiedFiles: number;
 };
-const mockOrgs: Record<string, Org> = {};
-const mockMembers: Record<string, { status: string; role: string }> = {};
+const mockOrgs: Record<string, Org> = vi.hoisted(() => ({}));
+const mockMembers: Record<string, { status: string; role: string }> =
+  vi.hoisted(() => ({}));
 let mockRow: Row;
 
 /** A small evaluator for the where shapes the gates use; an unknown key throws. */
@@ -73,7 +75,7 @@ function mockMatches(row: Row, where: Record<string, unknown>): boolean {
   });
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const digitalProduct = {
     findUnique: async () => ({
       ...mockRow,

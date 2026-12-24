@@ -7,10 +7,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { RecordingService } from "@/lib/stream/recording-service";
+import { stopRecordingNow } from "@/lib/stream/recording-stop";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
 import prisma from "@/lib/prisma";
-import { streamLogger } from "@/lib/stream-logger";
 import {
   answerFileRoute,
   fileApiError,
@@ -146,33 +145,8 @@ export async function POST(req: NextRequest) {
     if (!isOwner) return fileApiError("FORBIDDEN");
     if (!meeting.isRecording) return fileApiError("RECORDING_NOT_IN_PROGRESS");
 
-    // Atomically claim the stop of the segment this request read.
-    const segment = {
-      streamCallId: meeting.streamCallId,
-      recordingStartedAt: meeting.recordingStartedAt,
-    };
-    const claimed = await prisma.meeting.updateMany({
-      where: { id: meetingId, isRecording: true, ...segment },
-      data: { isRecording: false },
-    });
-
-    // Another concurrent request already claimed the stop.
-    if (claimed.count === 0) return fileApiError("RECORDING_NOT_IN_PROGRESS");
-
-    // Stop recording via Stream API (use DB-stored call ID, never trust client)
-    const result = await RecordingService.stopRecording(meeting.streamCallId);
-
-    if (!result.success) {
-      // Restore only the segment this request stopped, and never on an ended meeting.
-      await prisma.meeting.updateMany({
-        where: { id: meetingId, isRecording: false, endedAt: null, ...segment },
-        data: { isRecording: true },
-      });
-      streamLogger.error("Stream stop failed, rolled back DB state", null, {
-        meetingId,
-        streamCallId: meeting.streamCallId,
-        error: result.error,
-      });
+    // The room counts as recording, with every consent restriction, until Stream confirms the stop.
+    if (!(await stopRecordingNow(meetingId))) {
       return fileApiError("VENDOR_UNAVAILABLE");
     }
 

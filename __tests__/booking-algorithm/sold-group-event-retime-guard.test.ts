@@ -7,10 +7,11 @@
  * with 409 `USE_RETIME`; a 1:1 booking and an unsold event pass through.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "../fixtures/no-open-dispute";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
@@ -20,7 +21,7 @@ import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import type { Tx } from "@/lib/prisma";
 
 function txWithSeats(liveSeats: number) {
-  const count = jest.fn().mockResolvedValue(liveSeats);
+  const count = vi.fn().mockResolvedValue(liveSeats);
   const tx = { appointmentParticipant: { count } } as unknown as Tx;
   return { tx, count };
 }

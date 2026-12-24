@@ -5,6 +5,7 @@
  * #946 style: what matters is which select shape every user read uses.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

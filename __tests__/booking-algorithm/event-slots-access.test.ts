@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,23 +9,24 @@
  * an event id bounds the read; a stranger with the same query is refused.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import prisma from "@/lib/prisma";
 import { canReadEventSlots } from "@/lib/booking/event-slots-access";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn() },
-    consultation: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    orgMembership: { count: jest.fn() },
+    user: { findUnique: vi.fn() },
+    consultation: { findUnique: vi.fn() },
+    mentorship: { findUnique: vi.fn() },
+    webinar: { findUnique: vi.fn() },
+    class: { findUnique: vi.fn() },
+    orgMembership: { count: vi.fn() },
   },
 }));
 
-const userFindUnique = prisma.user.findUnique as jest.Mock;
-const subscriptionFindUnique = prisma.mentorship.findUnique as jest.Mock;
+const userFindUnique = prisma.user.findUnique as Mock;
+const subscriptionFindUnique = prisma.mentorship.findUnique as Mock;
 
 const noEvent = {
   consultationId: null,
@@ -36,7 +37,7 @@ const noEvent = {
 
 describe("canReadEventSlots", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     subscriptionFindUnique.mockResolvedValue({
       requestedById: "consultee-1",
       mentorshipPlan: { expertProfileId: "consultant-1" },
@@ -124,13 +125,13 @@ describe("canReadEventSlots", () => {
       expertProfile: { id: "consultant-1" },
       learnerProfile: null,
     });
-    (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.webinar.findUnique as Mock).mockResolvedValue({
       webinarPlan: {
         expertProfileId: "consultant-1",
         organizationId: "org-1",
       },
     });
-    const membershipCount = prisma.orgMembership.count as jest.Mock;
+    const membershipCount = prisma.orgMembership.count as Mock;
     const read = () =>
       canReadEventSlots({
         userId: "u1",
@@ -160,7 +161,7 @@ describe("canReadEventSlots", () => {
       expertProfile: { id: "consultant-1" },
       learnerProfile: null,
     });
-    (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.webinar.findUnique as Mock).mockResolvedValue({
       webinarPlan: {
         expertProfileId: "consultant-1",
         organizationId: null,

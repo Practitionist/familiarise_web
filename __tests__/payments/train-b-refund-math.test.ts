@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,7 +9,8 @@
  * floor(A × unused / T) − already returned with T = the sessions sold, so the
  * two never pay a session twice.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { planEndMarker } from "../../scripts/appointments/settle-cancelled-sessions";
 import {

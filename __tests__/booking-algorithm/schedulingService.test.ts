@@ -13,10 +13,19 @@
  * - Error handling and edge cases
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
-const mockStageDates = jest.fn();
-const mockFinishDates = jest.fn();
-jest.mock("@/lib/booking/event-waitlist", () => ({
+const mockStageDates = vi.hoisted(() => vi.fn());
+const mockFinishDates = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/booking/event-waitlist", () => ({
   stageClassDatesSetNotices: (...args: unknown[]) => mockStageDates(...args),
   finishSeatOpenedNotices: (...args: unknown[]) => mockFinishDates(...args),
 }));
@@ -55,94 +64,94 @@ import { ALLOCATION_GRANT_TTL_MS } from "@/lib/booking/allocation/budget";
 function makeMockTx() {
   return {
     // The expert-standing read under a share lock; no row reads as standing.
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: vi.fn(async () => []),
     // #1065 — a released RESCHEDULED row makes the allocator look for the
     // preference request it answers; none here.
-    rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
+    rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
     // #836 — updateEventStatus routes through the CAS transition helpers,
     // which call updateMany and read the returned count.
     consultation: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     mentorship: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     webinar: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
       // Guarded transitions (transitionWebinarEvent) use WHERE-guarded updateMany
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     class: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     // #440 — createAppointments denormalizes the expert onto each slot.
     expertProfile: {
-      findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     appointment: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
       // #1499 — createAppointments reads the originating appointment to
       // inherit the policy version the booking was sold under. Null here:
       // these fixtures predate the FK, so the created rows carry no policy.
       // #837 — doubles as the idempotent-replay pre-check read (null = no
       // replay); replay tests override per test.
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
       // #1569 — the earnings-hold recompute after a reschedule reads the
       // wrapper's payments; none here, so nothing to re-anchor.
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({
         id: "apt-1",
         occurrences: [],
       }),
       // #898 — REUSE path: createAppointments updates the preserved 1:1
       // (consultation/webinar) appointment instead of creating a second row.
-      update: jest.fn().mockResolvedValue({
+      update: vi.fn().mockResolvedValue({
         id: "reused-apt",
         occurrences: [],
       }),
-      delete: jest.fn(),
+      delete: vi.fn(),
       // A reschedule deletes an emptied appointment with the payment guard in
       // the delete's WHERE; count: 1 = "deleted" (no payment appeared).
-      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       // A full re-plan clears the replaced plan's batch key on the kept row.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    appointmentWaitlist: { findFirst: jest.fn().mockResolvedValue(null) },
+    appointmentWaitlist: { findFirst: vi.fn().mockResolvedValue(null) },
     appointmentParticipant: {
       // Live seats on the event; a sold webinar/class refuses a re-plan.
-      count: jest.fn().mockResolvedValue(0),
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      count: vi.fn().mockResolvedValue(0),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       // #1554 — the roster read behind the top-up's re-seat.
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      findMany: jest.fn().mockResolvedValue([]),
+      create: vi.fn().mockResolvedValue({}),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
-      update: jest.fn(),
-      updateMany: jest.fn(),
-      deleteMany: jest.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      deleteMany: vi.fn(),
       // ADR B10 — the multi-tab guard is now derived server-side from "this
       // event has no confirmed slots" rather than from a client flag that was
       // never true, so it runs on the ordinary allocation paths too.
-      count: jest.fn().mockResolvedValue(0),
+      count: vi.fn().mockResolvedValue(0),
       // #1554 — nextOrdinal for a genuinely NEW call on a reused wrapper:
       // one row already sits at ordinal 1, so a fresh call takes 2.
-      aggregate: jest.fn().mockResolvedValue({ _max: { ordinal: 1 } }),
+      aggregate: vi.fn().mockResolvedValue({ _max: { ordinal: 1 } }),
       // A class's period follows its first and last live session.
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     // pg_advisory_xact_lock inside guardAllocationInTx.
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   };
 }
 
@@ -248,18 +257,21 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
 // ─── Test Setup ─────────────────────────────────────────────────────────────
 
 type SeatRow = { appointmentId: string; role: string; userId: string };
-const prismaDb = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const lockMocks = () =>
-  jest.requireMock<Record<string, jest.Mock>>("../../utils/appointmentlock");
+const prismaDb = prisma as unknown as Record<string, Record<string, Mock>>;
+const lockMocks = async () =>
+  (await import("../../utils/appointmentlock")) as unknown as Record<
+    string,
+    Mock
+  >;
 
 let mockTx: ReturnType<typeof makeMockTx>;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
 
   mockTx = makeMockTx();
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
 
@@ -298,7 +310,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 // ─── allocate() - Mode Routing ──────────────────────────────────────────────
@@ -339,7 +351,7 @@ describe("allocate() - Mode routing", () => {
   });
 
   it("should catch and wrap errors from inner methods", async () => {
-    (prisma.$transaction as jest.Mock).mockRejectedValue(
+    (prisma.$transaction as Mock).mockRejectedValue(
       new Error("DB connection failed"),
     );
 
@@ -363,7 +375,7 @@ describe("allocate() - Mode routing", () => {
   it("should handle non-Error throws gracefully", async () => {
     // #908 — slot parse/validate now runs before the write txn, so use a valid
     // slot count (2 = one 1h call) to reach the txn that rejects with a non-Error.
-    (prisma.$transaction as jest.Mock).mockRejectedValue("string error");
+    (prisma.$transaction as Mock).mockRejectedValue("string error");
 
     const result = await allocate({
       eventType: "consultation",
@@ -1341,7 +1353,7 @@ describe("Auto allocation", () => {
     expect(starts.every((t: string) => t.startsWith("2025-01-07"))).toBe(true);
   });
 
-  // a learner's booked call is ONE row spanning its whole hour. The
+  // #1554 — a learner's booked call is ONE row spanning its whole hour. The
   // rehearsal defect (D1): the learner held 09:00–10:00 with the same
   // expert on another mentorship, the generator folded only 09:00 into
   // bookedSlots, proposed 09:30, and the validator refused it every time.
@@ -2173,7 +2185,7 @@ describe("updateEventStatus", () => {
       // sessions. Any write that sets SCHEDULED must carry a WHERE a DRAFT row
       // cannot satisfy, so it matched nothing.
       const publishing = model.updateMany.mock.calls.filter(
-        ([args]: [{ data?: { status?: string } }]) =>
+        ([args]: { data?: { status?: string } }[]) =>
           args.data?.status === "SCHEDULED",
       );
       expect(publishing.length).toBeGreaterThan(0);
@@ -2941,7 +2953,7 @@ describe("deleteExistingAppointments", () => {
     );
     expect(mockTx.appointment.create).not.toHaveBeenCalled();
     // Both paid attendees are re-seated on the reused appointment; the
-    // expert is not re-added (already seated).
+    // expert is not re-added (already seated). #1554
     const reseat = mockTx.appointmentParticipant.createMany.mock.calls.find(
       (c: { data?: SeatRow[] }[]) =>
         (c[0]?.data ?? []).some(
@@ -3276,7 +3288,7 @@ describe("Edge cases", () => {
     ] as const) {
       const model = eventType === "subscription" ? "mentorship" : eventType;
       const freshTx = makeMockTx();
-      (prisma.$transaction as jest.Mock).mockImplementation(
+      (prisma.$transaction as Mock).mockImplementation(
         async (cb: (tx: unknown) => unknown) => cb(freshTx),
       );
 
@@ -3363,7 +3375,7 @@ describe.each([
     });
 
   it("takes its grants for the budget plus its margin, ends each lock wait 2 s before the deadline, and sizes the write from what is left", async () => {
-    const { lockAutoAllocate, lockConsulteeBooking } = lockMocks();
+    const { lockAutoAllocate, lockConsulteeBooking } = await lockMocks();
     const waitEndsAt = Date.now() - 5_000 + 20_000;
 
     const result = await allocateWithSpent(5_000);
@@ -3379,14 +3391,14 @@ describe.each([
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: waitEndsAt }),
     );
-    expect((prisma.$transaction as jest.Mock).mock.calls[0][1]).toEqual({
+    expect((prisma.$transaction as Mock).mock.calls[0][1]).toEqual({
       maxWait: 2_000,
       timeout: 15_000,
     });
   });
 
   it("with under 2 s left takes no lock, opens no transaction and answers nothing changed", async () => {
-    const { lockAutoAllocate } = lockMocks();
+    const { lockAutoAllocate } = await lockMocks();
 
     const result = await allocateWithSpent(20_001);
 
@@ -3406,7 +3418,7 @@ describe.each([
 
 describe("Manual allocation - distributed lock", () => {
   it("should acquire and release consultant-level lock for manual allocation", async () => {
-    const { lockAutoAllocate, unlockAutoAllocate } = lockMocks();
+    const { lockAutoAllocate, unlockAutoAllocate } = await lockMocks();
 
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
 
@@ -3446,10 +3458,10 @@ describe("Manual allocation - distributed lock", () => {
   });
 
   it("should release lock even when transaction fails", async () => {
-    const { unlockAutoAllocate } = lockMocks();
+    const { unlockAutoAllocate } = await lockMocks();
 
     // Make the transaction throw
-    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(
+    (prisma.$transaction as Mock).mockRejectedValueOnce(
       new Error("DB connection lost"),
     );
 
@@ -3466,7 +3478,7 @@ describe("Manual allocation - distributed lock", () => {
   });
 
   it("should return 409 when lock acquisition fails", async () => {
-    const { lockAutoAllocate } = lockMocks();
+    const { lockAutoAllocate } = await lockMocks();
 
     // Simulate lock contention: the typed refusal's stable code.
     lockAutoAllocate.mockRejectedValueOnce(
@@ -3488,7 +3500,7 @@ describe("Manual allocation - distributed lock", () => {
   // #898 follow-up — the consultee-scoped lock serializes the consultee-conflict
   // check → write so one person can't be booked across two experts at once.
   it("#898: acquires + releases the learner lock around the allocation", async () => {
-    const { lockConsulteeBooking, unlockConsulteeBooking } = lockMocks();
+    const { lockConsulteeBooking, unlockConsulteeBooking } = await lockMocks();
 
     // #908 — pre-fetch + fetchEventData share one base-client read now; one
     // full event carries both consultantProfileId and requestedBy.user.id.
@@ -3508,9 +3520,9 @@ describe("Manual allocation - distributed lock", () => {
   });
 
   it("#898: fails closed when the learner lock can't be acquired", async () => {
-    const { lockConsulteeBooking, unlockAutoAllocate } = lockMocks();
+    const { lockConsulteeBooking, unlockAutoAllocate } = await lockMocks();
 
-    (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.consultation.findUnique as Mock).mockResolvedValue({
       consultationPlan: { expertProfileId: "consultant-profile-1" },
       requestedBy: { user: { id: "consultee-9" } },
     });
@@ -4464,7 +4476,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
   it("an unpaid mentorship is refused SUBSCRIPTION_UNPAID, never parked awaiting payment", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
     mockTx.mentorship.updateMany.mockResolvedValue({ count: 0 });
-    const unpaidCount = jest.fn().mockResolvedValue(1);
+    const unpaidCount = vi.fn().mockResolvedValue(1);
     Object.assign(mockTx.mentorship, { count: unpaidCount });
 
     const result = await allocate({

@@ -5,6 +5,7 @@
  * session far ahead. The shorter notice they gave when moving it is the notice
  * that prices the cancel.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { sessionUser } from "./harness-session";
 import { NextRequest } from "next/server";
@@ -136,9 +137,10 @@ describe("reschedule notice floor, end to end", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.refund.refundPct).toBe(25);
-    const refundDoor = jest.requireMock(
-      "../../../lib/payments/operations/booking-refund",
-    ) as { refundBookingPayment: jest.Mock };
+    const refundDoor =
+      (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+        refundBookingPayment: Mock;
+      };
     expect(refundDoor.refundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({
         paymentId: booking.payment!.id,

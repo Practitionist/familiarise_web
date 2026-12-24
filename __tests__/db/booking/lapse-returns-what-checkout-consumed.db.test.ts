@@ -6,34 +6,42 @@
  *  - a request whose order was captured, or is already EXPIRED, returns none;
  *  - a second lapse, sequential or concurrent, returns nothing more.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/booking/expiry-notices", () => ({
+vi.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
-  notifyConsulteeRequestExpired: jest.fn(async () => undefined),
+  notifyConsulteeRequestExpired: vi.fn(async () => undefined),
+  PAY_LINK_LAPSED_REASON: undefined,
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
     {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
+vi.mock("../../../lib/email", () => {
+  const noop = vi.fn(async function () {
+    return { success: true };
+  });
   return new Proxy(
     {},
     {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },

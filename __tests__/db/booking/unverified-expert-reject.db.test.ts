@@ -7,6 +7,7 @@
  * live payment keeps its sale open, a capture after the close is refunded, and
  * an unpaid request can no longer be approved for an unverified expert.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -29,86 +30,122 @@ import {
   seedCheckoutConsumption,
 } from "./harness-consumed";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").gatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).gatewayMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 /** The outbox keeps what each email was rendered from. */
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async (element: { props: unknown }) => ({
     html: JSON.stringify(element.props),
     text: "rendered",
   }),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-const mockGateway = {
-  cancelRazorpayOrder: jest.fn(
+const mockGateway = vi.hoisted(() => ({
+  cancelRazorpayOrder: vi.fn(
     async (_orderId: string): Promise<string> => "no_live_payment",
   ),
-  readRazorpayOrderHolding: jest.fn(
-    async (_orderId: string): Promise<unknown> => ({
+  readRazorpayOrderHolding: vi.fn(async function (
+    _orderId: string,
+  ): Promise<
+    import("../../../lib/payments/core/razorpay").RazorpayOrderHolding
+  > {
+    return {
       kind: "empty",
       onlyFailed: false,
-    }),
-  ),
-};
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    };
+  }),
+}));
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   cancelRazorpayOrder: (orderId: string) =>
     mockGateway.cancelRazorpayOrder(orderId),
   readRazorpayOrderHolding: (orderId: string) =>
     mockGateway.readRazorpayOrderHolding(orderId),
 }));
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 /** Overrides the capture handler's answer for one case; null delegates to the real one. */
-const mockCapture = { answer: null as null | (() => Promise<unknown>) };
-jest.mock("../../../lib/payments/webhooks/handlers", () => {
-  const actual = jest.requireActual("../../../lib/payments/webhooks/handlers");
+const mockCapture = vi.hoisted(() => ({
+  answer: null as null | (() => Promise<unknown>),
+}));
+vi.mock("../../../lib/payments/webhooks/handlers", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/webhooks/handlers")
+  >("../../../lib/payments/webhooks/handlers");
   return {
     ...actual,
-    handlePaymentSuccess: (...args: unknown[]) =>
+    handlePaymentSuccess: (
+      ...args: Parameters<typeof actual.handlePaymentSuccess>
+    ) =>
       mockCapture.answer
         ? mockCapture.answer()
         : actual.handlePaymentSuccess(...args),
   };
 });
 /** Makes the learner notice's staging throw, as a failed outbox write would. */
-const mockStaging = { fail: false };
-jest.mock("../../../lib/booking/expiry-notices", () => {
-  const actual = jest.requireActual("../../../lib/booking/expiry-notices");
+const mockStaging = vi.hoisted(() => ({ fail: false }));
+vi.mock("../../../lib/booking/expiry-notices", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/expiry-notices")
+  >("../../../lib/booking/expiry-notices");
   return {
     ...actual,
-    stageRequestEndedNotice: (...args: unknown[]) => {
+    stageRequestEndedNotice: (
+      ...args: Parameters<typeof actual.stageRequestEndedNotice>
+    ) => {
       if (mockStaging.fail) throw new Error("outbox write failed");
       return actual.stageRequestEndedNotice(...args);
     },
   };
 });
-const mockReport = { message: jest.fn() };
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+const mockReport = vi.hoisted(() => ({ message: vi.fn() }));
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryMessage: (...args: unknown[]) => {
+    reportSentryMessage: (
+      ...args: Parameters<typeof actual.reportSentryMessage>
+    ) => {
       mockReport.message(...args);
       return actual.reportSentryMessage(...args);
     },

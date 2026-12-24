@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,6 +20,7 @@
  * `issueTypeForReason` is the map that fixes (1); these pin it.
  */
 
+import { describe, expect, it } from "vitest";
 import { issueTypeForReason, priorityForReason } from "@/lib/support/priority";
 import { SESSION_SCOPED_ISSUE_TYPES } from "@/lib/support/create-ticket";
 

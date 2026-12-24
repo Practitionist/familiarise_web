@@ -4,6 +4,7 @@
  * that must be kept, and for one whose account row goes too. Stream's delete
  * runs as a task, and a request completes only once that task is done.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { ModerationReportStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -26,7 +27,7 @@ globalThis.process.env.RESEND_WEBHOOK_SECRET = "whsec_db_tier";
  * Every vendor at once, what each was asked to erase, how Stream's delete task stands
  * ("unreadable" when Stream cannot be asked), and whether Stream already lost the user.
  */
-const mockVendors = {
+const mockVendors = vi.hoisted(() => ({
   down: false,
   erased: [] as string[],
   task: "completed",
@@ -37,27 +38,37 @@ const mockVendors = {
   goneAfterDelete: false,
   /** Runs once, inside the next revocation of a Stream user's tokens. */
   onRevoke: null as null | (() => Promise<void>),
-};
+}));
 /** Stream's answer for a user it no longer has. */
-const mockNotFound = () =>
-  Object.assign(new Error("user does not exist"), { code: 16 });
-const mockAsk = (what: string) => {
+const mockNotFound = vi.hoisted(
+  () => () => Object.assign(new Error("user does not exist"), { code: 16 }),
+);
+const mockAsk = vi.hoisted(() => (what: string) => {
   if (mockVendors.down) throw new Error("vendor 503");
   mockVendors.erased.push(what);
-};
+});
 
-jest.mock(
+vi.mock(
   "../../lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
+vi.mock("../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/storage/r2-client")>(
+    "../../lib/storage/r2-client",
+  )),
   isR2Configured: () => true,
   listR2Keys: async () => ({ keys: [], truncated: false }),
   deleteR2Object: async () => ({ success: true }),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/erasure-stream-client-stub")
+  >("../fixtures/erasure-stream-client-stub")),
   withStreamCircuitBreaker: (run: () => unknown) => run(),
   isExpectedStreamError: (error: unknown) =>
     error instanceof Error && "code" in error && error.code === 16,
@@ -91,46 +102,58 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async (id: string) => {
     if (mockVendors.down) return false;
     mockVendors.erased.push(`novu:${id}`);
     return true;
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
-  ...jest.requireActual("../../lib/novu/client"),
+vi.mock("../../lib/novu/client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/client")>(
+    "../../lib/novu/client",
+  )),
   isNovuConfigured: () => true,
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay"),
+vi.mock("../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
+    "../../lib/payments/core/razorpay",
+  )),
   deleteRazorpayCustomerTokens: async (id: string) => mockAsk(`razorpay:${id}`),
   eraseRazorpayCustomerPii: async () => undefined,
 }));
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 // The delivery webhook's signature is the provider's to check.
-jest.mock("resend", () => ({
-  Resend: jest.fn(() => ({
-    webhooks: {
-      verify: ({ payload }: { payload: string }) => JSON.parse(payload),
-    },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn(function () {
+    return {
+      webhooks: {
+        verify: ({ payload }: { payload: string }) => JSON.parse(payload),
+      },
+    };
+  }),
 }));
 // An inline send that timed out leaves the row for the relay; the relay is simulated below.
-jest.mock("../../lib/email/deliver", () => ({
-  ...jest.requireActual("../../lib/email/deliver"),
+vi.mock("../../lib/email/deliver", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/deliver")>(
+    "../../lib/email/deliver",
+  )),
   attempt: async () => ({ success: false, error: new Error("timed out") }),
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-const mockActor = { id: "" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockActor = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: mockActor } }),
   requireBackofficeSurface: async () => ({ session: { user: mockActor } }),
 }));

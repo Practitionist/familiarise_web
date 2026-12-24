@@ -1,20 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A money request naming a renamed flag by its old key is refused with 400,
  * so it never runs with the flag dropped.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockTransaction = jest.fn();
-const mockPerformCaseAction = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockPerformCaseAction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (...a: unknown[]) => mockTransaction(...a) },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
@@ -22,13 +23,21 @@ jest.mock("@/lib/auth-helpers", () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/support/case-doors", () => ({}));
-jest.mock("@/lib/support/refund-door", () => ({}));
-jest.mock("@/lib/support/case-actions", () => ({
-  ...jest.requireActual("@/lib/support/case-actions"),
+vi.mock("@/lib/support/case-doors", () => ({
+  releaseSupportHoldDoor: undefined,
+  applySupportHoldDoor: undefined,
+  voidSupportRecommendationDoor: undefined,
+}));
+vi.mock("@/lib/support/refund-door", () => ({
+  reviewSupportRefundDoor: undefined,
+}));
+vi.mock("@/lib/support/case-actions", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/support/case-actions")>(
+    "@/lib/support/case-actions",
+  )),
   performCaseAction: (...a: unknown[]) => mockPerformCaseAction(...a),
 }));
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The bounded payout reconcilers rotate on `lastReconciledAt`: with a limit of
  * N, repeated runs visit every row of a cohort before revisiting one, a row is
@@ -7,41 +7,48 @@
  * alone, and the aging predicates are the same 24 h / 48 h-30 d windows as before.
  */
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  readJobCheckpoint: vi.fn(async () => null),
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   LONG_JOB_TTL_MS: 1000,
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(),
-  recordSystemError: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(),
+  recordSystemError: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
-  applyOrgGatewayStatus: jest.fn(async () => false),
-  handlePayoutWebhook: jest.fn(),
-  markOrgPayoutFailed: jest.fn(),
-  markConsultantPayoutReversed: jest.fn(),
-  markOrgPayoutReversed: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  parkOrgPayoutForOperator: vi.fn(async () => "parked"),
+  applyOrgGatewayStatus: vi.fn(async () => false),
+  handlePayoutWebhook: vi.fn(),
+  markOrgPayoutFailed: vi.fn(),
+  markConsultantPayoutReversed: vi.fn(),
+  markOrgPayoutReversed: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  releaseClawbackRecovery: jest.fn(),
+vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  releaseClawbackRecovery: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   // Every row here carries a gateway id, which no debit-account check reads.
   debitAccountFingerprint: () => null,
 }));
-jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
-  getRazorpayPayoutStatus: jest.fn(async () => ({
-    kind: "status",
-    status: "processing",
-  })),
-  findRazorpayPayoutByReference: jest.fn(),
+vi.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
+  getRazorpayPayoutStatus: vi.fn(async function () {
+    return {
+      kind: "status",
+      status: "processing",
+    };
+  }),
+  findRazorpayPayoutByReference: vi.fn(),
 }));
 
 type Row = {
@@ -61,14 +68,15 @@ type FindArgs = {
   orderBy: Record<string, unknown>[];
 };
 
-const tables: Record<"ConsultantPayout" | "OrganizationPayout", Row[]> = {
-  ConsultantPayout: [],
-  OrganizationPayout: [],
-};
+const tables: Record<"ConsultantPayout" | "OrganizationPayout", Row[]> =
+  vi.hoisted(() => ({
+    ConsultantPayout: [],
+    OrganizationPayout: [],
+  }));
 /** Per cohort, the ids each run stamped, indexed by `runNo`. */
-const visits: Record<string, string[][]> = {};
-let clock = 0;
-let runNo = 0;
+const visits: Record<string, string[][]> = vi.hoisted(() => ({}));
+let clock = vi.hoisted(() => 0);
+let runNo = vi.hoisted(() => 0);
 
 /** Applies the status filter, then each orderBy key in turn, then `take`. */
 function find(rows: Row[], { where, take, orderBy }: FindArgs): Row[] {
@@ -92,16 +100,14 @@ function find(rows: Row[], { where, take, orderBy }: FindArgs): Row[] {
     .slice(0, take);
 }
 
-const db = {
+const db = vi.hoisted(() => ({
   expertPayout: {
-    findMany: jest.fn(async (a: FindArgs) => find(tables.ConsultantPayout, a)),
+    findMany: vi.fn(async (a: FindArgs) => find(tables.ConsultantPayout, a)),
   },
   organizationPayout: {
-    findMany: jest.fn(async (a: FindArgs) =>
-      find(tables.OrganizationPayout, a),
-    ),
+    findMany: vi.fn(async (a: FindArgs) => find(tables.OrganizationPayout, a)),
   },
-  $executeRaw: jest.fn(
+  $executeRaw: vi.fn(
     async (sql: TemplateStringsArray, ids: string[]): Promise<number> => {
       const table = sql.join("").includes('"OrganizationPayout"')
         ? "OrganizationPayout"
@@ -117,8 +123,8 @@ const db = {
       return ids.length;
     },
   ),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -159,9 +165,9 @@ function expectFullRotation(runs: string[][], ids: string[], limit: number) {
 }
 
 beforeEach(() => {
-  jest.spyOn(Date, "now").mockReturnValue(NOW);
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   for (const k of Object.keys(visits)) delete visits[k];
   runNo = 0;
   db.expertPayout.findMany.mockClear();
@@ -238,12 +244,13 @@ it("reconcile-payout-status rotates the stale cohort and both reversal sweeps, a
 it("a run killed mid-poll stamps only the rows it finished, so the next run starts at the first unfinished row", async () => {
   tables.ConsultantPayout = rows("c", "PROCESSING", 3);
   tables.OrganizationPayout = [];
-  jest
-    .mocked(getRazorpayPayoutStatus)
-    .mockImplementationOnce(async () => ({
-      kind: "status",
-      status: "processing",
-    }))
+  vi.mocked(getRazorpayPayoutStatus, { deep: true })
+    .mockImplementationOnce(async function () {
+      return {
+        kind: "status",
+        status: "processing",
+      };
+    })
     .mockImplementationOnce(() => new Promise(() => {}));
 
   void handleStuckPayouts({ limit: 3 });
@@ -259,11 +266,13 @@ it("the stale cohort starts no row past half the run's budget, and no cohort sta
   tables.ConsultantPayout = rows("s", "PROCESSING", 3);
   tables.OrganizationPayout = rows("g", "COMPLETED", 2);
   let now = NOW;
-  jest.spyOn(Date, "now").mockImplementation(() => now);
-  jest.mocked(getRazorpayPayoutStatus).mockImplementation(async () => {
-    now += 10_000;
-    return { kind: "status", status: "processing" };
-  });
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  vi.mocked(getRazorpayPayoutStatus, { deep: true }).mockImplementation(
+    async () => {
+      now += 10_000;
+      return { kind: "status", status: "processing" };
+    },
+  );
 
   const result = await reconcilePayoutStatus({ limit: 3, startedAt: NOW });
 
@@ -291,10 +300,11 @@ it("bounds every cohort at 100 rows when the caller passes no limit", async () =
 it("one row's thrown poll is recorded, stamped, and never stops the rows or the org pass behind it", async () => {
   tables.ConsultantPayout = rows("e", "PROCESSING", 2);
   tables.OrganizationPayout = rows("f", "PROCESSING", 1);
-  jest
-    .mocked(getRazorpayPayoutStatus)
+  vi.mocked(getRazorpayPayoutStatus, { deep: true })
     .mockRejectedValueOnce(new Error("gateway down"))
-    .mockImplementation(async () => ({ kind: "status", status: "processing" }));
+    .mockImplementation(async function () {
+      return { kind: "status", status: "processing" };
+    });
 
   const result = await handleStuckPayouts({ limit: 2 });
 
@@ -313,8 +323,8 @@ it("reconcile-payout-status keeps half of a run for the completed-payout checks,
   ];
   tables.OrganizationPayout = rows("g", "COMPLETED", 2);
   let now = NOW;
-  jest.spyOn(Date, "now").mockImplementation(() => now);
-  const read = jest.mocked(getRazorpayPayoutStatus);
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  const read = vi.mocked(getRazorpayPayoutStatus, { deep: true });
   // Every stale read takes five seconds; the gateway does not know a completed payout's id.
   read.mockImplementation(async (id: string) => {
     if (!id.startsWith("pout_s")) {
@@ -325,10 +335,12 @@ it("reconcile-payout-status keeps half of a run for the completed-payout checks,
   });
 
   const run = await reconcilePayoutStatus({ limit: 8, startedAt: NOW });
-  read.mockImplementation(async () => ({
-    kind: "status",
-    status: "processing",
-  }));
+  read.mockImplementation(async function () {
+    return {
+      kind: "status",
+      status: "processing",
+    };
+  });
 
   expect(visits["ConsultantPayout:COMPLETED"]?.[0]?.sort()).toEqual([
     "k0",

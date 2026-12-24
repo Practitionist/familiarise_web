@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,29 +9,30 @@
  * builder, the real carve and the real postLedgerTxn over an in-memory ledger.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-service";
 import { recordOverageAtCheckout } from "@/lib/payments/billing/overage-settlement";
 import { walletCredit } from "@/lib/api/organizations/wallet";
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { programAssignment: { findUnique: () => Promise.resolve(null) } },
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgProgramOverageDue: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgProgramOverageDue: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletCredit: jest
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  walletCredit: vi
     .fn()
     .mockResolvedValue({ balanceAfter: 0, ownerOrgId: "org-iitm" }),
-  walletDebit: jest
+  walletDebit: vi
     .fn()
     .mockResolvedValue({ balanceAfter: 0, ownerOrgId: "org-iitm" }),
 }));
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn().mockResolvedValue([]),
 }));
 
 const ORG = "org-iitm";
@@ -54,20 +55,20 @@ function makeWorld(legPaise: number) {
   const leg = { source: "WALLET", amountPaise: legPaise };
   const payment = { amountPaise: legPaise, taxAmountPaise: TAX };
   const holds = createEarningsHoldStore();
-  const overageCreate = jest.fn().mockResolvedValue({ id: "ev-1" });
+  const overageCreate = vi.fn().mockResolvedValue({ id: "ev-1" });
   const tx = {
     ...holds.db,
     expertEarnings: {
       ...holds.db.expertEarnings,
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn(async ({ data }: { data: { status: "PENDING" } }) => {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(async ({ data }: { data: { status: "PENDING" } }) => {
         const row = { id: `ce-${holds.consultant.length}`, ...data };
         holds.consultant.push({ ...row, paymentId: PAYMENT_ID });
         return row;
       }),
     },
     ledgerTransaction: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) => {
           const i = txns.findIndex(
             (t) => t.idempotencyKey === where.idempotencyKey,
@@ -75,24 +76,26 @@ function makeWorld(legPaise: number) {
           return i < 0 ? null : { id: `ltxn-${i}` };
         },
       ),
-      create: jest.fn(async ({ data }: { data: Txn }) => {
+      create: vi.fn(async ({ data }: { data: Txn }) => {
         txns.push(data);
         return { id: `ltxn-${txns.length - 1}` };
       }),
     },
     ledgerAccount: {
-      createMany: jest.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
     paymentLeg: {
-      findMany: jest.fn(async () => [{ ...leg }]),
-      findUnique: jest.fn(
+      findMany: vi.fn(async () => [{ ...leg }]),
+      findUnique: vi.fn(
         async ({
           where,
         }: {
           where: { paymentId_source: { source: string } };
         }) => (where.paymentId_source.source === "WALLET" ? { ...leg } : null),
       ),
-      update: jest.fn(
+      update: vi.fn(
         async ({
           data,
         }: {
@@ -105,8 +108,8 @@ function makeWorld(legPaise: number) {
       ),
     },
     payment: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      update: jest.fn(
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      update: vi.fn(
         async ({
           data,
         }: {
@@ -115,27 +118,31 @@ function makeWorld(legPaise: number) {
           payment.amountPaise -= data.amountPaise?.decrement ?? 0;
         },
       ),
-      findUnique: jest.fn(async () => ({
-        amountPaise: payment.amountPaise,
-        billingAccountId: "ba-iitm",
-      })),
-      create: jest.fn(async () => ({ id: "side-1" })),
+      findUnique: vi.fn(async function () {
+        return {
+          amountPaise: payment.amountPaise,
+          billingAccountId: "ba-iitm",
+        };
+      }),
+      create: vi.fn(async function () {
+        return { id: "side-1" };
+      }),
     },
-    supportCase: { findMany: jest.fn(async () => []) },
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    supportCase: { findMany: vi.fn(async () => []) },
+    platformFeeSchedule: { findFirst: vi.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: vi.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
-    orgMembership: { findFirst: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findFirst: vi.fn().mockResolvedValue(null) },
     organization: {
-      findUnique: jest
+      findUnique: vi
         .fn()
         .mockResolvedValue({ status: "ACTIVE", dataResidencyRegion: "IN" }),
     },
-    organizationInvoice: { count: jest.fn().mockResolvedValue(1) },
+    organizationInvoice: { count: vi.fn().mockResolvedValue(1) },
     program: {
-      findFirst: jest.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
         licensedSeatConfig: {
           overageBehavior: "CHARGE_MEMBER",
           priceCapPerEngagementPaise: BASE,
@@ -147,18 +154,20 @@ function makeWorld(legPaise: number) {
       }),
     },
     overageEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      aggregate: jest
+      findMany: vi.fn().mockResolvedValue([]),
+      aggregate: vi
         .fn()
         .mockResolvedValue({ _sum: { basePaise: 0, surchargePaise: 0 } }),
       create: overageCreate,
       // The member's side payment stays unpaid once the carve has minted it.
-      updateMany: jest.fn(async () => ({
-        count: overageCreate.mock.calls.length,
-      })),
+      updateMany: vi.fn(async function () {
+        return {
+          count: overageCreate.mock.calls.length,
+        };
+      }),
     },
     bookingUtilization: {
-      findUnique: jest.fn().mockResolvedValue({ id: "bu" }),
+      findUnique: vi.fn().mockResolvedValue({ id: "bu" }),
     },
   };
 

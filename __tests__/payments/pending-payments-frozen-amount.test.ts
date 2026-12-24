@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,42 +12,43 @@
  * trial checkout page: frozen payment first, plan only as the pre-mint quote.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { GET } from "../../app/api/dashboard/consultee/[consulteeId]/pending-payments/route";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(),
-  isPrivileged: jest.fn(() => false),
-  forbiddenResponse: jest.fn(
+  requireApiAuth: vi.fn(),
+  isPrivileged: vi.fn(() => false),
+  forbiddenResponse: vi.fn(
     (message: string) =>
       new Response(JSON.stringify({ error: message }), { status: 403 }),
   ),
 }));
 
 // #1675 — the lapsed-link read rides the same route; not this pin's subject.
-jest.mock("../../lib/data/lapsed-pay-links", () => ({
+vi.mock("../../lib/data/lapsed-pay-links", () => ({
   __esModule: true,
-  readLapsedPayLinks: jest.fn().mockResolvedValue([]),
+  readLapsedPayLinks: vi.fn().mockResolvedValue([]),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    learnerProfile: { findUnique: jest.fn() },
-    consultation: { findMany: jest.fn() },
-    mentorship: { findMany: jest.fn() },
-    payment: { findMany: jest.fn() },
-    trial: { findMany: jest.fn() },
+    learnerProfile: { findUnique: vi.fn() },
+    consultation: { findMany: vi.fn() },
+    mentorship: { findMany: vi.fn() },
+    payment: { findMany: vi.fn() },
+    trial: { findMany: vi.fn() },
   },
 }));
 
-const mockedAuth = requireApiAuth as jest.Mock;
-const mockedConsultations = prisma.consultation.findMany as jest.Mock;
-const mockedSubscriptions = prisma.mentorship.findMany as jest.Mock;
-const mockedGatewayPayments = prisma.payment.findMany as jest.Mock;
-const mockedTrials = prisma.trial.findMany as jest.Mock;
+const mockedAuth = requireApiAuth as Mock;
+const mockedConsultations = prisma.consultation.findMany as Mock;
+const mockedSubscriptions = prisma.mentorship.findMany as Mock;
+const mockedGatewayPayments = prisma.payment.findMany as Mock;
+const mockedTrials = prisma.trial.findMany as Mock;
 
 // Stamps sit ahead of now: #1703 drops a lapsed link from the payable list,
 // and these pins are about the amount, not the deadline.
@@ -59,7 +60,7 @@ function frozenPayment(amount: number, currency = "INR") {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
       user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
@@ -69,7 +70,7 @@ beforeEach(() => {
   mockedSubscriptions.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
-  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
     id: "consultee-1",
     userId: "user-1",
   });

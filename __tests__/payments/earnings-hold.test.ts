@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * than it already is.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   computeHoldUntil,
   recomputeEarningsHold,
@@ -52,30 +53,40 @@ describe("recomputeEarningsHold", () => {
     orgEarnings?: { id: string; createdAt: Date; holdUntilAt: Date }[];
     firstPaidAt?: Date;
   }) {
-    const updateMany = jest.fn(async () => ({ count: 1 }));
-    const orgUpdateMany = jest.fn(async () => ({ count: 1 }));
+    const updateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
+    const orgUpdateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
     const client = {
       appointment: {
-        findUnique: jest.fn(async () => ({
-          appointmentType: "MENTORSHIP",
-          payments: [{ id: "pay-1" }],
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            appointmentType: "MENTORSHIP",
+            payments: [{ id: "pay-1" }],
+          };
+        }),
       },
       appointmentOccurrence: {
-        findFirst: jest.fn(async () =>
+        findFirst: vi.fn(async () =>
           opts.lastEnd ? { endsAt: opts.lastEnd } : null,
         ),
       },
       expertEarnings: {
-        findMany: jest.fn(async () => opts.earnings),
+        findMany: vi.fn(async () => opts.earnings),
         updateMany,
-        findFirst: jest.fn(async () => ({ createdAt: opts.firstPaidAt })),
-        aggregate: jest.fn(async () => ({
-          _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
-        })),
+        findFirst: vi.fn(async function () {
+          return { createdAt: opts.firstPaidAt };
+        }),
+        aggregate: vi.fn(async function () {
+          return {
+            _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
+          };
+        }),
       },
       organizationEarnings: {
-        findMany: jest.fn(async () => opts.orgEarnings ?? []),
+        findMany: vi.fn(async () => opts.orgEarnings ?? []),
         updateMany: orgUpdateMany,
       },
     };
@@ -203,13 +214,15 @@ describe("withNewExpertHold", () => {
   const db = (firstAt: Date | null, lifetimePaise: number, refunded = 0) =>
     ({
       expertEarnings: {
-        findFirst: jest.fn(async () => firstAt && { createdAt: firstAt }),
-        aggregate: jest.fn(async () => ({
-          _sum: {
-            expertSharePaise: BigInt(lifetimePaise),
-            refundedSharePaise: BigInt(refunded),
-          },
-        })),
+        findFirst: vi.fn(async () => firstAt && { createdAt: firstAt }),
+        aggregate: vi.fn(async function () {
+          return {
+            _sum: {
+              expertSharePaise: BigInt(lifetimePaise),
+              refundedSharePaise: BigInt(refunded),
+            },
+          };
+        }),
       },
     }) as never;
 

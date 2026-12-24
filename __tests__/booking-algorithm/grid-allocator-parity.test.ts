@@ -16,6 +16,7 @@
  * grid runs the same isOccupiedByLiveAppointment the allocator does.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 import {
   buildCohostCommitmentFilter,

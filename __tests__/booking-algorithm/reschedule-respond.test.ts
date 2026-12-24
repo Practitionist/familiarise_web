@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,28 +20,29 @@
 
 // @novu/node pulls undici's Request at import time, which this environment
 // lacks; the notification is fire-and-forget and asserted through the stub.
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-const mockRequestFindUnique = jest.fn();
-const mockRequestFindFirst = jest.fn();
-const mockAllocate = jest.fn();
-const mockGetSession = jest.fn();
-const mockHasActiveDispute = jest.fn();
+const mockRequestFindUnique = vi.hoisted(() => vi.fn());
+const mockRequestFindFirst = vi.hoisted(() => vi.fn());
+const mockAllocate = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockHasActiveDispute = vi.hoisted(() => vi.fn());
 // #1846 — the decline's own notify read.
 // `mockOccurrenceCount` is no longer on this path: the route used to recount the
 // restored rows to pick its outcome code, and the module now reports
 // `restoredFully` instead. The stub keeps `count` so it still mirrors the real
 // client, and a test that sets it is asserting nothing.
-const mockOccurrenceFindFirst = jest.fn();
-const mockOccurrenceCount = jest.fn();
+const mockOccurrenceFindFirst = vi.hoisted(() => vi.fn());
+const mockOccurrenceCount = vi.hoisted(() => vi.fn());
 // #1166 ORG-9 — what isOrgAdminOfAppointment reads to tell a payer admin's
 // initiation from a stranger's.
-const mockMembershipFindUnique = jest.fn();
+const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
 // #1854 — …and the funding half of the same answer: the booking's own Payment,
 // which is what separates an org-FUNDED booking from one merely TAGGED to the org.
-const mockOrgFundingPayment = jest.fn();
+const mockOrgFundingPayment = vi.hoisted(() => vi.fn());
 // #1340 — pass-through by default (set in beforeEach); one case makes it throw.
-const mockWithAppointmentLock = jest.fn();
+const mockWithAppointmentLock = vi.hoisted(() => vi.fn());
 const passThroughLock = (...args: unknown[]) =>
   (args[1] as () => Promise<unknown>)();
 
@@ -59,42 +60,42 @@ const passThroughLock = (...args: unknown[]) =>
 function makeTxStub() {
   return {
     // A restore re-anchors the payout hold; these bookings carry no earnings.
-    appointment: { findUnique: jest.fn().mockResolvedValue(null) },
+    appointment: { findUnique: vi.fn().mockResolvedValue(null) },
     rescheduleRequest: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // #1589 R-P1-01 — the origin read `settleParentAfterReschedule` uses to pick
       // the parent's restore target. APPROVED is the paid-booking shape, which is
       // also the one that keeps the booking out of the refunded sweeps' cohort.
-      findFirst: jest.fn().mockResolvedValue({ fromStatus: "APPROVED" }),
+      findFirst: vi.fn().mockResolvedValue({ fromStatus: "APPROVED" }),
     },
     appointmentOccurrence: {
       // #1846 — a decline restores, so the occurrence write is on this path, and it
       // must go through `transitionOccurrenceCompletion`: `updateManyAndReturn`
       // carries the from-set CAS and the history rows, and `updateMany` is here
       // only as the tripwire that catches a write which skipped both.
-      findMany: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      updateManyAndReturn: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: vi.fn(),
     },
     consultation: {
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     mentorship: {
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };
 }
 
-let txStub = makeTxStub();
+let txStub = vi.hoisted(() => makeTxStub());
 
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(txStub),
@@ -126,34 +127,34 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/booking/allocation", () => ({
+vi.mock("../../lib/booking/allocation", () => ({
   allocate: (...a: unknown[]) => mockAllocate(...a),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
 
 // CI runs a real Redis; every case here is the same user.
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   rescheduleAppointmentLimiter: {},
 }));
 
-jest.mock("../../lib/payments/dispute-guard", () => ({
+vi.mock("../../lib/payments/dispute-guard", () => ({
   hasActiveDisputeForAppointment: (...a: unknown[]) =>
     mockHasActiveDispute(...a),
-  bookingIsFrozen: jest.fn(async () => false),
+  bookingIsFrozen: vi.fn(async () => false),
 }));
 
 // #1846 — named so the stranded-decline reports can be asserted by `op`. Both
 // reporters are stubbed: `reschedule-restore.ts` calls the message form when a
 // restore finds no origin history row, and an absent export would throw there.
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
   reportSentryMessage: (...args: unknown[]) => reportSentryMessage(...args),
@@ -161,26 +162,26 @@ jest.mock("../../lib/observability/report", () => ({
 
 // #1846 — the email twin of the notification. The real sender resolves
 // recipients and hands off to the provider, which has nothing to talk to here.
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: jest.fn().mockResolvedValue(undefined),
+  sendAppointmentRescheduledEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
 // #1846 — a decline whose restore could not land records its durable operator
 // trace through this writer, and the call is NOT inside the notify try/catch: an
 // unmocked one throws on the mocked prisma and turns a successful decline into
 // a 500, which would hide the very outcome under test.
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemErrorSafe: jest.fn().mockResolvedValue(undefined),
+  recordSystemErrorSafe: vi.fn().mockResolvedValue(undefined),
 }));
 
 // #1340 — the accept path now serializes on the appointment atom. The real
 // module pulls @upstash/redis (ESM) in, so the lock is stubbed to a pass-through
 // that records which appointment it was asked for; the two error classes are
 // re-declared here because the route matches them with `instanceof`.
-jest.mock("../../utils/appointmentlock", () => {
+vi.mock("../../utils/appointmentlock", () => {
   class AppointmentBusyError extends Error {
     readonly httpStatus = 423 as const;
     readonly code = "APPOINTMENT_BUSY" as const;
@@ -338,7 +339,7 @@ function sessionOf(userId: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // Rebuilt, not cleared — see `makeTxStub`.
   // #1846 — a FULL restore is the default: both released rows are in the
   // from-set, and both come back. Every other decline case narrows one of these.
@@ -687,7 +688,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
     let hookError: unknown;
     mockAllocate.mockImplementation(
       async (req: { inTx: (tx: unknown, moved: unknown) => Promise<void> }) => {
-        jest.setSystemTime(Date.now() + 2_000);
+        vi.setSystemTime(Date.now() + 2_000);
         try {
           await req.inTx(txStub, NOTHING_MOVED);
         } catch (error) {
@@ -697,8 +698,8 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
         return { success: true };
       },
     );
-    jest.useFakeTimers({
-      doNotFake: [
+    vi.useFakeTimers({
+      toNotFake: [
         "nextTick",
         "setImmediate",
         "queueMicrotask",
@@ -714,7 +715,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
       expect(hookError).toMatchObject({ errorCode: "NEEDS_ACCEPTANCE" });
       expect(txStub.rescheduleRequest.updateMany).not.toHaveBeenCalled();
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

@@ -4,17 +4,20 @@
  * identity provider. The new session's insert waits for the erasure; the
  * account is then gone, so no session of theirs survives it.
  */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcrypt";
 import { exportJWK, generateKeyPair } from "jose";
 import { OAuth2Server } from "oauth2-mock-server";
 
-jest.mock("../../lib/api/after-safe", () => ({
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", () => ({
-  ...jest.requireActual("../../lib/enterprise/outbound-webhooks/ssrf-guard"),
+vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/enterprise/outbound-webhooks/ssrf-guard")
+  >("../../lib/enterprise/outbound-webhooks/ssrf-guard")),
   assertPublicUrl: async () => undefined,
 }));
 

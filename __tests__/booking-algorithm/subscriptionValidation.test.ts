@@ -4,6 +4,7 @@
  * total, and whole-call counting across midnight.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import { SubscriptionValidationService } from "@/utils/subscriptionValidation";
@@ -29,12 +30,12 @@ function createService(
 // The window is max(stored start, last held session, now) to the end of the
 // seventh day, so the clock sits before the Mon 6 Jan 2025 fixture start.
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("the cycle window", () => {

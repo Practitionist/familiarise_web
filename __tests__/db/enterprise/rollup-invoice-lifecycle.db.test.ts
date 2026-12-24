@@ -3,6 +3,15 @@
  * it billed exactly once, a draft is issued only while it equals its bookings,
  * and each credit note takes off the invoice what the books took off.
  */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -27,17 +36,25 @@ import {
   seedUnpaidMemberOverage,
 } from "../booking/harness-overage";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "u-1" } },
-    member: { id: null, role: "BILLING_ADMIN" },
-    org: { id: "org" },
-  })),
+vi.mock("../../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-1" } },
+      member: { id: null, role: "BILLING_ADMIN" },
+      org: { id: "org" },
+    };
+  }),
 }));
 
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 runAsRegisteredPlatform();
@@ -657,7 +674,7 @@ describe("a licence renewal whose terms change after the job reads them", () => 
     const read = prisma.billingSubscription.findMany.bind(
       prisma.billingSubscription,
     );
-    return jest
+    return vi
       .spyOn(prisma.billingSubscription, "findMany")
       .mockImplementation((async (args: Parameters<typeof read>[0]) => {
         const rows = await read(args);
@@ -667,7 +684,7 @@ describe("a licence renewal whose terms change after the job reads them", () => 
       }) as unknown as typeof read);
   }
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("bills the new fee on the next run, not the fee it read", async () => {
     const { orgId, subscriptionId } = await seedDue(

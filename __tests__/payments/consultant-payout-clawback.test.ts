@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,6 +23,15 @@
  * is asserted here is the SHAPE of what we hand it and our own pre-checks.
  */
 
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockedFunction,
+} from "vitest";
 import { applyReversal } from "@/lib/payments/operations/reversal-engine";
 import {
   ledgerAccountId,
@@ -30,36 +39,38 @@ import {
   type PostLedgerTxnInput,
 } from "@/lib/payments/ledger/post";
 
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => {
-  const actual = jest.requireActual("../../lib/payments/ledger/post");
+vi.mock("../../lib/payments/ledger/post", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/payments/ledger/post")
+  >("../../lib/payments/ledger/post");
   return {
     ...actual,
-    postLedgerTxn: jest
+    postLedgerTxn: vi
       .fn()
       .mockResolvedValue({ transactionId: "ltx_1", created: true }),
   };
 });
-jest.mock("../../lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn().mockResolvedValue({}),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn().mockResolvedValue({}),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
-    recordSystemEventSafe: jest.fn(),
+    recordSystemEventSafe: vi.fn(),
   };
 });
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-const mockedPost = postLedgerTxn as jest.MockedFunction<typeof postLedgerTxn>;
+const mockedPost = postLedgerTxn as MockedFunction<typeof postLedgerTxn>;
 
 /**
  * `postLedgerTxn(db, input)` — the input is the SECOND argument, so
@@ -84,12 +95,12 @@ function assertBalanced(postings: PostLedgerTxnInput["postings"]): void {
 function makeTx(overrides: { alreadyPosted?: boolean; payout?: unknown } = {}) {
   return {
     ledgerTransaction: {
-      findUnique: jest
+      findUnique: vi
         .fn()
         .mockResolvedValue(overrides.alreadyPosted ? { id: "ltx-1" } : null),
     },
     expertPayout: {
-      findUnique: jest
+      findUnique: vi
         .fn()
         .mockResolvedValue(
           "payout" in overrides
@@ -100,7 +111,7 @@ function makeTx(overrides: { alreadyPosted?: boolean; payout?: unknown } = {}) {
       // journal, mirroring `reversePayoutClawback` for the org pair. Without
       // it the outstanding recovery is only a ledger balance, with no counter
       // for the reconciler to compare the journal against.
-      update: jest.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
     },
   };
 }
@@ -307,9 +318,10 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the idempotency key", () => {
 
 describe("applyReversal — CONSULTANT_CLAWBACK: failure handling", () => {
   it("reports and rethrows so the enclosing transaction rolls the earnings back with it", async () => {
-    const { recordSystemError } = jest.requireMock(
-      "../../lib/enterprise/system-events",
-    ) as { recordSystemError: jest.Mock };
+    const { recordSystemError } =
+      (await import("../../lib/enterprise/system-events")) as unknown as {
+        recordSystemError: Mock;
+      };
     recordSystemError.mockClear();
     mockedPost.mockRejectedValueOnce(new Error("journal unbalanced"));
 

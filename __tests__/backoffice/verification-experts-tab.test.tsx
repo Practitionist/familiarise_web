@@ -3,6 +3,7 @@
  * the order the route sends (longest waiting first). Its filters live in the
  * URL, a row opens the application's own page, and j, k and Enter walk the rows.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -13,8 +14,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/verification",
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => {
@@ -28,14 +29,14 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-let mockManagesOrganizations = true;
-jest.mock(
+let mockManagesOrganizations = vi.hoisted(() => true);
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -46,10 +47,10 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/organizations/OrgVerificationQueue",
   () => ({ OrgVerificationQueue: () => <p>Organizations queue</p> }),
 );
@@ -66,7 +67,7 @@ import {
 } from "../fixtures/verification-applications";
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const listUrls = () =>
   mockFetch.mock.calls
     .map(([url]) => String(url))

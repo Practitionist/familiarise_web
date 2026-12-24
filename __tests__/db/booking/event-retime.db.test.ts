@@ -4,6 +4,7 @@
  * the new time is flagged without blocking the move, a host busy then refuses
  * it, and the attendee's leave in that window refunds in full.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
@@ -14,11 +15,15 @@ import {
 } from "./harness";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/novu/service", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu/service", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
@@ -138,7 +143,7 @@ describe("webinar re-time", () => {
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    jest.mocked(notifyAppointmentRescheduled).mockClear();
+    vi.mocked(notifyAppointmentRescheduled, { deep: true }).mockClear();
 
     const result = await retimeWebinar({
       appointmentId: webinar.appointmentId,
@@ -147,8 +152,8 @@ describe("webinar re-time", () => {
     });
 
     expect(result.attendeesWithClash).toBe(1);
-    const notified = jest
-      .mocked(notifyAppointmentRescheduled)
+    const notified = vi
+      .mocked(notifyAppointmentRescheduled, { deep: true })
       .mock.calls.map(([userIds, payload]) => ({
         count: userIds.length,
         clash: payload.outcome === "MOVED" ? payload.clash : undefined,

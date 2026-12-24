@@ -6,6 +6,7 @@
  *    decision" through every list and detail reader, and a free one, whose
  *    no-join completes, still reads Completed.
  */
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -17,65 +18,85 @@ import {
   seedOneToOne,
 } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 // Another suite's past SCHEDULED session is left undecided rather than asked of Stream.
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  decideSlotOutcome: jest.fn(async () => ({
-    kind: "deferred",
-    reason: "stream-budget",
-  })),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep")),
+  decideSlotOutcome: vi.fn(async function () {
+    return {
+      kind: "deferred",
+      reason: "stream-budget",
+    };
+  }),
+  alertStaleNeedsHuman: vi.fn(async () => undefined),
 }));
 
 /** The booking whose session a concurrent writer parks just before its completing CAS. */
-const mockPark: { entityId: string | null; occurrenceId: string | null } = {
-  entityId: null,
-  occurrenceId: null,
-};
+const mockPark: { entityId: string | null; occurrenceId: string | null } =
+  vi.hoisted(() => ({
+    entityId: null,
+    occurrenceId: null,
+  }));
 // The completion notices stage for real; the spy records which booking asked.
-jest.mock("../../../lib/email/senders/booking", () => {
-  const actual = jest.requireActual("../../../lib/email/senders/booking");
+vi.mock("../../../lib/email/senders/booking", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/email/senders/booking")
+  >("../../../lib/email/senders/booking");
   return {
     ...actual,
-    stageAppointmentCompletedEmails: jest.fn(
+    stageAppointmentCompletedEmails: vi.fn(
       actual.stageAppointmentCompletedEmails,
     ),
   };
 });
 
 /** Pauses the next ops session write inside its transaction, once. */
-const mockOpsPause: { pause: (() => Promise<void>) | null } = { pause: null };
+const mockOpsPause: { pause: (() => Promise<void>) | null } = vi.hoisted(
+  () => ({ pause: null }),
+);
 /** Called with each appointment a writer asks the appointment lock for; the lock waits for it. */
 const mockLockAsked: {
   seen: ((appointmentId: string) => void | Promise<void>) | null;
-} = {
+} = vi.hoisted(() => ({
   seen: null,
-};
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+}));
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   return {
     ...actual,
     withAppointmentLock: async (
-      appointmentId: string,
-      ...rest: [unknown, unknown]
+      ...args: Parameters<typeof actual.withAppointmentLock>
     ) => {
-      await mockLockAsked.seen?.(appointmentId);
-      return actual.withAppointmentLock(appointmentId, ...rest);
+      await mockLockAsked.seen?.(args[0]);
+      return actual.withAppointmentLock(...args);
     },
   };
 });
-jest.mock("../../../lib/booking/transitions", () => {
-  const actual = jest.requireActual("../../../lib/booking/transitions");
+vi.mock("../../../lib/booking/transitions", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/transitions")
+  >("../../../lib/booking/transitions");
   type Helper = (
     tx: Prisma.TransactionClient,
     args: { where: { id: string } },
@@ -92,7 +113,7 @@ jest.mock("../../../lib/booking/transitions", () => {
       return helper(tx, args);
     };
   // The ops door's session write, paused before its commit while it holds the appointment lock.
-  const opsWrite = actual.transitionOccurrenceCompletion as Helper;
+  const opsWrite = actual.transitionOccurrenceCompletion as unknown as Helper;
   return {
     ...actual,
     transitionOccurrenceCompletion: (async (tx, args) => {
@@ -102,18 +123,23 @@ jest.mock("../../../lib/booking/transitions", () => {
       if (pause) await pause();
       return result;
     }) satisfies Helper,
-    transitionWebinarEvent: parkedFirst(actual.transitionWebinarEvent),
-    transitionClassEvent: parkedFirst(actual.transitionClassEvent),
+    transitionWebinarEvent: parkedFirst(
+      actual.transitionWebinarEvent as unknown as Helper,
+    ),
+    transitionClassEvent: parkedFirst(
+      actual.transitionClassEvent as unknown as Helper,
+    ),
     transitionConsultationRequest: parkedFirst(
-      actual.transitionConsultationRequest,
+      actual.transitionConsultationRequest as unknown as Helper,
     ),
     transitionSubscriptionRequest: parkedFirst(
-      actual.transitionSubscriptionRequest,
+      actual.transitionSubscriptionRequest as unknown as Helper,
     ),
-    transitionTrial: parkedFirst(actual.transitionTrial),
+    transitionTrial: parkedFirst(actual.transitionTrial as unknown as Helper),
   };
 });
 
+import * as bookingEmails from "../../../lib/email/senders/booking";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import redis from "../../../lib/redis";
@@ -347,8 +373,8 @@ afterEach(() => {
 
 const completionNoticesFor = (appointmentId: string) =>
   (
-    jest.requireMock("../../../lib/email/senders/booking") as {
-      stageAppointmentCompletedEmails: jest.Mock;
+    bookingEmails as unknown as {
+      stageAppointmentCompletedEmails: Mock;
     }
   ).stageAppointmentCompletedEmails.mock.calls.filter((call: unknown[]) =>
     call.some(
@@ -372,7 +398,7 @@ describe("a stalled Redis call on one booking's lock", () => {
       ).appointmentId;
     const stalledKey = `appointment-lock:${await appointmentOf(stalled)}`;
     const set = redis.set.bind(redis);
-    const spy = jest
+    const spy = vi
       .spyOn(redis, "set")
       .mockImplementation((key: string, ...rest: unknown[]) =>
         key === stalledKey
@@ -418,7 +444,7 @@ describe("a stalled Redis health PING before one booking's lock", () => {
       if (armed) await new Promise((resolve) => setTimeout(resolve, 2_100));
     };
     const ping = redis.ping.bind(redis);
-    const spy = jest.spyOn(redis, "ping").mockImplementation(() => {
+    const spy = vi.spyOn(redis, "ping").mockImplementation(() => {
       if (!armed) return ping();
       armed = false;
       stalledPings += 1;

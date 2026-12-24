@@ -4,6 +4,7 @@
  * (collaborator_plan_caps) and one live row per expert per plan. Real Postgres,
  * disposable CI database only.
  */
+import { describe, expect, it } from "vitest";
 import {
   Prisma,
   type CollaboratorRole,

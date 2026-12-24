@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A reschedule pushes the payout hold out; when its proposal ends with the
  * original sessions restored, the hold comes back to what those sessions imply.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { PrismaLike } from "@/lib/prisma";
 import {
@@ -25,16 +26,20 @@ function fakeDb(holdUntilAt: Date | null) {
   const orgUpdates: unknown[] = [];
   const db = {
     appointment: {
-      findUnique: jest.fn(async () => ({
-        appointmentType: "CONSULTATION",
-        payments: [{ id: "pay-1" }],
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          appointmentType: "CONSULTATION",
+          payments: [{ id: "pay-1" }],
+        };
+      }),
     },
     appointmentOccurrence: {
-      findFirst: jest.fn(async () => ({ endsAt: sessionEnd })),
+      findFirst: vi.fn(async function () {
+        return { endsAt: sessionEnd };
+      }),
     },
     expertEarnings: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "ce-1",
           createdAt: capturedAt,
@@ -43,22 +48,26 @@ function fakeDb(holdUntilAt: Date | null) {
         },
       ]),
       // An established expert: no new-expert days on top.
-      findFirst: jest.fn(async () => ({
-        createdAt: new Date("2024-01-01T00:00:00.000Z"),
-      })),
-      aggregate: jest.fn(async () => ({
-        _sum: { expertSharePaise: 100_000_000, refundedSharePaise: 0 },
-      })),
-      updateMany: jest.fn(async (args: unknown) => {
+      findFirst: vi.fn(async function () {
+        return {
+          createdAt: new Date("2024-01-01T00:00:00.000Z"),
+        };
+      }),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { expertSharePaise: 100_000_000, refundedSharePaise: 0 },
+        };
+      }),
+      updateMany: vi.fn(async (args: unknown) => {
         consultantUpdates.push(args);
         return { count: 1 };
       }),
     },
     organizationEarnings: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { id: "oe-1", createdAt: capturedAt, holdUntilAt },
       ]),
-      updateMany: jest.fn(async (args: unknown) => {
+      updateMany: vi.fn(async (args: unknown) => {
         orgUpdates.push(args);
         return { count: 1 };
       }),
@@ -108,7 +117,7 @@ describe("restoreEarningsHold", () => {
   it("leaves a settled mentorship cycle's tranche to its own hold", async () => {
     const { db } = fakeDb(pushed);
     await restoreEarningsHold(db, "appt-1");
-    const where = (db.expertEarnings.findMany as unknown as jest.Mock).mock
+    const where = (db.expertEarnings.findMany as unknown as Mock).mock
       .calls[0][0].where;
     expect(where.cycleOrdinal).toBeNull();
   });

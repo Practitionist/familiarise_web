@@ -4,6 +4,7 @@
  * pay-link has lapsed no longer hold their time, so a booking made over either
  * is not a finding; a live unpaid hold over a confirmed session still is.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {

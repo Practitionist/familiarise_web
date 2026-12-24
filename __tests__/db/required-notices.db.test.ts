@@ -5,22 +5,25 @@
  * recheck) and email; the same send without the override reaches no one
  * muted; and an erased user receives neither.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockTrigger = jest.fn();
-jest.mock("../../lib/novu/client", () => ({
+const mockTrigger = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
   getNovuClient: () => ({
     trigger: (...args: unknown[]) => mockTrigger(...args),
-    triggerBulk: jest.fn(),
+    triggerBulk: vi.fn(),
   }),
 }));
 
 // react-email's renderer needs ESM dynamic import, which this tier's VM lacks; the row is what is pinned.
-jest.mock("../../lib/email/render", () => {
+vi.mock("../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);

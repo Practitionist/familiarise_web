@@ -6,6 +6,7 @@
  * a settled earning split by its reversal rows only when they cover its refunded
  * share, in two statements.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../lib/prisma";

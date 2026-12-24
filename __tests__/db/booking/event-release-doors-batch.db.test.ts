@@ -5,6 +5,7 @@
  * refundable balance whatever was held; the preview says which seats a person
  * decides; and a seat parked twice shows the later door's facts.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

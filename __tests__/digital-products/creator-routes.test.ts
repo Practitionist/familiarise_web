@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,54 +7,69 @@
  * needs a verified file (CAS on status), an upload reserves a PENDING file
  * under a fresh key, and a replacement takes the next version of its lineage.
  */
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductUploadLimiter: {},
 }));
-const presignPut = jest.fn(
-  (_opts: Record<string, unknown>) => "https://r2/put",
+const presignPut = vi.hoisted(() =>
+  vi.fn((_opts: Record<string, unknown>) => "https://r2/put"),
 );
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedPutUrl: (opts: Record<string, unknown>) => presignPut(opts),
   R2_CREATE_ONLY_HEADER: { "If-None-Match": "*" },
-  createR2MultipartUpload: jest.fn(async () => "up_1"),
-  abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
+  createR2MultipartUpload: vi.fn(async () => "up_1"),
+  abortR2MultipartUpload: vi.fn(async function () {
+    return { success: true };
+  }),
   listR2Keys: (o: { prefix: string }) => listKeys(o),
   deleteR2Object: (o: { key: string }) => deleteObject(o),
   R2NoSuchBucketError: class extends Error {},
 }));
 /** The objects the bucket holds. */
-const stored = new Set<string>();
-const listKeys = jest.fn(async ({ prefix }: { prefix: string }) => ({
-  keys: [...stored].filter((key) => key.startsWith(prefix)),
-}));
-const deleteObject = jest.fn(async ({ key }: { key: string }) => {
-  stored.delete(key);
-  return { success: true };
-});
-const report = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const stored = vi.hoisted(() => new Set<string>());
+const listKeys = vi.hoisted(() =>
+  vi.fn(async function ({ prefix }: { prefix: string }) {
+    return {
+      keys: [...stored].filter((key) => key.startsWith(prefix)),
+    };
+  }),
+);
+const deleteObject = vi.hoisted(() =>
+  vi.fn(async ({ key }: { key: string }) => {
+    stored.delete(key);
+    return { success: true };
+  }),
+);
+const report = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => report(...a),
   reportSentryMessage: (...a: unknown[]) => report(...a),
 }));
 
-const product = {
+const product = vi.hoisted(() => ({
   id: "dp_1",
   expertProfileId: "cp_owner",
   slug: "guide-1",
   status: "DRAFT",
   category: "DOCUMENT",
   takenDownAt: null,
-};
-const publish = jest.fn();
-const assetCreate = jest.fn(async ({ data }: { data: object }) => data);
-const liveAssets: Array<{ id: string; sizeBytes: number }> = [];
-const assetModel = {
+}));
+const publish = vi.hoisted(() => vi.fn());
+const assetCreate = vi.hoisted(() =>
+  vi.fn(async ({ data }: { data: object }) => data),
+);
+const liveAssets: Array<{ id: string; sizeBytes: number }> = vi.hoisted(
+  () => [],
+);
+const assetModel = vi.hoisted(() => ({
   findMany: async () => liveAssets,
   findFirst: async ({ where }: { where: { id?: string } }) =>
     where.id === "as_1"
@@ -71,14 +86,14 @@ const assetModel = {
         : { order: 3 },
   aggregate: async () => ({ _max: { version: 1 } }),
   create: (...a: [{ data: object }]) => assetCreate(...a),
-};
+}));
 const purchases: Array<{
   status: string;
   gatewayOrderId: string | null;
   paymentId: string | null;
-}> = [];
-const productDelete = jest.fn(async () => product);
-const tx = {
+}> = vi.hoisted(() => []);
+const productDelete = vi.hoisted(() => vi.fn(async () => product));
+const tx = vi.hoisted(() => ({
   digitalProductAsset: assetModel,
   digitalProduct: {
     findUnique: async () => product,
@@ -96,8 +111,8 @@ const tx = {
       ) ?? null,
   },
   $executeRaw: async () => 1,
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
@@ -126,13 +141,13 @@ const json = (body: unknown) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   purchases.length = 0;
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
 
 it("gates on ownership and publishes only with a verified file", async () => {
-  jest.mocked(requireApiAuth).mockResolvedValueOnce({
+  vi.mocked(requireApiAuth, { deep: true }).mockResolvedValueOnce({
     session: { user: { id: "u_other", expertProfileId: "cp_other" } },
   } as Awaited<ReturnType<typeof requireApiAuth>>);
   expect((await publishRoute(json({}), params)).status).toBe(404);
@@ -268,7 +283,7 @@ it("answers the delete once the cleanup deadline passes, though an R2 delete nev
   stored.clear();
   stored.add("products/dp_1/lin_1/as_1.pdf");
   const deadline = new AbortController();
-  const timeout = jest
+  const timeout = vi
     .spyOn(AbortSignal, "timeout")
     .mockReturnValue(deadline.signal);
   let started = () => {};

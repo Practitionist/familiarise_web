@@ -8,6 +8,17 @@
  * allocation - timezone day shift") and preference-scored-allocation.test.ts.
  */
 
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 process.env.TZ = "Asia/Kolkata";
 
 import "./setup";
@@ -25,27 +36,27 @@ import {
 import { type CalendarInterval } from "@/lib/scheduling/calendarUtils";
 import { makeConsecutiveTimeSlots } from "../fixtures/booking.mockData";
 
-let mockAllocateSlots: jest.SpyInstance;
+let mockAllocateSlots: MockInstance;
 
 beforeEach(() => {
-  mockAllocateSlots = jest
+  mockAllocateSlots = vi
     .spyOn(AllocationService, "allocateSlots")
     .mockResolvedValue({ success: true, data: [] });
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 // Pin the clock so Aug 2026 fixtures stay "future" vs `new Date()` past-slot
 // guards in AllocationAlgorithms — otherwise CI fails once wall-clock catches
 // up (as of 2026-08-03 09:00Z the first fixture day is already past).
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-07-20T12:00:00.000Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-07-20T12:00:00.000Z"));
 });
 afterAll(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("required-count parity across the surviving modes", () => {

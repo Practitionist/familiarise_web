@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,7 @@
  * of keeping its rows, total and row actions on screen.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -18,24 +19,24 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockCapability = {
+const mockCapability = vi.hoisted(() => ({
   tree: "admin",
   basePath: "/dashboard/admin",
   role: "ADMIN",
   can: () => true,
-};
-jest.mock(
+}));
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({ useBackofficeCapability: () => mockCapability }),
 );
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   // A test that sets the address is read from it; the rest read an empty one.
   useSearchParams: () => new URLSearchParams(window.location.search),
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/system-jobs",
 }));
 
@@ -46,7 +47,7 @@ import { collectConsultantPages } from "../../components/dashboard/backoffice/td
 import { keepPreviousPageOnly } from "../../components/dashboard/shared/paged-list-filters";
 
 const failing = () =>
-  jest.fn().mockResolvedValue({ ok: false, json: async () => ({}) });
+  vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) });
 
 function renderWithQuery(ui: React.ReactElement) {
   return render(
@@ -143,7 +144,7 @@ function serveTds(answer: {
       (() => ({ financialYear: "2026-27", quarters: [quarterOne] }))
     )();
   };
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const answered = body(String(input));
     return { ok: answered !== null, json: async () => answered ?? {} };
   }) as unknown as typeof fetch;
@@ -161,7 +162,7 @@ describe("TDS", () => {
       { consultants: [{ id: 3 }], total: 9, pageSize: 2 },
       { consultants: [], total: 9, pageSize: 2 },
     ];
-    const read = jest.fn(async (page: number) => pages[page - 1]);
+    const read = vi.fn(async (page: number) => pages[page - 1]);
     const rows = await collectConsultantPages(read);
     expect(rows).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
     expect(read).toHaveBeenCalledTimes(3);

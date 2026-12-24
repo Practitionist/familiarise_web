@@ -7,7 +7,7 @@
  *
  * Pure and Prisma-free (prisma → pg → fs breaks a client import), so the
  * detail page, the checkout success route and the Home widget all call it and
- * a jest pin runs it without a client. The refund half reuses
+ * a unit pin runs it without a client. The refund half reuses
  * `lib/appointments/seat-payments.ts`; the rail/receipt half reuses
  * `lib/appointments/payment-display.ts`. Nothing here decides legality —
  * `lib/booking/transitions.ts` owns that; this only names what the rows say.
@@ -48,6 +48,7 @@ import {
   BOOKING_STAGES,
   bookingStatus,
   expertApproval,
+  missedSessionOf,
   requestedAgainEdge,
   type BookingStage,
   type BookingStatusFacts,
@@ -232,6 +233,8 @@ export interface BookingPresentationInput {
     /** Sessions refunded off the plan; they leave its progress total. */
     sessionsRefunded?: number;
   } | null;
+  /** False for a plan nobody approved: its progress names no plan total. */
+  planSold?: boolean;
   names: { payer: string; consultant: string };
   /** a mentorship's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
@@ -508,10 +511,14 @@ function statusFacts(
       landed.length > 0 && paidRow
         ? {
             paise: landed.reduce((t, r) => t + Number(r.amountPaise), 0),
+            paidPaise: input.payments
+              .filter((x) => x.paymentStatus === "SUCCEEDED")
+              .reduce((t, x) => t + Number(x.amountPaise), 0),
             currency: paidRow.currency,
             at: landedAt ?? null,
           }
         : null,
+    missed: missedSessionOf(input.request?.kind || input.appointmentType, live),
     sessions: {
       live: live.length,
       allTentative: live.length > 0 && live.every((o) => o.isTentative),
@@ -979,13 +986,19 @@ function deriveTimeline(
       booking === "AWAITING_DECISION" ||
       booking === "COMPLETED",
   };
+  const missed = missedSessionOf(
+    input.request?.kind || input.appointmentType,
+    input.occurrences.filter((o) => !isDeadOccurrence(o)),
+  );
   const completed: TimelineEvent = {
     at: null,
-    actor: booking === "AWAITING_DECISION" ? "" : c,
+    actor: booking === "AWAITING_DECISION" || missed ? "" : c,
     label:
       booking === "AWAITING_DECISION"
         ? "Our team decides what happened"
-        : "Completed",
+        : missed
+          ? "Missed"
+          : "Completed",
     done: booking === "COMPLETED",
   };
 
@@ -1201,13 +1214,13 @@ export function deriveBookingPresentation(
     paidRow && (live.length > 0 ? live.every((o) => o.isTentative) : !lazy)
   );
 
-  // #1675 — same "held" the header's bare count used (live.length), so
-  // swapping one for the other never changes what number the viewer sees.
-  // #1766 — the plan size is the frozen entitlement; delivered sessions are
-  // named once they exist (COMPLETED and UNVERIFIED both count as held).
-  const planSessions = input.plan
-    ? Math.max(0, input.plan.sessions - (input.plan.sessionsRefunded ?? 0))
-    : undefined;
+  // A voided session holds no place in the plan; its replacement does.
+  const placed = live.filter((o) => o.completionStatus !== "VOIDED").length;
+  // The plan size is the frozen entitlement, named only once the plan is sold.
+  const planSessions =
+    input.plan && input.planSold !== false
+      ? Math.max(0, input.plan.sessions - (input.plan.sessionsRefunded ?? 0))
+      : undefined;
   // A parked session is UNVERIFIED, so it is held for the entitlement but not completed here.
   const completedCount = Math.max(
     0,
@@ -1215,8 +1228,8 @@ export function deriveBookingPresentation(
   );
   const sessionProgress =
     (planSessions && planSessions > 1
-      ? `${live.length} of ${planSessions} sessions scheduled`
-      : `${live.length} sessions`) +
+      ? `${placed} of ${planSessions} sessions scheduled`
+      : `${placed} session${placed === 1 ? "" : "s"}`) +
     (completedCount > 0 ? ` · ${completedCount} completed` : "");
 
   return {

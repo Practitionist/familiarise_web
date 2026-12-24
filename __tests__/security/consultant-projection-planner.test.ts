@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * `__tests__/dashboards/planner-class-join-payload.test.ts`, which owns its mocks.
  */
 
+import { describe, expect, it } from "vitest";
 import { allKeys, readSource as read } from "../fixtures/consultant-projection";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import { CONSULTANT_PII_FIELDS } from "@/lib/data/consultant-public";

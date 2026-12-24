@@ -1,14 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the booked notice after a top-up names the next live session, never a past or cancelled one.
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "./setup";
 
-const mockStageBooked = jest.fn().mockResolvedValue([{ staged: null }]);
-const mockStageStarted = jest.fn().mockResolvedValue([{ staged: "email" }]);
-jest.mock("@/lib/email/senders/booking", () => ({
+const mockStageBooked = vi.hoisted(() =>
+  vi.fn().mockResolvedValue([{ staged: null }]),
+);
+const mockStageStarted = vi.hoisted(() =>
+  vi.fn().mockResolvedValue([{ staged: "email" }]),
+);
+vi.mock("@/lib/email/senders/booking", () => ({
   stageAppointmentBookedEmail: (...args: unknown[]) => mockStageBooked(...args),
   stageSubscriptionLifecycleEmailOrAbort: (...args: unknown[]) =>
     mockStageStarted(...args),
@@ -92,12 +97,12 @@ const tx = {
 it("names the next live session on a mentorship top-up", async () => {
   await stageAllocationNotices(tx, "subscription", "sub-1");
 
-  const payload = (notifyAppointmentBooked as jest.Mock).mock.calls[0][1];
+  const payload = (notifyAppointmentBooked as Mock).mock.calls[0][1];
   expect(payload.dateTime).toBe(OCCURRENCES[3].startsAt.toISOString());
 });
 
 it("keys each placement batch apart, so week two is not deduplicated into week one", async () => {
-  (notifyAppointmentBooked as jest.Mock).mockClear();
+  (notifyAppointmentBooked as Mock).mockClear();
   const week = (days: number) => [`occ-week-${days}`];
   await stageAllocationNotices(
     tx,
@@ -116,7 +121,7 @@ it("keys each placement batch apart, so week two is not deduplicated into week o
     week(8),
   );
 
-  const keys = (notifyAppointmentBooked as jest.Mock).mock.calls.map(
+  const keys = (notifyAppointmentBooked as Mock).mock.calls.map(
     ([, , opts]) => opts.dedupeKey,
   );
   expect(keys[0]).not.toEqual(keys[1]);
@@ -177,13 +182,13 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
   it.each(["webinar", "class"] as const)(
     "sends the %s notice to the host, the learners and the current team only",
     async (eventType) => {
-      (notifyAppointmentBooked as jest.Mock).mockClear();
-      (notifyAppointmentPartiallyScheduled as jest.Mock).mockClear();
+      (notifyAppointmentBooked as Mock).mockClear();
+      (notifyAppointmentPartiallyScheduled as Mock).mockClear();
       await stageAllocationNotices(groupTx, eventType, "event-1", {
         partial: true,
       });
 
-      const [recipients, payload] = (notifyAppointmentBooked as jest.Mock).mock
+      const [recipients, payload] = (notifyAppointmentBooked as Mock).mock
         .calls[0];
       expect([...recipients].sort()).toEqual([
         "host",
@@ -193,7 +198,7 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
       expect(payload.consulteeName).toBe("learner");
       // What happens to the unplaced sessions is the learners' notice alone.
       expect(
-        (notifyAppointmentPartiallyScheduled as jest.Mock).mock.calls[0][0],
+        (notifyAppointmentPartiallyScheduled as Mock).mock.calls[0][0],
       ).toEqual(["learner"]);
     },
   );
@@ -302,7 +307,7 @@ describe("a plan's first approval stages the learner's started bell and email", 
 
   beforeEach(() => {
     mockStageStarted.mockClear();
-    (notifySubscriptionStarted as jest.Mock).mockClear();
+    (notifySubscriptionStarted as Mock).mockClear();
   });
 
   it.each([
@@ -324,9 +329,8 @@ describe("a plan's first approval stages the learner's started bell and email", 
         "approved",
       );
 
-      const [learner, payload, key, opts] = (
-        notifySubscriptionStarted as jest.Mock
-      ).mock.calls[0];
+      const [learner, payload, key, opts] = (notifySubscriptionStarted as Mock)
+        .mock.calls[0];
       expect([learner, key]).toEqual(["consultee-1", "sub:sub-1:started"]);
       expect(opts).toHaveProperty("tx");
       expect(payload.dashboardUrl).toContain(link);

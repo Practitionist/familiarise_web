@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,12 @@
  * the applicant's name and email.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfileVerification: {
@@ -21,11 +22,11 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-const mockRequireSurface = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireSurface = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockRequireSurface(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET } from "../../app/api/admin/verification/route";
 import { verificationQueuePageSchema } from "../../lib/backoffice/people-list-schemas";
@@ -35,7 +36,7 @@ const list = (query = "") =>
   GET(new NextRequest(`http://test/api/admin/verification${query}`));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireSurface.mockResolvedValue({
     session: { user: { id: "staff-1", role: "STAFF" } },
   });

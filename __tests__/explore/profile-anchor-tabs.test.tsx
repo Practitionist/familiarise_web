@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 
 import { ProfileAnchorTabs } from "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs";

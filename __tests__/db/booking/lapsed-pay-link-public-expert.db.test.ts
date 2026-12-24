@@ -3,6 +3,7 @@
  * public page, so the real reader offers it only while that page is public:
  * the expert VERIFIED and not deleted.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readLapsedPayLinks } from "../../../lib/data/lapsed-pay-links";
 import {

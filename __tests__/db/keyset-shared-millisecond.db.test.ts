@@ -2,6 +2,7 @@
  * Keyset continuation over `(timestamp, id)`: rows created in one millisecond
  * continue by id, in exactly the order ORDER BY gave them, in both directions.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";

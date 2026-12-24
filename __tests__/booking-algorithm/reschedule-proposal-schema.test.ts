@@ -9,6 +9,7 @@
  * half of one.
  */
 
+import { describe, expect, it } from "vitest";
 import { RescheduleProposalSchema } from "@/schemas/appointments";
 
 const at = (iso: string) => new Date(iso).toISOString();

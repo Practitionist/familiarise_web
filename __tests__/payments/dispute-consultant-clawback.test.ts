@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -31,6 +31,7 @@
  * parity and idempotency at the call site.
  */
 
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import type {
   DisputeStatus,
   EarningStatus,
@@ -45,18 +46,26 @@ interface SystemErrorPayload {
   context?: Record<string, unknown>;
 }
 
-const recordSystemError = jest
-  .fn<Promise<void>, [SystemErrorPayload]>()
-  .mockResolvedValue(undefined);
-const applyReversal = jest
-  .fn<Promise<unknown>, [unknown, unknown]>()
-  .mockResolvedValue({ kind: "CONSULTANT_CLAWBACK", clawbackPosted: true });
-const recordTdsReversal = jest
-  .fn<Promise<{ reversedPaise: number } | null>, [unknown]>()
-  .mockResolvedValue(null);
+const recordSystemError = vi.hoisted(() =>
+  vi
+    .fn<(...args: [SystemErrorPayload]) => Promise<void>>()
+    .mockResolvedValue(undefined),
+);
+const applyReversal = vi.hoisted(() =>
+  vi
+    .fn<(...args: [unknown, unknown]) => Promise<unknown>>()
+    .mockResolvedValue({ kind: "CONSULTANT_CLAWBACK", clawbackPosted: true }),
+);
+const recordTdsReversal = vi.hoisted(() =>
+  vi
+    .fn<(...args: [unknown]) => Promise<{ reversedPaise: number } | null>>()
+    .mockResolvedValue(null),
+);
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemEvent = jest.fn<Promise<void>, []>().mockResolvedValue();
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemEvent = vi
+    .fn<(...args: []) => Promise<void>>()
+    .mockResolvedValue();
   return {
     __esModule: true,
     recordSystemError: (...a: [SystemErrorPayload]) => recordSystemError(...a),
@@ -66,76 +75,80 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEventSafe: recordSystemEvent,
   };
 });
-const mockFreezePlan = jest.fn(async (..._a: unknown[]) => null);
-jest.mock("../../lib/booking/dispute-freeze", () => ({
-  ...jest.requireActual("../../lib/booking/dispute-freeze"),
+const mockFreezePlan = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null),
+);
+vi.mock("../../lib/booking/dispute-freeze", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/dispute-freeze")>(
+    "../../lib/booking/dispute-freeze",
+  )),
   freezePlanForDispute: (...a: unknown[]) => mockFreezePlan(...a),
 }));
 
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({ payments: { fetch: async () => ({}) } }),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(),
-  notifyDisputeCreated: jest.fn(),
-  notifyDisputeResolved: jest.fn().mockResolvedValue({ staged: null }),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(),
+  notifyDisputeCreated: vi.fn(),
+  notifyDisputeResolved: vi.fn().mockResolvedValue({ staged: null }),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(),
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(),
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));
-jest.mock("../../lib/referrals/credit-reversal", () => ({
-  voidVestedReferralRewards: jest
+vi.mock("../../lib/referrals/credit-reversal", () => ({
+  voidVestedReferralRewards: vi
     .fn()
     .mockResolvedValue({ reversedPaise: 0, waiversRevoked: 0 }),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
-  walletCredit: jest.fn(),
-  walletDebit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
+  walletCredit: vi.fn(),
+  walletDebit: vi.fn(),
   WalletInsufficientFundsError: class extends Error {},
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  handlePayoutWebhook: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: [unknown, unknown]) => applyReversal(...a),
   // The real pure function — the clawback keys it emits are asserted below.
   consultantClawbackKey: (refundId: string, payoutId: string) =>
     `clawback:${refundId}:${payoutId}`,
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: (...a: [unknown]) => recordTdsReversal(...a),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn().mockResolvedValue({}),
-  mintInvoiceRefundCreditNote: jest.fn(),
-  mintRefundCreditNote: jest.fn().mockResolvedValue({ creditNoteId: null }),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn().mockResolvedValue({}),
+  mintInvoiceRefundCreditNote: vi.fn(),
+  mintRefundCreditNote: vi.fn().mockResolvedValue({ creditNoteId: null }),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerCreditNote: jest
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerCreditNote: vi
     .fn()
     .mockResolvedValue({ consumerCreditNoteId: null }),
-  mintConsumerInvoice: jest.fn(),
+  mintConsumerInvoice: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { $transaction: jest.fn() },
+  default: { $transaction: vi.fn() },
 }));
 
 import prisma from "../../lib/prisma";
 import { handleDisputeUpdated } from "../../app/api/webhooks/utils";
 
-const mockedTransaction = prisma.$transaction as unknown as jest.Mock;
+const mockedTransaction = prisma.$transaction as unknown as Mock;
 
 // --- rows -------------------------------------------------------------------
 
@@ -301,7 +314,9 @@ function makeTxStub() {
       },
     },
     expertEarningsReversal: {
-      create: jest.fn(async (..._a: unknown[]) => ({})),
+      create: vi.fn(async function (..._a: unknown[]) {
+        return {};
+      }),
     },
     organizationEarnings: {
       updateMany: async () => ({ count: 0 }),
@@ -384,7 +399,7 @@ function consultantClawbackCalls() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   store.payments.clear();
   store.disputes.length = 0;
   store.expertEarnings.length = 0;

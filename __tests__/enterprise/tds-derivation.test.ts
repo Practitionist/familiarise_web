@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * `jobs/compliance/derive-tds-msme.ts` will encounter in production.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   computeTdsForPayout,
   isValidPan,
@@ -118,7 +119,7 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
   });
 
   it("resolves effective TDS rate from DB TDSRate row and falls back to static defaults", async () => {
-    const findFirst = jest.fn().mockResolvedValueOnce({
+    const findFirst = vi.fn().mockResolvedValueOnce({
       lawCode: "IT2025",
       rateBps: 20,
       noPanRateBps: 500,
@@ -187,7 +188,7 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
     });
     await expect(
       resolveEffectiveTdsRate(
-        { tdsRate: { findFirst: jest.fn().mockRejectedValueOnce(p2034Err) } },
+        { tdsRate: { findFirst: vi.fn().mockRejectedValueOnce(p2034Err) } },
         "194O",
       ),
     ).rejects.toThrow("Serialization failure");
@@ -198,7 +199,7 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
     await expect(
       resolveEffectiveTdsRate(
         {
-          tdsRate: { findFirst: jest.fn().mockRejectedValueOnce(abortedTxErr) },
+          tdsRate: { findFirst: vi.fn().mockRejectedValueOnce(abortedTxErr) },
         },
         "194O",
       ),
@@ -208,9 +209,9 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
     await expect(
       resolveEffectiveTdsRate(
         {
-          $executeRawUnsafe: jest.fn(),
+          $executeRawUnsafe: vi.fn(),
           tdsRate: {
-            findFirst: jest.fn().mockRejectedValueOnce(liveClientErr),
+            findFirst: vi.fn().mockRejectedValueOnce(liveClientErr),
           },
         } as unknown as Parameters<typeof resolveEffectiveTdsRate>[0],
         "194O",
@@ -220,7 +221,7 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
     const mockFallback = await resolveEffectiveTdsRate(
       {
         tdsRate: {
-          findFirst: jest.fn().mockRejectedValueOnce(new Error("stub error")),
+          findFirst: vi.fn().mockRejectedValueOnce(new Error("stub error")),
         },
       },
       "194O",

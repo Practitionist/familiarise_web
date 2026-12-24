@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,15 +13,16 @@
  * - Response shape correctness: success, rescheduleType, slotsAffected, message
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
-    appointment: { findUnique: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn(), deleteMany: jest.fn() },
+    $transaction: vi.fn(),
+    appointment: { findUnique: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn(), deleteMany: vi.fn() },
     // #1008 — reschedule/cancel routes read prisma.dispute.findFirst.
-    dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    $disconnect: jest.fn(),
+    dispute: { findFirst: vi.fn().mockResolvedValue(null) },
+    $disconnect: vi.fn(),
   },
 }));
 
@@ -30,8 +31,8 @@ jest.mock("../../lib/prisma", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
-jest.mock("../../lib/novu", () => ({
-  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu", () => ({
+  notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
@@ -153,12 +154,12 @@ function makeMockTx(appointmentData: unknown) {
 
 describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JSON)", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("should return HTTP 403 status code directly, not wrapped in 200", async () => {
     // Stranger session — not a participant
-    (getSession as jest.Mock).mockResolvedValue({
+    (getSession as Mock).mockResolvedValue({
       user: {
         id: "stranger",
         expertProfileId: null,
@@ -169,7 +170,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
 
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -186,7 +187,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
   });
 
   it("should include meaningful error message in 403 response", async () => {
-    (getSession as jest.Mock).mockResolvedValue({
+    (getSession as Mock).mockResolvedValue({
       user: {
         id: "stranger",
         expertProfileId: null,
@@ -197,7 +198,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
 
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -216,9 +217,9 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
 
 describe("Reschedule — Type mismatch returns proper 400", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // Authenticated as expert (participant)
-    (getSession as jest.Mock).mockResolvedValue({
+    (getSession as Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
         expertProfileId: "cp-001",
@@ -231,7 +232,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
   it("should return 400 when query type WEBINAR doesn't match consultation", async () => {
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -246,7 +247,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
   it("should return 400 when query type CONSULTATION doesn't match mentorship", async () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -261,7 +262,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
   it("should return 400 when query type CLASS doesn't match webinar", async () => {
     const appointment = makeWebinarAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -280,8 +281,8 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
 
 describe("Reschedule — derivedType fallback when no ?type param", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    (getSession as jest.Mock).mockResolvedValue({
+    vi.clearAllMocks();
+    (getSession as Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
         expertProfileId: "cp-001",
@@ -294,7 +295,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
   it("should succeed for consultation without ?type param", async () => {
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -317,7 +318,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
         { id: "apt-1", occurrences: appointment.occurrences },
       ])
       .mockResolvedValueOnce([{ id: "apt-1" }]);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -337,8 +338,8 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
 
 describe("Reschedule — 24-hour policy", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    (getSession as jest.Mock).mockResolvedValue({
+    vi.clearAllMocks();
+    (getSession as Mock).mockResolvedValue({
       user: {
         id: "user-1",
         expertProfileId: "cp-001",
@@ -353,7 +354,7 @@ describe("Reschedule — 24-hour policy", () => {
       makeSlot("slot-1", NEAR_DATE),
     ]);
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -370,7 +371,7 @@ describe("Reschedule — 24-hour policy", () => {
       makeSlot("slot-1", FUTURE_DATE),
     ]);
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -386,7 +387,7 @@ describe("Reschedule — 24-hour policy", () => {
       makeSlot("slot-2", NEAR_DATE), // 12h out — too close
     ]);
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -407,7 +408,7 @@ describe("Reschedule — 24-hour policy", () => {
       makeSlot("slot-1", justPast24h),
     ]);
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -424,8 +425,8 @@ describe("Reschedule — 24-hour policy", () => {
 
 describe("Reschedule — Response shape", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    (getSession as jest.Mock).mockResolvedValue({
+    vi.clearAllMocks();
+    (getSession as Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
         expertProfileId: "cp-001",
@@ -437,7 +438,7 @@ describe("Reschedule — Response shape", () => {
 
   it("should include success, rescheduleType, slotsAffected, message for consultation", async () => {
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -458,7 +459,7 @@ describe("Reschedule — Response shape", () => {
   it("should return individual_session for single slotId in mentorship", async () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -478,7 +479,7 @@ describe("Reschedule — Response shape", () => {
     const oneRow = [makeSlot("slot-1", FUTURE_DATE)];
     const appointment = makeSubscriptionAppointment(oneRow);
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -502,7 +503,7 @@ describe("Reschedule — Response shape", () => {
     );
     const appointment = makeSubscriptionAppointment([slotA, slotB]);
     const mockTx = makeMockTx(appointment);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
@@ -519,7 +520,7 @@ describe("Reschedule — Response shape", () => {
 
   it("should return 404 for nonexistent appointment", async () => {
     const mockTx = makeMockTx(null);
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 

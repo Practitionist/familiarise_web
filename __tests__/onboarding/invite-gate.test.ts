@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,59 +9,60 @@
  * invitee can reach add mode. Org members never land in the B2C wizard.
  */
 
-const mockLookupSession = jest.fn();
-jest.mock("../../lib/auth-session-lookup", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockLookupSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-session-lookup", () => ({
   lookupSession: (...a: unknown[]) => mockLookupSession(...a),
   SessionLookupFailedError: class extends Error {},
 }));
-const mockHeaders = jest.fn(() => new Headers());
-jest.mock("next/headers", () => ({
+const mockHeaders = vi.hoisted(() => vi.fn(() => new Headers()));
+vi.mock("next/headers", () => ({
   headers: async () => mockHeaders(),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-jest.mock("../../lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
+vi.mock("../../lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
 }));
-jest.mock("../../lib/profiles/ensure-org-workspace-profile", () => ({
-  ensureOrgWorkspaceProfile: jest.fn(async () => "owp_1"),
+vi.mock("../../lib/profiles/ensure-org-workspace-profile", () => ({
+  ensureOrgWorkspaceProfile: vi.fn(async () => "owp_1"),
 }));
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: () => mockRequireApiAuth(),
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
-  checkConsent: jest.fn(async () => true),
-  ensureConsentPurposes: jest.fn(),
+vi.mock("../../lib/compliance/dpdp", () => ({
+  checkConsent: vi.fn(async () => true),
+  ensureConsentPurposes: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInviteAccepted: jest.fn(async () => []),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInviteAccepted: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu", () => ({ attemptTrigger: jest.fn() }));
-jest.mock("../../lib/email", () => ({
-  attemptOnboardingEmail: jest.fn(),
-  stageOrgWelcomeEmail: jest.fn(async () => null),
+vi.mock("../../lib/novu", () => ({ attemptTrigger: vi.fn() }));
+vi.mock("../../lib/email", () => ({
+  attemptOnboardingEmail: vi.fn(),
+  stageOrgWelcomeEmail: vi.fn(async () => null),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/membership-transitions", () => ({
-  applyMembershipPersonaEffects: jest.fn(),
-  recomputeConsultantIsIndependent: jest.fn(),
+vi.mock("../../lib/api/organizations/membership-transitions", () => ({
+  applyMembershipPersonaEffects: vi.fn(),
+  recomputeConsultantIsIndependent: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/transitions", () => ({
-  transitionMembership: jest.fn(),
+vi.mock("../../lib/enterprise/transitions", () => ({
+  transitionMembership: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
-    invitation: { findUnique: jest.fn(), findFirst: jest.fn() },
-    orgMembership: { findFirst: jest.fn() },
+    $transaction: vi.fn(),
+    invitation: { findUnique: vi.fn(), findFirst: vi.fn() },
+    orgMembership: { findFirst: vi.fn() },
   },
 }));
 
@@ -75,9 +76,9 @@ import {
   invitationAcceptBody,
 } from "../../schemas/organizations";
 
-const mockInvitation = prisma.invitation.findUnique as unknown as jest.Mock;
-const mockMembership = prisma.orgMembership.findFirst as unknown as jest.Mock;
-const mockTransaction = prisma.$transaction as unknown as jest.Mock;
+const mockInvitation = prisma.invitation.findUnique as unknown as Mock;
+const mockMembership = prisma.orgMembership.findFirst as unknown as Mock;
+const mockTransaction = prisma.$transaction as unknown as Mock;
 
 const EMAIL = "new@example.com";
 
@@ -126,10 +127,10 @@ function acceptRequest() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockHeaders.mockImplementation(() => new Headers());
   mockMembership.mockResolvedValue(null);
-  (prisma.invitation.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+  (prisma.invitation.findFirst as unknown as Mock).mockResolvedValue(null);
 });
 
 describe.each(["MANAGER", "EXPERT"])(
@@ -226,7 +227,7 @@ describe("org members never run the B2C wizard", () => {
 
   it("a verified invitee with no membership yet goes to the gate", async () => {
     mockMembership.mockResolvedValue(null);
-    (prisma.invitation.findFirst as unknown as jest.Mock).mockResolvedValue({
+    (prisma.invitation.findFirst as unknown as Mock).mockResolvedValue({
       id: "inv_1",
     });
     await expect(requireOnboarded()).rejects.toThrow(

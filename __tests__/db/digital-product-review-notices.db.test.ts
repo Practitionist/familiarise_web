@@ -4,22 +4,27 @@
  * race), the first reply rings the review's author, and the reminder sweep
  * rings each opened, unreviewed purchase once.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => false,
   getNovuClient: () => {
     throw new Error("Novu is never called on the database tier");
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-let mockFailAfterStage = false;
-jest.mock("../../lib/novu/stage-bell", () => {
-  const actual = jest.requireActual("../../lib/novu/stage-bell");
+let mockFailAfterStage = vi.hoisted(() => false);
+vi.mock("../../lib/novu/stage-bell", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/novu/stage-bell")
+  >("../../lib/novu/stage-bell");
   return {
     ...actual,
     stageBell: async (...args: Parameters<typeof actual.stageBell>) => {
@@ -44,15 +49,15 @@ import { GET as getReviewsPage } from "../../app/api/digital-products/[productId
 import { seedConsultee, seedHost } from "./booking/harness";
 import { learnerSeat, seedUser } from "./seed";
 
-jest.mock("server-only", () => ({}));
+vi.mock("server-only", () => ({}));
 // React 18.3's server `cache` exists only in the RSC build; outside it, a call runs as written.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
 let mockSessionUser: { id: string; expertProfileId: string | null } | null =
-  null;
-jest.mock("../../lib/auth-server", () => ({
+  vi.hoisted(() => null);
+vi.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
     mockSessionUser ? { user: mockSessionUser } : null,
 }));

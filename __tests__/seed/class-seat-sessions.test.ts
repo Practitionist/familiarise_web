@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,11 +7,12 @@
  * count, so the database CHECK accepts it and the refund readers find a list; a
  * webinar seat and the host's row store none.
  */
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
-jest.mock("@faker-js/faker", () => ({
+vi.mock("@faker-js/faker", () => ({
   faker: {
     number: { int: ({ min }: { min: number }) => min },
     helpers: {
@@ -20,8 +21,8 @@ jest.mock("@faker-js/faker", () => ({
     },
   },
 }));
-jest.mock("../../prisma/seedFiles/8b-create-payments", () => ({
-  buildSeedPaymentLegs: jest.fn(),
+vi.mock("../../prisma/seedFiles/8b-create-payments", () => ({
+  buildSeedPaymentLegs: vi.fn(),
 }));
 
 import { eventParticipants } from "../../prisma/seedFiles/6a-create-appointments";

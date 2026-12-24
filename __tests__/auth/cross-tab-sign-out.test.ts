@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,18 +8,19 @@
  * local state and navigates; it never calls sign-out again.
  */
 
-const mockSignOut = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+const mockSignOut = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   signOut: (...a: unknown[]) => mockSignOut(...a),
 }));
-jest.mock("../../lib/stream/disconnect", () => ({
+vi.mock("../../lib/stream/disconnect", () => ({
   __esModule: true,
-  disconnectStreamClients: jest.fn(async () => {}),
+  disconnectStreamClients: vi.fn(async () => {}),
 }));
-jest.mock("../../lib/observability/identity", () => ({
+vi.mock("../../lib/observability/identity", () => ({
   __esModule: true,
-  clearSentryIdentity: jest.fn(),
+  clearSentryIdentity: vi.fn(),
 }));
 
 type Listener = (event: MessageEvent<unknown>) => void;
@@ -54,7 +55,7 @@ import {
 beforeAll(() => {
   (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel = FakeChannel;
   // jsdom does not implement navigation; it only logs. Keep the output clean.
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 beforeEach(() => {
@@ -65,7 +66,7 @@ beforeEach(() => {
 
 describe("cross-tab sign-out", () => {
   it("posts exactly one signed-out message, after the server confirmed", async () => {
-    const received = jest.fn();
+    const received = vi.fn();
     const unsubscribe = subscribeToSignOut(received);
     mockSignOut.mockImplementation(
       ({ fetchOptions }: { fetchOptions: { onSuccess: () => void } }) =>
@@ -90,7 +91,7 @@ describe("cross-tab sign-out", () => {
   });
 
   it("ignores unrelated messages on the channel", () => {
-    const received = jest.fn();
+    const received = vi.fn();
     const unsubscribe = subscribeToSignOut(received);
     new FakeChannel("auth").postMessage({ type: "something-else" });
     expect(received).not.toHaveBeenCalled();

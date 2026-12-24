@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * profile columns or the response time.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expectNoBareProfile,
   hasKey,
@@ -17,11 +18,11 @@ import {
 import { CONSULTANT_PII_FIELDS } from "../../lib/data/consultant-public";
 import { matchesWhere, type Where } from "../fixtures/mem-db";
 
-const mockCollaboratorFindMany = jest.fn();
-const mockWebinarPlanFindMany = jest.fn();
-const mockClassPlanFindMany = jest.fn();
+const mockCollaboratorFindMany = vi.hoisted(() => vi.fn());
+const mockWebinarPlanFindMany = vi.hoisted(() => vi.fn());
+const mockClassPlanFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     collaborator: {
@@ -31,7 +32,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockWebinarPlanFindMany(...a),
     },
     classPlan: { findMany: (...a: unknown[]) => mockClassPlanFindMany(...a) },
-    payoutAccount: { findFirst: jest.fn(async () => null) },
+    payoutAccount: { findFirst: vi.fn(async () => null) },
   },
 }));
 

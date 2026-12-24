@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the operator Appointments read keeps one read in flight on a
 // one-connection pool and takes the list `total` from the open tab's count.
 
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
 let inFlight = 0;
 let peak = 0;
 /** Every mocked read takes a tick and records how many overlap. */
 function slow<A, R>(fn: (args: A) => R) {
-  return jest.fn(async (args: A) => {
+  return vi.fn(async (args: A) => {
     inFlight += 1;
     peak = Math.max(peak, inFlight);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -18,13 +19,19 @@ function slow<A, R>(fn: (args: A) => R) {
   });
 }
 
-let countCalls = 0;
-const mockFindMany = slow((_args: { where: unknown }): unknown[] => []);
-const mockGroupBy = slow((_args: { where: unknown }): unknown[] => []);
+let countCalls = vi.hoisted(() => 0);
+const mockFindMany = vi.hoisted(() =>
+  slow((_args: { where: unknown }): unknown[] => []),
+);
+const mockGroupBy = vi.hoisted(() =>
+  slow((_args: { where: unknown }): unknown[] => []),
+);
 // Each count answers a distinct number, so `total` shows which one it came from.
-const mockCount = slow((_args: { where: unknown }) => (countCalls += 1) * 10);
+const mockCount = vi.hoisted(() =>
+  slow((_args: { where: unknown }) => (countCalls += 1) * 10),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -46,7 +53,7 @@ beforeEach(() => {
   inFlight = 0;
   peak = 0;
   countCalls = 0;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.PG_POOL_MAX = "1";
 });
 afterAll(() => {

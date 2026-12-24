@@ -1,36 +1,46 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The buyer reads one card for a 403 and a 404; staff tell them apart by one log line per refusal.
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "user-signed-in", email: "buyer@example.test" } },
-  })),
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "user-signed-in", email: "buyer@example.test" } },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  checkoutLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn(async () => null),
+  checkoutLimiter: { limit: vi.fn() },
 }));
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
-  routeCapturedPayment: jest.fn(),
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+  routeCapturedPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => null,
-  withRazorpaySdkTimeout: jest.fn(),
+  withRazorpaySdkTimeout: vi.fn(),
 }));
-const paymentFindUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const paymentFindUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (...a: unknown[]) => paymentFindUnique(...a) },
   },
 }));
-const captureException = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
   captureException: (...a: unknown[]) => captureException(...a),
 }));
 
@@ -45,7 +55,7 @@ const poll = () =>
   );
 
 /** The structured refusal lines the route printed. */
-function refusalLines(warn: jest.SpyInstance): Array<Record<string, unknown>> {
+function refusalLines(warn: MockInstance): Array<Record<string, unknown>> {
   return warn.mock.calls
     .map(([line]) => {
       try {
@@ -60,11 +70,11 @@ function refusalLines(warn: jest.SpyInstance): Array<Record<string, unknown>> {
     );
 }
 
-let warn: jest.SpyInstance;
+let warn: MockInstance;
 beforeEach(() => {
   paymentFindUnique.mockReset();
   captureException.mockClear();
-  warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => warn.mockRestore());
 

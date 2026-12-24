@@ -3,13 +3,14 @@
  * id, or no value at all. A uuid column raises on each, so each reader must
  * answer as it does for an id no row holds.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => false,
-  getStreamChatClient: jest.fn(),
-  getStreamVideoClient: jest.fn(),
-  withStreamCircuitBreaker: jest.fn(),
+  getStreamChatClient: vi.fn(),
+  getStreamVideoClient: vi.fn(),
+  withStreamCircuitBreaker: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";

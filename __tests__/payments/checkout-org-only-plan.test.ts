@@ -1,25 +1,28 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // An ORG_ONLY plan sells only when the plan's org and the buyer's sponsoring org are both set and equal.
 
-const consultationPlan = { findUnique: jest.fn() };
-const tx = {
+import { expect, it, vi } from "vitest";
+const consultationPlan = vi.hoisted(() => ({ findUnique: vi.fn() }));
+const tx = vi.hoisted(() => ({
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "buyer",
-      learnerProfile: { id: "ce-1", billingStateCode: null },
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "buyer",
+        learnerProfile: { id: "ce-1", billingStateCode: null },
+      };
+    }),
   },
   consultationPlan,
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
 }));
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: jest.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
+  ensureConsulteeProfile: vi.fn(async () => undefined),
 }));
 
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";

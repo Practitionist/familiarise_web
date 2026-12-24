@@ -4,6 +4,7 @@
  * host and the team on the hosted side, members of the booking's organisation
  * in it, and anyone no longer on the booking on a page that refuses them.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { resolveGoHref, type GoViewer } from "../../lib/dashboard/go";

@@ -1,36 +1,39 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A fixed amount owed that a later refund pushed past the balance is paid up to
  * what is still refundable, never refused into "refund by hand".
  */
-const mockRefundBookingPayment = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockFindDeduped = jest.fn(
-  async (..._a: unknown[]): Promise<unknown> => null,
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockFindDeduped = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]): Promise<unknown> => null),
 );
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const db = {
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     payment: {
       findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
   };
   return { __esModule: true, default: db };
 });
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("@/lib/payments/operations/booking-refund", () => ({
+vi.mock("@/lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
-jest.mock("@/lib/payments/operations/refund", () => ({
+vi.mock("@/lib/payments/operations/refund", () => ({
   findDedupedRefund: (...a: unknown[]) => mockFindDeduped(...a),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {
@@ -76,11 +79,13 @@ describe("a fixed-amount owed marker against a shrunken balance", () => {
     });
     mockRefundBookingPayment
       .mockRejectedValueOnce(exceeds())
-      .mockImplementation(async (input: { amountPaise: number }) => ({
-        refundId: "rf-2",
-        amountRefundedPaise: input.amountPaise,
-        status: "SUCCEEDED",
-      }));
+      .mockImplementation(async function (input: { amountPaise: number }) {
+        return {
+          refundId: "rf-2",
+          amountRefundedPaise: input.amountPaise,
+          status: "SUCCEEDED",
+        };
+      });
 
     const outcome = await driveRefundOwed(marker);
 
@@ -107,13 +112,15 @@ describe("a fixed-amount owed marker against a shrunken balance", () => {
   });
 
   it("asks for the stamped amount when the balance still covers it", async () => {
-    mockRefundBookingPayment.mockImplementation(
-      async (input: { amountPaise: number }) => ({
+    mockRefundBookingPayment.mockImplementation(async function (input: {
+      amountPaise: number;
+    }) {
+      return {
         refundId: "rf-1",
         amountRefundedPaise: input.amountPaise,
         status: "SUCCEEDED",
-      }),
-    );
+      };
+    });
 
     await driveRefundOwed(marker);
 
@@ -138,8 +145,8 @@ describe("two drives racing one clamped marker", () => {
         RefundValidationError as unknown as new (m: string, c: string) => Error
       )("key reused", "IDEMPOTENCY_KEY_REUSED"),
     );
-    const prisma = jest.requireMock("@/lib/prisma").default as {
-      payment: { updateMany: jest.Mock };
+    const prisma = (await import("@/lib/prisma")).default as unknown as {
+      payment: { updateMany: Mock };
     };
     prisma.payment.updateMany.mockClear();
 

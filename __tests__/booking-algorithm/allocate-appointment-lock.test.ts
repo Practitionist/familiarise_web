@@ -4,20 +4,23 @@
  * has its booking wrapper runs under that wrapper's appointment lock, and a
  * caller that already holds it hands it over instead.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-const mockFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
+    appointmentOccurrence: { count: vi.fn().mockResolvedValue(0) },
     appointment: { findFirst: (...a: unknown[]) => mockFindFirst(...a) },
   },
 }));
-const mockOrder: string[] = [];
-jest.mock("../../utils/appointmentlock", () => ({
-  withEventCheckoutLock: jest.fn(
+const mockOrder: string[] = vi.hoisted(() => []);
+vi.mock("../../utils/appointmentlock", () => ({
+  REQUEST_PATH_RETRY_CONFIG: undefined,
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  withEventCheckoutLock: vi.fn(
     async (
       key: { appointmentType: string; eventId: string } | null,
       fn: (renew: () => Promise<void>) => Promise<unknown>,
@@ -26,28 +29,28 @@ jest.mock("../../utils/appointmentlock", () => ({
       return fn(async () => undefined);
     },
   ),
-  withAppointmentLock: jest.fn(
+  withAppointmentLock: vi.fn(
     async (id: string, fn: (lock: unknown) => Promise<unknown>) => {
       mockOrder.push(`lock:${id}`);
       return fn({ key: `appointment-lock:${id}` });
     },
   ),
-  renewAppointmentLock: jest.fn(async () => {
+  renewAppointmentLock: vi.fn(async () => {
     mockOrder.push("renew");
     return true;
   }),
 }));
-jest.mock("../../lib/booking/allocation/modes/auto", () => ({
-  autoAllocate: jest.fn(async () => {
+vi.mock("../../lib/booking/allocation/modes/auto", () => ({
+  autoAllocate: vi.fn(async () => {
     mockOrder.push("allocate");
     return { success: true, appointments: [] };
   }),
 }));
-jest.mock("../../lib/booking/allocation/modes/manual", () => ({
-  manualAllocate: jest.fn(),
+vi.mock("../../lib/booking/allocation/modes/manual", () => ({
+  manualAllocate: vi.fn(),
 }));
-jest.mock("../../lib/booking/allocation/modes/use-requested", () => ({
-  useRequestedSlots: jest.fn(),
+vi.mock("../../lib/booking/allocation/modes/use-requested", () => ({
+  useRequestedSlots: vi.fn(),
 }));
 
 import { allocate } from "@/lib/booking/allocation/allocate";
@@ -123,13 +126,15 @@ describe("under the caller's request deadline", () => {
       deadline,
     });
 
-    expect(jest.mocked(withEventCheckoutLock).mock.calls.at(-1)?.[2]).toEqual(
-      endsBeforeTheWrite,
-    );
-    expect(jest.mocked(withAppointmentLock).mock.calls.at(-1)?.[2]).toEqual(
-      endsBeforeTheWrite,
-    );
-    expect(jest.mocked(autoAllocate).mock.calls.at(-1)?.at(-1)).toMatchObject({
+    expect(
+      vi.mocked(withEventCheckoutLock, { deep: true }).mock.calls.at(-1)?.[2],
+    ).toEqual(endsBeforeTheWrite);
+    expect(
+      vi.mocked(withAppointmentLock, { deep: true }).mock.calls.at(-1)?.[2],
+    ).toEqual(endsBeforeTheWrite);
+    expect(
+      vi.mocked(autoAllocate, { deep: true }).mock.calls.at(-1)?.at(-1),
+    ).toMatchObject({
       deadline,
     });
   });

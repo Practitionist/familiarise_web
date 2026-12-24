@@ -3,17 +3,18 @@
  * and leaving a call lands on the home of the viewer's side in that call.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 
 import { afterCallHref } from "../../app/meetings/[id]/after-call-href";
 
-let mockCustom: Record<string, unknown> = {};
-let mockUser: Record<string, unknown> | null = null;
+let mockCustom: Record<string, unknown> = vi.hoisted(() => ({}));
+let mockUser: Record<string, unknown> | null = vi.hoisted(() => null);
 
-jest.mock("@stream-io/video-react-sdk", () => ({
+vi.mock("@stream-io/video-react-sdk", () => ({
   useCallStateHooks: () => ({ useCallCustomData: () => mockCustom }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: mockUser ? { user: mockUser } : null }),
 }));
 

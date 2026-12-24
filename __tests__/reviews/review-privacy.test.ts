@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,6 +11,7 @@
  * only real if the server never sends the name.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   publicReviewerName,
   stripAnonymousReviewer,
@@ -135,7 +136,7 @@ describe("publicReviewerName", () => {
     ["प्रिया शर्मा", "प्रिया श."],
     ["王", "王"],
     ["Ana 𝒵eta", "Ana 𝒵."],
-  ])("shows %p as %p", (stored, shown) => {
+  ])("shows %j as %j", (stored, shown) => {
     expect(publicReviewerName(stored)).toBe(shown);
   });
 });

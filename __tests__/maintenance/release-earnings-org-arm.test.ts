@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,10 +16,23 @@
  * PENDING row still inside its hold is not.
  */
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
 }));
 
@@ -58,22 +71,22 @@ const ORG_ROWS: OrgEarningRow[] = [
 
 const releasedIds: string[] = [];
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      aggregate: jest.fn().mockResolvedValue({ _count: 0, _sum: {} }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      aggregate: vi.fn().mockResolvedValue({ _count: 0, _sum: {} }),
     },
     organizationEarnings: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
     },
     // No declared incident is waiting for its enumeration.
     platformIncident: { findMany: async () => [] },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn().mockResolvedValue(undefined),
+    $transaction: vi.fn(),
+    $disconnect: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -81,9 +94,9 @@ import prisma from "@/lib/prisma";
 import { releaseEarningsFromHold } from "@/scripts/earnings/release-earnings";
 
 const mockedPrisma = prisma as unknown as {
-  expertEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
-  organizationEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
-  $transaction: jest.Mock;
+  expertEarnings: { findMany: Mock; updateMany: Mock };
+  organizationEarnings: { findMany: Mock; updateMany: Mock };
+  $transaction: Mock;
 };
 
 describe("#1471 — release-earnings releases host-organization earnings", () => {

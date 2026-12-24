@@ -2,14 +2,19 @@
  * The new-PO dialog defaults the PO date to today in India, and what it sends
  * parses through the route's schema to the typed calendar days at UTC midnight.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { CreatePurchaseOrderDialog } from "@/app/dashboard/organization/[orgId]/purchase-orders/components/CreatePurchaseOrderDialog";
 import { CreatePurchaseOrderBodySchema } from "@/schemas/purchase-orders";
 
-const mockCreate = jest.fn(async (_orgId: string, _body: unknown) => ({}));
-jest.mock(
+const mockCreate = vi.hoisted(() =>
+  vi.fn(async function (_orgId: string, _body: unknown) {
+    return {};
+  }),
+);
+vi.mock(
   "@/app/dashboard/organization/[orgId]/purchase-orders/utils/api",
   () => ({
     createPurchaseOrder: (orgId: string, body: unknown) =>
@@ -17,13 +22,13 @@ jest.mock(
   }),
 );
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("sends today's IST date as the PO date at 01:30 IST, and the route reads both days", async () => {
   // 01:30 IST on 8 December is still 7 December in UTC.
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date("2026-12-07T20:00:00.000Z"),
-    advanceTimers: true,
+    shouldAdvanceTime: true,
   });
   render(
     <QueryClientProvider client={new QueryClient()}>

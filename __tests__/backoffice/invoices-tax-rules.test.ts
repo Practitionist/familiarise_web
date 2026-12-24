@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * tab opens on, and the year summary file, whose text must not change.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   yearSummaryCsv,
   type ConsultantBreakdown,

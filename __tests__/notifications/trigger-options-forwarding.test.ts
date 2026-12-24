@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,12 @@
  * and a deferred trigger is staged without an inline attempt.
  */
 
-const mockGlobalUserFindMany = jest.fn();
-const mockGlobalUpsert = jest.fn();
-const mockAttempt = jest.fn();
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockGlobalUserFindMany = vi.hoisted(() => vi.fn());
+const mockGlobalUpsert = vi.hoisted(() => vi.fn());
+const mockAttempt = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockGlobalUserFindMany(...args) },
@@ -24,20 +25,22 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => {
     throw new Error("Novu called inline");
   },
 }));
-jest.mock("../../lib/novu/outbox", () => ({
-  ...jest.requireActual("../../lib/novu/outbox"),
+vi.mock("../../lib/novu/outbox", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/outbox")>(
+    "../../lib/novu/outbox",
+  )),
   attemptTrigger: (...args: unknown[]) => mockAttempt(...args),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import type { TriggerOptions } from "@/lib/novu/service";
@@ -80,11 +83,15 @@ function globalClientUsed(): never {
 }
 
 function fakeTx() {
-  const userFindMany = jest.fn(async () => USERS);
-  const upsert = jest.fn(async (q: { where: { transactionId: string } }) => ({
-    id: `nx-${q.where.transactionId}`,
-    status: "PENDING",
-  }));
+  const userFindMany = vi.fn(async () => USERS);
+  const upsert = vi.fn(async function (q: {
+    where: { transactionId: string };
+  }) {
+    return {
+      id: `nx-${q.where.transactionId}`,
+      status: "PENDING",
+    };
+  });
   const tx = {
     user: { findMany: userFindMany },
     notificationOutbox: { upsert },
@@ -94,7 +101,7 @@ function fakeTx() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGlobalUserFindMany.mockImplementation(globalClientUsed);
   mockGlobalUpsert.mockImplementation(globalClientUsed);
 });
@@ -136,7 +143,7 @@ describe("notifier options forwarding", () => {
       tx: unkeyed.tx,
     });
 
-    const keyOf = (u: jest.Mock) =>
+    const keyOf = (u: Mock) =>
       (u.mock.calls[0][0] as { where: { transactionId: string } }).where
         .transactionId;
     expect(keyOf(positional.upsert)).toBe(keyOf(inOptions.upsert));

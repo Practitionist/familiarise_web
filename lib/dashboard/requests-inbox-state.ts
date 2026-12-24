@@ -3,7 +3,7 @@
  * (lib/data/requests-inbox.ts) emits and the client renders, the URL enums
  * for tabs / chips / sort / cursor, and the bucket + sort rules the read
  * applies server-side. Prisma-free so the client component, the RSC page and
- * a jest pin share one definition.
+ * a unit pin share one definition.
  */
 
 import { z } from "zod";

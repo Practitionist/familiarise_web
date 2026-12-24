@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,6 +20,15 @@
  * test the same way it would roll back a production booking (#812).
  */
 
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockedFunction,
+} from "vitest";
 const ORG_LEARNPRO = "org-learnpro";
 const ORG_ANOTHER = "org-another-agency";
 const PRIMARY_PROFILE = "consultant-primary";
@@ -28,21 +37,23 @@ const COLLAB_INDEP_PROFILE = "consultant-collab-independent";
 const PLAN_ID = "plan-webinar-1";
 const PAYMENT_ID = "payment-1";
 
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
+  reportSentryMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/feature-flags", () => ({
+vi.mock("../../lib/feature-flags", () => ({
   ENABLE_HOST_ORGS: true,
 }));
 
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn(),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn(),
 }));
 
-jest.mock("../../lib/api/organizations/rate-card", () => ({
-  resolveEffectiveRateCard: jest.fn(),
+vi.mock("../../lib/api/organizations/rate-card", () => ({
+  resolveEffectiveRateCard: vi.fn(),
   // #1335 — settlement destructures this from the same module; a partial mock
   // leaves it undefined and every split throws before it resolves a card.
   isScopedRateCardResolutionEnabled: () => false,
@@ -76,17 +87,23 @@ type CapturedOrgEarningsCreate = {
   expertSharePaise: number;
 };
 
-let capturedLedgerTxns: CapturedLedgerCreate[] = [];
-let capturedEarnings: CapturedEarningsCreate[] = [];
-let capturedOrgEarnings: CapturedOrgEarningsCreate[] = [];
+let capturedLedgerTxns: CapturedLedgerCreate[] = vi.hoisted(() => []);
+let capturedEarnings: CapturedEarningsCreate[] = vi.hoisted(() => []);
+let capturedOrgEarnings: CapturedOrgEarningsCreate[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/prisma", () => {
-  const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
+vi.mock("../../lib/prisma", async () => {
+  const { earningsTxBase } = await vi.importActual<
+    typeof import("../fixtures/earnings-tx-base")
+  >("../fixtures/earnings-tx-base");
   const mockTx = {
     ...earningsTxBase(),
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi
         .fn()
         .mockImplementation(
           async ({ data }: { data: CapturedLedgerCreate }) => {
@@ -96,8 +113,8 @@ jest.mock("../../lib/prisma", () => {
         ),
     },
     expertEarnings: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi
         .fn()
         .mockImplementation(
           async ({ data }: { data: CapturedEarningsCreate }) => {
@@ -107,7 +124,7 @@ jest.mock("../../lib/prisma", () => {
         ),
     },
     organizationEarnings: {
-      create: jest
+      create: vi
         .fn()
         .mockImplementation(
           async ({ data }: { data: CapturedOrgEarningsCreate }) => {
@@ -117,9 +134,11 @@ jest.mock("../../lib/prisma", () => {
         ),
     },
   };
-  return jest
-    .requireActual("../fixtures/earnings-tx-base")
-    .prismaOnEarningsTx(mockTx);
+  return (
+    await vi.importActual<typeof import("../fixtures/earnings-tx-base")>(
+      "../fixtures/earnings-tx-base",
+    )
+  ).prismaOnEarningsTx(mockTx);
 });
 
 import prisma from "@/lib/prisma";
@@ -131,20 +150,20 @@ import { reportSentryMessage } from "@/lib/observability/report";
 const mockedTx = (
   prisma as unknown as {
     __mockTx: {
-      orgMembership: { findFirst: jest.Mock };
-      expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
-      ledgerTransaction: { findUnique: jest.Mock; create: jest.Mock };
-      paymentLeg: { findMany: jest.Mock };
-      overageEvent: { findMany: jest.Mock };
+      orgMembership: { findFirst: Mock };
+      expertEarnings: { findFirst: Mock; create: Mock };
+      ledgerTransaction: { findUnique: Mock; create: Mock };
+      paymentLeg: { findMany: Mock };
+      overageEvent: { findMany: Mock };
     };
   }
 ).__mockTx;
 
-const mockedReport = jest.mocked(reportSentryMessage);
-const mockedCalculateSplit = calculateRevenueSplit as jest.MockedFunction<
+const mockedReport = vi.mocked(reportSentryMessage, { deep: true });
+const mockedCalculateSplit = calculateRevenueSplit as MockedFunction<
   typeof calculateRevenueSplit
 >;
-const mockedResolveRateCard = resolveEffectiveRateCard as jest.MockedFunction<
+const mockedResolveRateCard = resolveEffectiveRateCard as MockedFunction<
   typeof resolveEffectiveRateCard
 >;
 
@@ -192,12 +211,14 @@ function setMembershipMap(
 
 /** Standard rate card: 10% platform / 5% org / 85% expert. */
 function setStandardRateCard() {
-  mockedResolveRateCard.mockImplementation(async (_tx, params) => ({
-    rateCardId: `rc-${params.orgId}`,
-    platformBps: 1000,
-    orgBps: 500,
-    expertBps: 8500,
-  }));
+  mockedResolveRateCard.mockImplementation(async function (_tx, params) {
+    return {
+      rateCardId: `rc-${params.orgId}`,
+      platformBps: 1000,
+      orgBps: 500,
+      expertBps: 8500,
+    };
+  });
 }
 
 /** Decode the captured postings into { accountId, direction, paise } rows. */
@@ -220,7 +241,7 @@ function legAmount(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   capturedLedgerTxns = [];
   capturedEarnings = [];
   capturedOrgEarnings = [];

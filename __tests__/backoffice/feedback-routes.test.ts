@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,15 @@
  * the single-feedback write and each with its own outcome.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
-const mockGroupBy = jest.fn();
-const mockFindUnique = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockFindUniqueOrThrow = jest.fn();
-jest.mock("../../lib/prisma", () => {
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockGroupBy = vi.hoisted(() => vi.fn());
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockFindUniqueOrThrow = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => {
   const platformFeedback = {
     findMany: (...a: unknown[]) => mockFindMany(...a),
     groupBy: (...a: unknown[]) => mockGroupBy(...a),
@@ -32,25 +33,25 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-const mockRequireSurface = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireSurface = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockRequireSurface(...a),
 }));
-const mockStageBell = jest.fn();
-jest.mock("../../lib/novu/stage-bell", () => ({
+const mockStageBell = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...a: unknown[]) => mockStageBell(...a),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
-  stageFeedbackUpdateEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/people", () => ({
+  stageFeedbackUpdateEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { POST as batchPost } from "../../app/api/staff/feedbacks/batch/route";
 import { GET as listGet } from "../../app/api/staff/feedbacks/route";
@@ -84,7 +85,7 @@ const group = (status: string, category: string, count: number) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireSurface.mockResolvedValue({
     session: { user: { id: "staff-1", role: "STAFF" } },
   });
@@ -181,9 +182,13 @@ describe("POST /api/staff/feedbacks/batch", () => {
         return row ? { ...row, userId: `author-${row.id}` } : null;
       },
     );
-    mockFindUniqueOrThrow.mockImplementation(
-      async ({ where }: { where: { id: string } }) => ({ id: where.id }),
-    );
+    mockFindUniqueOrThrow.mockImplementation(async function ({
+      where,
+    }: {
+      where: { id: string };
+    }) {
+      return { id: where.id };
+    });
   }
 
   it("gates on feedback.manage", async () => {

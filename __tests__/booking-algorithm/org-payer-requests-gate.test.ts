@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,16 +18,19 @@
  * than shown a page with nothing on it for them.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { canActForOrg } from "../../lib/booking/org-actor";
 
-const mockRequireOrgAccess = jest.fn();
-const mockRedirect = jest.fn((path: string) => {
-  // Next's redirect() throws; a mock that returns would let the caller keep
-  // running past a gate it was supposed to be stopped by.
-  throw new Error(`NEXT_REDIRECT:${path}`);
-});
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockRedirect = vi.hoisted(() =>
+  vi.fn((path: string) => {
+    // Next's redirect() throws; a mock that returns would let the caller keep
+    // running past a gate it was supposed to be stopped by.
+    throw new Error(`NEXT_REDIRECT:${path}`);
+  }),
+);
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   __esModule: true,
   redirect: (path: string) => mockRedirect(path),
   notFound: () => {
@@ -37,17 +40,17 @@ jest.mock("next/navigation", () => ({
 
 // org-actor pulls in the Prisma client for its sibling lookup; this test only
 // needs the pure role predicate beside it.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { orgMembership: { findUnique: jest.fn() } },
+  default: { orgMembership: { findUnique: vi.fn() } },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
 
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/requests/RequestsClient",
   () => ({
     __esModule: true,
@@ -88,7 +91,7 @@ async function renderPage() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 const UNSCHEDULED = `/dashboard/organization/${ORG}/appointments?tab=unscheduled`;

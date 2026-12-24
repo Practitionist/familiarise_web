@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a mentorship tranche whose stamped hold has passed is released
@@ -8,14 +8,21 @@
 // earning waits for the whole plan, and no other earning is released while a
 // session of its booking is undelivered.
 
-jest.mock("../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("../fixtures/earnings-release-world").cronLockModule(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).cronLockModule(),
 );
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/earnings-release-world")
-    .earningsPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).earningsPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -95,7 +102,7 @@ function seed(payment: Row, extra: Row[] = []) {
 const statusOf = (id: string) =>
   expertEarnings.rows.find((r) => r.id === id)?.status;
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("releases the delivered tranche on its own date and nothing else", async () => {
   const consultation: Row = { mentorshipId: null, payments: [] };

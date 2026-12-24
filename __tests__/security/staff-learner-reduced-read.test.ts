@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,9 +9,10 @@
  * status refusals.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const caller = { current: {} as Record<string, unknown> };
+const caller = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const LEARNER_ONLY = {
   aboutMe: "Private",
   goals: "Private",
@@ -31,25 +32,27 @@ const requester = () => ({
     image: null,
   },
 });
-const mockFindMany = jest.fn();
-const mockTrial = jest.fn();
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockTrial = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     learnerProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     trial: { findUnique: (...a: unknown[]) => mockTrial(...a) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest
-    .requireActual("../fixtures/route-auth-mock")
-    .routeAuthMock(() => caller.current),
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/route-auth-mock")>(
+      "../fixtures/route-auth-mock",
+    )
+  ).routeAuthMock(() => caller.current),
 );
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/novu", () => ({}));
-jest.mock("../../lib/email/senders/booking", () => ({}));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/novu", () => ({}));
+vi.mock("../../lib/email/senders/booking", () => ({}));
+vi.mock("../../lib/novu/stage-then-attempt", () => ({}));
 
 import { GET as listLearners } from "../../app/api/user/consultees/route";
 import { GET as readTrial } from "../../app/api/trials/[trialId]/route";
@@ -73,7 +76,7 @@ const as = (role: string, profiles: Record<string, string | null> = {}) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValue([]);
   mockTrial.mockResolvedValue({
     id: "trial-1",

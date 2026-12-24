@@ -4,6 +4,7 @@
  * zone reads the same dates the server stores.
  */
 
+import { describe, expect, it } from "vitest";
 import { firstCycleLines } from "@/app/checkout/plans/adapters/first-cycle-lines";
 
 const plan = { sessionsPerWeek: 2, durationInMonths: 1 };

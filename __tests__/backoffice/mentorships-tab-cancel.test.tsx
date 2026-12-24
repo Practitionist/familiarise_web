@@ -1,8 +1,17 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -11,16 +20,16 @@ jest.mock(
     }),
   }),
 );
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/money/payments",
   useSearchParams: () => new URLSearchParams("tab=mentorships"),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockFetchWithReauth(...args),
 }));
 
@@ -61,17 +70,19 @@ const QUOTE = {
 
 const originalFetch = global.fetch;
 function serve(appointmentId: string | null) {
-  global.fetch = jest.fn().mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.endsWith("/cancel/preview")
-        ? QUOTE
-        : {
-            subscriptions: [row(appointmentId)],
-            stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
-            pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
-          },
-  }));
+  global.fetch = vi.fn().mockImplementation(async function (url: string) {
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith("/cancel/preview")
+          ? QUOTE
+          : {
+              subscriptions: [row(appointmentId)],
+              stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
+              pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
+            },
+    };
+  });
 }
 
 async function cancelWithReason(confirm: string) {
@@ -106,7 +117,7 @@ async function cancelWithReason(confirm: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFetchWithReauth.mockResolvedValue({ ok: true, json: async () => ({}) });
 });
 afterEach(() => {
@@ -124,7 +135,7 @@ describe("Mentorships tab operator cancel", () => {
       confirm: "CANCEL",
       reason: "Learner asked for it",
     });
-    const plainCalls = (global.fetch as jest.Mock).mock.calls.map(
+    const plainCalls = (global.fetch as Mock).mock.calls.map(
       ([u]) => u as string,
     );
     expect(plainCalls).not.toContain(`/api/appointments/${APPT}/cancel`);

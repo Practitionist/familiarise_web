@@ -17,6 +17,16 @@
  * preference must leave the allocator's choices exactly where they were.
  */
 
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "./setup";
 import { emptySearchDb } from "../fixtures/allocator-search";
 
@@ -116,11 +126,11 @@ const istWeekday = (d: Date) => ScheduleCalculationService.weekdayInTz(d, IST);
 // weekly row a clear whole number of days away, so no case turns on the hour CI
 // happens to run at.
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-08-05T12:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-08-05T12:00:00Z"));
 });
 afterAll(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 // ─── The rule itself ────────────────────────────────────────────────────────
@@ -570,7 +580,7 @@ describe("bands are read in the event's scheduling timezone", () => {
 // ─── Finding the stated preference ──────────────────────────────────────────
 
 describe("findAllocationPreference", () => {
-  const findFirst = prisma.rescheduleRequest.findFirst as jest.Mock;
+  const findFirst = prisma.rescheduleRequest.findFirst as Mock;
 
   beforeEach(() => findFirst.mockReset());
 
@@ -781,7 +791,7 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
       rescheduleRequest: {
         // One read: every OTHER open proposal on the same released slots,
         // each carrying the times it named.
-        findMany: jest.fn(async ({ where }: { where: SweepWhere }) => {
+        findMany: vi.fn(async ({ where }: { where: SweepWhere }) => {
           const excluded = where.id?.not;
           return openProposalIds
             .filter((id) => id !== excluded)
@@ -792,11 +802,13 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
               _count: { proposedTimes: 1 },
             }));
         }),
-        findUnique: jest.fn(async () => ({
-          status: "PENDING_REVIEW",
-          appointmentId: "appt-1",
-        })),
-        updateMany: jest.fn(
+        findUnique: vi.fn(async function () {
+          return {
+            status: "PENDING_REVIEW",
+            appointmentId: "appt-1",
+          };
+        }),
+        updateMany: vi.fn(
           async ({
             where,
             data,
@@ -809,9 +821,13 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
           },
         ),
       },
-      bookingStatusHistory: { create: jest.fn(async () => ({})) },
+      bookingStatusHistory: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
       // Consuming a request re-anchors the payout hold; these carry no earnings.
-      appointment: { findUnique: jest.fn(async () => null) },
+      appointment: { findUnique: vi.fn(async () => null) },
     };
     return { tx, declined };
   }
@@ -857,7 +873,7 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
         _count: { proposedTimes: 0 },
       },
     ]);
-    const paid = { payment: { count: jest.fn(async () => 1) } };
+    const paid = { payment: { count: vi.fn(async () => 1) } };
 
     await expect(
       runSweep({ ...tx, ...paid }, ["released-slot-1"]),
@@ -878,7 +894,7 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
     const closedAs = new Map<string, string>();
     const tx = {
       rescheduleRequest: {
-        findMany: jest.fn(
+        findMany: vi.fn(
           async ({
             where,
           }: {
@@ -894,11 +910,13 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
                 _count: { proposedTimes: r.proposedTimes },
               })),
         ),
-        findUnique: jest.fn(async () => ({
-          status: "PENDING_REVIEW",
-          appointmentId: "appt-1",
-        })),
-        updateMany: jest.fn(
+        findUnique: vi.fn(async function () {
+          return {
+            status: "PENDING_REVIEW",
+            appointmentId: "appt-1",
+          };
+        }),
+        updateMany: vi.fn(
           async ({
             where,
             data,
@@ -911,8 +929,12 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
           },
         ),
       },
-      bookingStatusHistory: { create: jest.fn(async () => ({})) },
-      appointment: { findUnique: jest.fn(async () => null) },
+      bookingStatusHistory: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
+      appointment: { findUnique: vi.fn(async () => null) },
     };
     return { tx, closedAs };
   }

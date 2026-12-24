@@ -1,9 +1,18 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { SupportRequestView } from "../../components/dashboard/shared/support/SupportRequestView";
@@ -28,7 +37,7 @@ const articles = {
 
 const originalFetch = global.fetch;
 beforeEach(() => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
     json: async () => ({ data: [] }),
@@ -189,10 +198,10 @@ describe("a resolved request", () => {
         expect.objectContaining({ method: "POST" }),
       ),
     );
-    const call = (global.fetch as jest.Mock).mock.calls.find(
+    const call = (global.fetch as Mock).mock.calls.find(
       ([url]) => url === "/api/support/cases/case-1/messages",
     );
-    expect(JSON.parse(call[1].body)).toMatchObject({
+    expect(JSON.parse(call?.[1].body)).toMatchObject({
       body: "This didn't fix my problem.",
       reopen: true,
     });

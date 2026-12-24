@@ -8,7 +8,8 @@
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { refundReasonLabel } from "@/lib/novu/humanize";
 import {
@@ -163,6 +164,21 @@ describe("the sentence for sessions a platform problem took", () => {
       said
         ? "It includes 1 session lost to a problem on our side, returned in full."
         : undefined,
+    );
+  });
+
+  it("the reason gives the share the refund comes to, never as the policy's own percentage", () => {
+    // A 0% tier: the whole 33.33% is the session our own problem took.
+    expect(
+      cancelRefundReason(33.33, "consultee", {
+        sessions: 1,
+        refundPaise: 100_000,
+      }),
+    ).toBe(
+      "cancellation (33.33% of the unused sessions' price, ₹1000.00 with 1 lost to a platform problem in full, consultee-initiated)",
+    );
+    expect(cancelRefundReason(50, "consultee")).toBe(
+      "cancellation (50% per booking-time policy, consultee-initiated)",
     );
   });
 

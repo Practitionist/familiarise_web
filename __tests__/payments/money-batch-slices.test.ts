@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,16 +7,25 @@
  * units, and a third slice in the same window finds nothing left to do.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
-const earnings = new Map<string, { status: string; payoutId: string | null }>();
-const payouts: { expertProfileId: string; createdAt: Date }[] = [];
-const billedOrgs = new Set<string>();
-const ORGS = ["org-a", "org-b", "org-c", "org-d"];
-
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+const earnings = vi.hoisted(
+  () => new Map<string, { status: string; payoutId: string | null }>(),
 );
-jest.mock("../../lib/prisma", () => {
+const payouts: { expertProfileId: string; createdAt: Date }[] = vi.hoisted(
+  () => [],
+);
+const billedOrgs = vi.hoisted(() => new Set<string>());
+const ORGS = vi.hoisted(() => ["org-a", "org-b", "org-c", "org-d"]);
+
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
+);
+vi.mock("../../lib/prisma", async () => {
   const readyFor = (consultantProfileId: string) =>
     [...earnings.entries()]
       .filter(
@@ -30,16 +39,20 @@ jest.mock("../../lib/prisma", () => {
         expertSharePaise: 100_000,
         refundedSharePaise: 0,
       }));
-  const controls = jest.requireActual("../fixtures/payout-controls-open");
+  const controls = await vi.importActual<
+    typeof import("../fixtures/payout-controls-open")
+  >("../fixtures/payout-controls-open");
   const platformPayoutConfig = {
     findUnique: async () => controls.OPEN_CONTROLS_ROW,
   };
   const expertProfile = {
-    findUnique: jest.fn(async () => ({
-      msmeStatus: "NONE",
-      writtenAgreementWithFamiliarise: false,
-      payoutsPausedAt: null,
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        msmeStatus: "NONE",
+        writtenAgreementWithFamiliarise: false,
+        payoutsPausedAt: null,
+      };
+    }),
   };
   const tx = {
     platformPayoutConfig,
@@ -52,11 +65,11 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     expertEarnings: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({ where }: { where: { expertProfileId: string } }) =>
           readyFor(where.expertProfileId),
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -71,25 +84,23 @@ jest.mock("../../lib/prisma", () => {
     },
     expertPayout: {
       aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
-      create: jest.fn(
-        async ({ data }: { data: { expertProfileId: string } }) => {
-          payouts.push({
-            expertProfileId: data.expertProfileId,
-            createdAt: new Date(),
-          });
-          return { id: `payout-${payouts.length}`, ...data };
-        },
-      ),
+      create: vi.fn(async ({ data }: { data: { expertProfileId: string } }) => {
+        payouts.push({
+          expertProfileId: data.expertProfileId,
+          createdAt: new Date(),
+        });
+        return { id: `payout-${payouts.length}`, ...data };
+      }),
     },
-    ledgerTransaction: { findMany: jest.fn(async () => []) },
-    ledgerEntry: { groupBy: jest.fn(async () => []) },
+    ledgerTransaction: { findMany: vi.fn(async () => []) },
+    ledgerEntry: { groupBy: vi.fn(async () => []) },
   };
   return {
     __esModule: true,
     default: {
       platformPayoutConfig,
       expertEarnings: {
-        groupBy: jest.fn(
+        groupBy: vi.fn(
           async ({
             where,
           }: {
@@ -117,46 +128,48 @@ jest.mock("../../lib/prisma", () => {
         ),
       },
       payoutAccount: {
-        findFirst: jest.fn(async () => ({
-          id: "pa-1",
-          provider: "RAZORPAY",
-          accountType: "BANK_ACCOUNT",
-        })),
+        findFirst: vi.fn(async function () {
+          return {
+            id: "pa-1",
+            provider: "RAZORPAY",
+            accountType: "BANK_ACCOUNT",
+          };
+        }),
       },
       expertProfile,
       organization: {
-        findMany: jest.fn(async ({ take }: { take: number }) =>
+        findMany: vi.fn(async ({ take }: { take: number }) =>
           ORGS.filter((o) => !billedOrgs.has(o))
             .slice(0, take)
             .map((id) => ({ id })),
         ),
       },
-      $executeRaw: jest.fn(async () => 1),
-      $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
+      $executeRaw: vi.fn(async () => 1),
+      $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) =>
         fn(tx),
       ),
     },
   };
 });
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
-  isRedisCircuitOpen: jest.fn(() => false),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
+  isRedisCircuitOpen: vi.fn(() => false),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn(),
-  getFYDateRange: jest.fn(),
-  getIndianFinancialYear: jest.fn(() => "2026-27"),
-  recordTDSDeduction: jest.fn(),
+vi.mock("../../lib/payments/tax/tds-service", () => ({
+  getCurrentFYCumulativePayments: vi.fn(),
+  getFYDateRange: vi.fn(),
+  getIndianFinancialYear: vi.fn(() => "2026-27"),
+  recordTDSDeduction: vi.fn(),
   TDS_THRESHOLD_PAISE: 5_000_000,
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyPayoutProcessed: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/invoice-rollup", () => ({
-  rollupOrgInvoiceAccruals: jest.fn(
+vi.mock("../../lib/payments/billing/invoice-rollup", () => ({
+  rollupOrgInvoiceAccruals: vi.fn(
     async ({ organizationId }: { organizationId: string }) => {
       billedOrgs.add(organizationId);
       return {
@@ -168,11 +181,11 @@ jest.mock("../../lib/payments/billing/invoice-rollup", () => ({
     },
   ),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemError: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
-  recordSystemEvent: jest.fn(),
-  recordSystemEventSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemError: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
+  recordSystemEvent: vi.fn(),
+  recordSystemEventSafe: vi.fn(),
 }));
 
 import { createPayoutBatchSlice } from "../../lib/payments/payouts/payout-service";
@@ -182,10 +195,10 @@ beforeEach(() => {
   earnings.clear();
   payouts.length = 0;
   billedOrgs.clear();
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("batches each expert once per window across slices of two", async () => {
   for (const cp of ["cp-1", "cp-2", "cp-3", "cp-4"]) {

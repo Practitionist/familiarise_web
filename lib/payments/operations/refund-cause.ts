@@ -11,17 +11,20 @@ export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
 
 const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
 
-/** Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can be told apart. */
+/**
+ * Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can
+ * be told apart. They come back in full whatever the policy says, so `refundPct` is then no policy percentage.
+ */
 export function cancelRefundReason(
   refundPct: number,
   side: CancelSide,
   outage?: { sessions: number; refundPaise: number },
 ): string {
-  const named =
+  const share =
     outage && outage.sessions > 0
-      ? `, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
-      : "";
-  return `cancellation (${refundPct}% per booking-time policy${named}, ${side}-initiated)`;
+      ? `${refundPct}% of the unused sessions' price, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
+      : `${refundPct}% per booking-time policy`;
+  return `cancellation (${share}, ${side}-initiated)`;
 }
 
 const OUTAGE_REFUND =

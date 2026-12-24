@@ -20,6 +20,7 @@
  * compile error rather than a silent widening.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

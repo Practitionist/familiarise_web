@@ -2,15 +2,16 @@
  * The ISR expert profile never asks for review eligibility on a visitor's
  * behalf: signed out, or while the session is loading, no request is sent.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockUseSession = jest.fn();
-jest.mock("@/lib/auth-client", () => ({
+const mockUseSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => mockUseSession(),
 }));
-jest.mock("@/components/reviews/ReviewComposer", () => ({
+vi.mock("@/components/reviews/ReviewComposer", () => ({
   ReviewComposer: ({ contextLine }: { contextLine: string }) => (
     <p>{contextLine}</p>
   ),
@@ -30,7 +31,7 @@ function renderComposer() {
 }
 
 describe("ProfileReviewComposer session gate", () => {
-  const fetchMock = jest.fn();
+  const fetchMock = vi.fn();
 
   beforeEach(() => {
     fetchMock.mockReset();

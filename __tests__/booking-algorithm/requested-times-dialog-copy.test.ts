@@ -5,6 +5,7 @@
  * to requestChangedElsewhere() no longer carry a second title in the map.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import {

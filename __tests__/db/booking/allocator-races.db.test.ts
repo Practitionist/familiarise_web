@@ -8,6 +8,7 @@
  *    U's own atoms make exactly one of them commit.
  * Every case ends on the raw-SQL no-overlap invariant.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -21,32 +22,44 @@ import {
   type SeededHost,
 } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 /** Parks the allocator at the top of its write transaction, before any re-check. */
-const guardGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/guards", () => {
-  const actual = jest.requireActual("../../../lib/booking/allocation/guards");
+const guardGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/guards", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/guards")
+  >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = guardGate.current;
       if (g) {
         guardGate.current = null;
@@ -58,14 +71,18 @@ jest.mock("../../../lib/booking/allocation/guards", () => {
 });
 
 /** Parks the allocator inside its write transaction, slot batch held. */
-const allocatorGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/collaborators", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/allocation/collaborators",
-  );
+const allocatorGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/collaborators", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/collaborators")
+  >("../../../lib/booking/allocation/collaborators");
   return {
     ...actual,
-    assertCollaboratorsFree: async (...args: unknown[]) => {
+    assertCollaboratorsFree: async (
+      ...args: Parameters<typeof actual.assertCollaboratorsFree>
+    ) => {
       const g = allocatorGate.current;
       if (g) {
         allocatorGate.current = null;

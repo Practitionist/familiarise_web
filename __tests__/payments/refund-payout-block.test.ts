@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,30 +20,38 @@
  * rows. The FAILED / cascaded-SUCCEEDED exemptions are therefore asserted as
  * behaviour, not as whatever the mock was told to return.
  */
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     platformPayoutConfig: {
       findUnique: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .OPEN_CONTROLS_ROW,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).OPEN_CONTROLS_ROW,
     },
     expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     expertPayout: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
       // The send boundary and the failed-payout notice read the payout again.
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
       groupBy: async () => [],
     },
     expertEarnings: {
-      updateMany: jest.fn(),
-      findFirst: jest.fn(),
-      aggregate: jest.fn().mockResolvedValue({
+      updateMany: vi.fn(),
+      findFirst: vi.fn(),
+      aggregate: vi.fn().mockResolvedValue({
         _sum: {
           expertSharePaise: 500000,
           grossAmountPaise: null,
@@ -51,10 +59,10 @@ jest.mock("../../lib/prisma", () => ({
         },
       }),
     },
-    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
-    overageEvent: { updateMany: jest.fn() },
-    $transaction: jest.fn(),
+    expertTaxInfo: { findUnique: vi.fn().mockResolvedValue(null) },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 import { RefundStatus } from "@prisma/client";
@@ -70,18 +78,18 @@ import { matchesWhere } from "../fixtures/mem-db";
 /** The Prisma surface processApprovedPayouts touches in these tests. */
 interface PayoutPrismaMock {
   expertPayout: {
-    findMany: jest.Mock;
-    findUnique: jest.Mock;
-    updateMany: jest.Mock;
-    update: jest.Mock;
+    findMany: Mock;
+    findUnique: Mock;
+    updateMany: Mock;
+    update: Mock;
   };
-  $transaction: jest.Mock;
+  $transaction: Mock;
   expertEarnings: {
-    updateMany: jest.Mock;
-    findFirst: jest.Mock;
-    aggregate: jest.Mock;
+    updateMany: Mock;
+    findFirst: Mock;
+    aggregate: Mock;
   };
-  expertTaxInfo: { findUnique: jest.Mock };
+  expertTaxInfo: { findUnique: Mock };
 }
 
 // One seam over the generated client (repo-wide mock idiom): everything
@@ -128,7 +136,7 @@ type GuardCall = {
 
 /** The guard call that carries a `refunds.some` filter, alone or inside an `OR`. */
 function refundGuardCall(): GuardCall | undefined {
-  return mocks.expertEarnings.findFirst.mock.calls
+  return (mocks.expertEarnings.findFirst.mock.calls as [GuardCall][])
     .map(([arg]: [GuardCall]) => arg)
     .find((arg: GuardCall) => refundClauseOf(arg) !== undefined);
 }
@@ -144,10 +152,10 @@ function refundFilterSent(): Record<string, unknown> | undefined {
   return call ? refundClauseOf(call)?.refunds?.some : undefined;
 }
 
-let gatewayFetch: jest.Mock;
+let gatewayFetch: Mock;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   gatewayFetch = stubRazorpayXGateway();
   mocks.expertTaxInfo.findUnique.mockResolvedValue(null);
   mocks.expertPayout.updateMany.mockResolvedValue({ count: 1 });
@@ -314,7 +322,11 @@ describe("the guard's predicate is scoped to the earnings in this payout", () =>
   it("scopes the lookup to the earnings already linked to this payout", async () => {
     await processApprovedPayouts();
 
-    const call = mocks.expertEarnings.findFirst.mock.calls.find(
+    const call = (
+      mocks.expertEarnings.findFirst.mock.calls as [
+        { where: { payoutId?: string } },
+      ][]
+    ).find(
       ([arg]: [{ where: { payoutId?: string } }]) =>
         arg.where.payoutId === "po_1",
     );

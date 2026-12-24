@@ -4,6 +4,7 @@
  * CHECKOUT_IN_PROGRESS until the payment lands or lapses.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import {
@@ -40,8 +41,8 @@ describe("isLiveCheckoutHold", () => {
 
 describe("assertNoLiveCheckoutHold", () => {
   const db = (live: number) => ({
-    consultation: { count: jest.fn(async () => live) },
-    mentorship: { count: jest.fn(async () => live) },
+    consultation: { count: vi.fn(async () => live) },
+    mentorship: { count: vi.fn(async () => live) },
   });
 
   it("refuses with a typed 409 and plain copy while the buyer is paying", async () => {

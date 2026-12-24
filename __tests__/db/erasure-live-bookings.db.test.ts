@@ -4,6 +4,7 @@
  * expert's open bookings count even when no money is in flight, and a group
  * session the expert hosts or co-hosts counts until its attendance is classified.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../lib/prisma";
 import {
   hostedBookingsForUser,

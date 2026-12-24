@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,16 +9,21 @@
  * again; a made-up session is only stamped.
  */
 
-const refundBookingPayment = jest.fn(async () => ({
-  refundId: "rf",
-  amountRefundedPaise: 10_000,
-  rail: "GATEWAY",
-}));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const refundBookingPayment = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      refundId: "rf",
+      amountRefundedPaise: 10_000,
+      rail: "GATEWAY",
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...(a as [])),
 }));
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _job: string,
     _opts: unknown,
@@ -26,28 +31,27 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   ) => fn({ signal: mockLease.controller.signal }),
   readJobCheckpoint: async () => null,
 }));
-jest.mock("../../lib/novu/outbox", () => ({ stageTrigger: jest.fn() }));
-const mockStageCancelledEmail = jest.fn(async (..._a: unknown[]) => []);
-jest.mock("../../lib/email/senders/booking", () => ({
+vi.mock("../../lib/novu/outbox", () => ({ stageTrigger: vi.fn() }));
+const mockStageCancelledEmail = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => []),
+);
+vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: (...a: unknown[]) =>
     mockStageCancelledEmail(...a),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/booking/class-series", () => ({
-  seatLedger: async () => ({ unitPaise: BigInt(10_000) }),
-}));
 
-const CLASS_SESSION = {
+const CLASS_SESSION = vi.hoisted(() => ({
   id: "occ-5",
   appointmentId: "apt-1",
   ordinal: 5,
   startsAt: new Date("2026-09-01T10:00:00Z"),
   completionStatus: "CANCELLED",
   appointment: { class: { classPlan: { title: "Python" } } },
-};
-const state = {
+}));
+const state = vi.hoisted(() => ({
   madeUp: null as { id: string } | null,
   due: [CLASS_SESSION] as unknown[],
   seatStatus: undefined as string | undefined,
@@ -56,11 +60,15 @@ const state = {
   events: [] as { correlationId: string; context: unknown }[],
   /** Who cancelled the session, as its history row records it. */
   cancelActor: null as string | null,
-};
-const stamp = jest.fn(async () => ({ count: 1 }));
+}));
+const stamp = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 1 };
+  }),
+);
 /** The where of every occurrence read, in order; the first is the 14-day cohort. */
-const occurrenceReads: unknown[] = [];
-jest.mock("../../lib/prisma", () => {
+const occurrenceReads: unknown[] = vi.hoisted(() => []);
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     appointmentOccurrence: {
       findMany: async (args: { where?: unknown } = {}) => {
@@ -88,9 +96,17 @@ jest.mock("../../lib/prisma", () => {
             createdAt: new Date("2026-08-01T00:00:00Z"),
           })),
       // Nothing refunded yet: the whole seat is still refundable.
-      findUnique: async () => ({ refunds: [], disputes: [] }),
+      findUnique: async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        userId: `u-${where.id}`,
+        amountPaise: 80_000,
+        refundOwedKey: null,
+        refunds: [],
+        disputes: [],
+      }),
     },
     appointmentParticipant: {
+      findFirst: async () => ({ sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8] }),
       // Each buyer's one seat row, linked to `seatPaymentId` when a case sets it.
       findMany: async ({ where }: { where: { userId: { in: string[] } } }) =>
         where.userId.in.map((userId) => ({
@@ -138,9 +154,10 @@ import {
   settleCancelledSessions,
 } from "@/scripts/appointments/settle-cancelled-sessions";
 import { matchesWhere, type Where } from "../fixtures/mem-db";
+import * as outbox from "../../lib/novu/outbox";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   occurrenceReads.length = 0;
   state.madeUp = null;
   state.due = [CLASS_SESSION];
@@ -226,9 +243,7 @@ it("#1569 — a voided class session: the skipped seat is not paid twice", async
 
 describe("the delayed refund notice of a host-cancelled session", () => {
   const stagedPayload = () => {
-    const { stageTrigger } = jest.requireMock("../../lib/novu/outbox") as {
-      stageTrigger: jest.Mock;
-    };
+    const stageTrigger = outbox.stageTrigger as unknown as Mock;
     return stageTrigger.mock.calls[0][0].payload as Record<string, unknown>;
   };
 
@@ -262,9 +277,10 @@ it.each([
       rail,
     });
     await settleCancelledSessions();
-    const { stageTrigger } = jest.requireMock("../../lib/novu/outbox") as {
-      stageTrigger: jest.Mock;
-    };
+    const { stageTrigger } =
+      (await import("../../lib/novu/outbox")) as unknown as {
+        stageTrigger: Mock;
+      };
     expect(stageTrigger.mock.calls[0][0].payload).toMatchObject({ returnedTo });
     expect(mockStageCancelledEmail.mock.calls[0][1]).toMatchObject({
       refundText,

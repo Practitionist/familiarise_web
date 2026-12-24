@@ -54,9 +54,11 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import { seatLedger } from "@/lib/booking/class-series";
 import { queueCreditSessionTx } from "@/lib/booking/credit-session-item";
-import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
+import {
+  readSessionShare,
+  sessionNumberRefunded,
+} from "@/lib/booking/session-number-refunds";
 import {
   PAID_SEAT_PAYMENT_WHERE,
   seatJoinedAt,
@@ -391,7 +393,7 @@ async function settleOne(
   result: SettleCancelledSessionsResult,
   signal: AbortSignal,
 ): Promise<true | string[] | false> {
-  // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
+  // A cancelled parent's cancel settled its seats; an outage found after it is paid by the door that names it.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
   const madeUp = await prisma.appointmentOccurrence.findFirst({
@@ -485,16 +487,11 @@ async function settleSeat(
     // A paid seat still HELD is a human's call, never
     // skipped silently nor auto-refunded; the session settles for the rest.
     await escalateHeldPaidSeat(session, payment, seat.id, {
-      unitPaise: await seatUnitPaise(
-        session,
-        payment,
-        joinedAt,
-        seat.sessionsSold,
-      ),
+      unitPaise: await seatSharePaise(session, payment),
     });
     return false;
   }
-  return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
+  return refundSeatForSession(session, payment);
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */
@@ -521,28 +518,19 @@ async function capToBalance(payment: SeatPayment, unitPaise: number) {
   return Math.min(unitPaise, left);
 }
 
-/** #1569 D4 — a class seat gets one unit; a webinar or consultation is one session. */
-async function seatUnitPaise(
+/** A class seat gets what its session still owes; a webinar or consultation is one session. */
+async function seatSharePaise(
   session: CancelledSession,
   payment: SeatPayment,
-  joinedAt: Date,
-  sessionsSold: number[],
 ): Promise<number> {
-  return session.appointment.class
-    ? Number(
-        (
-          await seatLedger(
-            prisma,
-            {
-              appointmentId: session.appointmentId,
-              createdAt: joinedAt,
-              sessionsSold,
-            },
-            payment.amountPaise,
-          )
-        ).unitPaise,
-      )
-    : payment.amountPaise;
+  if (!session.appointment.class) return payment.amountPaise;
+  const { outstandingPaise } = await readSessionShare(prisma, {
+    appointmentId: session.appointmentId,
+    paymentId: payment.id,
+    ordinal: session.ordinal,
+    exceptKey: occurrenceRefundKey(session.id, payment.id),
+  });
+  return outstandingPaise;
 }
 
 /** #1834 — one needs-human row per held paid seat and session, deduped by key. */
@@ -578,8 +566,6 @@ async function escalateHeldPaidSeat(
 async function refundSeatForSession(
   session: CancelledSession,
   payment: SeatPayment,
-  joinedAt: Date,
-  sessionsSold: number[],
 ): Promise<boolean | null> {
   const dedupeKey = occurrenceRefundKey(session.id, payment.id);
   // A seat that skipped the make-up (E-3b) or a prior tick already carries it.
@@ -596,12 +582,7 @@ async function refundSeatForSession(
   ) {
     return false;
   }
-  const unitPaise = await seatUnitPaise(
-    session,
-    payment,
-    joinedAt,
-    sessionsSold,
-  );
+  const unitPaise = await seatSharePaise(session, payment);
   const voided = session.completionStatus === OccurrenceCompletionStatus.VOIDED;
   const hostVoid =
     voided &&

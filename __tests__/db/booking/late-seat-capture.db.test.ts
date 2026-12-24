@@ -6,6 +6,7 @@
  * capture takes the refund path. A buyer whose account was erased is never
  * seated, and an erasure that starts mid-capture waits and finds the paid seat.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "../../../lib/prisma";

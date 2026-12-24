@@ -6,6 +6,7 @@
  *  - every buyer either commits or gets a typed refusal before any payment
  *    row exists (never charged, then refunded).
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -21,33 +22,47 @@ import {
 } from "./harness";
 import { seedBuyer, seedConsultationPlan } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
 /** Parks the allocator at the top of its write transaction, slot batch held. */
-const guardGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/guards", () => {
-  const actual = jest.requireActual("../../../lib/booking/allocation/guards");
+const guardGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/guards", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/guards")
+  >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = guardGate.current;
       if (g) {
         guardGate.current = null;
@@ -59,34 +74,43 @@ jest.mock("../../../lib/booking/allocation/guards", () => {
 });
 
 /** Parks the allocator right after its search returns, before it locks anything. */
-const searchGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/search/find-available-slots", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/allocation/search/find-available-slots",
-  );
-  return {
-    ...actual,
-    findAvailableSlots: async (...args: unknown[]) => {
-      const picked = await actual.findAvailableSlots(...args);
-      const g = searchGate.current;
-      if (g) {
-        searchGate.current = null;
-        await g.park();
-      }
-      return picked;
-    },
-  };
-});
+const searchGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock(
+  "../../../lib/booking/allocation/search/find-available-slots",
+  async () => {
+    const actual = await vi.importActual<
+      typeof import("../../../lib/booking/allocation/search/find-available-slots")
+    >("../../../lib/booking/allocation/search/find-available-slots");
+    return {
+      ...actual,
+      findAvailableSlots: async (
+        ...args: Parameters<typeof actual.findAvailableSlots>
+      ) => {
+        const picked = await actual.findAvailableSlots(...args);
+        const g = searchGate.current;
+        if (g) {
+          searchGate.current = null;
+          await g.park();
+        }
+        return picked;
+      },
+    };
+  },
+);
 
 /** Parks checkouts (in call order) after their in-lock re-validation, atoms held. */
-const checkoutGates: ReturnType<typeof gate>[] = [];
-jest.mock("../../../lib/payments/checkout/revalidate", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/revalidate",
-  );
+const checkoutGates: ReturnType<typeof gate>[] = vi.hoisted(() => []);
+vi.mock("../../../lib/payments/checkout/revalidate", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/revalidate")
+  >("../../../lib/payments/checkout/revalidate");
   return {
     ...actual,
-    revalidateInsideLock: async (...args: unknown[]) => {
+    revalidateInsideLock: async (
+      ...args: Parameters<typeof actual.revalidateInsideLock>
+    ) => {
       const g = checkoutGates.shift();
       const result = await actual.revalidateInsideLock(...args);
       if (g) await g.park();
@@ -96,12 +120,18 @@ jest.mock("../../../lib/payments/checkout/revalidate", () => {
 });
 
 /** Parks the allocator after its out-of-tx validation, before it takes the slot batch. */
-const batchGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+const batchGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   return {
     ...actual,
-    tryLockSlotBatch: async (...args: unknown[]) => {
+    tryLockSlotBatch: async (
+      ...args: Parameters<typeof actual.tryLockSlotBatch>
+    ) => {
       const g = batchGate.current;
       if (g) {
         batchGate.current = null;

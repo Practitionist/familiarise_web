@@ -8,6 +8,7 @@
  * an approval below the review line needs the expert's own document; and the database refuses a
  * verified row in any other state.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
@@ -15,38 +16,48 @@ import prisma from "../../lib/prisma";
 import { seedHost } from "./booking/harness";
 import { seedUser } from "./seed";
 
-const mockSession = { user: { id: "", role: "USER" } };
-jest.mock("../../lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => ({ user: { id: "", role: "USER" } }));
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession,
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({ session: mockSession }),
 }));
-jest.mock("../../lib/redis", () => ({
-  ...jest.requireActual("../../lib/redis"),
+vi.mock("../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/redis")>(
+    "../../lib/redis",
+  )),
   acquireLock: async () => "token",
   releaseLock: async () => undefined,
   isMockRedis: () => false,
   checkRedisHealth: async () => true,
 }));
-jest.mock("../../lib/email/render", () =>
-  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+vi.mock("../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
   assertPayoutBalance: async () => ({ ok: true }),
 }));
 
 /** The name RazorpayX reports the bank holds for the next account validated, how it was last asked, and whether it answers later. */
-const mockBank = {
+const mockBank = vi.hoisted(() => ({
   registeredName: "",
   askedAs: undefined as string | undefined,
   answersLater: false,
@@ -59,10 +70,12 @@ const mockBank = {
   failNext: false,
   /** Reading a validation back fails, as an unreachable RazorpayX would. */
   readFails: false,
-};
-const mockValidations = new Map<string, unknown>();
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+}));
+const mockValidations = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/razorpay-payouts")
+  >("../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   getRazorpayPayoutsService: () => ({
     createContact: async () => ({ id: `cont_${randomUUID()}` }),

@@ -14,6 +14,7 @@
  *    auto-schedule places around them, and the grid a reschedule picks from
  *    reads them as booked.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -30,16 +31,20 @@ import {
 import { halfHourStarts, publishEveryHour, publishOnly } from "./harness-host";
 import { seedSeatBuyer } from "./harness-seats";
 
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
 // The grid is read as the public reads it: nobody is signed in.
-jest.mock("../../../lib/auth-server", () => ({
+vi.mock("../../../lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => null,
 }));

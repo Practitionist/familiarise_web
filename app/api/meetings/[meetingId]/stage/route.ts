@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import type { z } from "zod";
 
 import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
-import { currentTeam, type PlanRef } from "@/lib/collaborators/team";
-import { guardMeetingRoute } from "@/lib/meetings/route-guard";
+import { currentTeam, teamPlanOf } from "@/lib/collaborators/team";
+import { isPresenterRole } from "@/lib/collaborators/roles";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
+import {
+  guardMeetingRoute,
+  type MeetingRouteGrant,
+} from "@/lib/meetings/route-guard";
+import {
+  addStageHolder,
+  readStageHolders,
+  removeStageHolder,
+} from "@/lib/meetings/stage-holders";
+import {
+  STAGE_QA_EVENT_TYPES,
+  type stageChangedEventSchema,
+  stageRequestSchema,
+} from "@/lib/meetings/stage-qa";
 import { meetingStageLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
 import { roomAppointmentType } from "@/lib/meetings/room-type";
@@ -22,20 +37,174 @@ import {
   assertValidUpdateUserPermissions,
   STREAM_PUBLISH_PERMISSIONS,
 } from "@/lib/stream/video-contracts";
+import { silenceOrStop } from "@/lib/stream/recording-stop";
+import { allowsRecording } from "@/lib/stream/recording-consent";
+import { isRecordingEnabledForAppointment } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
+import { revokeCollaboratorAccess } from "@/lib/stream/access-revocation";
 
-const stageRequestSchema = z.object({
-  targetUserId: z.string().trim().min(1, "targetUserId is required"),
-  action: z.enum(["grant", "revoke"]),
-  permissions: z.array(z.enum(STREAM_PUBLISH_PERMISSIONS)).min(1).optional(),
-});
+type StageAccess = MeetingRouteGrant["access"];
+
+/** Only the people who run a webinar or class room may read or change who is on its stage. */
+function stageRefusal(
+  access: StageAccess,
+  userId: string,
+  meetingId: string,
+): NextResponse | null {
+  if (access.role !== "host") {
+    streamLogger.warn(
+      "Meeting stage moderation refused — caller is not the host",
+      { userId, meetingId, role: access.role },
+    );
+    return NextResponse.json(
+      {
+        error:
+          "Only a host or co-presenter can manage stage permissions for this session.",
+        reason: "not_host",
+      },
+      { status: 403 },
+    );
+  }
+  const appointmentType = roomAppointmentType(access.appointment);
+  if (appointmentType && !isOneToManyAppointmentType(appointmentType)) {
+    return NextResponse.json(
+      { error: "Stage moderation is only used for webinar and class rooms." },
+      { status: 400 },
+    );
+  }
+  return null;
+}
+
+/** True for the plan owner and the occurrence host, whose call role publishes without a grant. */
+async function hostsTheRoom(
+  access: StageAccess,
+  userId: string,
+): Promise<boolean> {
+  const profile = await prisma.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  return (
+    profile !== null &&
+    [
+      access.appointment?.webinar?.webinarPlan?.expertProfileId,
+      access.appointment?.class?.classPlan?.expertProfileId,
+      access.occurrence?.expertProfileId,
+    ].includes(profile.id) &&
+    mayHostSession(prisma, stagePlanOf(access), profile.id)
+  );
+}
+
+const stagePlanOf = (access: StageAccess) =>
+  access.appointment?.webinar?.webinarPlan ??
+  access.appointment?.class?.classPlan;
+
+/** Why this person may not be brought on or taken off the stage as Postgres stands now, or null. */
+async function stageTargetRefusal(
+  access: StageAccess,
+  targetUserId: string,
+  action: z.infer<typeof stageRequestSchema>["action"],
+): Promise<{ error: string; reason: string } | null> {
+  // An extra session's learner holds the seat on the class itself.
+  const appointmentId = (access.appointment?.extraOf ?? access.appointment)?.id;
+  if (!appointmentId) return null;
+  const targetSeat = await prisma.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      ...liveParticipant(targetUserId),
+      ...NOT_COLLABORATOR_ROW,
+    },
+    select: { id: true },
+  });
+  // Crew hold no seat: they are in the room because they are on the plan's team.
+  const plan = teamPlanOf(access.appointment);
+  const teamMember =
+    plan && (action === "revoke" || !targetSeat)
+      ? (await currentTeam(prisma, plan)).find(
+          (member) => member.userId === targetUserId,
+        )
+      : undefined;
+  // A member the plan's organisation suspended is taken off like anyone, and never brought on by their place.
+  const activeMember =
+    teamMember &&
+    (await mayHostSession(
+      prisma,
+      stagePlanOf(access),
+      teamMember.expertProfileId,
+    ));
+  if (
+    action === "revoke" &&
+    ((activeMember && isPresenterRole(teamMember.role)) ||
+      (await hostsTheRoom(access, targetUserId)))
+  ) {
+    return {
+      error: "A host or co-presenter can't be taken off the stage.",
+      reason: "target_is_host",
+    };
+  }
+  if (!targetSeat && !activeMember && !(teamMember && action === "revoke")) {
+    return {
+      error: "Target user is not an active participant of this session.",
+      reason: "target_not_participant",
+    };
+  }
+  return null;
+}
+
+/** Tells every host's room whose place on the stage changed. Best effort: the grant has already changed. */
+async function announceStageChange(
+  callId: string,
+  hostUserId: string,
+  targetUserId: string,
+) {
+  try {
+    await getStreamVideoClient()
+      .video.call(STREAM_CALL_TYPE, callId)
+      .sendCallEvent({
+        user_id: hostUserId,
+        custom: {
+          type: STAGE_QA_EVENT_TYPES.STAGE_CHANGED,
+          targetUserId,
+        } satisfies z.infer<typeof stageChangedEventSchema>,
+      });
+  } catch (error) {
+    streamLogger.warn("Could not announce a stage change", {
+      callId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** The people a host brought on stage in this room, for the room's hosts. */
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ meetingId: string }> },
+) {
+  try {
+    const guard = await guardMeetingRoute(params, "admit to");
+    if (!guard.ok) return guard.response;
+    const { userId, meetingId, access } = guard;
+    const refusal = stageRefusal(access, userId, meetingId);
+    if (refusal) return refusal;
+    const userIds = await readStageHolders(
+      toCallId(access.streamCallId ?? meetingId),
+    );
+    return NextResponse.json({ userIds });
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "stream",
+      op: "meetings.stage.list",
+    });
+    return NextResponse.json(
+      { error: "Could not read who is on stage. Please try again." },
+      { status: 500 },
+    );
+  }
+}
 
 /**
- * POST /api/meetings/[meetingId]/stage
- * Server-side stage moderation route for Webinar and Class sessions.
- * Allows any verified host (plan owner, accepted co-presenter collaborator, or
- * occurrence-assigned org expert) to approve or decline attendee stage requests
- * even when they are not the Stream call's `created_by` user.
+ * Brings an attendee on stage or takes them off, for any host of a webinar or class room.
+ * A grant sits on top of the `viewer` role and lasts for the call; the people who run the room are never revoked.
  */
 export async function POST(
   req: NextRequest,
@@ -52,34 +221,8 @@ export async function POST(
     const { userId, meetingId, access } = guard;
     meetingIdForLog = meetingId;
 
-    if (access.role !== "host") {
-      streamLogger.warn(
-        "Meeting stage moderation refused — caller is not the host",
-        {
-          userId,
-          meetingId,
-          role: access.role,
-        },
-      );
-      return NextResponse.json(
-        {
-          error:
-            "Only a host or co-presenter can manage stage permissions for this session.",
-          reason: "not_host",
-        },
-        { status: 403 },
-      );
-    }
-
-    const appointmentType = roomAppointmentType(access.appointment);
-    if (appointmentType && !isOneToManyAppointmentType(appointmentType)) {
-      return NextResponse.json(
-        {
-          error: "Stage moderation is only used for webinar and class rooms.",
-        },
-        { status: 400 },
-      );
-    }
+    const refusal = stageRefusal(access, userId, meetingId);
+    if (refusal) return refusal;
 
     const rawBody = await req.json().catch(() => null);
     const parsed = stageRequestSchema.safeParse(rawBody);
@@ -94,42 +237,26 @@ export async function POST(
     }
 
     const { targetUserId, action } = parsed.data;
-    // An extra session's learner holds the seat on the class itself.
-    const appointmentId = (access.appointment?.extraOf ?? access.appointment)
-      ?.id;
-    if (appointmentId) {
-      const targetSeat = await prisma.appointmentParticipant.findFirst({
-        where: {
-          appointmentId,
-          ...liveParticipant(targetUserId),
-          ...NOT_COLLABORATOR_ROW,
+    const refuseTarget = () => stageTargetRefusal(access, targetUserId, action);
+    const targetRefusal = await refuseTarget();
+    if (targetRefusal) return NextResponse.json(targetRefusal, { status: 403 });
+    // Anyone on stage of a recordable session may end up in its recording, so they say yes first.
+    const needsConsent =
+      action === "grant" &&
+      isRecordingEnabledForAppointment(access.appointment);
+    // The host never hears whose answer is missing; the person is asked when they raise their hand.
+    const notReady = () =>
+      NextResponse.json(
+        {
+          error:
+            "This person can't come on stage right now. Ask them to raise their hand again.",
+          reason: "target_not_ready",
         },
-        select: { id: true },
-      });
-      // Crew hold no seat: they are in the room because they are on the plan's team.
-      const webinarPlanId = access.appointment?.webinar?.webinarPlan?.id;
-      const classPlanId = access.appointment?.class?.classPlan?.id;
-      const plan: PlanRef | null = webinarPlanId
-        ? { planType: "webinar", planId: webinarPlanId }
-        : classPlanId
-          ? { planType: "class", planId: classPlanId }
-          : null;
-      const onTeam =
-        !targetSeat && plan
-          ? (await currentTeam(prisma, plan)).some(
-              (member) => member.userId === targetUserId,
-            )
-          : false;
-      if (!targetSeat && !onTeam) {
-        return NextResponse.json(
-          {
-            error: "Target user is not an active participant of this session.",
-            reason: "target_not_participant",
-          },
-          { status: 403 },
-        );
-      }
-    }
+        { status: 409 },
+      );
+    const mayBeHeard = async () =>
+      !needsConsent || (await allowsRecording(access.meetingId, targetUserId));
+    if (!(await mayBeHeard())) return notReady();
     const permissions =
       parsed.data.permissions ??
       (action === "revoke"
@@ -144,13 +271,53 @@ export async function POST(
 
     assertValidUpdateUserPermissions(permissionPayload);
 
-    await withStreamCircuitBreaker(async () => {
-      const call = getStreamVideoClient().video.call(
-        STREAM_CALL_TYPE,
-        resolvedCallId,
-      );
-      await call.updateUserPermissions(permissionPayload);
-    });
+    const plan = teamPlanOf(access.appointment);
+    // A seat or team place that changed while the write was out, or can't be read, decides over it.
+    const recheckTarget = async () => {
+      try {
+        const refusal = await refuseTarget();
+        if (refusal && plan) await revokeCollaboratorAccess(plan, targetUserId);
+        return refusal;
+      } catch (error) {
+        if (plan) await revokeCollaboratorAccess(plan, targetUserId);
+        throw error;
+      }
+    };
+    // A no saved while the grant was out, or an answer that can't be read, takes it back.
+    const recheckConsent = async () => {
+      if (await mayBeHeard().catch(() => false)) return true;
+      await silenceOrStop(access.meetingId, resolvedCallId, targetUserId);
+      return false;
+    };
+    // Listed before the grant, so a recording's start never meets a voice it does not know of.
+    if (action === "grant") await addStageHolder(resolvedCallId, targetUserId);
+    try {
+      await withStreamCircuitBreaker(async () => {
+        const call = getStreamVideoClient().video.call(
+          STREAM_CALL_TYPE,
+          resolvedCallId,
+        );
+        await call.updateUserPermissions(permissionPayload);
+      });
+    } catch (error) {
+      await recheckTarget();
+      await recheckConsent();
+      throw error;
+    }
+    const lateRefusal = await recheckTarget();
+    if (lateRefusal) {
+      await removeStageHolder(resolvedCallId, targetUserId);
+      return NextResponse.json(lateRefusal, { status: 403 });
+    }
+    if (!(await recheckConsent())) return notReady();
+    // Whoever keeps one of the rights is still on stage.
+    if (
+      action === "revoke" &&
+      STREAM_PUBLISH_PERMISSIONS.every((right) => permissions.includes(right))
+    ) {
+      await removeStageHolder(resolvedCallId, targetUserId);
+    }
+    await announceStageChange(resolvedCallId, userId, targetUserId);
 
     streamLogger.info("Updated attendee stage permissions", {
       hostUserId: userId,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * accounting, but its time is free, so the grid paints it available.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
 import { DayOfWeek } from "@prisma/client";
@@ -56,7 +57,7 @@ async function gridFor(completion: "SCHEDULED" | "CANCELLED") {
     payments: [],
     occurrences: [session(completion)],
   };
-  (prisma.appointment.findMany as jest.Mock).mockImplementation(
+  (prisma.appointment.findMany as Mock).mockImplementation(
     async (args: { include?: { occurrences?: { where?: Row } } }) => {
       const where = args.include?.occurrences?.where ?? {};
       const occurrences = appointment.occurrences.filter((o) =>
@@ -78,11 +79,11 @@ async function gridFor(completion: "SCHEDULED" | "CANCELLED") {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+  vi.clearAllMocks();
+  (prisma.$queryRaw as Mock).mockResolvedValue([
     { profileUpdatedAt: new Date(), slotRowCount: 1, scheduleType: "WEEKLY" },
   ]);
-  (prisma.expertProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.expertProfile.findUnique as Mock).mockResolvedValue({
     id: CONSULTANT_ID,
     userId: "user-consultant",
     scheduleType: "WEEKLY",

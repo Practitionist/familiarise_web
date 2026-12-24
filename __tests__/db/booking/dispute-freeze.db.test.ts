@@ -8,6 +8,7 @@
  * verdict commits first. One first recorded as won disturbs nothing, and one
  * first recorded as lost ends the plan with everything placed on it.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -18,14 +19,24 @@ import {
   seedPaidSubscription,
 } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 /**
@@ -36,9 +47,11 @@ const mockGateway: {
   chargeId: string;
   status: string;
   decidedOnRead: { disputeId: string; commit: () => Promise<unknown> } | null;
-} = { chargeId: "", status: "open", decidedOnRead: null };
-jest.mock("../../../lib/payments/core/razorpay-disputes", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
+} = vi.hoisted(() => ({ chargeId: "", status: "open", decidedOnRead: null }));
+vi.mock("../../../lib/payments/core/razorpay-disputes", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay-disputes")
+  >("../../../lib/payments/core/razorpay-disputes")),
   getRazorpayDispute: async (disputeId: string) => {
     if (mockGateway.decidedOnRead?.disputeId === disputeId) {
       await mockGateway.decidedOnRead.commit();
@@ -586,11 +599,11 @@ it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000
     }),
   );
   if (!marker) throw new Error("the seat owes nothing");
-  jest
-    .requireMock<{
-      refundBookingPayment: jest.Mock;
-    }>("../../../lib/payments/operations/booking-refund")
-    .refundBookingPayment.mockImplementationOnce(refundOnRows);
+  (
+    (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+      refundBookingPayment: Mock;
+    }
+  ).refundBookingPayment.mockImplementationOnce(refundOnRows);
   expect(await driveRefundOwed(marker)).toMatchObject({ kind: "refunded" });
   const refunds = await prisma.refund.findMany({
     where: { paymentId: seat.paymentId },

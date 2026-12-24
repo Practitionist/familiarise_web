@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,16 +19,17 @@
  *  - a gateway failure leaves the cancellation standing rather than throwing
  */
 
-const mockSlotUpdateMany = jest.fn();
-const mockSlotUpdateManyAndReturn = jest.fn();
-const mockAppointmentUpdateMany = jest.fn();
-const mockAppointmentDelete = jest.fn();
-const mockAppointmentFindUnique = jest.fn();
-const mockPaymentFindFirst = jest.fn();
-const mockRefundPayment = jest.fn();
-const mockCaptureException = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSlotUpdateMany = vi.hoisted(() => vi.fn());
+const mockSlotUpdateManyAndReturn = vi.hoisted(() => vi.fn());
+const mockAppointmentUpdateMany = vi.hoisted(() => vi.fn());
+const mockAppointmentDelete = vi.hoisted(() => vi.fn());
+const mockAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockRefundPayment = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // No dispute on these payments waits for its figure.
@@ -37,15 +38,15 @@ jest.mock("../../lib/prisma", () => ({
       fn({
         appointmentOccurrence: {
           updateMany: (...a: unknown[]) => mockSlotUpdateMany(...a),
-          findMany: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
           updateManyAndReturn: (...a: unknown[]) =>
             mockSlotUpdateManyAndReturn(...a),
         },
         bookingStatusHistory: {
-          create: jest.fn().mockResolvedValue({}),
+          create: vi.fn().mockResolvedValue({}),
         },
         appointmentParticipant: {
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         appointment: {
           updateMany: (...a: unknown[]) => mockAppointmentUpdateMany(...a),
@@ -85,8 +86,8 @@ jest.mock("../../lib/prisma", () => ({
     rescheduleRequest: { findMany: async () => [] },
     payment: {
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn().mockResolvedValue({
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({
         id: "pay-1",
         paymentIntent: "pi_test",
         amountPaise: BigInt(100000),
@@ -97,18 +98,19 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundPayment(...a),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   findDedupedRefund: async () => null,
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  captureMessage: undefined,
   captureException: (...a: unknown[]) => mockCaptureException(...a),
 }));
 
@@ -164,7 +166,7 @@ function appointmentStartingInHours(hours: number) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSlotUpdateMany.mockResolvedValue({ count: 1 });
   mockSlotUpdateManyAndReturn.mockResolvedValue([
     { id: "s1", appointmentId: APPOINTMENT_ID },
@@ -288,7 +290,7 @@ describe("refundCancelledTrial", () => {
       isConsultantInitiated: false,
     });
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockPaymentFindFirst.mockResolvedValue(paidTrial);
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });

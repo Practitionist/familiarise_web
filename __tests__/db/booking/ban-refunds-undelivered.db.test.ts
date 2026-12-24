@@ -5,6 +5,7 @@
  * consultation not yet held still refunds in full; and a banned learner's
  * class or webinar seat is refunded for what it was not delivered.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -30,7 +31,7 @@ const SESSIONS = 24;
 const UNIT = PRICE / SESSIONS;
 
 refundOnRowsEachTest();
-const refundDoor = refundBookingPayment as jest.Mock;
+const refundDoor = refundBookingPayment as Mock;
 
 /** A live plan with `delivered` sessions held on separate past days and `placedAhead` on separate future days. */
 async function seedPlan(shape: {
@@ -417,12 +418,14 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
         paymentId: payment.id,
       },
     });
-    refundDoor.mockImplementation(async () => ({
-      refundId: `rf_${randomUUID()}`,
-      amountRefundedPaise: 0,
-      rail: "CREDITS",
-      status: "SUCCEEDED",
-    }));
+    refundDoor.mockImplementation(async function () {
+      return {
+        refundId: `rf_${randomUUID()}`,
+        amountRefundedPaise: 0,
+        rail: "CREDITS",
+        status: "SUCCEEDED",
+      };
+    });
 
     const summary = await ban(buyer.userId);
 

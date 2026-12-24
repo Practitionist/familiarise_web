@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Gift } from "lucide-react";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { PageSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
@@ -82,15 +83,11 @@ const RANGE_OPTIONS = [
   { value: "year", label: "This year" },
 ];
 
-// Pinned like History's dates: a runtime-zone formatter printed different
-// days on Netlify (UTC) and in the browser — hydration #418 (#1527 QA).
-const DATE = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Asia/Kolkata",
-});
-const formatDate = (date: Date | string) => DATE.format(new Date(date));
+/** The day in the page's zone, so the server render and the browser print one date. */
+function ViewerDay({ at }: Readonly<{ at: Date | string }>) {
+  const { date } = useZoneClock();
+  return <>{date(at)}</>;
+}
 
 async function fetchConsulteePayments(
   consulteeId: string,
@@ -146,7 +143,7 @@ const creditColumns: ResponsiveColumn<ConsulteeCreditRow>[] = [
     header: "Date",
     cell: (credit) => (
       <span className="whitespace-nowrap text-muted-foreground">
-        {formatDate(credit.createdAt)}
+        <ViewerDay at={credit.createdAt} />
       </span>
     ),
   },
@@ -177,7 +174,7 @@ const creditColumns: ResponsiveColumn<ConsulteeCreditRow>[] = [
     header: "Expires",
     cell: (credit) => (
       <span className="text-muted-foreground">
-        {credit.expiresAt ? formatDate(credit.expiresAt) : "No expiry"}
+        {credit.expiresAt ? <ViewerDay at={credit.expiresAt} /> : "No expiry"}
       </span>
     ),
   },
@@ -199,7 +196,7 @@ const creditUsageColumns: ResponsiveColumn<ConsulteeCreditUsageRow>[] = [
     header: "Date",
     cell: (usage) => (
       <span className="text-muted-foreground">
-        {formatDate(usage.createdAt)}
+        <ViewerDay at={usage.createdAt} />
       </span>
     ),
   },

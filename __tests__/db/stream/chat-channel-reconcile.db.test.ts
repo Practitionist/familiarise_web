@@ -4,6 +4,7 @@
  * the organisation and collaborator rules, the fold of marks into rows, and the
  * backfill that seeds the marks. Stream is never called here.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
@@ -37,11 +38,15 @@ import {
   sponsoredSeat,
 } from "./harness-chat";
 
-jest.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn(async () => ({ droppedIds: [] })),
+vi.mock("../../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: vi.fn(async function () {
+    return { droppedIds: [] };
+  }),
 }));
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => false,
 }));
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -30,6 +30,7 @@
  * consumes no quota.
  */
 
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as Sentry from "@sentry/nextjs";
 
 import {

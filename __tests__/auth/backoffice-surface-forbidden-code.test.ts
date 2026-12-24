@@ -1,25 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A role the back-office matrix refuses gets a 403 carrying `code: "FORBIDDEN"`. */
-jest.mock("../../lib/auth-session-lookup", () => ({
-  lookupSession: jest.fn(),
+import { expect, it, vi, type MockedFunction } from "vitest";
+vi.mock("../../lib/auth-session-lookup", () => ({
+  lookupSession: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({}));
-jest.mock("../../lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
-  setSentryOrgContext: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({}));
+vi.mock("../../lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
+  setSentryOrgContext: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { lookupSession } from "../../lib/auth-session-lookup";
 import { requireBackofficeSurface } from "../../lib/auth-helpers";
 
-const mockLookup = lookupSession as jest.MockedFunction<typeof lookupSession>;
+const mockLookup = lookupSession as MockedFunction<typeof lookupSession>;
 
 it("refuses an expert with a coded 403", async () => {
   mockLookup.mockResolvedValue({

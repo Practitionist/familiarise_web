@@ -8,6 +8,7 @@
  *  - a webinar attendee sees their seat on the personal list;
  *  - the org-party support grant uses the same ownership predicate.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { OrgStatus, PaymentMethod } from "@prisma/client";
 import prisma from "../../../lib/prisma";

@@ -6,7 +6,8 @@
  * attributed to a co-presenter. The expert's dashboard lists each own live
  * plan with its score; a co-presenter gets no line.
  */
-jest.mock("server-only", () => ({}));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 
 import { randomUUID } from "node:crypto";
 

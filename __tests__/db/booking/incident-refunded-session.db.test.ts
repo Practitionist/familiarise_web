@@ -2,14 +2,19 @@
  * A plan session an incident refunds in cash, on real Postgres: once the plan reopens it can no longer be booked,
  * and no verdict gives it back while its refund is owed or sent. A ₹6,000 plan of four ₹1,500 sessions, past its end.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 import prisma from "../../../lib/prisma";

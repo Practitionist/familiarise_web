@@ -1,68 +1,104 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockNotifyRecordingAvailable = jest.fn();
-const mockNotifyRecordingFailed = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockNotifyRecordingAvailable = vi.hoisted(() => vi.fn());
+const mockNotifyRecordingFailed = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   __esModule: true,
   notifyRecordingAvailable: (...args: unknown[]) =>
     mockNotifyRecordingAvailable(...args),
   notifyRecordingFailed: (...args: unknown[]) =>
     mockNotifyRecordingFailed(...args),
-  notificationHref: jest.fn().mockReturnValue("/dashboard/recordings"),
-  notificationScope: jest.fn().mockReturnValue({}),
+  notificationHref: vi.fn().mockReturnValue("/dashboard/recordings"),
+  notificationScope: vi.fn().mockReturnValue({}),
 }));
 
-const mockPrismaTx = {
+const mockPrismaTx = vi.hoisted(() => ({
   idempotencyRecord: {
     createManyAndReturn: async ({ data }: { data: { userId: string }[] }) =>
       data.map(({ userId }) => ({ userId })),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+  meeting: {
+    updateMany: (...args: unknown[]) => mockMeetingUpdateMany(...args),
+  },
+  streamRevocationOutbox: {
+    updateMany: (...args: unknown[]) => mockSettleOrders(...args),
+  },
+}));
+const mockSettleOrders = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { count: 0 };
+  }),
+);
+const mockOrderStop = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
+);
+vi.mock("../../lib/stream/recording-stop", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream/recording-stop")>(
+    "../../lib/stream/recording-stop",
+  )),
+  orderRecordingStop: (...args: unknown[]) => mockOrderStop(...args),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => Promise<unknown>) => run(mockPrismaTx),
     meeting: {
-      count: jest.fn(),
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
+      findUniqueOrThrow: async () => ({
+        occurrence: { expertProfileId: null, appointment: {} },
+      }),
+      count: vi.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     recording: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
-      updateManyAndReturn: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      updateManyAndReturn: vi.fn(),
     },
-    recordingConsent: { count: jest.fn() },
+    recordingConsent: { findMany: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/stream/recording-utils", () => ({
-  generateRecordingTitle: jest.fn().mockReturnValue("Session Recording"),
-  getEventAttendeeIds: jest.fn().mockResolvedValue([]),
-  getConsultantUserId: jest.fn().mockResolvedValue(null),
-  streamCopyExpiresAt: jest.requireActual("../../lib/stream/recording-utils")
-    .streamCopyExpiresAt,
+vi.mock("../../lib/stream/recording-utils", async () => ({
+  generateRecordingTitle: vi.fn().mockReturnValue("Session Recording"),
+  hostProfileIds: () => [],
+  getEventAttendeeIds: vi.fn().mockResolvedValue([]),
+  getConsultantUserId: vi.fn().mockResolvedValue(null),
+  streamCopyExpiresAt: (
+    await vi.importActual<typeof import("../../lib/stream/recording-utils")>(
+      "../../lib/stream/recording-utils",
+    )
+  ).streamCopyExpiresAt,
 }));
 
-const mockDeleteStreamRecording = jest.fn();
-jest.mock("../../lib/stream-client", () => ({
+const mockDeleteStreamRecording = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream-client", () => ({
   getStreamVideoClient: () => ({
     video: { call: () => ({ deleteRecording: mockDeleteStreamRecording }) },
   }),
@@ -70,20 +106,22 @@ jest.mock("../../lib/stream-client", () => ({
   isExpectedStreamError: () => false,
 }));
 
-const mockStageEmailOnce = jest.fn();
-jest.mock("../../lib/email/senders/booking", () => ({
+const mockStageEmailOnce = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email/senders/booking", () => ({
   stageDocumentAndRecordingEmailOnce: (...args: unknown[]) =>
     mockStageEmailOnce(...args),
 }));
 
-jest.mock("../../lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn().mockResolvedValue({ success: true }),
+vi.mock("../../lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn().mockResolvedValue({ success: true }),
 }));
 
-const mockDeleteStreamRecordingCopy = jest.fn().mockResolvedValue({
-  success: true,
-});
-jest.mock("../../lib/stream/recording-stream-delete", () => ({
+const mockDeleteStreamRecordingCopy = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    success: true,
+  }),
+);
+vi.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: (...args: unknown[]) =>
     mockDeleteStreamRecordingCopy(...args),
 }));
@@ -102,31 +140,34 @@ import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
-const mockMeetingFindUnique = prisma.meeting.findUnique as jest.Mock;
-/** Meetings of this id whose learner or expert has been erased. */
-const mockErasedPartyCount = prisma.meeting.count as jest.Mock;
-const mockMeetingUpdateMany = prisma.meeting.updateMany as jest.Mock;
-const mockRecordingFindFirst = prisma.recording.findFirst as jest.Mock;
-const mockRecordingFindUnique = prisma.recording.findUnique as jest.Mock;
-const mockRecordingCreate = prisma.recording.create as jest.Mock;
-const mockRecordingUpdateMany = prisma.recording.updateMany as jest.Mock;
-const mockRecordingFindMany = prisma.recording.findMany as jest.Mock;
+const mockMeetingFindUnique = prisma.meeting.findUnique as Mock;
+/** Every meeting count: a decided discard, an erased party, a recording nobody claimed. */
+const mockMeetingCount = prisma.meeting.count as Mock;
+const mockMeetingUpdateMany = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma.meeting.updateMany as Mock;
+});
+const mockRecordingFindFirst = prisma.recording.findFirst as Mock;
+const mockRecordingFindUnique = prisma.recording.findUnique as Mock;
+const mockRecordingCreate = prisma.recording.create as Mock;
+const mockRecordingUpdateMany = prisma.recording.updateMany as Mock;
+const mockRecordingFindMany = prisma.recording.findMany as Mock;
 const mockRecordingUpdateManyAndReturn = prisma.recording
-  .updateManyAndReturn as jest.Mock;
-const mockDeleteRecordingAssets = deleteRecordingAssets as jest.Mock;
-const mockConsentCount = prisma.recordingConsent.count as jest.Mock;
-const mockGetEventAttendeeIds = getEventAttendeeIds as jest.Mock;
+  .updateManyAndReturn as Mock;
+const mockDeleteRecordingAssets = deleteRecordingAssets as Mock;
+const mockDeclines = prisma.recordingConsent.findMany as Mock;
+const mockGetEventAttendeeIds = getEventAttendeeIds as Mock;
 
 describe("Stream recording webhook handlers & syncSessionRecordings", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // Unconsumed once-values must not leak into the next test's lookups.
     mockRecordingFindFirst.mockReset();
-    global.fetch = jest.fn() as unknown as typeof fetch;
+    global.fetch = vi.fn() as unknown as typeof fetch;
     mockGetEventAttendeeIds.mockResolvedValue([]);
     mockNotifyRecordingAvailable.mockResolvedValue([]);
-    mockConsentCount.mockResolvedValue(0);
-    mockErasedPartyCount.mockResolvedValue(0);
+    mockDeclines.mockResolvedValue([]);
+    mockMeetingCount.mockResolvedValue(0);
     mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateManyAndReturn.mockImplementation(
@@ -163,9 +204,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       where: { streamCallId: "slot-1" },
     });
     expect(mockMeetingUpdateMany).toHaveBeenCalledWith({
-      where: { id: "m-1", streamCallId: "slot-1", endedAt: null },
+      where: { id: "m-1" },
       data: {
-        isRecording: true,
         recordingStartedAt: new Date("2026-10-03T10:00:00.000Z"),
         recordingStartedBy: "user-1",
       },
@@ -290,7 +330,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
   });
 
   it("stores nothing and deletes Stream's copy when the session's learner or expert has been erased", async () => {
-    mockErasedPartyCount.mockResolvedValue(1);
+    mockMeetingCount.mockResolvedValue(1);
     mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([]);
     mockMeetingFindUnique.mockResolvedValue({
       id: "m-1",
@@ -496,7 +536,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    mockConsentCount.mockResolvedValue(1);
+    mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
     // No row carries the file yet, so nothing is expired.
     mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([]);
 
@@ -513,12 +553,13 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       created_at: "2026-10-03T10:31:00.000Z",
     });
 
-    expect(mockConsentCount).toHaveBeenCalledWith({
+    expect(mockDeclines).toHaveBeenCalledWith({
       where: {
         meetingId: "m-4",
         decision: "DECLINED",
         decidedAt: { lte: new Date("2026-10-03T10:30:00.000Z") },
       },
+      select: { userId: true },
     });
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledTimes(1);
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
@@ -560,7 +601,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    mockConsentCount.mockResolvedValue(1);
+    mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
     mockRecordingFindMany.mockResolvedValue([
       {
         id: "rec-copied",
@@ -623,25 +664,28 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
   it("computes streamUrlExpiresAt from end_time and clamps negative durations in syncSessionRecordings", async () => {
     const endTime = new Date("2026-09-20T12:00:00.000Z");
     const startTime = new Date("2026-09-20T13:00:00.000Z"); // inverted timestamps to test >= 0 clamp
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockResolvedValueOnce({
-        status: "listed",
-        recordings: [
-          {
-            filename: "synced-rec-1.mp4",
-            url: "https://us-east.stream-io-cdn.com/synced-rec-1.mp4",
-            start_time: startTime,
-            end_time: endTime,
-            session_id: "sess-sync-1",
-          },
-        ],
-      });
+    vi.spyOn(
+      RecordingService,
+      "getCallRecordingsFromStream",
+    ).mockResolvedValueOnce({
+      status: "listed",
+      recordings: [
+        {
+          filename: "synced-rec-1.mp4",
+          url: "https://us-east.stream-io-cdn.com/synced-rec-1.mp4",
+          start_time: startTime,
+          end_time: endTime,
+          session_id: "sess-sync-1",
+        },
+      ],
+    });
     mockRecordingFindFirst.mockResolvedValueOnce(null);
-    mockRecordingCreate.mockImplementation(async ({ data }) => ({
-      id: "rec-synced-1",
-      ...data,
-    }));
+    mockRecordingCreate.mockImplementation(async function ({ data }) {
+      return {
+        id: "rec-synced-1",
+        ...data,
+      };
+    });
 
     const synced: unknown[] = [];
     const outcome = await RecordingService.syncSessionRecordings(
@@ -670,43 +714,36 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     });
   });
 
-  it("does not re-arm isRecording when call.ended raced ahead before write time (CAS count === 0)", async () => {
+  it("a started event never arms the room, and stops only a recording nobody claimed in an open one", async () => {
     mockMeetingFindUnique.mockResolvedValue({
-      id: "m-ended",
-      streamCallId: "slot-ended",
-      endedAt: null,
+      id: "m-1",
+      streamCallId: "slot-1",
       recordingStartedAt: null,
-      recordingStartedBy: null,
+      recordingStartedBy: "host-1",
     });
-    mockMeetingUpdateMany
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 });
-
-    await handleRecordingStarted({
-      type: "call.recording_started",
-      call_cid: "default:slot-ended",
-      user: { id: "host-1" },
+    const started = {
+      type: "call.recording_started" as const,
+      call_cid: "default:slot-1",
       created_at: "2026-10-03T10:00:00.000Z",
-    });
+    };
 
-    expect(mockMeetingUpdateMany).toHaveBeenNthCalledWith(1, {
-      where: { id: "m-ended", streamCallId: "slot-ended", endedAt: null },
-      data: {
-        isRecording: true,
-        recordingStartedAt: new Date("2026-10-03T10:00:00.000Z"),
-        recordingStartedBy: "host-1",
+    await handleRecordingStarted(started);
+    expect(mockOrderStop).not.toHaveBeenCalled();
+
+    mockMeetingCount.mockResolvedValueOnce(1);
+    await handleRecordingStarted(started);
+    expect(mockMeetingCount).toHaveBeenLastCalledWith({
+      where: {
+        id: "m-1",
+        streamCallId: "slot-1",
+        endedAt: null,
+        isRecording: false,
       },
     });
-    expect(mockMeetingUpdateMany).toHaveBeenNthCalledWith(2, {
-      where: { id: "m-ended" },
-      data: {
-        recordingStartedAt: new Date("2026-10-03T10:00:00.000Z"),
-        recordingStartedBy: "host-1",
-      },
-    });
-    expect(mockMeetingUpdateMany.mock.calls[1][0].data).not.toHaveProperty(
-      "isRecording",
-    );
+    expect(mockOrderStop).toHaveBeenCalledWith("m-1", "host-1");
+    for (const [{ data }] of mockMeetingUpdateMany.mock.calls) {
+      expect(data).not.toHaveProperty("isRecording");
+    }
   });
 
   it("dead-letters a recording_ready for an unknown meeting instead of retrying it", async () => {
@@ -728,20 +765,21 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
   });
 
   it("re-stages ready notices for an existing row only when the reconciler asks", async () => {
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockResolvedValueOnce({
-        status: "listed",
-        recordings: [
-          {
-            filename: "existing-rec.mp4",
-            url: "https://us-east.stream-io-cdn.com/existing-rec.mp4",
-            start_time: new Date("2026-09-20T10:00:00.000Z"),
-            end_time: new Date("2026-09-20T11:00:00.000Z"),
-            session_id: "sess-existing",
-          },
-        ],
-      });
+    vi.spyOn(
+      RecordingService,
+      "getCallRecordingsFromStream",
+    ).mockResolvedValueOnce({
+      status: "listed",
+      recordings: [
+        {
+          filename: "existing-rec.mp4",
+          url: "https://us-east.stream-io-cdn.com/existing-rec.mp4",
+          start_time: new Date("2026-09-20T10:00:00.000Z"),
+          end_time: new Date("2026-09-20T11:00:00.000Z"),
+          session_id: "sess-existing",
+        },
+      ],
+    });
     mockRecordingFindFirst.mockResolvedValueOnce({
       id: "rec-already-persisted",
       status: "READY",
@@ -782,27 +820,28 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     const start2 = new Date("2026-09-20T11:05:00.000Z");
     const end2 = new Date("2026-09-20T12:00:00.000Z");
 
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockResolvedValueOnce({
-        status: "listed",
-        recordings: [
-          {
-            filename: "seg-1.mp4",
-            url: "https://us-east.stream-io-cdn.com/seg-1.mp4",
-            start_time: start1,
-            end_time: end1,
-            session_id: "sess-multi",
-          },
-          {
-            filename: "seg-2.mp4",
-            url: "https://us-east.stream-io-cdn.com/seg-2.mp4",
-            start_time: start2,
-            end_time: end2,
-            session_id: "sess-multi",
-          },
-        ],
-      });
+    vi.spyOn(
+      RecordingService,
+      "getCallRecordingsFromStream",
+    ).mockResolvedValueOnce({
+      status: "listed",
+      recordings: [
+        {
+          filename: "seg-1.mp4",
+          url: "https://us-east.stream-io-cdn.com/seg-1.mp4",
+          start_time: start1,
+          end_time: end1,
+          session_id: "sess-multi",
+        },
+        {
+          filename: "seg-2.mp4",
+          url: "https://us-east.stream-io-cdn.com/seg-2.mp4",
+          start_time: start2,
+          end_time: end2,
+          session_id: "sess-multi",
+        },
+      ],
+    });
 
     // Each segment: by filename, then the erased-row lookup; seg-1 then adopts its race.
     mockRecordingFindFirst
@@ -821,10 +860,12 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       .mockRejectedValueOnce(
         Object.assign(new Error("Unique constraint failed"), { code: "P2002" }),
       )
-      .mockImplementationOnce(async ({ data }) => ({
-        id: "rec-seg-2",
-        ...data,
-      }));
+      .mockImplementationOnce(async function ({ data }) {
+        return {
+          id: "rec-seg-2",
+          ...data,
+        };
+      });
 
     mockGetEventAttendeeIds.mockResolvedValue(["attendee-1"]);
 
@@ -911,7 +952,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
         data: { isRecording: false },
       });
-      expect(prisma.meeting.update).not.toHaveBeenCalled();
+      // Nothing was cleared, so nothing owed for the live segment is settled.
+      expect(mockSettleOrders).not.toHaveBeenCalled();
       expect(mockRecordingUpdateMany).not.toHaveBeenCalled();
     });
 
@@ -955,27 +997,6 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         where: { appointmentOccurrenceId: "1" },
       });
       expect(mockMeetingUpdateMany).not.toHaveBeenCalled();
-    });
-
-    it("a started event for the current call arms the flag after the occurrence lookup", async () => {
-      mockMeetingFindUnique.mockResolvedValueOnce({
-        ...liveMeeting("occurrence-1"),
-        recordingStartedAt: null,
-        recordingStartedBy: null,
-      });
-
-      await handleRecordingStarted({
-        type: "call.recording_started",
-        call_cid: "default:occurrence-1",
-        created_at: "2026-10-03T10:00:00.000Z",
-      });
-
-      expect(mockMeetingUpdateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "m-seg", streamCallId: "occurrence-1", endedAt: null },
-          data: expect.objectContaining({ isRecording: true }),
-        }),
-      );
     });
   });
 
@@ -1408,20 +1429,21 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
   });
 
   it("a user sync mirrors rows without sending any notice", async () => {
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockResolvedValueOnce({
-        status: "listed",
-        recordings: [
-          {
-            filename: "quiet.mp4",
-            url: "https://us-east.stream-io-cdn.com/quiet.mp4",
-            start_time: new Date("2026-09-20T10:00:00.000Z"),
-            end_time: new Date("2026-09-20T11:00:00.000Z"),
-            session_id: "sess-quiet",
-          },
-        ],
-      });
+    vi.spyOn(
+      RecordingService,
+      "getCallRecordingsFromStream",
+    ).mockResolvedValueOnce({
+      status: "listed",
+      recordings: [
+        {
+          filename: "quiet.mp4",
+          url: "https://us-east.stream-io-cdn.com/quiet.mp4",
+          start_time: new Date("2026-09-20T10:00:00.000Z"),
+          end_time: new Date("2026-09-20T11:00:00.000Z"),
+          session_id: "sess-quiet",
+        },
+      ],
+    });
     mockRecordingFindFirst.mockResolvedValueOnce(null);
     mockRecordingCreate.mockResolvedValueOnce({ id: "rec-quiet" });
     mockGetEventAttendeeIds.mockResolvedValue(["u-1"]);

@@ -3,6 +3,7 @@
  * its transaction. A switch that commits in between must make that save refuse,
  * so the switched hours survive.
  */
+import { expect, it } from "vitest";
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";

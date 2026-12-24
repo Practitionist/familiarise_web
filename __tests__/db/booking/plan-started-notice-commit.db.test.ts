@@ -8,6 +8,7 @@
  * race) stages a second one. Collaborators are not on this path: a mentorship
  * plan has none, and the learner is the notice's only recipient.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -33,41 +34,59 @@ import { halfHourStarts, publishEveryHour } from "./harness-host";
 import { largestTransactionOf } from "./harness-statements";
 import { sessionUser } from "./harness-session";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-session").authAsSessionUser(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).authAsSessionUser(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-session").rateLimitOff(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).rateLimitOff(),
 );
-jest.mock("../../../lib/novu/client", () => ({
+vi.mock("../../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
-  getNovuClient: () => ({ trigger: jest.fn(), triggerBulk: jest.fn() }),
+  getNovuClient: () => ({ trigger: vi.fn(), triggerBulk: vi.fn() }),
 }));
 // Nothing is attempted after a commit, as if the worker stopped there.
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-jest.mock("../../../lib/email/deliver", () =>
-  jest.requireActual("./harness-edges").stageFaultMock(),
+vi.mock("../../../lib/email/deliver", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).stageFaultMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 /** While on, the detail door's first step after its commit throws, as a stopped worker would. */
-const mockAfterCommit = { fail: false };
-jest.mock("../../../lib/booking/backup-interest", () => ({
-  ...jest.requireActual("../../../lib/booking/backup-interest"),
+const mockAfterCommit = vi.hoisted(() => ({ fail: false }));
+vi.mock("../../../lib/booking/backup-interest", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/backup-interest")
+  >("../../../lib/booking/backup-interest")),
   flushBackupInterestNotices: async () => {
     if (mockAfterCommit.fail) throw new Error("stopped after the commit");
   },
 }));
-jest.mock("../../../actions/stream/chat/channel.action", () => ({
+vi.mock("../../../actions/stream/chat/channel.action", () => ({
   __esModule: true,
-  createDirectMessageChannel: jest.fn(async () => undefined),
+  createDirectMessageChannel: vi.fn(async () => undefined),
 }));
 
 import { allocate } from "../../../lib/booking/allocation";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,12 @@
  * its period after payment, and approving a mentorship keeps the start the
  * buyer chose.
  */
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 
 const ROUTES = [
   "app/api/bookings/subscriptions/[subscriptionId]/route.ts",

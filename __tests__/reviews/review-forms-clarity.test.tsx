@@ -5,14 +5,15 @@
  * stays disabled until something differs from what is saved.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/hooks/useSessionFeedback", () => ({
+vi.mock("@/hooks/useSessionFeedback", () => ({
   bookingFeedbackKey: (id: string) => ["feedback", id],
   useSessionFeedback: () => ({
     comments: {},

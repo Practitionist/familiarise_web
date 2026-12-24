@@ -5,6 +5,7 @@
  * the UTC half-hour lattice and daylight-saving days all hold inside it.
  */
 
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "./setup";
 import { emptySearchDb } from "../fixtures/allocator-search";
 
@@ -92,10 +93,10 @@ const sliceIsos = (slices: { start: Date; endMs: number }[]) =>
   slices.map((s) => [s.start.toISOString(), new Date(s.endMs).toISOString()]);
 
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-08-08T12:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-08-08T12:00:00Z"));
 });
-afterAll(() => jest.useRealTimers());
+afterAll(() => vi.useRealTimers());
 
 // Fri 14 Aug 2026 18:00 IST to Mon 17 Aug 10:00 IST.
 const IST_WEEKEND_ROW = {
@@ -391,7 +392,7 @@ describe("the single-session horizon", () => {
 
 describe("the validator already accepts these placements", () => {
   const service = new ScheduleValidationService({
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
   } as never);
   const validate = (slots: Date[]) =>
     service.validate(

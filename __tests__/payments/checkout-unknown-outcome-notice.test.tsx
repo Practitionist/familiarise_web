@@ -5,19 +5,22 @@
  * are pinned in checkout-shell-smoke.test.tsx.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../app/checkout/plans/utils", () => ({
-  ...jest.requireActual("../../app/checkout/plans/utils"),
-  loadScript: jest.fn(async () => true),
-  reportPaymentsError: jest.fn(),
+vi.mock("../../app/checkout/plans/utils", async () => ({
+  ...(await vi.importActual<typeof import("../../app/checkout/plans/utils")>(
+    "../../app/checkout/plans/utils",
+  )),
+  loadScript: vi.fn(async () => true),
+  reportPaymentsError: vi.fn(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -76,27 +79,29 @@ async function pressPay(
   responses: unknown[],
   gatewayFailure?: CheckoutPaymentError,
 ): Promise<CheckoutPaymentError> {
-  const fetchMock = jest.fn();
+  const fetchMock = vi.fn();
   for (const r of responses) fetchMock.mockResolvedValueOnce(r);
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
   Object.assign(window, {
-    Razorpay: jest.fn(() => ({
-      on: (event: string, handler: (r: { error: unknown }) => void) => {
-        if (event === "payment.failed" && gatewayFailure)
-          handler({ error: gatewayFailure });
-      },
-      open: jest.fn(),
-    })),
+    Razorpay: vi.fn(function () {
+      return {
+        on: (event: string, handler: (r: { error: unknown }) => void) => {
+          if (event === "payment.failed" && gatewayFailure)
+            handler({ error: gatewayFailure });
+        },
+        open: vi.fn(),
+      };
+    }),
   });
-  const onPaymentError = jest.fn();
+  const onPaymentError = vi.fn();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () =>
     root.render(
       <RazorpayCheckout
         checkoutData={checkoutData}
-        onPaymentSuccess={jest.fn()}
+        onPaymentSuccess={vi.fn()}
         onPaymentError={onPaymentError}
       />,
     ),
@@ -130,14 +135,16 @@ it("class, webinar and mentorship checkouts read an edge 504 as still confirming
 });
 
 it("no answer at all on the first checkout call reads as still confirming, and the next press reuses the key", async () => {
-  const fetchMock = jest
+  const fetchMock = vi
     .fn()
     .mockRejectedValueOnce(new TypeError("Failed to fetch"))
     .mockResolvedValueOnce(orderMinted);
   global.fetch = fetchMock as unknown as typeof fetch;
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
   Object.assign(window, {
-    Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
+    Razorpay: vi.fn(function () {
+      return { on: vi.fn(), open: vi.fn() };
+    }),
   });
   const handlers = createRazorpayCheckoutHandlers(toast);
   const container = document.createElement("div");
@@ -172,19 +179,19 @@ it("no answer at all on the first checkout call reads as still confirming, and t
 });
 
 it("an abort the page itself caused shows nothing", async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockRejectedValueOnce(
       new DOMException("The operation was aborted.", "AbortError"),
     ) as unknown as typeof fetch;
-  const onPaymentError = jest.fn();
+  const onPaymentError = vi.fn();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () =>
     root.render(
       <RazorpayCheckout
         checkoutData={checkoutData}
-        onPaymentSuccess={jest.fn()}
+        onPaymentSuccess={vi.fn()}
         onPaymentError={onPaymentError}
       />,
     ),
@@ -216,14 +223,14 @@ it("a price change is the route's answer, never an unknown outcome", async () =>
 });
 
 it("the mock-pay checkout reads an edge 504 as still confirming", async () => {
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValueOnce(edgeGatewayTimeout) as unknown as typeof fetch;
   await handleUnifiedCheckout(
     checkoutData,
     "RAZORPAY",
     createHandleApiError(toast, null),
-    jest.fn(),
+    vi.fn(),
     true,
   );
   expect(shown).toHaveLength(1);
@@ -256,7 +263,7 @@ it.each([
       razorpay_payment_id: "pay_1",
       razorpay_signature: "a".repeat(64),
     };
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValueOnce(orderMinted)
       .mockResolvedValueOnce({
@@ -270,12 +277,12 @@ it.each([
       r: typeof captured,
     ) => Promise<void> = async () => {};
     Object.assign(window, {
-      Razorpay: jest.fn((options: { handler: typeof gatewaySucceeded }) => {
+      Razorpay: vi.fn(function (options: { handler: typeof gatewaySucceeded }) {
         gatewaySucceeded = options.handler;
-        return { on: jest.fn(), open: jest.fn() };
+        return { on: vi.fn(), open: vi.fn() };
       }),
     });
-    const navigate = jest.fn();
+    const navigate = vi.fn();
     const handlers = createRazorpayCheckoutHandlers(toast, navigate);
     const container = document.createElement("div");
     const root = createRoot(container);

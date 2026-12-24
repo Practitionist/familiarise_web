@@ -4,6 +4,7 @@
  * took, the earning's total after it, the status it pinned and the refund or dispute
  * behind it. A refused compare-and-set records nothing. ₹1,000 earning = 100,000 paise.
  */
+import { expect, it, vi, type Mock } from "vitest";
 import { EarningStatus } from "@prisma/client";
 
 import { applyCappedEarningReversal } from "@/lib/payments/payouts/earning-reversal-cas";
@@ -13,10 +14,12 @@ function harness(
   casCounts: number[],
   reread?: { status: EarningStatus; refundedSharePaise: number },
 ) {
-  const updateMany = jest.fn();
+  const updateMany = vi.fn();
   for (const count of casCounts) updateMany.mockResolvedValueOnce({ count });
-  const findUnique = jest.fn(async () => reread ?? null);
-  const create: jest.Mock = jest.fn(async () => ({}));
+  const findUnique = vi.fn(async () => reread ?? null);
+  const create: Mock = vi.fn(async function () {
+    return {};
+  });
   const tx = {
     expertEarnings: { updateMany, findUnique },
     expertEarningsReversal: { create },
@@ -31,7 +34,7 @@ const row = (status: EarningStatus, refundedSharePaise: number) => ({
   status,
 });
 
-const written = (create: jest.Mock) =>
+const written = (create: Mock) =>
   create.mock.calls.map(([{ data }]) => {
     const { id: _id, ...rest } = data as Record<string, unknown>;
     return rest;

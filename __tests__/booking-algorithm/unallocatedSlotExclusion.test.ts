@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * Verifies Part 1 Bugs 08, 09, 15, 20; Part 2 Bugs 05, 06
  */
 
+import { describe, expect, it } from "vitest";
 import {
   buildOccupiedAppointmentFilter,
   OCCUPIED_REQUEST_STATUSES,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,49 +10,59 @@
  * getRazorpayDispute boundary like reconcile-disputes-cas.test.ts.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
-jest.mock("../../lib/payments/discovery/dispute-discovery", () =>
-  jest
-    .requireActual("../fixtures/quiet-discovery")
-    .quietDisputeDiscoveryModule(),
+vi.mock("../../lib/payments/discovery/dispute-discovery", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/quiet-discovery")>(
+      "../fixtures/quiet-discovery",
+    )
+  ).quietDisputeDiscoveryModule(),
 );
 
-const mockGetDispute = jest.fn();
-jest.mock("../../lib/payments/core/razorpay-disputes", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay-disputes"),
-  getRazorpayDispute: (...a: unknown[]) => (mockGetDispute as jest.Mock)(...a),
+const mockGetDispute = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay-disputes", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/core/razorpay-disputes")
+  >("../../lib/payments/core/razorpay-disputes")),
+  getRazorpayDispute: (...a: unknown[]) => (mockGetDispute as Mock)(...a),
 }));
 
-const mockRazorpayPaymentsFetch = jest.fn();
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const mockRazorpayPaymentsFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => ({
     payments: {
-      fetch: (...a: unknown[]) =>
-        (mockRazorpayPaymentsFetch as jest.Mock)(...a),
+      fetch: (...a: unknown[]) => (mockRazorpayPaymentsFetch as Mock)(...a),
     },
   }),
   withRazorpaySdkTimeout: (_op: string, fn: () => unknown) => fn(),
 }));
 
-const mockSettleLostDispute = jest.fn();
-const mockEnsureFrozen = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/booking/dispute-freeze", () => ({
+const mockSettleLostDispute = vi.hoisted(() => vi.fn());
+const mockEnsureFrozen = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/booking/dispute-freeze", () => ({
   ensurePlanFrozenForDispute: (...a: unknown[]) => mockEnsureFrozen(...a),
 }));
-jest.mock("../../app/api/webhooks/utils", () => ({
+vi.mock("../../app/api/webhooks/utils", () => ({
   settleDisputeVerdict: (...a: unknown[]) =>
-    (mockSettleLostDispute as jest.Mock)(...a),
+    (mockSettleLostDispute as Mock)(...a),
 }));
 
-const mockRecordSystemErrorSafe = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => ({
+const mockRecordSystemErrorSafe = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) =>
-    (mockRecordSystemErrorSafe as jest.Mock)(...a),
+    (mockRecordSystemErrorSafe as Mock)(...a),
 }));
 
 interface PaymentRow {
@@ -88,18 +98,17 @@ const store: {
   earnings: EarningRow[];
 } = { disputes: [], payments: [], earnings: [] };
 
-const mockDisputeFindMany = jest.fn();
-const mockDisputeUpdateMany = jest.fn();
-const mockPaymentFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => {
+const mockDisputeFindMany = vi.hoisted(() => vi.fn());
+const mockDisputeUpdateMany = vi.hoisted(() => vi.fn());
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => {
   const db = {
     dispute: {
-      findMany: (...a: unknown[]) => (mockDisputeFindMany as jest.Mock)(...a),
-      updateMany: (...a: unknown[]) =>
-        (mockDisputeUpdateMany as jest.Mock)(...a),
+      findMany: (...a: unknown[]) => (mockDisputeFindMany as Mock)(...a),
+      updateMany: (...a: unknown[]) => (mockDisputeUpdateMany as Mock)(...a),
     },
     payment: {
-      findFirst: (...a: unknown[]) => (mockPaymentFindFirst as jest.Mock)(...a),
+      findFirst: (...a: unknown[]) => (mockPaymentFindFirst as Mock)(...a),
     },
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
   };
@@ -141,7 +150,7 @@ function seedLinkedDispute(overrides?: Partial<DisputeRow>): DisputeRow {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   store.disputes = [];
   store.payments = [];
   store.earnings = [];
@@ -309,11 +318,11 @@ describe("razorpay dispute reconcile", () => {
     const env = { ...process.env };
     process.env.RAZORPAY_KEY_ID = "rzp_test_dummy";
     process.env.RAZORPAY_SECRET = "dummy";
-    const { getRazorpayDispute } = jest.requireActual<
+    const { getRazorpayDispute } = await vi.importActual<
       typeof import("../../lib/payments/core/razorpay-disputes")
     >("../../lib/payments/core/razorpay-disputes");
     mockGetDispute.mockImplementation(getRazorpayDispute);
-    const fetched = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({
         id: "disp_1",
         payment_id: "pay_rzp_1",

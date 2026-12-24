@@ -4,6 +4,7 @@
  * with nothing placed yet. The pre-flight route and the save's in-transaction
  * check read the same rows.
  */
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
@@ -16,8 +17,10 @@ import {
   type SeededHost,
 } from "./harness";
 
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
+const sessionUser = vi.hoisted(() => ({
+  current: { id: "" } as Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: sessionUser.current }),
 }));
 

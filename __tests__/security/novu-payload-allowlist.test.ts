@@ -22,6 +22,7 @@
  * matters is which recipient list each trigger reaches for.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -150,14 +151,14 @@ describe("ADR 23 — dual-context payloads are attributable", () => {
 describe("#536 — every payload leaves with customer-ready values", () => {
   const ISO = "2026-09-06T02:23:35.600Z";
 
-  const stage = jest.fn();
-  const findMany = jest.fn();
+  const stage = vi.fn();
+  const findMany = vi.fn();
 
-  jest.mock("../../lib/novu/client", () => ({
+  vi.doMock("../../lib/novu/client", () => ({
     isNovuConfigured: () => true,
     getNovuClient: () => ({}),
   }));
-  jest.mock("../../lib/prisma", () => ({
+  vi.doMock("../../lib/prisma", () => ({
     __esModule: true,
     default: {
       user: { findMany: (...args: unknown[]) => findMany(...args) },
@@ -171,11 +172,13 @@ describe("#536 — every payload leaves with customer-ready values", () => {
 
   beforeEach(() => {
     // Returned already SENT, so the attempt stops at the staged row.
-    stage.mockReset().mockImplementation(async ({ create }) => ({
-      id: create.transactionId,
-      ...create,
-      status: "SENT",
-    }));
+    stage.mockReset().mockImplementation(async function ({ create }) {
+      return {
+        id: create.transactionId,
+        ...create,
+        status: "SENT",
+      };
+    });
     // Two recipients in different zones: the same instant must reach each of
     // them written in their own time, which one shared payload cannot do.
     findMany.mockReset().mockResolvedValue([

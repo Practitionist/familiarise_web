@@ -297,6 +297,7 @@ export function ExpertPricing({
             consultantDetails={consultantDetails}
             handleSubscriptionBooking={handleSubscriptionBooking}
             timezone={displayZone.zone}
+            autoOpenTrial={autoOpenTrial}
           />
         ) : (
           <div className="text-center py-8">

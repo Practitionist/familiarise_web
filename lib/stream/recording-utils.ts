@@ -41,7 +41,12 @@ export interface AppointmentWithOwnership {
   // what the plan said.
   consultation?: { consultationPlan?: OwnedPlan | null } | null;
   mentorship?: { mentorshipPlan?: OwnedPlan | null } | null;
-  trial?: { mentorshipPlan?: OwnedPlan | null } | null;
+  trial?: {
+    expertProfileId?: string | null;
+    mentorshipPlan?: OwnedPlan | null;
+  } | null;
+  /** The class or mentorship an extra session follows. */
+  extraOf?: unknown;
 }
 
 /**
@@ -61,6 +66,19 @@ export function resolveAppointmentPlan(
     appointment.trial?.mentorshipPlan ??
     null
   );
+}
+
+/** The expert profiles that host a session: the plan's owner, a trial's expert and whoever the occurrence is assigned to. */
+export function hostProfileIds(
+  appointment: AppointmentWithOwnership | null | undefined,
+  occurrenceExpertProfileId: string | null | undefined,
+): string[] {
+  const ids = [
+    resolveAppointmentPlan(appointment)?.expertProfileId,
+    appointment?.trial?.expertProfileId,
+    occurrenceExpertProfileId,
+  ];
+  return [...new Set(ids.flatMap((id) => id ?? []))];
 }
 
 /**
@@ -94,16 +112,14 @@ export function isAppointmentOwner(
   );
 }
 
-/**
- * Check if recording is enabled for an appointment
- *
- * @param appointment - The appointment with webinar/class plan relations
- * @returns true if recording is enabled for this appointment's plan
- */
+/** Whether the session's room can be recorded: its plan allows it, and it is not an extra session, which nothing records. */
 export function isRecordingEnabledForAppointment(
   appointment: AppointmentWithOwnership | null | undefined,
 ): boolean {
-  return resolveAppointmentPlan(appointment)?.recordingEnabled === true;
+  return (
+    !appointment?.extraOf &&
+    resolveAppointmentPlan(appointment)?.recordingEnabled === true
+  );
 }
 
 /**

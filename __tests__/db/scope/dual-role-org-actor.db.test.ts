@@ -5,6 +5,7 @@
  *  - org money paying one of the org's own OWNERs is a related-party booking:
  *    one audit row at commit and a flag on the org's appointment list.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { getConsultantDashboard } from "../../../lib/data/consultant-dashboard";

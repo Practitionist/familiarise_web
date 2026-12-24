@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,17 +9,18 @@
  * refreshes the organisation's page, and the product is listed on that page and
  * never on an expert's. A row with no owner at all is still never served.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T>(fn: T) => fn,
   revalidatePath: (...a: unknown[]) => mockRevalidatePath(...a),
-  revalidateTag: jest.fn(),
+  revalidateTag: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiSession: async () => ({
     session: { user: { id: "u_learner", expertProfileId: null } },
   }),
@@ -30,23 +31,23 @@ jest.mock("../../lib/auth-helpers", () => ({
     error: new Response(null, { status: 403 }),
   }),
 }));
-const prepareEmail = jest.fn();
-const stageEmail = jest.fn(async () => []);
-jest.mock("../../lib/email/senders/money", () => ({
+const prepareEmail = vi.hoisted(() => vi.fn());
+const stageEmail = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("../../lib/email/senders/money", () => ({
   MONEY_EMAIL_TYPES: {},
   prepareDigitalProductPurchaseEmail: (args: object) => prepareEmail(args),
   stageDigitalProductPurchaseEmail: (...a: unknown[]) =>
     stageEmail(...(a as [])),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/storage/r2-client", () => ({}));
-jest.mock("../../lib/digital-products/buyer-files", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({}));
+vi.mock("../../lib/digital-products/buyer-files", () => ({
   readBuyerFiles: async () => new Map(),
 }));
 
-const mockRevalidatePath = jest.fn();
+const mockRevalidatePath = vi.hoisted(() => vi.fn());
 const ORGANIZATION = {
   id: "org_1",
   slug: "acme",
@@ -81,9 +82,13 @@ function orgProduct() {
     priceChanges: [],
   };
 }
-const findMany = jest.fn(async () => [mockProduct]);
-const purchaseUpdate = jest.fn(async () => ({ count: 1 }));
-jest.mock("../../lib/prisma", () => {
+const findMany = vi.hoisted(() => vi.fn(async () => [mockProduct]));
+const purchaseUpdate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 1 };
+  }),
+);
+vi.mock("../../lib/prisma", () => {
   const db = {
     digitalProduct: {
       findUnique: async () => mockProduct,
@@ -139,13 +144,15 @@ import { purgeDigitalProductSurfaces } from "../../lib/data/public-cache";
 import { GET } from "../../app/api/digital-products/[productId]/route";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.ENABLE_HOST_ORGS = "true";
   mockProduct = orgProduct();
-  prepareEmail.mockImplementation(async (args: object) => ({
-    ...args,
-    prepared: { failed: 0 },
-  }));
+  prepareEmail.mockImplementation(async function (args: object) {
+    return {
+      ...args,
+      prepared: { failed: 0 },
+    };
+  });
 });
 
 it("names the organisation, with its logo and page, on the product page and the card", async () => {

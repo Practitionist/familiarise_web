@@ -5,6 +5,7 @@
  * READY while tranche 1 and the plan's organisation earning stay PENDING. An
  * owed refund on the payment still holds the dated tranche.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {

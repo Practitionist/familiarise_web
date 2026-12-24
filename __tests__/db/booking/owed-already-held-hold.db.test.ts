@@ -9,15 +9,16 @@
  * earnings stays); a payment with nothing left to hold leaves the list once
  * another refund lands on it.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
 
-jest.mock("../../../lib/payments/payouts/earnings-holds", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/earnings-holds",
-  );
-  return { ...actual, placeEarningsHolds: jest.fn(actual.placeEarningsHolds) };
+vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/earnings-holds")
+  >("../../../lib/payments/payouts/earnings-holds");
+  return { ...actual, placeHoldPerEarning: vi.fn(actual.placeHoldPerEarning) };
 });
 
 import {
@@ -404,18 +405,23 @@ describe("a door whose refund another door's owed refund holds", () => {
 
   it("a hold that races rolls the door back: no earning is left HELD without an active hold", async () => {
     const s = await seedHeldPayment("PENDING");
-    const place = jest.requireMock(
+    const place = (await import("../../../lib/payments/payouts/earnings-holds"))
+      .placeHoldPerEarning as Mock;
+    const actual = (await vi.importActual<
+      typeof import("../../../lib/payments/payouts/earnings-holds")
+    >(
       "../../../lib/payments/payouts/earnings-holds",
-    ).placeEarningsHolds as jest.Mock;
-    const actual = jest.requireActual(
-      "../../../lib/payments/payouts/earnings-holds",
-    ) as typeof import("../../../lib/payments/payouts/earnings-holds");
+    )) as typeof import("../../../lib/payments/payouts/earnings-holds");
     // The expert rail holds its row; the org rail's row keeps moving.
     place
-      .mockImplementationOnce(actual.placeEarningsHolds)
+      .mockImplementationOnce(actual.placeHoldPerEarning)
       .mockImplementationOnce(
-        async (_db: unknown, side: "org", ids: string[]) => {
-          throw new actual.EarningsHoldRaceError(side, ids);
+        async (
+          _db: unknown,
+          side: "org",
+          holds: ReadonlyMap<string, unknown>,
+        ) => {
+          throw new actual.EarningsHoldRaceError(side, [...holds.keys()]);
         },
       );
 

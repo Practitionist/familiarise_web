@@ -5,6 +5,7 @@
  * and the class no longer holds the expert in the organisation. An ₹8,000 seat
  * of eight ₹1,000 sessions. Real Postgres, the real routes and refund writer.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";

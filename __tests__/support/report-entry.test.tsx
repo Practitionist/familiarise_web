@@ -2,8 +2,9 @@
 // conversation offers the report; with several ended sessions it asks which one,
 // in the viewer's zone, and each choice opens that session's own report page.
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { expect, it, vi } from "vitest";
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import * as React from "react";
@@ -28,13 +29,13 @@ const payment = {
 
 function threadState(over: Partial<ThreadState>): ThreadState {
   const base = {
-    query: { isError: false, isFetching: false, refetch: jest.fn() },
+    query: { isError: false, isFetching: false, refetch: vi.fn() },
     messages: [],
     history: {
       timeline: [],
       hasMore: false,
       loading: false,
-      loadOlder: jest.fn(),
+      loadOlder: vi.fn(),
     },
     availableIntents: [
       { category: "NO_SHOW", label: "The expert didn't join" },
@@ -46,9 +47,9 @@ function threadState(over: Partial<ThreadState>): ThreadState {
     isClosed: false,
     started: true,
     turnPending: false,
-    submitTurn: jest.fn(() => true),
+    submitTurn: vi.fn(() => true),
     failedTurns: {},
-    retryTurn: jest.fn(),
+    retryTurn: vi.fn(),
     lastActions: [],
     waitingLine: "",
     handoffIndex: -1,

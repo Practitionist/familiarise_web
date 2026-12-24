@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * reader select an explicit consultantProfile projection, never a whole row.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { allKeys, readSource as read } from "../fixtures/consultant-projection";
 import prisma from "@/lib/prisma";
 import {
@@ -18,15 +19,15 @@ import {
   consultantPublicScalars,
 } from "../../lib/data/consultant-public";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfileVerification: {
-      findUnique: jest.fn(),
-      findMany: jest.fn(),
-      count: jest.fn(),
-      groupBy: jest.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
     },
   },
 }));
@@ -34,10 +35,10 @@ jest.mock("../../lib/prisma", () => ({
 const verificationDb = (
   prisma as unknown as {
     expertProfileVerification: {
-      findUnique: jest.Mock;
-      findMany: jest.Mock;
-      count: jest.Mock;
-      groupBy: jest.Mock;
+      findUnique: Mock;
+      findMany: Mock;
+      count: Mock;
+      groupBy: Mock;
     };
   }
 ).expertProfileVerification;
@@ -60,7 +61,7 @@ const user = {
 
 describe("getVerificationQueue", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     verificationDb.findMany.mockResolvedValue([
       {
         id: "v-1",

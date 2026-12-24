@@ -6,25 +6,32 @@
  * plan no longer active, and the loser of two concurrent drops at the cap are
  * refused.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
-jest.mock("../../../lib/email/render", () => ({
+// The staged row is what is pinned, not the rendered email.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
 // Both racers reach their transactions, so Postgres alone arbitrates the cap.
-jest.mock("../../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../../utils/appointmentlock"),
+vi.mock("../../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../../utils/appointmentlock")>(
+    "../../../utils/appointmentlock",
+  )),
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) => fn({}),
 }));
 // The transaction's first clock read, which a test may set; the release's own reading stays the database's.
-jest.mock("../../../lib/booking/session-return", () => {
-  const actual = jest.requireActual("../../../lib/booking/session-return");
-  return { ...actual, dbNow: jest.fn(actual.dbNow) };
+vi.mock("../../../lib/booking/session-return", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/session-return")
+  >("../../../lib/booking/session-return");
+  return { ...actual, dbNow: vi.fn(actual.dbNow) };
 });
 
 import { randomUUID } from "node:crypto";
@@ -79,10 +86,14 @@ async function drop(
 }
 
 it.each([
-  { notice: 30, strikes: [] },
-  { notice: 10, strikes: ["EXPERT_SHORT_NOTICE_DROP"] },
+  { notice: 30, strikes: [], listed: "[]" },
+  {
+    notice: 10,
+    strikes: ["EXPERT_SHORT_NOTICE_DROP"],
+    listed: '["EXPERT_SHORT_NOTICE_DROP"]',
+  },
 ])(
-  "a drop with $notice hours' notice frees the time, extends the plan 7 days, tells both sides and records the strikes $strikes",
+  "a drop with $notice hours' notice frees the time, extends the plan 7 days, tells both sides and records the strikes $listed",
   async ({ notice, strikes }) => {
     const plan = await seedLivePlan([
       hoursAhead(notice),
@@ -273,9 +284,9 @@ describe("a drop whose first clock read is just outside 24 hours and whose relea
       where: { id: first },
       select: { startsAt: true },
     });
-    jest
-      .mocked(dbNow)
-      .mockResolvedValueOnce(new Date(startsAt.getTime() - 24 * HOUR_MS - 100));
+    vi.mocked(dbNow, { deep: true }).mockResolvedValueOnce(
+      new Date(startsAt.getTime() - 24 * HOUR_MS - 100),
+    );
     return { plan, first };
   }
 

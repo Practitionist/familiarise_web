@@ -5,25 +5,34 @@
  * settled, so the earning stays held; a marker's own refund counts one failed
  * drive. A second run changes nothing.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { quietRefundDiscovery } from "../../fixtures/quiet-discovery";
 
-const mockListRefunds = jest.fn();
-const mockGetRefund = jest.fn();
-jest.mock("../../../lib/payments", () => ({
-  ...jest.requireActual("../../../lib/payments"),
+const mockListRefunds = vi.hoisted(() => vi.fn());
+const mockGetRefund = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/payments")>(
+    "../../../lib/payments",
+  )),
   listRefunds: (...a: unknown[]) => mockListRefunds(...a),
   getRefund: (...a: unknown[]) => mockGetRefund(...a),
 }));
-jest.mock("../../../lib/payments/discovery/refund-discovery", () => ({
+vi.mock("../../../lib/payments/discovery/refund-discovery", () => ({
   discoverGatewayRefunds: async () => quietRefundDiscovery(),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";

@@ -31,6 +31,17 @@ function wasSold(
 type SoldTerms = Parameters<typeof schedulableSessionsOf>[0];
 type ProposalCarrier = Parameters<typeof openProposalTarget>[0][number];
 
+/** Whether the plan was sold; a request nobody approved has no total to count against. */
+export function isSoldPlan(
+  status: string,
+  appointments: readonly ProposalCarrier[],
+): boolean {
+  return wasSold(
+    status,
+    openProposalTarget(appointments)?.proposal.originStatus,
+  );
+}
+
 /** A sold plan totals its sessions sold minus refunded; a never-sold request counts its live rows. */
 function soldPlanTotal(
   subscription: SoldTerms | null | undefined,
@@ -39,8 +50,7 @@ function soldPlanTotal(
   liveCount: number,
 ): number {
   const sold =
-    subscription &&
-    wasSold(status, openProposalTarget(appointments)?.proposal.originStatus)
+    subscription && isSoldPlan(status, appointments)
       ? schedulableSessionsOf(subscription)
       : null;
   return sold ?? liveCount;

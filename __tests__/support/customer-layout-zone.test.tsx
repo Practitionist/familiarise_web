@@ -5,27 +5,28 @@
  * runtime in UTC.
  */
 
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 process.env.TZ = "UTC";
 
-jest.mock("@/lib/time/viewer-zone-server", () => ({
+vi.mock("@/lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => ({ zone: "America/Los_Angeles", own: true }),
 }));
-jest.mock("@/lib/auth-guard", () => ({
+vi.mock("@/lib/auth-guard", () => ({
   requireOnboarded: async () => ({ user: { id: "u-1" } }),
 }));
-jest.mock("@/lib/dashboard/profile-access", () => ({
+vi.mock("@/lib/dashboard/profile-access", () => ({
   viewerMayOpenProfile: async () => true,
 }));
-jest.mock(
+vi.mock(
   "@/app/dashboard/consultee/[consulteeId]/ConsulteeDashboardLayout",
   () => ({
     __esModule: true,
     default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   }),
 );
-jest.mock(
+vi.mock(
   "@/app/dashboard/consultant/[consultantId]/ConsultantDashboardLayout",
   () => ({
     __esModule: true,

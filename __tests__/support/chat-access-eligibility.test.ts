@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/meetings/mirror-room-chat", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/meetings/mirror-room-chat", () => ({
   __esModule: true,
-  resolveCanonicalMeetingChannel: jest.fn(),
+  resolveCanonicalMeetingChannel: vi.fn(),
 }));
 
 import { OpsRefusal } from "../../lib/backoffice/ops-refusal-error";
@@ -19,7 +20,9 @@ import {
   type CaseChat,
 } from "../../lib/support/chat-access";
 
-const resolveChannel = jest.mocked(resolveCanonicalMeetingChannel);
+const resolveChannel = vi.mocked(resolveCanonicalMeetingChannel, {
+  deep: true,
+});
 const CREATED = new Date("2026-10-01T10:00:00Z");
 
 const openCase = {
@@ -66,8 +69,8 @@ describe("caseChatRefusal", () => {
 function chatDb(appointment: Record<string, unknown> | null) {
   return {
     appointment: {
-      findFirst: jest.fn(async () => appointment),
-      findMany: jest.fn(async () =>
+      findFirst: vi.fn(async () => appointment),
+      findMany: vi.fn(async () =>
         appointment
           ? [
               {
@@ -89,14 +92,14 @@ function chatDb(appointment: Record<string, unknown> | null) {
       ),
     },
     appointmentParticipant: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { userId: "u-learner" },
         { userId: "u-peer" },
         { userId: "u-host" },
       ]),
     },
     expertProfile: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { id: "cp-host", user: { id: "u-host" } },
         { id: "cp-presenter", user: { id: "u-presenter" } },
       ]),
@@ -116,7 +119,9 @@ const webinarAppointment = {
 };
 
 describe("resolveCaseChat", () => {
-  beforeEach(() => resolveChannel.mockReset());
+  beforeEach(() => {
+    resolveChannel.mockReset();
+  });
 
   it("resolves a group channel with delivering parties (crew excluded) and both tenants", async () => {
     resolveChannel.mockResolvedValue({
@@ -277,7 +282,7 @@ describe("scopeFor", () => {
 describe("intervention basis", () => {
   const evidence = (overdue: boolean) => ({
     supportCaseEvidenceRequest: {
-      findFirst: jest.fn(async () => (overdue ? { id: "ev-1" } : null)),
+      findFirst: vi.fn(async () => (overdue ? { id: "ev-1" } : null)),
     },
   });
   const now = new Date("2026-10-20T00:00:00Z");
@@ -327,15 +332,17 @@ describe("readCaseChatStatus", () => {
     const now = new Date();
     const db = {
       supportCase: {
-        findUnique: jest.fn(async () => ({
-          id: "case-1",
-          category: "OTHER",
-          requesterUserId: "u-learner",
-          ...openCase,
-          activeChannel: "SELF_SERVE",
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "case-1",
+            category: "OTHER",
+            requesterUserId: "u-learner",
+            ...openCase,
+            activeChannel: "SELF_SERVE",
+          };
+        }),
       },
-      supportCaseChatAccess: { findMany: jest.fn(async () => []) },
+      supportCaseChatAccess: { findMany: vi.fn(async () => []) },
     };
     const status = await readCaseChatStatus(db as never, {
       caseId: "case-1",

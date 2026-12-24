@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 /**
  * Anti-scalper cap for request-for-approval holds (booking-journey audit B1)
@@ -11,71 +11,78 @@
  * constant, the count query shape, and the expiry's slot release.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { BEING_MOVED } from "@/lib/data/needs-you";
 import "./setup";
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
-      findMany: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn(),
-      count: jest.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn(),
+      count: vi.fn(),
     },
     // The week-reminder scan sizes its expert rotation first.
     expertProfile: {
-      count: jest.fn().mockResolvedValue(0),
-      findMany: jest.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     mentorship: {
-      findMany: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn(),
     },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // #1775 C-3 — the 48 h arm's refund-retry cohort; none here.
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    payment: { findMany: jest.fn().mockResolvedValue([]) },
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
+    payment: { findMany: vi.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
     // The sweep's backup-interest expiry and purge arm.
     windowBackupInterest: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   };
   // The payment-pending arm now expires each request in its own transaction.
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
-  db.$queryRaw = jest.fn().mockResolvedValue([]);
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$queryRaw = vi.fn().mockResolvedValue([]);
   return { __esModule: true, default: db };
 });
 
 // B1's sweep routes refunds through booking-refund, whose module graph needs
 // global fetch (absent in this env).
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
   refundBookingPayment: (...a: unknown[]) =>
     refundBookingPayment(...(a as [never])),
 }));
 
-// the learner's "nobody answered" notice rides after each commit.
-const mockNotifyExpired = jest.fn();
-jest.mock("../../lib/booking/expiry-notices", () => ({
+// #1703 D2 — the learner's "nobody answered" notice rides after each commit.
+const mockNotifyExpired = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
   notifyConsulteeRequestExpired: (...a: unknown[]) =>
     mockNotifyExpired(...(a as [])),
@@ -83,26 +90,30 @@ jest.mock("../../lib/booking/expiry-notices", () => ({
 
 // #1703 — the nudge pass imports the Novu service and outbox directly; both
 // pull @novu/api, whose Request global the jsdom environment lacks.
-jest.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: jest.fn().mockResolvedValue({
+vi.mock("../../lib/novu/service", () => ({
+  notifyUnscheduledSubscriptionNudge: vi.fn().mockResolvedValue({
     success: true,
   }),
 }));
-jest.mock("../../lib/novu/outbox", () => ({
+vi.mock("../../lib/novu/outbox", () => ({
   deriveTransactionId: (...parts: unknown[]) => parts.join("|"),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
+  stageUnscheduledSubscriptionNudgeEmail: vi.fn().mockResolvedValue({
     staged: [],
     renderFailures: 0,
   }),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
   // Pass-through so tests drive the unlocked core directly.
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import { readFileSync } from "node:fs";
@@ -153,7 +164,7 @@ describe("RFA active-request cap", () => {
   });
 
   it("counts only PENDING submitted requests of this learner", async () => {
-    (prisma.consultation.count as jest.Mock).mockResolvedValue(2);
+    (prisma.consultation.count as Mock).mockResolvedValue(2);
     const n = await countActiveConsultationRequests(
       prisma as never,
       "consultee-profile-1",
@@ -174,10 +185,10 @@ describe("RFA active-request cap", () => {
 
 describe("48h PENDING consultation expiry releases pinned slots", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
+    vi.clearAllMocks();
+    (prisma.consultation.findMany as Mock).mockResolvedValue([]);
+    (prisma.mentorship.findMany as Mock).mockResolvedValue([]);
+    (prisma.mentorship.updateMany as Mock).mockResolvedValue({
       count: 0,
     });
   });
@@ -195,7 +206,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     ];
     // Both the bounded hold probe and the capped cohort share the stale WHERE;
     // the id-only projection identifies the probe regardless of query order.
-    (prisma.consultation.findMany as jest.Mock).mockImplementation(
+    (prisma.consultation.findMany as Mock).mockImplementation(
       async ({ where, select }: ConsultationExpiryRead) => {
         if (isIdOnlyProjection(select)) return [];
         // The request-expiring alert's window read: nothing lapses soon here.
@@ -204,15 +215,15 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
       },
     );
     // PR 2c — the sweep now refunds SUCCEEDED payments of expired rows.
-    (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
-    (refundBookingPayment as jest.Mock).mockResolvedValue({
+    (prisma.appointment.findMany as Mock).mockResolvedValue([]);
+    (refundBookingPayment as Mock).mockResolvedValue({
       status: "SUCCEEDED",
     });
-    (prisma.consultation.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.consultation.updateMany as Mock).mockResolvedValue({
       count: 3,
     });
     (
-      prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
+      prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mockResolvedValueOnce(
       Array.from({ length: 5 }, (_, i) => ({ id: `slot-${i}` })),
     );
@@ -222,7 +233,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     expect(result.success).toBe(true);
     expect(result.consultationsExpired).toBe(3);
     expect(result.consultationSlotsReleased).toBe(5);
-    // the 48 h expiry tells the learner (c1 carries a party).
+    // #1703 D2 — the 48 h expiry tells the learner (c1 carries a party).
     expect(mockNotifyExpired).toHaveBeenCalledTimes(1);
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -265,7 +276,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
   });
 
   it("is a no-op when nothing is stale", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([]);
 
     const result = await expireStaleRequests();
 
@@ -275,9 +286,8 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     // assert the CONSULTATION-expiry release was NOT the one that ran. Both
     // arms now carry a completionStatus from-set, so the consultation arm is
     // identified by its appointmentId scope instead.
-    const calls = (
-      prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
-    ).mock.calls;
+    const calls = (prisma.appointmentOccurrence.updateManyAndReturn as Mock)
+      .mock.calls;
     const consultationRelease = calls.find(
       ([args]) =>
         (args as { where?: { appointmentId?: unknown } })?.where

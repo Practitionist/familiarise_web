@@ -3,18 +3,21 @@
  * product's section, a move carries the file's current version and its
  * replacement in flight, and deleting a section leaves its files in the product.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { seedHost } from "./booking/harness";
 
-jest.mock("server-only", () => ({}));
-const mockSession = { user: { id: "", expertProfileId: "" } };
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("server-only", () => ({}));
+const mockSession = vi.hoisted(() => ({
+  user: { id: "", expertProfileId: "" },
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: mockSession }),
 }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
 import { DELETE as deleteSection } from "../../app/api/digital-products/[productId]/sections/[sectionId]/route";

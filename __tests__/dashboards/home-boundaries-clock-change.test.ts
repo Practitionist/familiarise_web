@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: Home's "today" and "this month" start at the first instant of the
 // expert's calendar day, whatever the host zone (run with TZ set to check).
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { homeBoundaries } from "@/lib/data/consultant-dashboard";
 

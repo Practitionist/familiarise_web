@@ -8,6 +8,7 @@
  * the menu should never have offered.
  */
 
+import { describe, expect, it } from "vitest";
 import { occurrencesAllowReschedule } from "@/lib/appointments/occurrences";
 
 describe("occurrencesAllowReschedule", () => {

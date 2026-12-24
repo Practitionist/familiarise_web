@@ -4,6 +4,7 @@
  * re-read each refuse with EXPERT_NOT_VERIFIED and write nothing, while a
  * verified expert's still go through and a rejected expert's paid booking stays.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -24,14 +25,17 @@ import {
 } from "./harness-host";
 import { sessionUser } from "./harness-edges";
 
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  createPaymentIntent: jest.fn(async () => {
+const mockGateway = vi.hoisted(() => ({
+  createPaymentIntent: vi.fn(async () => {
     await mockRejectIfAt("mint-gateway");
     const id = `order_${randomUUID()}`;
     return { id, client_secret: id };
   }),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
+}));
+vi.mock("../../../lib/payments/index", () => ({
+  __esModule: true,
+  ...mockGateway,
 }));
 /** Set to a host's profile id to reject that expert between pricing and the lock. */
 /** Where a test rejects the expert from another connection, mid-way through a sale. */
@@ -52,48 +56,60 @@ async function mockRejectIfAt(point: (typeof mockReject)["at"]) {
     data: { verificationStatus: "REJECTED" },
   });
 }
-jest.mock("../../../lib/payments/checkout/pricing", () => {
-  const actual = jest.requireActual("../../../lib/payments/checkout/pricing");
+vi.mock("../../../lib/payments/checkout/pricing", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/pricing")
+  >("../../../lib/payments/checkout/pricing");
   return {
     ...actual,
-    calculateAmountAndValidate: async (...args: unknown[]) => {
+    calculateAmountAndValidate: async (
+      ...args: Parameters<typeof actual.calculateAmountAndValidate>
+    ) => {
       const priced = await actual.calculateAmountAndValidate(...args);
       await mockRejectIfAt("pricing");
       return priced;
     },
   };
 });
-jest.mock("../../../lib/payments/checkout/revalidate", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/revalidate",
-  );
+vi.mock("../../../lib/payments/checkout/revalidate", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/revalidate")
+  >("../../../lib/payments/checkout/revalidate");
   return {
     ...actual,
-    revalidateInsideLock: async (...args: unknown[]) => {
+    revalidateInsideLock: async (
+      ...args: Parameters<typeof actual.revalidateInsideLock>
+    ) => {
       const read = await actual.revalidateInsideLock(...args);
       await mockRejectIfAt("locked-read");
       return read;
     },
   };
 });
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   return {
     ...actual,
-    lockRequestCap: async (...args: unknown[]) => {
+    lockRequestCap: async (
+      ...args: Parameters<typeof actual.lockRequestCap>
+    ) => {
       const lock = await actual.lockRequestCap(...args);
       await mockRejectIfAt("request-lock");
       return lock;
     },
   };
 });
-jest.mock("../../../lib/payments/pricing/derive-checkout-amount", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/pricing/derive-checkout-amount",
-  );
+vi.mock("../../../lib/payments/pricing/derive-checkout-amount", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/pricing/derive-checkout-amount")
+  >("../../../lib/payments/pricing/derive-checkout-amount");
   return {
     ...actual,
-    deriveCheckoutAmount: async (...args: unknown[]) => {
+    deriveCheckoutAmount: async (
+      ...args: Parameters<typeof actual.deriveCheckoutAmount>
+    ) => {
       const derived = await actual.deriveCheckoutAmount(...args);
       await mockRejectIfAt("mint-pricing");
       return derived;
@@ -114,12 +130,9 @@ import {
 } from "../../../lib/moderation/side-effects";
 
 /** The gateway double, its call record cleared for the case about to run. */
-function clearedGateway(): { createPaymentIntent: jest.Mock } {
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
-  };
-  gateway.createPaymentIntent.mockClear();
-  return gateway;
+function clearedGateway(): typeof mockGateway {
+  mockGateway.createPaymentIntent.mockClear();
+  return mockGateway;
 }
 
 /** A paid trial held for a verified expert whose pay-link order lapsed, and its re-mint. */
@@ -613,8 +626,8 @@ describe("an approval refused for an unverified expert", () => {
       expertProfileId: host.expertProfileId,
       learnerProfileId: null,
     };
-    const sentry = jest.requireMock("@sentry/nextjs") as {
-      captureException: jest.Mock;
+    const sentry = (await import("@sentry/nextjs")) as unknown as {
+      captureException: Mock;
     };
     sentry.captureException.mockClear();
 

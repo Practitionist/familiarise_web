@@ -1,30 +1,35 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Clawback notices stage with the journal that caused them, once per new
 // journal, and a broken template never rolls the clawback back.
 
-const mockPost = jest.fn();
-const mockBalance = jest.fn();
-const mockStage = jest.fn();
-jest.mock("@/lib/payments/ledger/post", () => ({
-  ...jest.requireActual("@/lib/payments/ledger/post"),
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockPost = vi.hoisted(() => vi.fn());
+const mockBalance = vi.hoisted(() => vi.fn());
+const mockStage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/payments/ledger/post")>(
+    "@/lib/payments/ledger/post",
+  )),
   postLedgerTxn: (...args: unknown[]) => mockPost(...args),
   ledgerBalancePaise: (...args: unknown[]) => mockBalance(...args),
 }));
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => {
-  const actual = jest.requireActual(
-    "@/lib/payments/payouts/clawback-notifications",
-  );
+vi.mock("@/lib/payments/payouts/clawback-notifications", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/payments/payouts/clawback-notifications")
+  >("@/lib/payments/payouts/clawback-notifications");
   return {
-    stageClawbackNotice: (...args: unknown[]) => {
+    stageClawbackNotice: (
+      ...args: Parameters<typeof actual.stageClawbackNotice>
+    ) => {
       mockStage(...args);
       return actual.stageClawbackNotice(...args);
     },
     // Records the RAISED call it makes, so assertions see one staging shape.
     stageRaisedClawback: (
-      db: unknown,
-      posted: { created: boolean; transactionId: string },
-      input: Record<string, unknown>,
+      db: Parameters<typeof actual.stageRaisedClawback>[0],
+      posted: Parameters<typeof actual.stageRaisedClawback>[1],
+      input: Parameters<typeof actual.stageRaisedClawback>[2],
     ) => {
       if (posted.created) {
         mockStage(db, {
@@ -37,18 +42,20 @@ jest.mock("@/lib/payments/payouts/clawback-notifications", () => {
     },
   };
 });
-jest.mock("@/emails/payments/ClawbackNoticeEmail", () => ({
-  ...jest.requireActual("@/emails/payments/ClawbackNoticeEmail"),
+vi.mock("@/emails/payments/ClawbackNoticeEmail", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/emails/payments/ClawbackNoticeEmail")
+  >("@/emails/payments/ClawbackNoticeEmail")),
   ClawbackNoticeEmail: () => {
     throw new Error("clawback template boom");
   },
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as Sentry from "@sentry/nextjs";
 import { postConsultantPayoutClawback as postRefundClawback } from "@/lib/payments/payouts/paid-consultant-clawback";
@@ -78,29 +85,31 @@ const people = [
 function makeTx(extra: Record<string, unknown> = {}) {
   return {
     user: {
-      findMany: jest.fn(async (q: { where: { id: { in: string[] } } }) =>
+      findMany: vi.fn(async (q: { where: { id: { in: string[] } } }) =>
         people.filter((p) => q.where.id.in.includes(p.id)),
       ),
     },
     expertProfile: {
-      findUnique: jest.fn(async () => ({ userId: "expert" })),
+      findUnique: vi.fn(async function () {
+        return { userId: "expert" };
+      }),
     },
     orgMembership: {
-      findMany: jest.fn(async () => [{ userId: "owner" }, { userId: "muted" }]),
+      findMany: vi.fn(async () => [{ userId: "owner" }, { userId: "muted" }]),
     },
     notificationOutbox: {
-      upsert: jest.fn(async (q: { create: Record<string, unknown> }) => {
+      upsert: vi.fn(async (q: { create: Record<string, unknown> }) => {
         bells.push(q.create);
         return { id: `bell_${bells.length}`, ...q.create };
       }),
     },
     emailOutbox: {
-      create: jest.fn(async (q: { data: Record<string, unknown> }) => {
+      create: vi.fn(async (q: { data: Record<string, unknown> }) => {
         emails.push(q.data);
         return { id: `fe_${emails.length}` };
       }),
     },
-    emailSuppression: { findUnique: jest.fn(async () => null) },
+    emailSuppression: { findUnique: vi.fn(async () => null) },
     ...extra,
   } as never;
 }
@@ -114,15 +123,15 @@ const consultantClawback = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   bells.length = 0;
   emails.length = 0;
   process.env.EMAIL_DELIVERY_MODE = "live";
   mockPost.mockResolvedValue({ transactionId: "journal", created: true });
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
-  jest.spyOn(console, "info").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it.each([
   ["refund", postRefundClawback],
@@ -194,7 +203,7 @@ it("recovery and release ring the payee as bells only, once per new journal", as
   });
   const tx = makeTx({
     ledgerTransaction: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           idempotencyKey: "clawback-recovery:next",
           kind: "PAYOUT",
@@ -253,7 +262,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
   ];
   const tx = makeTx({
     ledgerTransaction: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "a",
           idempotencyKey: "clawback:r1:payout",
@@ -269,7 +278,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       ]),
     },
     ledgerEntry: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { transactionId: "a", amountPaise: 3_000 },
         { transactionId: "b", amountPaise: 2_000 },
       ]),

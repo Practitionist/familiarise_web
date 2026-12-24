@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The Backlog's queue of bookings still live after a refund made outside the app covered their
@@ -7,8 +7,9 @@
  * Postgres in `__tests__/db/booking/refunded-live-booking-visibility.db.test.ts`.
  */
 
-const NOW = new Date("2026-11-23T10:00:00Z");
-const MIN = 60_000;
+import { expect, it, vi } from "vitest";
+const NOW = vi.hoisted(() => new Date("2026-11-23T10:00:00Z"));
+const MIN = vi.hoisted(() => 60_000);
 
 /** A Prisma double whose missing model or method throws instead of reading as absent. */
 function strict<T extends object>(name: string, impl: T): T {
@@ -23,7 +24,7 @@ function strict<T extends object>(name: string, impl: T): T {
 }
 
 /** The selection's rows, oldest refund first: one refunded wholly outside the app, one partly. */
-const mockSelected = [
+const mockSelected = vi.hoisted(() => [
   {
     id: "pay-1to1",
     refundedAt: new Date(NOW.getTime() - 90 * MIN),
@@ -34,16 +35,16 @@ const mockSelected = [
     refundedAt: new Date(NOW.getTime() - 30 * MIN),
     outsidePaise: BigInt(70_000),
   },
-];
-const untitled = {
+]);
+const untitled = vi.hoisted(() => ({
   consultation: null,
   mentorship: null,
   webinar: null,
   class: null,
   trial: null,
-};
+}));
 /** The rows the queue's payment `select` returns for them. */
-const mockPayments = [
+const mockPayments = vi.hoisted(() => [
   {
     id: "pay-seat",
     amountPaise: 120_000,
@@ -68,34 +69,38 @@ const mockPayments = [
       consultation: { consultationPlan: { title: "Career consult" } },
     },
   },
-];
+]);
 
-const mockEmpty = (name: string) =>
-  strict(name, {
-    findMany: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
-  });
-const mockDb = strict("prisma", {
-  payment: strict("payment", {
-    findMany: jest.fn(async (args: { where: { id?: { in: string[] } } }) =>
-      args.where.id
-        ? mockPayments.filter((p) => args.where.id?.in.includes(p.id))
-        : [],
-    ),
-    count: jest.fn(async () => 0),
+const mockEmpty = vi.hoisted(
+  () => (name: string) =>
+    strict(name, {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+    }),
+);
+const mockDb = vi.hoisted(() =>
+  strict("prisma", {
+    payment: strict("payment", {
+      findMany: vi.fn(async (args: { where: { id?: { in: string[] } } }) =>
+        args.where.id
+          ? mockPayments.filter((p) => args.where.id?.in.includes(p.id))
+          : [],
+      ),
+      count: vi.fn(async () => 0),
+    }),
+    expertPayout: mockEmpty("consultantPayout"),
+    organizationPayout: mockEmpty("organizationPayout"),
+    organizationInvoice: mockEmpty("organizationInvoice"),
+    dispute: mockEmpty("dispute"),
+    webhookEvent: mockEmpty("webhookEvent"),
+    emailOutbox: mockEmpty("emailOutbox"),
+    notificationOutbox: mockEmpty("notificationOutbox"),
+    parkedCapture: mockEmpty("parkedCapture"),
+    walletTopUp: mockEmpty("walletTopUp"),
+    $queryRaw: vi.fn(async () => mockSelected),
   }),
-  expertPayout: mockEmpty("consultantPayout"),
-  organizationPayout: mockEmpty("organizationPayout"),
-  organizationInvoice: mockEmpty("organizationInvoice"),
-  dispute: mockEmpty("dispute"),
-  webhookEvent: mockEmpty("webhookEvent"),
-  emailOutbox: mockEmpty("emailOutbox"),
-  notificationOutbox: mockEmpty("notificationOutbox"),
-  parkedCapture: mockEmpty("parkedCapture"),
-  walletTopUp: mockEmpty("walletTopUp"),
-  $queryRaw: jest.fn(async () => mockSelected),
-});
-jest.mock("@/lib/prisma", () => ({
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
@@ -105,7 +110,7 @@ jest.mock("@/lib/prisma", () => ({
 import { readNeedsAttention } from "@/lib/backoffice/needs-attention";
 
 it("says who was refunded what for which booking, how much outside the app, what to do, and links the booking's Actions", async () => {
-  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const queues = await readNeedsAttention(NOW);
   expect(warn).not.toHaveBeenCalled();
 

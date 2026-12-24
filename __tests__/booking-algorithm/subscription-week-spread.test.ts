@@ -5,6 +5,7 @@
  * sessions, packing still places every session.
  */
 
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import "./setup";
 import { emptySearchDb } from "../fixtures/allocator-search";
 
@@ -88,10 +89,10 @@ const weekdaysOf = (slots: Date[]) => [
 ];
 
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-08-08T12:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-08-08T12:00:00Z"));
 });
-afterAll(() => jest.useRealTimers());
+afterAll(() => vi.useRealTimers());
 
 it("places 3 a week on alternate days when every day is open", async () => {
   const slots = await place(consultantOn(DAYS), "subscription");

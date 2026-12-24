@@ -160,6 +160,24 @@ export async function mayHostSession(
   return suspended === 0;
 }
 
+/** Which of these users may not host a session of this plan (`mayHostSession`). */
+export async function barredFromHosting(
+  db: MembershipReader & Pick<Tx, "expertProfile">,
+  plan: Parameters<typeof mayHostSession>[1],
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const barred = new Set<string>();
+  if (!plan?.organizationId || userIds.length === 0) return barred;
+  const profiles = await db.expertProfile.findMany({
+    where: { userId: { in: [...userIds] } },
+    select: { id: true, userId: true },
+  });
+  for (const { id, userId } of profiles) {
+    if (!(await mayHostSession(db, plan, id))) barred.add(userId);
+  }
+  return barred;
+}
+
 /**
  * Whether `consultantProfileId` is the expert a plan names. On an organisation's
  * plan of any kind that holds only while they are its active expert.

@@ -6,6 +6,7 @@
  * exactly; a 4-a-week plan can never fit; a 150-minute session fits nowhere.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   assessFeasibility,
   buyerFeasibilityNotice,

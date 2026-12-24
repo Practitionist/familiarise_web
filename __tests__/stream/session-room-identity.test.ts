@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,27 +17,36 @@
  * in as an argument. `getOrCreateAppointmentMeeting` no longer takes one.
  */
 
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { MeetingSlot } from "@/lib/meeting";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+const mockUpsertUser = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
 }));
 // The server-side Stream client the mint now goes through. `mock`-prefixed
-// recorders because a jest.mock factory may not close over anything else.
-jest.mock("../../lib/stream-client", () => ({
+// recorders because a vi.mock factory may not close over anything else.
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   withStreamCircuitBreaker: <T>(fn: () => T | Promise<T>) => fn(),
+  getStreamChatClient: () => ({
+    upsertUser: (...args: unknown[]) => mockUpsertUser(...args),
+  }),
   getStreamVideoClient: () => ({
     video: {
       call: (_type: string, id: string) => ({
         getOrCreate: async (payload: unknown) => {
-          const { assertValidGetOrCreateCall } = jest.requireActual<
+          const { assertValidGetOrCreateCall } = await vi.importActual<
             typeof import("../../lib/stream/video-contracts")
           >("../../lib/stream/video-contracts");
           assertValidGetOrCreateCall(payload);
           mockStreamCallsCreated.push(id);
           mockCallPayloads.push(payload as CallData);
-          return {};
+          return { members: [] };
         },
       }),
     },
@@ -46,38 +55,38 @@ jest.mock("../../lib/stream-client", () => ({
 // #1270 — meeting.action now syncs call members to Stream before naming them,
 // which pulls the chat client (and its ESM-only node-sdk) into this module
 // graph. Mocked here for the same reason every other Stream suite mocks it.
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn().mockResolvedValue({ users: {} }),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: vi.fn().mockResolvedValue({ users: {} }),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
-jest.mock("../../lib/maintenance", () => ({
-  getMaintenanceState: jest.fn().mockResolvedValue({ phase: "OFF" }),
+vi.mock("../../lib/maintenance", () => ({
+  getMaintenanceState: vi.fn().mockResolvedValue({ phase: "OFF" }),
 }));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointmentOccurrence: { findUnique: jest.fn(), findMany: jest.fn() },
-    appointmentParticipant: { findMany: jest.fn() },
-    appointment: { findUnique: jest.fn() },
-    platformVideoConfig: { findUnique: jest.fn().mockResolvedValue(null) },
+    appointmentOccurrence: { findUnique: vi.fn(), findMany: vi.fn() },
+    appointmentParticipant: { findMany: vi.fn() },
+    appointment: { findUnique: vi.fn() },
+    platformVideoConfig: { findUnique: vi.fn().mockResolvedValue(null) },
     meeting: {
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
 }));
@@ -87,19 +96,20 @@ import { getSession } from "@/lib/auth-server";
 import { getMaintenanceState } from "@/lib/maintenance";
 import { getOrCreateAppointmentMeeting } from "@/lib/meeting";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
+import { clearAllStreamCaches } from "@/lib/stream-cache";
 
 const db = prisma as unknown as {
-  appointmentOccurrence: { findUnique: jest.Mock; findMany: jest.Mock };
-  appointmentParticipant: { findMany: jest.Mock };
-  appointment: { findUnique: jest.Mock };
+  appointmentOccurrence: { findUnique: Mock; findMany: Mock };
+  appointmentParticipant: { findMany: Mock };
+  appointment: { findUnique: Mock };
   meeting: {
-    findUnique: jest.Mock;
-    create: jest.Mock;
-    updateMany: jest.Mock;
+    findUnique: Mock;
+    create: Mock;
+    updateMany: Mock;
   };
 };
-const mockedGetSession = getSession as unknown as jest.Mock;
-const mockedMaintenance = getMaintenanceState as unknown as jest.Mock;
+const mockedGetSession = getSession as unknown as Mock;
+const mockedMaintenance = getMaintenanceState as unknown as Mock;
 
 /** Who is calling the server actions. Defaults to the booking's learner. */
 interface Caller {
@@ -171,14 +181,21 @@ const consultationAppointment = {
   },
 };
 
-/** Owner plus an ACCEPTED collaborator, neither of whom is the joiner. */
+/** Owner plus accepted collaborators, none of whom is the joiner. */
 const webinarAppointment = {
   appointmentType: "WEBINAR",
   webinar: {
     webinarPlan: {
       title: "Scaling past Series A",
       expertProfile: profile("cp-owner", "user-owner"),
-      collaborators: [{ expertProfile: profile("cp-collab", "user-collab") }],
+      collaborators: [
+        { role: "CO_HOST", expertProfile: profile("cp-collab", "user-collab") },
+        {
+          role: "GUEST_SPEAKER",
+          expertProfile: profile("cp-speaker", "user-speaker"),
+        },
+        { role: "MODERATOR", expertProfile: profile("cp-mod", "user-mod") },
+      ],
     },
   },
 };
@@ -193,8 +210,8 @@ let sessions: Array<{
   endedAt?: Date | null;
   endedReason?: string | null;
 }> = [];
-let mockStreamCallsCreated: string[] = [];
-let mockCallPayloads: CallData[] = [];
+let mockStreamCallsCreated: string[] = vi.hoisted(() => []);
+let mockCallPayloads: CallData[] = vi.hoisted(() => []);
 
 function seed(
   slotRows: SlotRow[],
@@ -206,6 +223,8 @@ function seed(
   sessions = [];
   mockStreamCallsCreated = [];
   mockCallPayloads = [];
+  mockUpsertUser.mockClear();
+  clearAllStreamCaches();
   signIn(caller);
 
   const seatsOf = (appointmentId: string) =>
@@ -473,39 +492,37 @@ describe("the call describes the session it belongs to", () => {
     expect(custom().offeringTitle).toBe("Career strategy deep dive");
   });
 
-  it("names both sides call_member, and records the host in custom", async () => {
+  it("names the expert host and the learner call_member, and records the host in custom", async () => {
     const [a] = [slotRow("A", "10:00", "11:00")];
     seed([a]);
 
     await join(a);
 
-    // the expert used to be stamped `host` and the learner
-    // `user`. The live `default` call type has no `host` role at all, so that
-    // expert held nothing; and once ensure-call-type-grants strips
-    // `join-call` from `user`, the learner holds nothing either. Both sides
-    // get the one role the join route assigns and the grants script keeps
-    // `join-call` on. Who hosts is carried in `custom`, which is what the UI
-    // has always read.
     expect(members()).toEqual([
-      { user_id: "user-consultant", role: "call_member" },
+      { user_id: "user-consultant", role: "host" },
       { user_id: "user-consultee", role: "call_member" },
     ]);
     expect(custom().consultantUserId).toBe("user-consultant");
     expect(custom().consulteeUserId).toBe("user-consultee");
   });
 
-  it("makes the expert the call's author, not whoever clicked Join", async () => {
+  it("makes the server's own user the call's owner, whoever clicked Join, and never a member", async () => {
     const [a] = [slotRow("A", "10:00", "11:00")];
     // The learner is the one joining, as they are for half of all sessions.
     seed([a], consultationAppointment, { id: "user-consultee" });
 
     await join(a);
 
-    expect(mockCallPayloads[0].data?.created_by_id).toBe("user-consultant");
+    expect(mockCallPayloads[0].data?.created_by_id).toBe("system-video");
+    expect(members().map((m) => m.user_id)).not.toContain("system-video");
+    expect(mockUpsertUser).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "system-video", role: "user" }),
+    );
     // A learner session may only sync itself unless the server vouches.
-    expect(upsertUsersToStream).toHaveBeenCalledWith(["user-consultant"], {
-      serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
-    });
+    expect(upsertUsersToStream).toHaveBeenCalledWith(
+      ["user-consultant", "user-consultee"],
+      { serverTrusted: Symbol.for("familiarise.stream.serverTrusted") },
+    );
   });
 
   it("resolves a webinar's hosts through plan ownership, not the joiner", async () => {
@@ -520,8 +537,10 @@ describe("the call describes the session it belongs to", () => {
     await join(rows[0]);
 
     expect(members()).toEqual([
-      { user_id: "user-owner", role: "call_member" },
-      { user_id: "user-collab", role: "call_member" },
+      { user_id: "user-owner", role: "host" },
+      { user_id: "user-collab", role: "co_presenter" },
+      { user_id: "user-speaker", role: "call_member" },
+      { user_id: "user-mod", role: "viewer" },
     ]);
     // Attendees are not named: a large webinar would blow the request size
     // and turn a working join into a failure.
@@ -578,9 +597,9 @@ describe("the call describes the session it belongs to", () => {
   });
 
   it("sends a duration cap that cannot cut the booked session short", async () => {
-    // The cap counts from FIRST JOIN, not from `starts_at`. A 30-minute booking
-    // whose expert arrives 15 minutes early must still have the full booked
-    // window left when the clock starts.
+    // The cap counts from FIRST JOIN, not from `starts_at` (#1160 correcting
+    // #1144). A 30-minute booking whose expert arrives 15 minutes early
+    // must still have the full booked window left when the clock starts.
     seed([slotRow("A", "10:00", "11:00")]);
 
     await join(rows[0]);
@@ -607,6 +626,8 @@ describe("the call describes the session it belongs to", () => {
     // produce the anchored call this code produced before #1070.
     expect(await join(a)).toBe("occurrence-A");
     expect(mockCallPayloads[0].data?.members).toBeUndefined();
+    // No host resolved, and the caller still does not become the owner.
+    expect(mockCallPayloads[0].data?.created_by_id).toBe("system-video");
     expect(custom().sessionEndsAt).toBeUndefined();
     expect(custom().occurrenceId).toBe("A");
     expect(startedAt(mockCallPayloads[0])).toBe(at("10:00").toISOString());
@@ -671,7 +692,7 @@ describe("only people involved in the booking may resolve it", () => {
 
     expect(await join(rows[0])).toBe("occurrence-A");
     expect(mockCallPayloads[0].data?.members).toEqual([
-      { user_id: "user-consultant", role: "call_member" },
+      { user_id: "user-consultant", role: "host" },
       { user_id: "user-consultee", role: "call_member" },
     ]);
   });

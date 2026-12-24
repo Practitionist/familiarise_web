@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** An administrator's batch while payouts are stopped answers 409 PAYOUTS_STOPPED, not a 500. */
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../../lib/auth-helpers", () => ({
+import { expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "admin_1", role: "ADMIN" },
@@ -12,21 +13,25 @@ jest.mock("../../../lib/auth-helpers", () => ({
     },
   }),
 }));
-jest.mock("../../../lib/backoffice/money-limit", () => ({
+vi.mock("../../../lib/backoffice/money-limit", () => ({
   assertMoneyOpsBudget: async () => undefined,
 }));
-jest.mock("../../../lib/payments/payouts", () => {
-  const { PayoutCreationStoppedError } = jest.requireActual(
-    "../../../lib/payments/payouts/payout-controls",
-  );
+vi.mock("../../../lib/payments/payouts", async () => {
+  const { PayoutCreationStoppedError } = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/payout-controls")
+  >("../../../lib/payments/payouts/payout-controls");
   return {
     createPayoutBatch: async () => {
       throw new PayoutCreationStoppedError();
     },
   };
 });
-const mockOps = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../../lib/prisma", () => ({
+const mockOps = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: { opsActionLog: { create: (a: unknown) => mockOps(a) } },
 }));

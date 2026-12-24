@@ -1,42 +1,43 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** Query values that name an enum are parsed at the edge: an unknown one is a 400 with a code. */
-const mockUserFindMany = jest.fn().mockResolvedValue([]);
-const mockRead = jest.fn().mockResolvedValue({ rows: [] });
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockUserFindMany = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const mockRead = vi.hoisted(() => vi.fn().mockResolvedValue({ rows: [] }));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
       findMany: (...a: unknown[]) => mockUserFindMany(...a),
-      count: jest.fn().mockResolvedValue(0),
+      count: vi.fn().mockResolvedValue(0),
     },
     learnerProfile: {
-      findUnique: jest.fn().mockResolvedValue({ userId: "u-1" }),
+      findUnique: vi.fn().mockResolvedValue({ userId: "u-1" }),
     },
-    orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
+    orgMembership: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest
-    .fn()
-    .mockResolvedValue({ user: { id: "u-a", role: "ADMIN" } }),
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn().mockResolvedValue({ user: { id: "u-a", role: "ADMIN" } }),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn().mockResolvedValue({
+vi.mock("@/lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn().mockResolvedValue({
     session: {
       user: { id: "u-1", role: "USER", learnerProfileId: "ce-1" },
     },
   }),
   isPrivileged: () => false,
-  forbiddenResponse: jest.fn(),
+  forbiddenResponse: vi.fn(),
 }));
-jest.mock("@/lib/api/scope/parse", () => ({
+vi.mock("@/lib/api/scope/parse", () => ({
   resolveOrgScope: () => ({ ok: true, scope: { kind: "personal" } }),
 }));
-jest.mock("@/lib/data/consultee-payments", () => ({
-  ...jest.requireActual("@/lib/data/consultee-payments"),
+vi.mock("@/lib/data/consultee-payments", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/data/consultee-payments")>(
+    "@/lib/data/consultee-payments",
+  )),
   readConsulteePayments: (...a: unknown[]) => mockRead(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as listUsers } from "@/app/api/user/route";
@@ -50,7 +51,7 @@ const paymentsAt = (q: string) =>
     { params: Promise.resolve({ consulteeId: "ce-1" }) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("GET /api/user", () => {
   it.each(["role=bogus", "page=0", "limit=500"])(

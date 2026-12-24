@@ -1,4 +1,5 @@
 /** Intake and reopen against the real open-scope unique index (sidecar `support_case_open_scope_key`). */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {

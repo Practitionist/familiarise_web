@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -28,11 +28,12 @@
  * passing the quote's ₹0 fails the test rather than silently restoring nothing.
  */
 
-const mockPaymentFindFirst = jest.fn();
-const mockAppointmentFindUnique = jest.fn();
-const mockRefundBookingPayment = jest.fn();
-const mockTermsFromPolicyRow = jest.fn();
-const mockCaptureException = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockTermsFromPolicyRow = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
 /** The front door's own error, so the refusal is recognisable in a failure. */
 class MockRefundValidationError extends Error {
@@ -80,7 +81,7 @@ function settleOnRail(input: {
   });
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // No dispute on these payments waits for its figure.
@@ -123,24 +124,24 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (input: Record<string, unknown>) =>
     mockRefundBookingPayment(input),
 }));
 
 /** A ladder the quote's own `computeRefundPct` reads; a rung may be 2dp. */
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   POLICY_TERMS_INCLUDE: { tiers: true },
   termsFromPolicyRow: (...a: unknown[]) => mockTermsFromPolicyRow(...a),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   findDedupedRefund: async () => null,
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
 
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
 }));
 
@@ -216,7 +217,7 @@ function givenPayment(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTermsFromPolicyRow.mockReturnValue(null);
   currentIntent = creditFundedTrial.paymentIntent;
   mockRefundBookingPayment.mockImplementation(

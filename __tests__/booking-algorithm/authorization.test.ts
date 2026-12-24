@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,50 +17,51 @@
  * Part 2 Bug 04 (cancel auth)
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultation: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    $transaction: jest.fn(),
+    consultation: { findUnique: vi.fn() },
+    mentorship: { findUnique: vi.fn() },
+    webinar: { findUnique: vi.fn() },
+    class: { findUnique: vi.fn() },
+    $transaction: vi.fn(),
     // #1006 — cancel resolves the refund facts across the WHOLE booking, so it
     // reads every appointment of the parent request, not just the one it was
     // handed. #1003 — group-event cancel reads the attendee roster off the
     // payments to notify them. Both default to empty here; the refund paths
     // have their own suites.
     appointment: {
-      findUnique: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       // #1554 — the refund context reads the one wrapper; none here.
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     payment: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     // #1780 R-3 — free seats are read off the participant rows as well.
-    appointmentParticipant: { findMany: jest.fn().mockResolvedValue([]) },
+    appointmentParticipant: { findMany: vi.fn().mockResolvedValue([]) },
     // #1580 C-P1-5 — group-event cancel and reschedule read the ACCEPTED
     // collaborators for the recipient list. Default to none.
     collaborator: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
-    orgMembership: { count: jest.fn(), findUnique: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn(), deleteMany: jest.fn() },
+    orgMembership: { count: vi.fn(), findUnique: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn(), deleteMany: vi.fn() },
     // #1008 — reschedule/cancel routes read prisma.dispute.findFirst.
-    dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    $disconnect: jest.fn(),
+    dispute: { findFirst: vi.fn().mockResolvedValue(null) },
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
-  classSeriesLedgers: jest.fn().mockResolvedValue(new Map()),
-  stampWholeEventRefundsOwed: jest.fn().mockResolvedValue(new Map()),
-  refundWholeEventPayments: jest.fn().mockResolvedValue({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
+  classSeriesLedgers: vi.fn().mockResolvedValue(new Map()),
+  stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
+  refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
     refundedPaise: 0,
     childRefundIds: [],
@@ -72,8 +73,8 @@ jest.mock("../../lib/payments/operations/event-refunds", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
-jest.mock("../../lib/novu", () => ({
-  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu", () => ({
+  notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
 import type { NextRequest } from "next/server";
 import type { Session } from "@/lib/auth";
@@ -379,7 +380,7 @@ function makeMockTx(appointmentData: unknown = null) {
 
 describe("authorizeEventAccess", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   // ─── ADMIN/STAFF bypass ─────────────────────────────────────────────────
@@ -412,7 +413,7 @@ describe("authorizeEventAccess", () => {
 
   describe("consultation", () => {
     it("should allow expert who owns the plan", async () => {
-      (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.consultation.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         consultationPlan: { expertProfileId: "cp-001" },
       });
@@ -427,7 +428,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should allow learner who requested the consultation", async () => {
-      (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.consultation.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         consultationPlan: { expertProfileId: "cp-001" },
       });
@@ -442,7 +443,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject stranger with 403", async () => {
-      (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.consultation.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         consultationPlan: { expertProfileId: "cp-001" },
       });
@@ -460,7 +461,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject when consultation not found", async () => {
-      (prisma.consultation.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.consultation.findUnique as Mock).mockResolvedValue(null);
 
       const result = await authorizeEventAccess(
         consulteeSession(),
@@ -477,7 +478,7 @@ describe("authorizeEventAccess", () => {
 
   describe("subscription", () => {
     it("should allow expert who owns the plan", async () => {
-      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         mentorshipPlan: { expertProfileId: "cp-001" },
       });
@@ -492,7 +493,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should allow learner who requested the mentorship", async () => {
-      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         mentorshipPlan: { expertProfileId: "cp-001" },
       });
@@ -507,7 +508,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject stranger with 403", async () => {
-      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         mentorshipPlan: { expertProfileId: "cp-001" },
       });
@@ -527,7 +528,7 @@ describe("authorizeEventAccess", () => {
 
   describe("webinar", () => {
     it("should allow expert who owns the webinar plan", async () => {
-      (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: { expertProfileId: "cp-001" },
       });
 
@@ -541,16 +542,16 @@ describe("authorizeEventAccess", () => {
     });
 
     it("takes an organisation plan's named expert only while an active expert of that organisation", async () => {
-      (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: {
           id: "wp-1",
           expertProfileId: "cp-001",
           organizationId: "org-1",
         },
       });
-      const membershipCount = prisma.orgMembership.count as jest.Mock;
+      const membershipCount = prisma.orgMembership.count as Mock;
       // Suspended in the organisation: no operator rights either.
-      (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.orgMembership.findUnique as Mock).mockResolvedValue({
         status: "SUSPENDED",
         persona: "EXPERT",
         organization: { status: "ACTIVE" },
@@ -589,7 +590,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject learner (webinar has no requestedById)", async () => {
-      (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: { expertProfileId: "cp-001" },
       });
 
@@ -605,7 +606,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject stranger with 403", async () => {
-      (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: { expertProfileId: "cp-001" },
       });
 
@@ -623,7 +624,7 @@ describe("authorizeEventAccess", () => {
 
   describe("class", () => {
     it("should allow expert who owns the class plan", async () => {
-      (prisma.class.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.class.findUnique as Mock).mockResolvedValue({
         classPlan: { expertProfileId: "cp-001" },
       });
 
@@ -637,7 +638,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject learner (class has no requestedById)", async () => {
-      (prisma.class.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.class.findUnique as Mock).mockResolvedValue({
         classPlan: { expertProfileId: "cp-001" },
       });
 
@@ -652,7 +653,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject stranger with 403", async () => {
-      (prisma.class.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.class.findUnique as Mock).mockResolvedValue({
         classPlan: { expertProfileId: "cp-001" },
       });
 
@@ -670,7 +671,7 @@ describe("authorizeEventAccess", () => {
 
   describe("if-else if chain prevents cross-type lookup", () => {
     it("should only query consultation table for consultation type", async () => {
-      (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.consultation.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         consultationPlan: { expertProfileId: "cp-001" },
       });
@@ -689,7 +690,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should only query webinar table for webinar type", async () => {
-      (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: { expertProfileId: "cp-001" },
       });
 
@@ -713,8 +714,8 @@ describe("authorizeEventAccess", () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("resolveEventHostActor on a plan's named expert", () => {
-  const activeExpertCount = prisma.orgMembership.count as jest.Mock;
-  const membership = prisma.orgMembership.findUnique as jest.Mock;
+  const activeExpertCount = prisma.orgMembership.count as Mock;
+  const membership = prisma.orgMembership.findUnique as Mock;
   const ORG_PLAN = {
     id: "plan-1",
     expertProfileId: "cp-001",
@@ -729,7 +730,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
   } as const;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     activeExpertCount.mockResolvedValue(0);
     membership.mockResolvedValue(null);
   });
@@ -739,7 +740,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
     (eventType) => {
       const planIs = (plan: typeof ORG_PLAN | { expertProfileId: string }) => {
         const [read, relation] = PLAN_READS[eventType];
-        (read as jest.Mock).mockResolvedValue({
+        (read as Mock).mockResolvedValue({
           requestedById: "ce-001",
           [relation]: { organizationId: null, ...plan },
         });
@@ -822,7 +823,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
     (eventType) => {
       it("reads the booking with no membership read, and never hosts it", async () => {
         const [read, relation] = PLAN_READS[eventType];
-        (read as jest.Mock).mockResolvedValue({
+        (read as Mock).mockResolvedValue({
           requestedById: "ce-001",
           [relation]: ORG_PLAN,
         });
@@ -878,11 +879,11 @@ describe("isPrivileged", () => {
 
 describe("Reschedule Route — Authorization", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("should return 401 when not authenticated", async () => {
-    (getSession as jest.Mock).mockResolvedValue(null);
+    (getSession as Mock).mockResolvedValue(null);
 
     const req = makeRescheduleRequest("apt-1", "CONSULTATION");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -891,9 +892,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should return 403 when stranger reschedules consultation", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
+    (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -906,9 +907,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should return 403 when stranger reschedules mentorship", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
+    (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeSubscriptionAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -919,9 +920,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should return 403 when stranger reschedules webinar", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
+    (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeWebinarAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -932,9 +933,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should return 403 when stranger reschedules class", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
+    (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeClassAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -945,9 +946,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should allow expert to reschedule own consultation", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consultantSession());
+    (getSession as Mock).mockResolvedValue(consultantSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -958,9 +959,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should allow learner to reschedule own consultation", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(consulteeSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -974,15 +975,15 @@ describe("Reschedule Route — Authorization", () => {
     "the named expert of an organisation's %s",
     (kind) => {
       const rescheduleAs = async (activeExpertMemberships: number) => {
-        (getSession as jest.Mock).mockResolvedValue(consultantSession());
-        const activeExpertCount = jest
+        (getSession as Mock).mockResolvedValue(consultantSession());
+        const activeExpertCount = vi
           .fn()
           .mockResolvedValue(activeExpertMemberships);
         const mockTx = {
           ...makeMockTx(organisationBooking(kind)),
           orgMembership: { count: activeExpertCount },
         };
-        (prisma.$transaction as jest.Mock).mockImplementation(
+        (prisma.$transaction as Mock).mockImplementation(
           async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
         );
         const res = await rescheduleHandler(
@@ -1013,9 +1014,9 @@ describe("Reschedule Route — Authorization", () => {
   );
 
   it("should allow ADMIN to reschedule any appointment through the platform door's grant", async () => {
-    (getSession as jest.Mock).mockResolvedValue(adminSession());
+    (getSession as Mock).mockResolvedValue(adminSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1027,9 +1028,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should allow STAFF to reschedule any appointment through the platform door's grant", async () => {
-    (getSession as jest.Mock).mockResolvedValue(staffSession());
+    (getSession as Mock).mockResolvedValue(staffSession());
     const mockTx = makeMockTx(makeSubscriptionAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1046,9 +1047,9 @@ describe("Reschedule Route — Authorization", () => {
   ])(
     "should refuse a %s non-party reschedule that skipped the audited platform door",
     async (_role, session, appointment) => {
-      (getSession as jest.Mock).mockResolvedValue(session());
+      (getSession as Mock).mockResolvedValue(session());
       const mockTx = makeMockTx(appointment());
-      (prisma.$transaction as jest.Mock).mockImplementation(
+      (prisma.$transaction as Mock).mockImplementation(
         async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
       );
 
@@ -1067,9 +1068,9 @@ describe("Reschedule Route — Authorization", () => {
   );
 
   it("should not let a platform cancel grant stand in for a reschedule grant", async () => {
-    (getSession as jest.Mock).mockResolvedValue(staffSession());
+    (getSession as Mock).mockResolvedValue(staffSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1082,7 +1083,7 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should let an ADMIN who is the booking's expert reschedule without a grant", async () => {
-    (getSession as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(
       makeSession({
         id: "consultant-user",
         role: "ADMIN",
@@ -1091,7 +1092,7 @@ describe("Reschedule Route — Authorization", () => {
       }),
     );
     const mockTx = makeMockTx(makeConsultationAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1104,9 +1105,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should reject learner from rescheduling webinar (consultant-only)", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(consulteeSession());
     const mockTx = makeMockTx(makeWebinarAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1117,9 +1118,9 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should reject learner from rescheduling class (consultant-only)", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(consulteeSession());
     const mockTx = makeMockTx(makeClassAppointment());
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1136,11 +1137,11 @@ describe("Reschedule Route — Authorization", () => {
 
 describe("Cancel Route — Authorization", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("should return 401 when not authenticated", async () => {
-    (getSession as jest.Mock).mockResolvedValue(null);
+    (getSession as Mock).mockResolvedValue(null);
 
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
@@ -1149,8 +1150,8 @@ describe("Cancel Route — Authorization", () => {
   });
 
   it("should return 403 when stranger cancels consultation", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(strangerSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
     );
 
@@ -1163,8 +1164,8 @@ describe("Cancel Route — Authorization", () => {
   });
 
   it("should return 403 when stranger cancels mentorship", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(strangerSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeSubscriptionAppointment(),
     );
 
@@ -1175,8 +1176,8 @@ describe("Cancel Route — Authorization", () => {
   });
 
   it("should return 403 when stranger cancels webinar", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(strangerSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
     );
 
@@ -1187,8 +1188,8 @@ describe("Cancel Route — Authorization", () => {
   });
 
   it("should return 403 when stranger cancels class", async () => {
-    (getSession as jest.Mock).mockResolvedValue(strangerSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(strangerSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeClassAppointment(),
     );
 
@@ -1199,12 +1200,12 @@ describe("Cancel Route — Authorization", () => {
   });
 
   it("should allow expert to cancel own consultation", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consultantSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(consultantSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
     );
     const mockTx = makeMockTx();
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1218,12 +1219,12 @@ describe("Cancel Route — Authorization", () => {
     "the named expert of an organisation's %s",
     (kind) => {
       const cancelAs = async (activeExpertMemberships: number) => {
-        (getSession as jest.Mock).mockResolvedValue(consultantSession());
-        (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+        (getSession as Mock).mockResolvedValue(consultantSession());
+        (prisma.appointment.findUnique as Mock).mockResolvedValue(
           organisationBooking(kind),
         );
-        (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValue(null);
-        (prisma.orgMembership.count as jest.Mock).mockResolvedValue(
+        (prisma.orgMembership.findUnique as Mock).mockResolvedValue(null);
+        (prisma.orgMembership.count as Mock).mockResolvedValue(
           activeExpertMemberships,
         );
         return cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
@@ -1244,7 +1245,7 @@ describe("Cancel Route — Authorization", () => {
 
       it("should allow the cancel while they are its active expert", async () => {
         const mockTx = makeMockTx();
-        (prisma.$transaction as jest.Mock).mockImplementation(
+        (prisma.$transaction as Mock).mockImplementation(
           async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
         );
 
@@ -1254,12 +1255,12 @@ describe("Cancel Route — Authorization", () => {
   );
 
   it("should allow learner to cancel own consultation", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consulteeSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
     );
     const mockTx = makeMockTx();
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1270,12 +1271,12 @@ describe("Cancel Route — Authorization", () => {
   });
 
   it("should allow ADMIN to cancel any appointment through the platform door's grant", async () => {
-    (getSession as jest.Mock).mockResolvedValue(adminSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(adminSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
     );
     const mockTx = makeMockTx();
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
@@ -1292,8 +1293,8 @@ describe("Cancel Route — Authorization", () => {
   ])(
     "should refuse a %s non-party cancel that skipped the audited platform door",
     async (_role, session) => {
-      (getSession as jest.Mock).mockResolvedValue(session());
-      (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+      (getSession as Mock).mockResolvedValue(session());
+      (prisma.appointment.findUnique as Mock).mockResolvedValue(
         makeWebinarAppointment(),
       );
 
@@ -1309,8 +1310,8 @@ describe("Cancel Route — Authorization", () => {
   );
 
   it("should reject learner from cancelling webinar (consultant-only)", async () => {
-    (getSession as jest.Mock).mockResolvedValue(consulteeSession());
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
     );
 

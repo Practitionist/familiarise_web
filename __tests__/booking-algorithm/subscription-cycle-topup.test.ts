@@ -8,6 +8,15 @@
  * so a regression into the replan path throws instead of quietly passing.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -24,14 +33,14 @@ import { ScheduleType } from "@prisma/client";
 import { SOLD_TERMS_DEFAULTS } from "../fixtures/booking.mockData";
 
 const mockPrisma = prisma as unknown as {
-  $transaction: jest.Mock;
-  mentorship: { findUnique: jest.Mock };
+  $transaction: Mock;
+  mentorship: { findUnique: Mock };
   appointment: {
-    findMany: jest.Mock;
-    findUnique: jest.Mock;
-    findFirst: jest.Mock;
+    findMany: Mock;
+    findUnique: Mock;
+    findFirst: Mock;
   };
-  appointmentOccurrence: { count: jest.Mock };
+  appointmentOccurrence: { count: Mock };
 };
 
 const WRAPPER_ID = "apt-sub-cycle";
@@ -101,22 +110,22 @@ const subscription = {
 /** No `delete`, `deleteMany` or `appointmentOccurrence.deleteMany` anywhere. */
 const mockTx = {
   // The expert-standing read under a share lock; no row reads as standing.
-  $queryRaw: jest.fn(async () => []),
+  $queryRaw: vi.fn(async () => []),
   mentorship: {
-    findUnique: jest.fn().mockResolvedValue(subscription),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findUnique: vi.fn().mockResolvedValue(subscription),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   expertProfile: {
-    findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   appointment: {
-    findUnique: jest.fn().mockResolvedValue(null),
-    findMany: jest.fn().mockResolvedValue([wrapper]),
-    findFirst: jest
+    findUnique: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([wrapper]),
+    findFirst: vi
       .fn()
       .mockResolvedValue({ id: WRAPPER_ID, cancellationPolicyId: null }),
-    create: jest.fn(),
-    update: jest
+    create: vi.fn(),
+    update: vi
       .fn()
       .mockImplementation(
         ({
@@ -137,28 +146,28 @@ const mockTx = {
       ),
   },
   appointmentParticipant: {
-    createMany: jest.fn().mockResolvedValue({ count: 2 }),
-    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    findMany: jest.fn().mockResolvedValue([{ userId: "consultee-1" }]),
+    createMany: vi.fn().mockResolvedValue({ count: 2 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    findMany: vi.fn().mockResolvedValue([{ userId: "consultee-1" }]),
   },
   bookingStatusHistory: {
-    create: jest.fn().mockResolvedValue({}),
-    findMany: jest.fn().mockResolvedValue([]),
+    create: vi.fn().mockResolvedValue({}),
+    findMany: vi.fn().mockResolvedValue([]),
   },
-  rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
+  rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
   appointmentOccurrence: {
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: vi.fn().mockResolvedValue([]),
     // The in-txn held-count re-check sees the same four delivered sessions.
-    count: jest.fn().mockResolvedValue(4),
-    aggregate: jest.fn().mockResolvedValue({ _max: { ordinal: 4 } }),
+    count: vi.fn().mockResolvedValue(4),
+    aggregate: vi.fn().mockResolvedValue({ _max: { ordinal: 4 } }),
   },
-  $executeRaw: jest.fn().mockResolvedValue(1),
+  $executeRaw: vi.fn().mockResolvedValue(1),
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-10T00:00:00Z"));
+  vi.clearAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-10T00:00:00Z"));
   mockPrisma.$transaction.mockImplementation(
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
@@ -175,7 +184,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("#1766 manual allocation of a mentorship's next cycle", () => {

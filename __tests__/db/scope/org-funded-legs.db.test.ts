@@ -4,6 +4,7 @@
  * (`NONE`) and a WALLET or LICENSE leg, and a card payment merely tagged to the
  * org is the member's own.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PaymentLegSource, PaymentMethod } from "@prisma/client";
 import prisma from "../../../lib/prisma";

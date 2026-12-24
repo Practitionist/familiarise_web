@@ -9,6 +9,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { normalizeStatus } from "@/lib/appointments/status";
 import { planProgressOf } from "@/lib/appointments/subscription-progress";
+import { classSessionCount } from "@/lib/appointments/class-progress";
 
 /**
  * The LIVE slot rows of an appointment — dead rows (CANCELLED / RESCHEDULED /
@@ -238,7 +239,7 @@ export const getSlotTimes = (appointment: TAppointment): Date[] => {
 
 /**
  * Session progress for one Home group: a mentorship counts its sold plan and
- * held sessions, as its list row does; a class counts its live and elapsed rows.
+ * held sessions, as its list row does; a class counts by session number.
  */
 export const calculateSessionProgress = (
   groupAppointments: TAppointment[],
@@ -260,12 +261,12 @@ export const calculateSessionProgress = (
         appointments: groupAppointments,
         live: sessions,
       })
-    : {
-        total: sessions.length,
-        completed: sessions.filter((session) =>
-          isOccurrenceOver(session, referenceDate),
-        ).length,
-      };
+    : classSessionCount(
+        null,
+        groupAppointments.flatMap((app) => app.occurrences ?? []),
+        sessions,
+        referenceDate,
+      );
   const remainingSessions = totalSessions - completedSessions;
   const progressPercentage =
     totalSessions > 0 ? (completedSessions / totalSessions) * 100 : 0;

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -21,30 +21,31 @@
  * decides whether the completion can file a `TDSRecord` at all (#1354).
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationPayout: {
-      updateMany: jest.fn(),
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      aggregate: jest.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      aggregate: vi.fn(),
     },
-    organizationEarnings: { updateMany: jest.fn().mockResolvedValue({}) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    tDSRecord: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
+    organizationEarnings: { updateMany: vi.fn().mockResolvedValue({}) },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    tDSRecord: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   __esModule: true,
-  postLedgerTxn: jest.fn().mockResolvedValue(undefined),
+  postLedgerTxn: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     __esModule: true,
     recordSystemError,
@@ -52,28 +53,30 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/payments/tax/tds-service"),
-  recordOrgTDSDeduction: jest.fn().mockResolvedValue(undefined),
-  recordOrgTdsReversal: jest.fn().mockResolvedValue(undefined),
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/tax/tds-service")
+  >("../../lib/payments/tax/tds-service")),
+  recordOrgTDSDeduction: vi.fn().mockResolvedValue(undefined),
+  recordOrgTdsReversal: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
+vi.mock("../../lib/novu/org-workflows", () => ({
   __esModule: true,
-  notifyOrgPayoutCompleted: jest.fn().mockResolvedValue(undefined),
-  notifyOrgPayoutFailed: jest.fn().mockResolvedValue([]),
+  notifyOrgPayoutCompleted: vi.fn().mockResolvedValue(undefined),
+  notifyOrgPayoutFailed: vi.fn().mockResolvedValue([]),
 }));
 
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   __esModule: true,
-  getRazorpayPayoutsService: jest.fn(),
+  getRazorpayPayoutsService: vi.fn(),
 }));
 
 import { computeTdsForPayout } from "@/lib/compliance/tds";
@@ -132,16 +135,16 @@ describe("markOrgPayoutCompleted — withheld TDS with no stored rate (#1354)", 
 
   const mockedPrisma = prisma as unknown as {
     organizationPayout: {
-      updateMany: jest.Mock;
-      findUniqueOrThrow: jest.Mock;
-      aggregate: jest.Mock;
+      updateMany: Mock;
+      findUniqueOrThrow: Mock;
+      aggregate: Mock;
     };
-    tDSRecord: { deleteMany: jest.Mock };
-    $transaction: jest.Mock;
+    tDSRecord: { deleteMany: Mock };
+    $transaction: Mock;
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // The service runs `prisma.$transaction(async (tx) => ...)`; handing the
     // callback the same mocked client puts every inner call on these spies.
     mockedPrisma.$transaction.mockImplementation(async (fn: unknown) =>

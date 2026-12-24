@@ -4,6 +4,7 @@
  * panel shows both as quoted by `quoteDigitalProduct`, so GST is
  * included or left out of the two alike.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 
 import {
@@ -11,22 +12,22 @@ import {
   runAsUnregisteredPlatform,
 } from "../fixtures/gst-registered";
 
-const mockList = jest.fn();
-jest.mock("@/lib/data/digital-products-public", () => ({
+const mockList = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/digital-products-public", () => ({
   listPublicDigitalProducts: (query: unknown) => mockList(query),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { user: { findUnique: async () => ({ country: "IN" }) } },
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "buyer_1" } } }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { ProductsGrid } from "@/components/explore/ProductsGrid";
@@ -136,27 +137,27 @@ describe("the struck price's deadline in the browser", () => {
         <DigitalProductsSection products={[card(80_000, struckUntil)]} />
       </BuyerPriceProvider>,
     );
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("drops the earlier price from a card still open when its deadline passes", () => {
-    jest.useFakeTimers({ now: deadline - 60_000 });
+    vi.useFakeTimers({ now: deadline - 60_000 });
     const { container } = sectionAt(new Date(deadline).toISOString());
     expect(struckText(container)).toBe("₹800");
     act(() => {
-      jest.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(60_000);
     });
     expect(struckText(container)).toBeNull();
     expect(screen.getByText("₹500")).toBeTruthy();
   });
 
   it("shows no earlier price on a page rendered before its deadline and opened after it", () => {
-    jest.useFakeTimers({ now: deadline + 1_000 });
+    vi.useFakeTimers({ now: deadline + 1_000 });
     const { container } = sectionAt(new Date(deadline).toISOString());
     expect(struckText(container)).toBeNull();
   });
 
   it("drops the panel's earlier price and its note once the deadline has passed", () => {
-    jest.useFakeTimers({ now: deadline + 1_000 });
+    vi.useFakeTimers({ now: deadline + 1_000 });
     const { container } = render(
       <ProductPurchasePanel
         productId="dp_1"

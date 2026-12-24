@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,39 +14,50 @@
  * limiting, tax context or gateway routing.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "user_1" } },
-  })),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "user_1" } },
+    };
+  }),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  checkoutLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn(async () => null),
+  checkoutLimiter: { limit: vi.fn() },
 }));
 
-const handleCheckout = jest.fn();
-jest.mock("../../lib/payments/checkout", () => ({
+const handleCheckout = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout", () => ({
   handleCheckout: (...args: unknown[]) => handleCheckout(...args),
 }));
 
-jest.mock("../../lib/payments/operations/checkout-replay", () => ({
-  replayByIdempotencyKey: jest.fn(async () => null),
+vi.mock("../../lib/payments/operations/checkout-replay", () => ({
+  replayByIdempotencyKey: vi.fn(async () => null),
   checkoutRequestFingerprint: () => "fp",
 }));
 
 // The schema is a boundary here: the body only has to survive parsing so the
 // handler can reach `handleCheckout` and throw.
-jest.mock("../../schemas/checkout", () => ({
+vi.mock("../../schemas/checkout", () => ({
   checkoutSchema: { parse: (body: Record<string, unknown>) => ({ ...body }) },
 }));
 
-const captureException = jest.fn();
-const metricsCount = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+const captureException = vi.hoisted(() => vi.fn());
+const metricsCount = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => captureException(...args),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
   // #1846 — the route now runs the checkout core inside a span and tags the
   // scope with the gateway order id on the way out. A boundary mock that stops
   // at captureException is not a smaller mock, it is a different module: the
@@ -55,13 +66,13 @@ jest.mock("@sentry/nextjs", () => ({
   // it set up. Pass no span, as the sibling checkout suites do — the route reads
   // it defensively (`span?.setAttribute`).
   startSpan: (_opts: unknown, fn: () => unknown) => fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
+  getCurrentScope: () => ({ setTag: vi.fn() }),
   metrics: { count: (...args: unknown[]) => metricsCount(...args) },
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
@@ -100,13 +111,13 @@ function soleCaptureContext(): {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("a business-coded refusal leaves POST /api/checkout as an answer", () => {
@@ -173,7 +184,7 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
       error:
         "The price changed because your discount code changed. Check the new total before you pay. Your card was not charged.",
     });
-    const { discountPriceChangedSchema } = jest.requireActual<
+    const { discountPriceChangedSchema } = await vi.importActual<
       typeof import("../../schemas/checkout")
     >("../../schemas/checkout");
     expect(discountPriceChangedSchema.safeParse(body).success).toBe(true);
@@ -256,9 +267,9 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
     captureException.mockReturnValueOnce("fedcba9876543210fedcba9876543210");
     const fault = new Error("connection terminated");
     handleCheckout.mockImplementation(async () => {
-      const { reportSentryError } = jest.requireActual(
-        "../../lib/observability/report",
-      );
+      const { reportSentryError } = await vi.importActual<
+        typeof import("../../lib/observability/report")
+      >("../../lib/observability/report");
       reportSentryError(fault, { subsystem: "payments" });
       throw new Error(
         "Failed to record payment information. Please try again.",
@@ -356,7 +367,7 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
         meta: { target: ["userId", "clientIdempotencyKey"] },
       }),
     );
-    (replayByIdempotencyKey as jest.Mock)
+    (replayByIdempotencyKey as Mock)
       .mockResolvedValueOnce(null) // A's fast path: nothing recorded yet
       .mockResolvedValueOnce(null) // B's fast path: A has not committed yet
       .mockResolvedValueOnce(NextResponse.json(winnerBody)); // B's catch
@@ -372,7 +383,7 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
     // Every replay lookup — both fast paths and the loser's catch — is keyed
     // by the one key both tabs sent, never a server-minted one.
     expect(replayByIdempotencyKey).toHaveBeenCalledTimes(3);
-    for (const call of (replayByIdempotencyKey as jest.Mock).mock.calls) {
+    for (const call of (replayByIdempotencyKey as Mock).mock.calls) {
       expect(call).toEqual(["user_1", KEY, "fp"]);
     }
   });
@@ -397,7 +408,7 @@ describe("a class checkout under a key it has used before", () => {
       orderId: "order_class",
       message: "Resuming your in-progress checkout.",
     };
-    (replayByIdempotencyKey as jest.Mock).mockResolvedValueOnce(
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce(
       NextResponse.json(firstAttempt),
     );
 
@@ -410,7 +421,7 @@ describe("a class checkout under a key it has used before", () => {
   });
 
   it("is checked out afresh under a new key when it shows other sessions, never replayed", async () => {
-    (replayByIdempotencyKey as jest.Mock).mockResolvedValueOnce(
+    (replayByIdempotencyKey as Mock).mockResolvedValueOnce(
       "fingerprint-mismatch",
     );
     handleCheckout.mockResolvedValueOnce({ success: true, orderId: "new" });

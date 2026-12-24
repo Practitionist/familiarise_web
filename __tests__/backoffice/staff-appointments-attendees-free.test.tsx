@@ -3,13 +3,16 @@
  * host, and a booking that cost nothing reads "Free", not "₹0 • Paid".
  */
 
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -26,17 +29,17 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/backoffice/appointments",
   useSearchParams: () => new URLSearchParams(""),
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -122,10 +125,12 @@ it("reads a ₹0 booking as Free in the reader and on the row", async () => {
     hasIssue: false,
   });
 
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => JSON.parse(JSON.stringify(payload)),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => JSON.parse(JSON.stringify(payload)),
+    };
+  }) as unknown as typeof fetch;
   render(
     <QueryClientProvider
       client={

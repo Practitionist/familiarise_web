@@ -10,6 +10,7 @@
  * Unless a case says so, no payout withheld tax, so the cash each one paid is
  * the share itself.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -479,7 +480,7 @@ it.each<[string, MoneyBack]>([
   ["lost", lost(450_000)],
   ["refunded", refunded(450_000)],
 ])(
-  "₹4,500 %s on the plan whose paid weeks withheld 5%% tax: the newest paid week is reversed in full with its own ₹75 of tax, and the expert owes the ₹1,125 it paid net",
+  "₹4,500 %s on the plan whose paid weeks withheld 5% tax: the newest paid week is reversed in full with its own ₹75 of tax, and the expert owes the ₹1,125 it paid net",
   async (_case, part) => {
     // Weeks one and two (₹1,500 gross each) left in one ₹2,400 payout that withheld ₹150.
     const plan = await seedPlan(600_000, HALF_PAID_WEEKS, 500);

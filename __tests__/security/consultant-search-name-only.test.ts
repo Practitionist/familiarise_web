@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * must never match on the address: a hit would confirm what the mask hides.
  */
 
-const mockSearchFindMany = jest.fn();
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockSearchFindMany = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
@@ -17,15 +18,17 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(async () => ({
-    user: { id: "host-user", expertProfileId: "host-profile" },
-  })),
+  getSession: vi.fn(async function () {
+    return {
+      user: { id: "host-user", expertProfileId: "host-profile" },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   getClientIp: () => "203.0.113.7",
   searchLimiter: {},
 }));

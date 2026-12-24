@@ -7,6 +7,15 @@
  * between the send's last gate read and its write, on both rails. Collecting
  * the overage lets the same payout go, once.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -14,27 +23,35 @@ import { seedConsultee, seedHost } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { seedLicensedMember } from "./harness-overage";
 
-let mockUserId = "";
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+let mockUserId = vi.hoisted(() => "");
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: { id: mockUserId } } }),
 }));
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   getRazorpayClient: () => null,
   createRazorpayOrder: async (o: { amount: number; currency: string }) => ({
-    id: `order_dbtier_${jest.requireActual("node:crypto").randomUUID()}`,
+    id: `order_dbtier_${(await vi.importActual<typeof import("node:crypto")>("node:crypto")).randomUUID()}`,
     amount: o.amount,
     currency: o.currency,
   }),
 }));
 /** Runs once, right after the next serializable transaction commits: the claim on either rail. */
-let mockAfterClaim: (() => Promise<void>) | null = null;
-jest.mock("../../../lib/db/serializable-retry", () => {
-  const actual = jest.requireActual("../../../lib/db/serializable-retry");
+let mockAfterClaim: (() => Promise<void>) | null = vi.hoisted(() => null);
+vi.mock("../../../lib/db/serializable-retry", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/db/serializable-retry")
+  >("../../../lib/db/serializable-retry");
   return {
     ...actual,
-    withSerializableRetry: async (...a: unknown[]) => {
+    withSerializableRetry: async (
+      ...a: Parameters<typeof actual.withSerializableRetry>
+    ) => {
       const out = await actual.withSerializableRetry(...a);
       const hook = mockAfterClaim;
       mockAfterClaim = null;
@@ -44,15 +61,18 @@ jest.mock("../../../lib/db/serializable-retry", () => {
   };
 });
 /** Runs once, right after the `left`-th send-gate read from now returns: the pause before the write that read authorises. */
-let mockAfterGate: { left: number; run: () => Promise<void> } | null = null;
-let gateReads = 0;
-jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/shared-lifecycle",
-  );
+let mockAfterGate: { left: number; run: () => Promise<void> } | null =
+  vi.hoisted(() => null);
+let gateReads = vi.hoisted(() => 0);
+vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/shared-lifecycle")
+  >("../../../lib/payments/payouts/shared-lifecycle");
   return {
     ...actual,
-    decidePayoutSend: async (...a: unknown[]) => {
+    decidePayoutSend: async (
+      ...a: Parameters<typeof actual.decidePayoutSend>
+    ) => {
       const verdict = await actual.decidePayoutSend(...a);
       gateReads += 1;
       const hook = mockAfterGate;
@@ -64,29 +84,43 @@ jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
     },
   };
 });
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-const listPayouts = jest.fn();
-const createPayout = jest.fn();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+const listPayouts = vi.hoisted(() => vi.fn());
+const createPayout = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/payouts/razorpay-payouts")
+  >("../../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
@@ -136,7 +170,7 @@ afterAll(() => {
   }
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAfterClaim = null;
   mockAfterGate = null;
   gateReads = 0;
@@ -145,10 +179,12 @@ beforeEach(() => {
     if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
     return { entity: "collection", items: [] };
   });
-  createPayout.mockImplementation(async () => ({
-    id: `pout_${randomUUID()}`,
-    status: "queued",
-  }));
+  createPayout.mockImplementation(async function () {
+    return {
+      id: `pout_${randomUUID()}`,
+      status: "queued",
+    };
+  });
 });
 
 /**

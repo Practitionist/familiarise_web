@@ -4,8 +4,9 @@
  * between two picked sessions is not a conflict.
  */
 
-const mockFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
@@ -13,8 +14,8 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import "../fixtures/no-open-dispute";
@@ -46,7 +47,9 @@ function answerFrom(rows: Array<{ startsAt: Date; endsAt: Date }>) {
 }
 
 describe("probeConfirmedOverlap — one arm per picked interval", () => {
-  beforeEach(() => mockFindFirst.mockReset());
+  beforeEach(() => {
+    mockFindFirst.mockReset();
+  });
 
   it("merges contiguous atoms into whole sessions", () => {
     expect(

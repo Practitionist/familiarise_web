@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * the target read, so the run is settled and only recorded calls assert.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   callsTo,
@@ -19,30 +20,59 @@ import {
 } from "../fixtures/recording-prisma";
 import { mockAuthState, type MockCaller } from "../fixtures/auth-mocks";
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () =>
-    jest.requireActual("../fixtures/recording-prisma").recordingPrismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/recording-prisma")>(
+        "../fixtures/recording-prisma",
+      )
+    ).recordingPrismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-helpers",
-  () => jest.requireActual("../fixtures/auth-mocks").routeAuthModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).routeAuthModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-server",
-  () => jest.requireActual("../fixtures/auth-mocks").authServerModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).authServerModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/rate-limit",
-  () => jest.requireActual("../fixtures/auth-mocks").rateLimitModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).rateLimitModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/report",
-  () => jest.requireActual("../fixtures/auth-mocks").reportModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).reportModule,
 );
-jest.mock(
+vi.mock(
   "@sentry/nextjs",
-  () => jest.requireActual("../fixtures/auth-mocks").sentryModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).sentryModule,
 );
 
 import { readPendingCheckout } from "@/lib/data/pending-checkout";

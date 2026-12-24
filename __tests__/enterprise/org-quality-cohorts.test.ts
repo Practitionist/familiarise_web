@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,6 +18,7 @@
  * are the same idea.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   ORG_QUALITY_MIN_RESPONDENTS,
   applyCohortSuppression,

@@ -4,9 +4,10 @@
  * page, and renders nothing for an expert with no 1:1 plan.
  */
 
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
 }));
 
@@ -43,9 +44,9 @@ const mentorship = (
 });
 
 const handlers = () => ({
-  onServiceTabChange: jest.fn(),
-  onSelectConsultationPlanId: jest.fn(),
-  onSelectMentorshipPlanId: jest.fn(),
+  onServiceTabChange: vi.fn(),
+  onSelectConsultationPlanId: vi.fn(),
+  onSelectMentorshipPlanId: vi.fn(),
 });
 
 function renderSnapshot(over: Partial<PlanDetailsSnapshotProps> = {}) {

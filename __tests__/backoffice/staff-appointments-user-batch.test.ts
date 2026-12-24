@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,16 +7,19 @@
  * page's people in ONE batched user query, not one per relation path.
  */
 
-const mockUserFindMany = jest.fn(async () => [
-  { id: "u-expert", name: "Expert", email: "e@x.test", image: null },
-  { id: "u-client", name: "Client", email: "c@x.test", image: null },
-]);
+import { expect, it, vi } from "vitest";
+const mockUserFindMany = vi.hoisted(() =>
+  vi.fn(async () => [
+    { id: "u-expert", name: "Expert", email: "e@x.test", image: null },
+    { id: "u-client", name: "Client", email: "c@x.test", image: null },
+  ]),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "a1",
           appointmentType: "CONSULTATION",
@@ -40,10 +43,10 @@ jest.mock("../../lib/prisma", () => ({
           payments: [],
         },
       ]),
-      count: jest.fn(async () => 1),
+      count: vi.fn(async () => 1),
     },
     // No session to order by: the list is read as the undated bookings.
-    appointmentOccurrence: { groupBy: jest.fn(async () => []) },
+    appointmentOccurrence: { groupBy: vi.fn(async () => []) },
     user: { findMany: () => mockUserFindMany() },
   },
 }));

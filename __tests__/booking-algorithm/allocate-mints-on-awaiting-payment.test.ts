@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,23 +10,24 @@
  * awaiting-payment booking).
  */
 
-const allocate = jest.fn();
-jest.mock("../../lib/booking/allocation", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const allocate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/allocation", () => ({
   allocate: (...a: unknown[]) => allocate(...a),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u-consultant", role: "CONSULTANT" } },
   }),
   authorizeEventAccess: async () => null,
   resolveEventHostActor: async () => "consultant",
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-const mintAfterCommit = jest.fn();
-jest.mock("../../lib/booking/approve-request", () => ({
+const mintAfterCommit = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/approve-request", () => ({
   mintApprovalPaymentAfterCommit: (...a: unknown[]) => mintAfterCommit(...a),
   // #1780 R-4 — the real mapper: it reads only the error's code.
   approvalMintConflict: (e: { code?: string; message: string }) =>
@@ -34,8 +35,10 @@ jest.mock("../../lib/booking/approve-request", () => ({
       ? { code: e.code, message: e.message }
       : null,
 }));
-const recordSystemError = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/enterprise/system-events", () => {
+const recordSystemError = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => recordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => recordSystemError(...a),
@@ -58,7 +61,7 @@ const post = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mintAfterCommit.mockResolvedValue({
     status: "minted",
     paymentUrl: "https://rzp.io/l/abc",
@@ -158,8 +161,8 @@ describe("approval mint conflicts (#1780 R-4)", () => {
 
 describe("mintApprovalPaymentAfterCommit — a live link is reused (#1775 B-9)", () => {
   it("re-allocation of APPROVED_PENDING_PAYMENT with a live link mints nothing", async () => {
-    jest.resetModules();
-    const findUnique = jest.fn().mockResolvedValue({
+    vi.resetModules();
+    const findUnique = vi.fn().mockResolvedValue({
       id: C_ID,
       status: "APPROVED_PENDING_PAYMENT",
       pendingPaymentUrl: "https://rzp.io/l/live",
@@ -168,20 +171,20 @@ describe("mintApprovalPaymentAfterCommit — a live link is reused (#1775 B-9)",
       requestedBy: { user: { id: "u-buyer", name: "Buyer", email: "b@t" } },
       appointment: { id: "a-1", organizationId: null, occurrences: [] },
     });
-    jest.doMock("../../lib/prisma", () => ({
+    vi.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        consultation: { findUnique, updateMany: jest.fn() },
-        mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
+        consultation: { findUnique, updateMany: vi.fn() },
+        mentorship: { findUnique: vi.fn(), updateMany: vi.fn() },
       },
     }));
-    const createApprovalPaymentIntent = jest.fn();
-    jest.doMock("../../lib/payments/operations/approval-payment", () => ({
+    const createApprovalPaymentIntent = vi.fn();
+    vi.doMock("../../lib/payments/operations/approval-payment", () => ({
       ApprovalWindowLapsedError: class extends Error {},
       createApprovalPaymentIntent: (...a: unknown[]) =>
         createApprovalPaymentIntent(...a),
     }));
-    const { mintApprovalPaymentAfterCommit } = jest.requireActual<
+    const { mintApprovalPaymentAfterCommit } = await vi.importActual<
       typeof import("../../lib/booking/approve-request")
     >("../../lib/booking/approve-request");
     const out = await mintApprovalPaymentAfterCommit({

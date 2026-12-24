@@ -14,21 +14,22 @@
  *      rejected with [WEEKLY_LIMIT].
  */
 
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { appointment: { findMany: jest.fn() } },
+  default: { appointment: { findMany: vi.fn() } },
   ALLOCATION_TX_MAX_WAIT_MS: 8000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
 
 // The allocator imports appointmentlock, which pulls @upstash/redis (ESM) in.
-jest.mock("../../utils/appointmentlock", () => ({
-  lockAutoAllocate: jest.fn(),
-  unlockAutoAllocate: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
+vi.mock("../../utils/appointmentlock", () => ({
+  lockAutoAllocate: vi.fn(),
+  unlockAutoAllocate: vi.fn(),
+  lockConsulteeBooking: vi.fn(),
+  unlockConsulteeBooking: vi.fn(),
 }));
 
 import { findAvailableSlots as searchSlots } from "../../lib/booking/allocation/search/find-available-slots";
@@ -96,7 +97,7 @@ function weeklyConsultant(
 function dbOccupying(instants: Date[]) {
   return {
     appointment: {
-      findMany: jest.fn().mockResolvedValue(
+      findMany: vi.fn().mockResolvedValue(
         instants.length === 0
           ? []
           : [
@@ -136,11 +137,11 @@ const UTC_MONDAY = 1;
 // the suite would fail purely on when CI happened to run. Wednesday keeps every
 // case away from that boundary.
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-08-05T12:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-08-05T12:00:00Z"));
 });
 afterAll(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("findAvailableSlots — scanning within an availability row", () => {

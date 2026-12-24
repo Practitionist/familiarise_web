@@ -14,6 +14,7 @@ import {
   type SubscriptionEntitlement,
 } from "@/lib/booking/entitlement";
 import { isSponsoredPayment } from "./payment-display";
+import { isSoldPlan } from "./subscription-progress";
 import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
@@ -276,6 +277,7 @@ export function toPresentationInput(
           )?.status ?? null)
         : null,
     plan: planOf(a),
+    planSold: a.mentorship ? isSoldPlan(a.mentorship.status, [a]) : undefined,
     names: args.names,
     entitlement: entitlementSummary(bookingEntitlement(a)),
     series: classSeriesSummary(a),

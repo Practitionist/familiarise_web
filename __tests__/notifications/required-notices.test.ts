@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,19 +8,20 @@
  * stays gated, and erasure still stops both. The real-Postgres twin of these
  * pins is `__tests__/db/required-notices.db.test.ts`.
  */
-const mockFindMany = jest.fn();
-const mockUpsert = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockUpsert = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
     notificationOutbox: { upsert: (...args: unknown[]) => mockUpsert(...args) },
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
-  getNovuClient: () => ({ trigger: jest.fn(), triggerBulk: jest.fn() }),
+  getNovuClient: () => ({ trigger: vi.fn(), triggerBulk: vi.fn() }),
 }));
 
 import { resolveRecipientBellPolicy } from "@/lib/novu/policy";
@@ -75,11 +76,13 @@ const user = (id: string, erased = false) => ({
 beforeEach(() => {
   mockFindMany.mockReset();
   mockUpsert.mockReset();
-  mockUpsert.mockImplementation(async ({ create }) => ({
-    id: create.transactionId,
-    ...create,
-    attempts: 0,
-  }));
+  mockUpsert.mockImplementation(async function ({ create }) {
+    return {
+      id: create.transactionId,
+      ...create,
+      attempts: 0,
+    };
+  });
 });
 
 describe("the bell gate", () => {

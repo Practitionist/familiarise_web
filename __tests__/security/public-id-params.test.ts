@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * malformed value instead of matching no row, so an unchecked id would surface as a 500.
  */
 
-const reads: string[] = [];
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const reads: string[] = vi.hoisted(() => []);
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const client: Record<string, unknown> = new Proxy(
     {},
     {
@@ -34,16 +35,18 @@ jest.mock("@/lib/prisma", () => {
   );
   return { __esModule: true, default: client };
 });
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => null,
   getOptionalSession: async () => null,
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  ...jest.requireActual("@/lib/rate-limit"),
+vi.mock("@/lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/rate-limit")>(
+    "@/lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
   getClientIp: () => "203.0.113.7",
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as invitationPreview } from "@/app/api/invitations/preview/route";

@@ -3,6 +3,7 @@
  * the instant (the validate routes return a zone-less UTC prefix), the
  * summary reads as one sentence, and the dead-end hand-off pins the grid.
  */
+import { describe, expect, it } from "vitest";
 import {
   allocateHrefAt,
   parseSlotInstant,

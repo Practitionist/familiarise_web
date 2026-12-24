@@ -6,21 +6,26 @@
  * pending, writing nothing; once ops confirm the void each pays it, and once
  * ops relabel it held, the leave and the cancel leave it out.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
 /** Delays the skip's next seat-ledger read, once: the last read before it judges the make-up's start. */
-const mockSlowLedger = { ms: 0 };
-jest.mock("../../../lib/booking/class-series", () => {
-  const actual = jest.requireActual("../../../lib/booking/class-series");
+const mockSlowLedger = vi.hoisted(() => ({ ms: 0 }));
+vi.mock("../../../lib/booking/class-series", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/class-series")
+  >("../../../lib/booking/class-series");
   return {
     ...actual,
-    seatLedger: async (...args: unknown[]) => {
+    seatLedger: async (...args: Parameters<typeof actual.seatLedger>) => {
       const { ms } = mockSlowLedger;
       mockSlowLedger.ms = 0;
       if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));

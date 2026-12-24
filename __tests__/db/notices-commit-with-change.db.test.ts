@@ -3,6 +3,7 @@
  * outbox write fails neither the change nor a notice is left, the retry writes both once,
  * and a template that throws never stops the change.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { APIError } from "better-auth/api";
@@ -13,51 +14,76 @@ import { seedHost } from "./booking/harness";
 import { seedUser } from "./seed";
 import { seedConsultationRoom } from "./stream/harness-rooms";
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/email/render", () =>
-  jest.requireActual("./booking/harness-edges").markupEmailMock(),
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
-jest.mock("../../lib/email/deliver", () =>
-  jest.requireActual("./booking/harness-edges").stageFaultMock(),
+vi.mock("../../lib/email/deliver", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).stageFaultMock(),
 );
-const mockBellFault = { on: false };
-jest.mock("../../lib/novu/outbox", () => {
-  const actual = jest.requireActual("../../lib/novu/outbox");
+const mockBellFault = vi.hoisted(() => ({ on: false }));
+vi.mock("../../lib/novu/outbox", async () => {
+  const actual = await vi.importActual<typeof import("../../lib/novu/outbox")>(
+    "../../lib/novu/outbox",
+  );
   return {
     ...actual,
-    stageTrigger: async (...args: unknown[]) => {
+    stageTrigger: async (...args: Parameters<typeof actual.stageTrigger>) => {
       if (mockBellFault.on) throw new Error("bell write failed");
       return actual.stageTrigger(...args);
     },
   };
 });
-jest.mock(
+vi.mock(
   "../../lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("../../lib/rate-limit", () =>
-  jest.requireActual("./booking/harness-edges").rateLimitMock(),
+vi.mock("../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).rateLimitMock(),
 );
-jest.mock("../../lib/stream/recording-retention", () => ({
-  ...jest.requireActual("../../lib/stream/recording-retention"),
+vi.mock("../../lib/stream/recording-retention", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/stream/recording-retention")
+  >("../../lib/stream/recording-retention")),
   purgeExpiredRecordingAssets: async () => ({ success: true }),
 }));
-const mockCaller = { id: "", role: "USER", name: "Caller" };
-const mockSession = () => ({
+const mockCaller = vi.hoisted(() => ({ id: "", role: "USER", name: "Caller" }));
+const mockSession = vi.hoisted(() => () => ({
   user: { ...mockCaller },
   session: { id: globalThis.crypto.randomUUID(), createdAt: new Date() },
-});
-jest.mock("../../lib/auth-server", () => ({
+}));
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("./booking/harness-edges").opsAdminAuthMock(),
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./booking/harness-edges")>(
+      "./booking/harness-edges",
+    )
+  ).opsAdminAuthMock()),
   requireApiAuth: async () => ({ session: mockSession() }),
 }));
-jest.mock("../../lib/auth/operators", () => ({
+vi.mock("../../lib/auth/operators", () => ({
   sendOperatorSetupLink: async () => undefined,
 }));
-jest.mock("../../lib/auth", () => ({
+vi.mock("../../lib/auth", () => ({
   auth: {
     api: {
       verifyPassword: async () => ({ status: true }),
@@ -67,7 +93,7 @@ jest.mock("../../lib/auth", () => ({
     },
   },
 }));
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 import { DELETE as resetTwoFactor } from "../../app/api/admin/team/members/[userId]/two-factor/route";
 import { POST as commitDocument } from "../../app/api/appointments/[appointmentId]/documents/route";
@@ -86,13 +112,13 @@ import { generateConfirmToken } from "../../lib/newsletter/tokens";
 
 beforeEach(() => {
   fakeStorage.reset();
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
 afterEach(() => {
   stageFault.emailType = null;
   renderFault.on = false;
   mockBellFault.on = false;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 const request = (method: string, body: object = {}) =>

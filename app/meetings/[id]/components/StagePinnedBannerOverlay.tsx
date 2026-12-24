@@ -34,7 +34,7 @@ export function StagePinnedBannerOverlay({
       role="status"
       aria-live="polite"
       className={cn(
-        "pointer-events-auto fixed bottom-24 left-6 z-30 max-w-md sm:max-w-lg",
+        "pointer-events-auto absolute inset-x-2 bottom-2 z-30 sm:fixed sm:inset-x-auto sm:bottom-24 sm:left-6 sm:max-w-lg",
         "animate-in fade-in slide-in-from-bottom-3 duration-200",
       )}
     >

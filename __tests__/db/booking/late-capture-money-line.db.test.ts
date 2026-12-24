@@ -3,6 +3,7 @@
  * order still PENDING past its window confirms the booking while the time is
  * free, and an order the expiry sweep claimed is refunded.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -12,17 +13,29 @@ import {
   seedOneToOne,
 } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
@@ -81,7 +94,7 @@ async function capture(request: Awaited<ReturnType<typeof lapsedApproval>>) {
 }
 
 describe("the money line matches what a late capture does", () => {
-  beforeEach(() => refundDoor.refundBookingPayment.mockClear());
+  beforeEach(() => void refundDoor.refundBookingPayment.mockClear());
 
   it("a PENDING order past its window promises no refund, and its capture confirms the booking", async () => {
     const request = await lapsedApproval();

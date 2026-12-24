@@ -1,26 +1,27 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/backoffice/referrals",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ can: () => false }),
   }),
 );
-jest.mock("@/hooks/use-media-query", () => ({
+vi.mock("@/hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
 
 import { CreditsTab } from "@/components/dashboard/backoffice/referrals/CreditsTab";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function creditQueries() {
   return fetchMock.mock.calls
@@ -30,7 +31,7 @@ function creditQueries() {
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({
     ok: true,
@@ -40,7 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("the credits search reaches the API after the pause, and Clear resets it", async () => {
@@ -63,7 +64,7 @@ it("the credits search reaches the API after the pause, and Clear resets it", as
   fireEvent.change(input, { target: { value: "REF42" } });
   expect(creditQueries()).not.toContain("REF42");
   await act(async () => {
-    jest.advanceTimersByTime(300);
+    vi.advanceTimersByTime(300);
   });
   expect(creditQueries()).toContain("REF42");
 

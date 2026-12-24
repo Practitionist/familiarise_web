@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,12 +14,16 @@
  * in-memory row; RazorpayX is the faked transport.
  */
 
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
-  DISPUTE_GATED_PAYMENT_WHERE,
-  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
-  REFUND_GATED_PAYMENT_WHERE,
-} from "../../lib/payments/payouts/shared-lifecycle";
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
@@ -78,142 +82,166 @@ function strict<T extends object>(name: string, target: T): T {
 }
 
 let mockPayout: Row;
-const mockCopy = (r: Row): Row => ({
+const mockCopy = vi.hoisted(() => (r: Row): Row => ({
   ...r,
   payoutAccount: r.payoutAccount ? { ...(r.payoutAccount as Row) } : null,
-});
+}));
 let mockEarnings: Row[];
 let mockOrgPayouts: Row[];
 let mockLive: boolean;
 let mockGated: "dispute" | "refund" | "member_overage" | null;
 /** Every status the expert payout has held, in order. */
 let mockTrail: string[];
-const mockPlanTds = jest.fn();
+const mockPlanTds = vi.hoisted(() => vi.fn());
 
-const mockDb = strict("prisma", {
-  platformPayoutConfig: strict("prisma.platformPayoutConfig", {
-    findUnique: async () => OPEN_CONTROLS_ROW,
-  }),
-  expertPayout: strict("prisma.expertPayout", {
-    // Copies, as Prisma returns: a later write never changes what a reader saw.
-    findMany: jest.fn(async ({ where }: { where: Where }) =>
-      [mockPayout].filter((r) => matches(r, where)).map(mockCopy),
-    ),
-    findUnique: jest.fn(async ({ where }: { where: Where }) =>
-      matches(mockPayout, where) ? mockCopy(mockPayout) : null,
-    ),
-    findFirst: jest.fn(async ({ where }: { where: Where }) =>
-      matches(mockPayout, where) ? mockCopy(mockPayout) : null,
-    ),
-    updateMany: jest.fn(
-      async ({ where, data }: { where: Where; data: Row }) => {
-        if (!matches(mockPayout, where)) return { count: 0 };
-        apply(mockPayout, data);
-        if (typeof data.status === "string") mockTrail.push(data.status);
-        return { count: 1 };
-      },
-    ),
-  }),
-  expertEarnings: strict("prisma.expertEarnings", {
-    findFirst: jest.fn(async ({ where }: { where: { payment: unknown } }) => {
-      const gate =
-        where.payment === DISPUTE_GATED_PAYMENT_WHERE
-          ? "dispute"
-          : where.payment === REFUND_GATED_PAYMENT_WHERE
-            ? "refund"
-            : where.payment === MEMBER_OVERAGE_GATED_PAYMENT_WHERE
-              ? "member_overage"
-              : null;
-      return gate !== null && gate === mockGated ? { id: "ce_1" } : null;
+const mockDb = await vi.hoisted(async () => {
+  const { OPEN_CONTROLS_ROW } =
+    await import("../fixtures/payout-controls-open");
+  const { DISPUTE_GATED_PAYMENT_WHERE } =
+    await import("../../lib/payments/payouts/shared-lifecycle");
+  const { REFUND_GATED_PAYMENT_WHERE } =
+    await import("../../lib/payments/payouts/shared-lifecycle");
+  const { MEMBER_OVERAGE_GATED_PAYMENT_WHERE } =
+    await import("../../lib/payments/payouts/shared-lifecycle");
+  return strict("prisma", {
+    platformPayoutConfig: strict("prisma.platformPayoutConfig", {
+      findUnique: async () => OPEN_CONTROLS_ROW,
     }),
-    aggregate: jest.fn(async ({ where }: { where: Where }) => {
-      const rows = mockEarnings.filter((e) => matches(e, where));
-      const sum = (k: string) => rows.reduce((s, e) => s + (e[k] as number), 0);
-      return {
-        _sum: {
-          expertSharePaise: sum("expertSharePaise"),
-          refundedSharePaise: sum("refundedSharePaise"),
+    expertPayout: strict("prisma.expertPayout", {
+      // Copies, as Prisma returns: a later write never changes what a reader saw.
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        [mockPayout].filter((r) => matches(r, where)).map(mockCopy),
+      ),
+      findUnique: vi.fn(async ({ where }: { where: Where }) =>
+        matches(mockPayout, where) ? mockCopy(mockPayout) : null,
+      ),
+      findFirst: vi.fn(async ({ where }: { where: Where }) =>
+        matches(mockPayout, where) ? mockCopy(mockPayout) : null,
+      ),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: Where; data: Row }) => {
+          if (!matches(mockPayout, where)) return { count: 0 };
+          apply(mockPayout, data);
+          if (typeof data.status === "string") mockTrail.push(data.status);
+          return { count: 1 };
         },
-      };
+      ),
     }),
-    updateMany: jest.fn(
-      async ({ where, data }: { where: Where; data: Row }) => {
+    expertEarnings: strict("prisma.expertEarnings", {
+      findFirst: vi.fn(async ({ where }: { where: { payment: unknown } }) => {
+        const gate =
+          where.payment === DISPUTE_GATED_PAYMENT_WHERE
+            ? "dispute"
+            : where.payment === REFUND_GATED_PAYMENT_WHERE
+              ? "refund"
+              : where.payment === MEMBER_OVERAGE_GATED_PAYMENT_WHERE
+                ? "member_overage"
+                : null;
+        return gate !== null && gate === mockGated ? { id: "ce_1" } : null;
+      }),
+      aggregate: vi.fn(async ({ where }: { where: Where }) => {
         const rows = mockEarnings.filter((e) => matches(e, where));
-        for (const e of rows) Object.assign(e, data);
-        return { count: rows.length };
-      },
+        const sum = (k: string) =>
+          rows.reduce((s, e) => s + (e[k] as number), 0);
+        return {
+          _sum: {
+            expertSharePaise: sum("expertSharePaise"),
+            refundedSharePaise: sum("refundedSharePaise"),
+          },
+        };
+      }),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: Where; data: Row }) => {
+          const rows = mockEarnings.filter((e) => matches(e, where));
+          for (const e of rows) Object.assign(e, data);
+          return { count: rows.length };
+        },
+      ),
+    }),
+    expertTaxInfo: strict("prisma.expertTaxInfo", {
+      findUnique: vi.fn(async function () {
+        return { isIndianResident: true };
+      }),
+    }),
+    // The failed-payout notice resolves the payee; no bell or email table is modelled.
+    expertProfile: strict("prisma.expertProfile", {
+      findUnique: vi.fn(async function () {
+        return { userId: "user_1" };
+      }),
+    }),
+    notificationOutbox: {},
+    // Nothing on this rail counts the ADMIN rows.
+    user: {},
+    emailOutbox: {},
+    organizationPayout: strict("prisma.organizationPayout", {
+      findFirst: vi.fn(
+        async ({ where }: { where: Where }) =>
+          mockOrgPayouts.find((r) => matches(r, where)) ?? null,
+      ),
+      // Copies, as Prisma returns: a later write never changes what a reader saw.
+      // Oldest write first, then `take`, as every page the job reads is ordered.
+      findMany: vi.fn(
+        async ({ where, take }: { where: Where; take?: number }) =>
+          mockOrgPayouts
+            .filter((r) => matches(r, where))
+            .sort(
+              (a, b) =>
+                (a.updatedAt as Date).getTime() -
+                (b.updatedAt as Date).getTime(),
+            )
+            .slice(0, take)
+            .map((r) => ({ ...r })),
+      ),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: Where; data: Row }) => {
+          const rows = mockOrgPayouts.filter((r) => matches(r, where));
+          for (const r of rows) apply(r, data);
+          return { count: rows.length };
+        },
+      ),
+    }),
+    overageEvent: strict("prisma.overageEvent", {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    }),
+    $transaction: vi.fn(
+      async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
     ),
-  }),
-  expertTaxInfo: strict("prisma.expertTaxInfo", {
-    findUnique: jest.fn(async () => ({ isIndianResident: true })),
-  }),
-  // The failed-payout notice resolves the payee; no bell or email table is modelled.
-  expertProfile: strict("prisma.expertProfile", {
-    findUnique: jest.fn(async () => ({ userId: "user_1" })),
-  }),
-  notificationOutbox: {},
-  // Nothing on this rail counts the ADMIN rows.
-  user: {},
-  emailOutbox: {},
-  organizationPayout: strict("prisma.organizationPayout", {
-    findFirst: jest.fn(
-      async ({ where }: { where: Where }) =>
-        mockOrgPayouts.find((r) => matches(r, where)) ?? null,
-    ),
-    // Copies, as Prisma returns: a later write never changes what a reader saw.
-    // Oldest write first, then `take`, as every page the job reads is ordered.
-    findMany: jest.fn(
-      async ({ where, take }: { where: Where; take?: number }) =>
-        mockOrgPayouts
-          .filter((r) => matches(r, where))
-          .sort(
-            (a, b) =>
-              (a.updatedAt as Date).getTime() - (b.updatedAt as Date).getTime(),
-          )
-          .slice(0, take)
-          .map((r) => ({ ...r })),
-    ),
-    updateMany: jest.fn(
-      async ({ where, data }: { where: Where; data: Row }) => {
-        const rows = mockOrgPayouts.filter((r) => matches(r, where));
-        for (const r of rows) apply(r, data);
-        return { count: rows.length };
-      },
-    ),
-  }),
-  overageEvent: strict("prisma.overageEvent", {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-  }),
-  $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
-  ),
-  $executeRaw: jest.fn(async () => 0),
+    $executeRaw: vi.fn(async () => 0),
+  });
 });
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default(): unknown {
     return mockDb;
   },
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   get ENABLE_LIVE_PAYOUTS() {
     return mockLive;
   },
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
   isMockRedis: () => false,
   checkRedisHealth: async () => true,
 }));
-const mockReadCheckpoint = jest.fn();
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockReadCheckpoint = vi.hoisted(() => vi.fn());
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
   withCronLock: (
     _job: string,
@@ -224,38 +252,42 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(async () => undefined),
-  recordSystemEventSafe: jest.fn(async () => undefined),
-  recordSystemError: jest.fn(async () => undefined),
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(async () => undefined),
+  recordSystemEventSafe: vi.fn(async () => undefined),
+  recordSystemError: vi.fn(async () => undefined),
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutFailed: jest.fn(),
-  notifyPayoutProcessed: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyPayoutFailed: vi.fn(),
+  notifyPayoutProcessed: vi.fn(),
 }));
 // The stuck job reaches the webhook handlers only for a payout the gateway holds.
-const mockRetryOrg = jest.fn();
-const mockParkOrg = jest.fn();
-jest.mock("../../lib/payments/payouts", () => ({
-  applyOrgGatewayStatus: jest.fn(),
-  handlePayoutWebhook: jest.fn(),
+const mockRetryOrg = vi.hoisted(() => vi.fn());
+const mockParkOrg = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts", () => ({
+  applyOrgGatewayStatus: vi.fn(),
+  handlePayoutWebhook: vi.fn(),
   parkOrgPayoutForOperator: (...a: unknown[]) => mockParkOrg(...a),
   retryStagedOrgPayout: (...a: unknown[]) => mockRetryOrg(...a),
 }));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+vi.mock("../../lib/payments/payouts/balance-preflight", () => ({
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  clawbackRecoveredPaise: jest.fn(async () => 0),
-  releaseClawbackRecovery: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  clawbackRecoveredPaise: vi.fn(async () => 0),
+  releaseClawbackRecovery: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/payouts/consultant-tds", () => ({
+vi.mock("../../lib/payments/payouts/consultant-tds", () => ({
   earningsGrossPaise: async (_db: unknown, _w: unknown, fallback: number) =>
     fallback,
   planConsultantPayoutTds: async (...a: unknown[]) => {
@@ -272,24 +304,31 @@ jest.mock("../../lib/payments/payouts/consultant-tds", () => ({
     };
   },
 }));
-jest.mock("../../lib/compliance/tds", () => ({
-  ...jest.requireActual("../../lib/compliance/tds"),
-  resolveEffectiveTdsRate: jest.fn(async () => 0.001),
+vi.mock("../../lib/compliance/tds", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/compliance/tds")>(
+    "../../lib/compliance/tds",
+  )),
+  resolveEffectiveTdsRate: vi.fn(async () => 0.001),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn(async () => 0),
-  getIndianFinancialYear: (at?: Date) =>
-    jest
-      .requireActual("../../lib/payments/tax/tds-service")
-      .getIndianFinancialYear(at),
-  recordTDSDeduction: jest.fn(),
-  recordTdsReversal: jest.fn(),
-}));
-const listPayouts = jest.fn();
-const fetchPayout = jest.fn();
-const createPayout = jest.fn();
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+vi.mock("../../lib/payments/tax/tds-service", async () => {
+  // Loaded here because the product asks for the year synchronously.
+  const actual = await vi.importActual<
+    typeof import("../../lib/payments/tax/tds-service")
+  >("../../lib/payments/tax/tds-service");
+  return {
+    getCurrentFYCumulativePayments: vi.fn(async () => 0),
+    getIndianFinancialYear: (at?: Date) => actual.getIndianFinancialYear(at),
+    recordTDSDeduction: vi.fn(),
+    recordTdsReversal: vi.fn(),
+  };
+});
+const listPayouts = vi.hoisted(() => vi.fn());
+const fetchPayout = vi.hoisted(() => vi.fn());
+const createPayout = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/razorpay-payouts")
+  >("../../lib/payments/payouts/razorpay-payouts")),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
@@ -334,7 +373,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.RAZORPAYX_ACCOUNT_NUMBER = DEBIT_ACCOUNT;
   mockLive = true;
   mockGated = null;
@@ -410,11 +449,12 @@ const RELEASED = [
   ["READY", null],
 ];
 
-const systemEvents = jest.requireMock("../../lib/enterprise/system-events") as {
-  recordSystemEventSafe: jest.Mock;
-};
-const novu = jest.requireMock("../../lib/novu/service") as {
-  notifyPayoutFailed: jest.Mock;
+const systemEvents =
+  (await import("../../lib/enterprise/system-events")) as unknown as {
+    recordSystemEventSafe: Mock;
+  };
+const novu = (await import("../../lib/novu/service")) as unknown as {
+  notifyPayoutFailed: Mock;
 };
 /** Parked for a person: nothing failed, nothing released, marked once. */
 const expectParked = (cause: string) => {
@@ -503,7 +543,7 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
 
 /** RazorpayX statuses written onto the payout row, as [status, payout id]. */
 const gatewayStatusWrites = () =>
-  (mockDb.$executeRaw as jest.Mock).mock.calls
+  ((mockDb.$executeRaw as Mock).mock.calls as [TemplateStringsArray][])
     .filter(([sql]: [TemplateStringsArray]) =>
       sql.join("").includes('"gatewayStatus"'),
     )
@@ -833,9 +873,10 @@ it("counts a failure CAS lost to a gateway id bound mid-lookup as skipped, not f
     mockPayout.providerPayoutId = "pout_late";
     return { items: [] };
   });
-  const { recordSystemEvent } = jest.requireMock(
-    "../../lib/enterprise/system-events",
-  ) as { recordSystemEvent: jest.Mock };
+  const { recordSystemEvent } =
+    (await import("../../lib/enterprise/system-events")) as unknown as {
+      recordSystemEvent: Mock;
+    };
 
   const run = await handleStuckPayouts();
 
@@ -843,18 +884,20 @@ it("counts a failure CAS lost to a gateway id bound mid-lookup as skipped, not f
   expect(recordSystemEvent).not.toHaveBeenCalled();
 });
 
-describe("a payout that fails before anything was sent tells the expert why", () => {
-  const { notifyPayoutFailed } = jest.requireMock("../../lib/novu/service") as {
-    notifyPayoutFailed: jest.Mock;
-  };
-  const report = jest.requireMock("../../lib/observability/report") as {
-    reportSentryError: jest.Mock;
-    reportSentryMessage: jest.Mock;
-  };
+describe("a payout that fails before anything was sent tells the expert why", async () => {
+  const { notifyPayoutFailed } =
+    (await import("../../lib/novu/service")) as unknown as {
+      notifyPayoutFailed: Mock;
+    };
+  const report =
+    (await import("../../lib/observability/report")) as unknown as {
+      reportSentryError: Mock;
+      reportSentryMessage: Mock;
+    };
   const outbox = mockDb.notificationOutbox as Row;
   beforeEach(() => {
     // The bell outbox exists, so the notice is staged in the failing transaction.
-    outbox.upsert = jest.fn();
+    outbox.upsert = vi.fn();
   });
   afterEach(() => {
     delete outbox.upsert;
@@ -936,9 +979,10 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
   it("an account paused after the batch read it is seen before the send: nothing is sent", async () => {
     approvedUnsent();
-    const { assertPayoutBalance } = jest.requireMock(
-      "../../lib/payments/payouts/balance-preflight",
-    ) as { assertPayoutBalance: jest.Mock };
+    const { assertPayoutBalance } =
+      (await import("../../lib/payments/payouts/balance-preflight")) as unknown as {
+        assertPayoutBalance: Mock;
+      };
     // A bank return freezes the account while the run is between its read and this payout.
     assertPayoutBalance.mockImplementationOnce(async () => {
       (mockPayout.payoutAccount as Row).payoutsFrozenAt = new Date();
@@ -954,7 +998,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
   it("a refund that becomes owed after the claim stops the send: the payout is held APPROVED with nothing staged", async () => {
     approvedUnsent();
-    const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
+    const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as Mock;
     // Read after the claim and before the send.
     taxInfo.mockImplementationOnce(async () => {
       mockGated = "refund";
@@ -990,7 +1034,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
   it("a member overage that becomes unpaid after the claim stops the send: held APPROVED with nothing staged", async () => {
     approvedUnsent();
-    const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
+    const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as Mock;
     taxInfo.mockImplementationOnce(async () => {
       mockGated = "member_overage";
       return { isIndianResident: true };
@@ -1038,7 +1082,7 @@ describe("an operator resolves a parked payout", () => {
   it("not paid: the payout fails, its earnings return and the expert is told", async () => {
     await park();
     const outbox = mockDb.notificationOutbox as Row;
-    outbox.upsert = jest.fn();
+    outbox.upsert = vi.fn();
 
     const out = await resolveParkedConsultantPayout(
       "0190a000-0000-7000-8000-000000000001",
@@ -1245,7 +1289,7 @@ describe("an operator resolves a parked payout", () => {
     await park();
     mockPayout.createdBy = "admin_2";
     const outbox = mockDb.notificationOutbox as Row;
-    outbox.upsert = jest.fn();
+    outbox.upsert = vi.fn();
     const out = await resolveParkedConsultantPayout(
       "0190a000-0000-7000-8000-000000000001",
       {
@@ -1258,13 +1302,13 @@ describe("an operator resolves a parked payout", () => {
   });
 });
 describe("each rail has its own share of a run's time", () => {
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("an expert backlog never starves an organisation payout: it is retried on every run, whichever rail goes first", async () => {
     const SLOT = 2 * 3_600_000;
     const base = Math.floor(Date.now() / SLOT) * SLOT;
     let now = base;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     mockOrgPayouts.push({
       id: "op_1",
       needsReconciliationAt: null,
@@ -1295,9 +1339,7 @@ describe("each rail has its own share of a run's time", () => {
     // Two consecutive runs: the rails swap who goes first.
     for (const startedAt of [base, base + SLOT]) {
       now = startedAt;
-      (mockDb.expertPayout.findMany as jest.Mock).mockResolvedValueOnce(
-        backlog,
-      );
+      (mockDb.expertPayout.findMany as Mock).mockResolvedValueOnce(backlog);
       await handleStuckPayouts({ startedAt });
     }
 
@@ -1445,9 +1487,9 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
     const db = mockDb as Row;
     const payouts = mockDb.expertPayout as Row;
     const outbox = mockDb.notificationOutbox as Row;
-    outbox.upsert = jest.fn();
-    db.tDSRecord = { deleteMany: jest.fn() };
-    payouts.update = jest.fn(async ({ data }: { data: Row }) =>
+    outbox.upsert = vi.fn();
+    db.tDSRecord = { deleteMany: vi.fn() };
+    payouts.update = vi.fn(async ({ data }: { data: Row }) =>
       apply(mockPayout, data),
     );
 
@@ -1621,7 +1663,7 @@ describe("a payout held on a gateway id the gateway does not know", () => {
   );
 });
 
-describe("the RazorpayX debit account changed since the job last ran", () => {
+describe("the RazorpayX debit account changed since the job last ran", async () => {
   const CHECKPOINT = /^debit-account:[0-9a-f]{16}$/;
   /** Staged before the first send recorded its debit account. */
   const unrecorded = () => {
@@ -1703,9 +1745,10 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
     expect(mockPayout.failureReason).toBeNull();
   });
 
-  const { reportSentryError } = jest.requireMock(
-    "../../lib/observability/report",
-  ) as { reportSentryError: jest.Mock };
+  const { reportSentryError } =
+    (await import("../../lib/observability/report")) as unknown as {
+      reportSentryError: Mock;
+    };
   /** A run with nothing staged and nothing stored records the account and finds nothing to report. */
   const recordedFingerprint = async () => {
     Object.assign(mockPayout, { status: "COMPLETED" });
@@ -2045,33 +2088,34 @@ describe("the staging step at the send", () => {
     });
     mockTrail = ["APPROVED"];
   };
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("takes the planning year and the deduction date from one instant, across midnight on 31 March", async () => {
-    jest.useFakeTimers({
-      advanceTimers: true,
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
       now: new Date("2027-03-31T18:29:59Z"),
     });
     approvedUnsent();
     createPayout.mockResolvedValue({ id: "pout_first" });
     // The claim lands on 31 March IST; the staging write after midnight.
     mockPlanTds.mockImplementationOnce(async () => {
-      jest.setSystemTime(new Date("2027-03-31T18:30:01Z"));
+      vi.setSystemTime(new Date("2027-03-31T18:30:01Z"));
     });
 
     await processApprovedPayouts();
 
-    const { getIndianFinancialYear } = jest.requireActual(
-      "../../lib/payments/tax/tds-service",
-    );
+    const { getIndianFinancialYear } = await vi.importActual<
+      typeof import("../../lib/payments/tax/tds-service")
+    >("../../lib/payments/tax/tds-service");
     expect(mockPayout.tdsFinancialYear).toBe(
-      getIndianFinancialYear(mockPayout.tdsDeductedAt),
+      getIndianFinancialYear(mockPayout.tdsDeductedAt as Date),
     );
   });
 
   it("a serialization conflict that outlasts the retries returns the payout to APPROVED unsent, never failed", async () => {
     approvedUnsent();
-    const { Prisma } = jest.requireActual("@prisma/client");
+    const { Prisma } =
+      await vi.importActual<typeof import("@prisma/client")>("@prisma/client");
     const conflict = () =>
       new Prisma.PrismaClientKnownRequestError("write conflict", {
         code: "P2034",
@@ -2079,13 +2123,13 @@ describe("the staging step at the send", () => {
       });
     // Every staging transaction is aborted; the claim before it is not.
     mockPlanTds.mockImplementationOnce(async () => {
-      (mockDb.$transaction as jest.Mock).mockImplementation(async () => {
+      (mockDb.$transaction as Mock).mockImplementation(async () => {
         throw conflict();
       });
     });
 
     await processApprovedPayouts();
-    (mockDb.$transaction as jest.Mock).mockImplementation(
+    (mockDb.$transaction as Mock).mockImplementation(
       async (fn: (tx: unknown) => unknown) => fn(mockDb),
     );
 

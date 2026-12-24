@@ -3,12 +3,13 @@
  * so the page's reads about that item are never sent for an empty plan id. A
  * buyer who already holds the plan is told so, not that the expert has no time.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -38,7 +39,7 @@ beforeEach(() => {
   const planBody = new Promise<unknown>((resolve) => {
     sendPlan = resolve;
   });
-  global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (url: RequestInfo | URL) => {
     const ok = !String(url).includes("/feasibility");
     return {
       ok,
@@ -78,7 +79,7 @@ it("names no item while the plan loads, then the loaded plan's id", async () => 
 it("a buyer who holds the plan reads that, not that the expert has no free time", async () => {
   const alreadyHeld =
     "You already have this plan with 4 sessions left to schedule.";
-  global.fetch = jest.fn(
+  global.fetch = vi.fn(
     async (url: RequestInfo | URL) =>
       ({
         ok: true,

@@ -4,16 +4,17 @@
  * opens it without a change. With no next row both return to the inbox,
  * keeping the tab and filters.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/staff/support/c_case-a",
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => new URLSearchParams("view=mine&priority=HIGH"),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -23,10 +24,10 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/CaseConversation",
   () => ({
     // Stands in for the saved-reply menu's "Send + Resolve" item.
@@ -47,17 +48,14 @@ jest.mock(
     ),
   }),
 );
-jest.mock("../../components/dashboard/backoffice/support/CaseDetails", () => ({
+vi.mock("../../components/dashboard/backoffice/support/CaseDetails", () => ({
   CaseDetails: () => null,
 }));
-jest.mock(
-  "../../components/dashboard/backoffice/support/CaseChatPanel",
-  () => ({
-    SupportInChatPill: () => null,
-  }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../components/dashboard/backoffice/support/CaseChatPanel", () => ({
+  SupportInChatPill: () => null,
+}));
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { CaseWorkspace } from "../../components/dashboard/backoffice/support/CaseWorkspace";
@@ -126,7 +124,7 @@ const articles = Object.fromEntries(
 ) as unknown as React.ComponentProps<typeof CaseWorkspace>["articles"];
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const patches = () =>
   mockFetch.mock.calls.filter(([, init]) => init?.method === "PATCH");
 
@@ -180,7 +178,7 @@ async function resolveWithNote(note = "We refunded the duplicate charge.") {
   fireEvent.click(send);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   global.fetch = originalFetch;
 });

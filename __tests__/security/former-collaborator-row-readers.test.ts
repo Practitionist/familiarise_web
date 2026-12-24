@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,12 +9,13 @@
  * a row out. A current collaborator is reached through the team instead.
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    recording: { findMany: jest.fn(), count: jest.fn() },
-    $transaction: jest.fn(async (reads: unknown[]) => Promise.all(reads)),
+    recording: { findMany: vi.fn(), count: vi.fn() },
+    $transaction: vi.fn(async (reads: unknown[]) => Promise.all(reads)),
   },
 }));
 
@@ -39,7 +40,7 @@ function seatPredicates(where: unknown): Record<string, unknown>[] {
   );
 }
 
-const recordingFindMany = prisma.recording.findMany as jest.Mock;
+const recordingFindMany = prisma.recording.findMany as Mock;
 
 describe("a former collaborator's participant row", () => {
   it.each([
@@ -66,7 +67,7 @@ describe("a former collaborator's participant row", () => {
 
   it("is no seat in the shared-recordings arm of the recordings list", async () => {
     recordingFindMany.mockResolvedValue([]);
-    (prisma.recording.count as jest.Mock).mockResolvedValue(0);
+    (prisma.recording.count as Mock).mockResolvedValue(0);
     await listRecordingsScoped({
       scope: { kind: "personal" },
       userId: "u-1",

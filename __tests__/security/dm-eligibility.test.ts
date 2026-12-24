@@ -16,22 +16,22 @@
  *   - a self-pair is refused without a query;
  *   - a failed lookup throws rather than answering "not related".
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DM_ELIGIBLE_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
 
 // Declared inline rather than pulled from `__tests__/stream/__mocks__`: the
-// shared helper covers the whole Stream surface, and `jest/no-mocks-import`
-// bars importing it from outside that directory. Four models is little enough
+// shared helper covers the whole Stream surface. Four models is little enough
 // to state here, and it keeps what this suite depends on visible.
-const mockPrisma = {
-  user: { findUnique: jest.fn() },
-  consultation: { findFirst: jest.fn(), findMany: jest.fn() },
-  mentorship: { findFirst: jest.fn(), findMany: jest.fn() },
-  webinar: { findFirst: jest.fn(), findMany: jest.fn() },
-  class: { findFirst: jest.fn(), findMany: jest.fn() },
-  appointmentOccurrence: { findFirst: jest.fn() },
-};
+const mockPrisma = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
+  consultation: { findFirst: vi.fn(), findMany: vi.fn() },
+  mentorship: { findFirst: vi.fn(), findMany: vi.fn() },
+  webinar: { findFirst: vi.fn(), findMany: vi.fn() },
+  class: { findFirst: vi.fn(), findMany: vi.fn() },
+  appointmentOccurrence: { findFirst: vi.fn() },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrisma,
 }));
@@ -77,7 +77,7 @@ async function load() {
 
 describe("canDirectMessage", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     noRelationships();
   });
 
@@ -159,7 +159,7 @@ describe("canDirectMessage", () => {
 
 describe("the status set the gate queries", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     noRelationships();
   });
 
@@ -205,7 +205,7 @@ describe("the status set the gate queries", () => {
 
 describe("both directions are checked", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     noRelationships();
   });
 
@@ -234,7 +234,7 @@ describe("both directions are checked", () => {
 
 describe("assertCanDirectMessage", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     noRelationships();
   });
 
@@ -260,7 +260,7 @@ describe("assertCanDirectMessage", () => {
 
 describe("buildDirections is shared, not duplicated", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     noRelationships();
   });
 
@@ -289,7 +289,7 @@ describe("buildDirections is shared, not duplicated", () => {
 
 describe("pairBookingContexts (org-forgery guard)", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     noRelationships();
   });
 

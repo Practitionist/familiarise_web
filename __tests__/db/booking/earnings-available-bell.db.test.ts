@@ -4,14 +4,17 @@
  * released; a later run the same IST day stages nothing new, the next IST day
  * stages one more, and nothing is staged while payouts are not live.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { seedConsultee, seedHost, seedPaidSubscription } from "./harness";
 
-jest.mock("../../../lib/feature-flags", () => {
+vi.mock("../../../lib/feature-flags", async () => {
   const state = { live: true };
   return {
-    ...jest.requireActual("../../../lib/feature-flags"),
+    ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+      "../../../lib/feature-flags",
+    )),
     setLivePayouts: (live: boolean) => {
       state.live = live;
     },
@@ -20,19 +23,20 @@ jest.mock("../../../lib/feature-flags", () => {
     },
   };
 });
-const { setLivePayouts } = jest.requireMock<{
-  setLivePayouts: (live: boolean) => void;
-}>("../../../lib/feature-flags");
+const { setLivePayouts } =
+  (await import("../../../lib/feature-flags")) as unknown as {
+    setLivePayouts: (live: boolean) => void;
+  };
 
 // Mon 11 Jan 2027, 15:30 IST. Only Date is faked.
 const MON_1530_IST = new Date("2027-01-11T10:00:00.000Z");
-const at = (iso: string) => jest.setSystemTime(new Date(iso));
+const at = (iso: string) => vi.setSystemTime(new Date(iso));
 
 beforeEach(() => {
   setLivePayouts(true);
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: MON_1530_IST,
-    doNotFake: [
+    toNotFake: [
       "hrtime",
       "nextTick",
       "performance",
@@ -50,7 +54,7 @@ beforeEach(() => {
     ],
   });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** A mentorship whose ₹800 weekly parts are added one by one, each dated at `holdUntilAt`. */
 async function seedPlan() {

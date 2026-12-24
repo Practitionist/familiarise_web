@@ -4,6 +4,7 @@
  * this pins that both the badge route and each page's own route use them.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

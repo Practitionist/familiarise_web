@@ -3,6 +3,7 @@
  * the sidecar CHECKs, the one-review keys, and what a deleted section or a
  * deleted free claim leaves behind.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";

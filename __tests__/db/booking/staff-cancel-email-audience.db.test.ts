@@ -3,9 +3,10 @@
  * email is service mail, and the host's and a co-host's copies follow their
  * own switches. The bell override for the host side is unchanged.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 // The database tier cannot render React email; a stub body lets a switchable copy stage a row.
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p>notice</p>", text: "notice" }),
 }));
 import prisma from "../../../lib/prisma";

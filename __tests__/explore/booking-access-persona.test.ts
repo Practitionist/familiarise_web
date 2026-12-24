@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * hidden only for back-office accounts and for the plan's own expert.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   bookingBlockFor,
   readTrialEligibility,
@@ -35,7 +36,7 @@ describe("readTrialEligibility", () => {
     new Response(JSON.stringify(body), { status });
 
   it("lets an expert with no learner profile yet book a trial", async () => {
-    const fetchFn = jest.fn(async () =>
+    const fetchFn = vi.fn(async () =>
       json(404, { error: "Learner profile not found" }),
     );
     await expect(readTrialEligibility(fetchFn, query)).resolves.toEqual({
@@ -45,7 +46,7 @@ describe("readTrialEligibility", () => {
   });
 
   it("reads the trial check for a learner, and refuses on a failed profile read", async () => {
-    const learner = jest
+    const learner = vi
       .fn()
       .mockResolvedValueOnce(json(200, { data: { id: "ce-1" } }))
       .mockResolvedValueOnce(
@@ -57,7 +58,7 @@ describe("readTrialEligibility", () => {
       isEligible: false,
       reason: "Trial already used",
     });
-    const broken = jest.fn(async () => json(500, {}));
+    const broken = vi.fn(async () => json(500, {}));
     await expect(readTrialEligibility(broken, query)).resolves.toEqual({
       isEligible: false,
       reason: "Could not verify profile",

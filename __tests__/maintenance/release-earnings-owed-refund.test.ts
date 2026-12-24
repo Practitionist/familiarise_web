@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an earning whose payment still owes a refund (`refundOwedKey` set)
@@ -7,14 +7,21 @@
 // ticker's idle probe or a sponsor's trust-park release; clearing the marker
 // lifts the hold.
 
-jest.mock("../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("../fixtures/earnings-release-world").cronLockModule(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).cronLockModule(),
 );
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/earnings-release-world")
-    .earningsPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).earningsPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -49,7 +56,7 @@ function seed(status: "PENDING" | "PENDING_TRUST") {
 
 beforeEach(() => {
   payment.refundOwedKey = "plan-end:sub_1:pay:pay_1";
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("the payment guard requires no owed refund marker", () => {

@@ -6,6 +6,7 @@
  * checkout placeholder before allocation) contributes zero sessions.
  */
 
+import { describe, expect, it } from "vitest";
 import { calculateSessionProgress } from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
 
 const HOUR = 60 * 60 * 1000;

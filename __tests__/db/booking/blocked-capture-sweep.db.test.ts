@@ -3,6 +3,7 @@
  * capture commit, so the tentative-clear sweep can never confirm it while the
  * refund is still pending, and one overlapping row never aborts the sweep.
  */
+import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -14,24 +15,15 @@ import {
 } from "./harness";
 
 // The gateway refund times out: the loser's money is owed, not yet returned.
-// Every other export resolves lazily to the real module.
-jest.mock("../../../lib/payments/operations/refund", () => {
-  const failing = jest.fn(async () => {
+// Every other export is the real module's.
+vi.mock("../../../lib/payments/operations/refund", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/refund")
+  >("../../../lib/payments/operations/refund")),
+  refundPayment: vi.fn(async () => {
     throw new Error("gateway timeout");
-  });
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "__esModule") return true;
-        if (prop === "refundPayment") return failing;
-        return jest.requireActual("../../../lib/payments/operations/refund")[
-          prop
-        ];
-      },
-    },
-  );
-});
+  }),
+}));
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { reconcileOccurrenceAvailability } from "../../../scripts/appointments/reconcile-occurrence-availability";

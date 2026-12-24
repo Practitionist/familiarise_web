@@ -8,6 +8,7 @@
  * and the throw for a mentorship with no period.
  */
 
+import { describe, expect, it } from "vitest";
 process.env.TZ = "Asia/Kolkata";
 
 import "./setup";

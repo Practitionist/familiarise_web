@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,17 +7,28 @@
  * plan end by its derived end, the same end the list renders for it.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({ error: null })),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return { error: null };
+  }),
 }));
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
-  withOpsAction: () => jest.fn(),
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
+  withOpsAction: () => vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    mentorship: { findMany: jest.fn() },
-    payment: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: vi.fn() },
+    payment: { findMany: vi.fn(), count: vi.fn() },
   },
 }));
 
@@ -28,8 +39,8 @@ import { GET } from "@/app/api/admin/subscriptions/route";
 const NOW = new Date("2026-10-29T12:00:00.000Z");
 const DAY = 24 * 3_600_000;
 const m = prisma as unknown as {
-  mentorship: { findMany: jest.Mock };
-  payment: { findMany: jest.Mock; count: jest.Mock };
+  mentorship: { findMany: Mock };
+  payment: { findMany: Mock; count: Mock };
 };
 
 /** A pre-reset row: a one-month plan that started `daysAgo` days back. */
@@ -42,8 +53,8 @@ const legacy = (id: string, daysAgo: number) => ({
 });
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: NOW });
-  jest.clearAllMocks();
+  vi.useFakeTimers({ now: NOW });
+  vi.clearAllMocks();
   m.mentorship.findMany.mockResolvedValue([
     legacy("sub-ended", 40),
     legacy("sub-soon", 28),
@@ -53,7 +64,7 @@ beforeEach(() => {
   m.payment.count.mockResolvedValue(0);
 });
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const call = (status: string) =>
   GET(

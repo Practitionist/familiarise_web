@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,39 +7,44 @@
  * `Netlify-Vary`, or Netlify serves one expert's reviews for another.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
+  captureException: vi.fn(),
 }));
-const mockSession = jest.fn(async (): Promise<unknown> => null);
-jest.mock("../../lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: () => mockSession(),
   getOptionalSession: () => mockSession(),
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  attemptTrigger: jest.fn(),
-  notifyNewReview: jest.fn(),
+  attemptTrigger: vi.fn(),
+  notifyNewReview: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: {},
-  sendNewReviewEmail: jest.fn(),
+  sendNewReviewEmail: vi.fn(),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
+vi.mock("../../lib/data/public-cache", () => ({
   __esModule: true,
-  purgeReviewSurfaces: jest.fn(),
+  purgeReviewSurfaces: vi.fn(),
 }));
-const mockFindMany = jest.fn(async (_args: { where?: unknown }) => []);
-const mockFindFirst = jest.fn(
-  async (_args: { where?: unknown }): Promise<unknown> => null,
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: { where?: unknown }) => []),
 );
-const mockPlan = jest.fn(async (_args: unknown): Promise<unknown> => null);
-const mockMembership = jest.fn(
-  async (_args: unknown): Promise<unknown> => null,
+const mockFindFirst = vi.hoisted(() =>
+  vi.fn(async (_args: { where?: unknown }): Promise<unknown> => null),
 );
-jest.mock("../../lib/prisma", () => ({
+const mockPlan = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown> => null),
+);
+const mockMembership = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown> => null),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertReview: {

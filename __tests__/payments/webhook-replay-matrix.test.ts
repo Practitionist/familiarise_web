@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * duplicates, out-of-order arrival and delayed arrival never act twice.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import {
   disputeApi,
@@ -19,141 +20,154 @@ import {
   type Row,
 } from "../fixtures/razorpay-webhook-world";
 
-const afterCallbacks: Array<() => unknown> = [];
+const afterCallbacks: Array<() => unknown> = vi.hoisted(() => []);
 // The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
-jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
-  endIfRefundedAtGateway: jest.fn(async () => false),
+vi.mock("../../lib/payments/webhooks/gateway-refunded-capture", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/gateway-refunded-capture")
+  >("../../lib/payments/webhooks/gateway-refunded-capture")),
+  endIfRefundedAtGateway: vi.fn(async () => false),
 }));
-jest.mock("next/server", () => ({
-  ...jest.requireActual("next/server"),
+vi.mock("next/server", async () => ({
+  ...(await vi.importActual<typeof import("next/server")>("next/server")),
   after: (cb: () => unknown) => {
     afterCallbacks.push(cb);
   },
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  setTag: jest.fn(),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  setTag: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  getCurrentScope: () => ({ setTag: vi.fn() }),
   logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
     fmt: (strings: TemplateStringsArray, ...values: unknown[]) =>
       strings.reduce((acc, s, i) => acc + s + String(values[i] ?? ""), ""),
   },
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", async () => ({
   __esModule: true,
-  default: jest.requireActual<
-    typeof import("../fixtures/razorpay-webhook-world")
-  >("../fixtures/razorpay-webhook-world").prismaStub,
+  default: (
+    await vi.importActual<typeof import("../fixtures/razorpay-webhook-world")>(
+      "../fixtures/razorpay-webhook-world",
+    )
+  ).prismaStub,
   Prisma: { TransactionIsolationLevel: { Serializable: "Serializable" } },
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-const refundBookingPayment = jest.fn(async () => ({ status: "SUCCEEDED" }));
-const applyRefundCascade = jest.fn(async () => undefined);
-jest.mock("../../lib/payments/operations/refund", () => ({
-  refundPayment: jest.fn(async () => ({ status: "SUCCEEDED" })),
+const refundBookingPayment = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { status: "SUCCEEDED" };
+  }),
+);
+const applyRefundCascade = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/payments/operations/refund", () => ({
+  refundPayment: vi.fn(async function () {
+    return { status: "SUCCEEDED" };
+  }),
   applyRefundCascade: (...a: unknown[]) =>
     (applyRefundCascade as (...x: unknown[]) => unknown)(...a),
-  mintInvoiceRefundCreditNote: jest.fn(),
-  mintRefundCreditNote: jest.fn(),
-  remainingOrgInvoiceCreditPaise: jest.fn(),
+  mintInvoiceRefundCreditNote: vi.fn(),
+  mintRefundCreditNote: vi.fn(),
+  remainingOrgInvoiceCreditPaise: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) =>
     (refundBookingPayment as (...x: unknown[]) => unknown)(...a),
 }));
 
-const postUnappliedReceipt = jest.fn();
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+const postUnappliedReceipt = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   postUnappliedReceipt: (...a: unknown[]) => postUnappliedReceipt(...a),
-  releaseUnappliedReceipt: jest.fn(),
+  releaseUnappliedReceipt: vi.fn(),
 }));
-const postGatewayFee = jest.fn();
-jest.mock("../../lib/payments/ledger/gateway-fee", () => ({
+const postGatewayFee = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/ledger/gateway-fee", () => ({
   postGatewayFee: (...a: unknown[]) => postGatewayFee(...a),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn(async () => ({ id: "ltxn", created: true })),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn(async function () {
+    return { id: "ltxn", created: true };
+  }),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => null,
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
-  createEarningsFromPayment: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
+  handlePayoutWebhook: vi.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/payout-service", () => ({
-  reportUnknownPayoutStatus: jest.fn(),
+vi.mock("../../lib/payments/payouts/payout-service", () => ({
+  reportUnknownPayoutStatus: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
-  handleFundAccountValidationWebhook: jest.fn(),
+vi.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
+  handleFundAccountValidationWebhook: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  releaseClawbackRecovery: jest.fn(),
+vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  releaseClawbackRecovery: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoiceBestEffort: jest.fn(),
-  mintConsumerCreditNote: jest.fn(),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerInvoiceBestEffort: vi.fn(),
+  mintConsumerCreditNote: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
-  handleOverageMemberSuccess: jest.fn(),
-  handleOverageMemberFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
+  handleOverageMemberSuccess: vi.fn(),
+  handleOverageMemberFailure: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(async () => 0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(async () => 0),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(),
-  recordSystemEventSafe: jest.fn(),
-  recordSystemError: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(),
+  recordSystemEventSafe: vi.fn(),
+  recordSystemError: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
   errorMessageOf: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(async () => null),
-  notifyDisputeCreated: jest.fn(async () => []),
-  notifyDisputeResolved: jest.fn(async () => []),
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
-  attemptTrigger: jest.fn(async () => undefined),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(async () => null),
+  notifyDisputeCreated: vi.fn(async () => []),
+  notifyDisputeResolved: vi.fn(async () => []),
+  notifyPaymentSuccess: vi.fn(),
+  notifyPaymentFailed: vi.fn(),
+  notifyAppointmentBooked: vi.fn(),
+  attemptTrigger: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(),
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(),
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { WEBHOOK: 1000 },
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "refund", DISPUTE_NOTICE: "dispute" },
-  stageRefundProcessedEmail: jest.fn(async () => []),
-  attempt: jest.fn(),
-  attemptStaged: jest.fn(),
+  stageRefundProcessedEmail: vi.fn(async () => []),
+  attempt: vi.fn(),
+  attemptStaged: vi.fn(),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(async () => undefined),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email/senders/money", () => ({
-  sendOrgBillingEmail: jest.fn(),
-  stageDisputeNoticeEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/money", () => ({
+  sendOrgBillingEmail: vi.fn(),
+  stageDisputeNoticeEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), error: vi.fn() },
 }));
 
 import { NextRequest } from "next/server";
@@ -284,7 +298,7 @@ const eventRows = (type: string) =>
   [...world.events.values()].filter((e) => e.eventType === type);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   afterCallbacks.length = 0;
   eventSeq = 0;
   world.events.clear();
@@ -297,13 +311,12 @@ beforeEach(() => {
   holdStore.holds.length = 0;
   process.env.RAZORPAY_WEBHOOK_SECRET = SECRET;
   refundBookingPayment.mockResolvedValue({ status: "SUCCEEDED" });
-  if (!process.env.DBG) jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-  if (!process.env.DBG)
-    jest.spyOn(console, "error").mockImplementation(() => {});
+  if (!process.env.DBG) vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  if (!process.env.DBG) vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("signature gate", () => {
   it("rejects a delivery signed with the wrong secret before it touches the event log", async () => {

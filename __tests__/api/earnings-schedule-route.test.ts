@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,17 +7,18 @@
  * profile the session carries, and is never cached.
  */
 
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/data/consultant-earnings-schedule", () => ({
-  readEarningsSchedule: jest.fn(async () => []),
+import { expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/data/consultant-earnings-schedule", () => ({
+  readEarningsSchedule: vi.fn(async () => []),
 }));
 
 import { getSession } from "@/lib/auth-server";
 import { readEarningsSchedule } from "@/lib/data/consultant-earnings-schedule";
 import { GET } from "@/app/api/consultant/earnings/schedule/route";
 
-const session = getSession as jest.Mock;
-const read = jest.mocked(readEarningsSchedule);
+const session = getSession as Mock;
+const read = vi.mocked(readEarningsSchedule, { deep: true });
 
 it("answers the session's own profile, uncached, with the live flag", async () => {
   session.mockResolvedValue({ user: { id: "u1", expertProfileId: "ep1" } });

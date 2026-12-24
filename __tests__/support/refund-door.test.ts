@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,48 +8,55 @@
  * number of ADMIN rows.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/auth/step-up", () => ({
-  requireFreshSession: () =>
-    mockState.stale
-      ? jest
-          .requireActual<typeof import("next/server")>("next/server")
-          .NextResponse.json(
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/auth/step-up", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  return {
+    requireFreshSession: () =>
+      mockState.stale
+        ? NextResponse.json(
             { error: "Confirm it is you", code: "REAUTH_REQUIRED" },
             { status: 403 },
           )
-      : null,
-}));
+        : null,
+  };
+});
 
-let mockViewer = "admin_a";
-jest.mock("../../lib/auth-helpers", () => ({
+let mockViewer = vi.hoisted(() => "admin_a");
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: mockViewer, role: mockState.role } },
   }),
   requireBackofficeSurface: async (surface: BackofficeSurface) =>
-    jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockState.role, surface)
+    (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockState.role, surface)
       ? { session: { user: { id: mockViewer, role: mockState.role } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         },
 }));
-jest.mock("../../lib/backoffice/maintenance-gate", () => ({
-  assertMoneyDoorsOpen: jest.fn(),
+vi.mock("../../lib/backoffice/maintenance-gate", () => ({
+  assertMoneyDoorsOpen: vi.fn(),
 }));
-jest.mock("../../lib/support/case-doors", () => ({}));
+vi.mock("../../lib/support/case-doors", () => ({
+  releaseSupportHoldDoor: undefined,
+  applySupportHoldDoor: undefined,
+  voidSupportRecommendationDoor: undefined,
+}));
 
-jest.mock("../../lib/backoffice/money-limit", () => ({
-  assertMoneyOpsBudget: jest.fn(),
+vi.mock("../../lib/backoffice/money-limit", () => ({
+  assertMoneyOpsBudget: vi.fn(),
 }));
 
 const mockState: {
@@ -58,19 +65,19 @@ const mockState: {
   caseExists: boolean;
   recommendationCaseId: string;
   recommendationAmount: number;
-} = {
+} = vi.hoisted(() => ({
   role: "ADMIN",
   stale: false,
   caseExists: true,
   recommendationCaseId: "case_1",
   recommendationAmount: 5_000_000,
-};
-const mockRefundReviews = jest.fn();
-const mockScopeReads = jest.fn();
-const mockAuditRows = jest.fn();
+}));
+const mockRefundReviews = vi.hoisted(() => vi.fn());
+const mockScopeReads = vi.hoisted(() => vi.fn());
+const mockAuditRows = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/support/case-actions", () => {
-  const { CaseRefundReviewSchema } = jest.requireActual<
+vi.mock("../../lib/support/case-actions", async () => {
+  const { CaseRefundReviewSchema } = await vi.importActual<
     typeof import("../../schemas/support-refund-review")
   >("../../schemas/support-refund-review");
   class CaseActionError extends Error {
@@ -82,13 +89,13 @@ jest.mock("../../lib/support/case-actions", () => {
       super(message);
     }
   }
-  const { OpsRefusal } = jest.requireActual<
+  const { OpsRefusal } = await vi.importActual<
     typeof import("../../lib/backoffice/ops-refusal-error")
   >("../../lib/backoffice/ops-refusal-error");
   return {
     CaseActionError,
     CaseActionRequestSchema: CaseRefundReviewSchema,
-    readCaseResolution: jest.fn(),
+    readCaseResolution: vi.fn(),
     // Wiring double: the real checks and staff limits are pinned in
     // __tests__/support/case-money-hardening.test.ts.
     assertCaseRefundReviewable: async (
@@ -114,7 +121,7 @@ jest.mock("../../lib/support/case-actions", () => {
   };
 });
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     // Two ADMIN rows: no door may behave differently because of the count.
     user: { count: async () => 2 },
@@ -179,8 +186,8 @@ beforeEach(() => {
   mockRefundReviews.mockReset();
   mockScopeReads.mockClear();
   mockAuditRows.mockClear();
-  jest.mocked(assertMoneyOpsBudget).mockReset();
-  jest.mocked(assertMoneyOpsBudget).mockResolvedValue(undefined);
+  vi.mocked(assertMoneyOpsBudget, { deep: true }).mockReset();
+  vi.mocked(assertMoneyOpsBudget, { deep: true }).mockResolvedValue(undefined);
 });
 
 describe("case refund review shares the admin money policy", () => {
@@ -272,11 +279,9 @@ describe("case refund review shares the admin money policy", () => {
 
   it("applies the shared execution budget before a refund can run", async () => {
     mockState.recommendationAmount = 1000;
-    jest
-      .mocked(assertMoneyOpsBudget)
-      .mockRejectedValueOnce(
-        new OpsRefusal("RATE_LIMITED", "Wait and try again.", 429),
-      );
+    vi.mocked(assertMoneyOpsBudget, { deep: true }).mockRejectedValueOnce(
+      new OpsRefusal("RATE_LIMITED", "Wait and try again.", 429),
+    );
     const response = await reviewSupportRefund();
     expect(response.status).toBe(429);
     expect(mockRefundReviews).not.toHaveBeenCalled();

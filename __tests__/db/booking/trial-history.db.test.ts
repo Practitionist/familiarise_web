@@ -1,6 +1,7 @@
 /**
  * Cancelled trials keep their history; one live or delivered trial holds the pair.
  */
+import { describe, expect, it, vi } from "vitest";
 import { TrialStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { transitionTrial } from "../../../lib/booking/transitions";
@@ -16,8 +17,12 @@ import {
 import { futureAt, seedHost } from "./harness";
 import { publishEveryHour, seedBuyer } from "./harness-host";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 async function seedPair() {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,10 @@
  * body, the same membership read.
  */
 
-const mockFindMemberships = jest.fn();
-const mockFindProfile = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMemberships = vi.hoisted(() => vi.fn());
+const mockFindProfile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: { findMany: (...a: unknown[]) => mockFindMemberships(...a) },
@@ -29,7 +30,7 @@ import {
 import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMemberships.mockResolvedValue([]);
 });
 

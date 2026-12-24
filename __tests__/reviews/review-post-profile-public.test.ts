@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,29 +7,30 @@
  * served, by the same gate as the profile page (VERIFIED and not deleted).
  */
 
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockCreate = jest.fn();
-const tx = {
-  expertReview: { findMany: jest.fn(async () => []), create: mockCreate },
-};
-jest.mock("@/lib/prisma", () => ({
+const mockCreate = vi.hoisted(() => vi.fn());
+const tx = vi.hoisted(() => ({
+  expertReview: { findMany: vi.fn(async () => []), create: mockCreate },
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) },
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({
     user: { id: "u_daniel", learnerProfileId: "ce_daniel" },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   reviewWriteLimiter: {},
   applyRateLimit: async () => null,
 }));
-jest.mock("@/lib/db/serializable-retry", () => ({
+vi.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("@/lib/reviews", () => ({
+vi.mock("@/lib/reviews", () => ({
   ModeratedReviewError: class extends Error {},
   pickExistingReview: () => null,
   recomputeConsultantRating: async () => undefined,
@@ -43,16 +44,16 @@ jest.mock("@/lib/reviews", () => ({
     heldAt: new Date("2026-11-10T05:30:00.000Z"),
   }),
 }));
-jest.mock("@/lib/novu", () => ({
+vi.mock("@/lib/novu", () => ({
   notifyNewReview: async () => ({ staged: null }),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: async () => undefined,
 }));
-jest.mock("@/lib/email/senders/people", () => ({
+vi.mock("@/lib/email/senders/people", () => ({
   stageNewReviewEmail: async () => [],
 }));
-jest.mock("@/lib/data/public-cache", () => ({
+vi.mock("@/lib/data/public-cache", () => ({
   purgeReviewSurfaces: () => undefined,
 }));
 

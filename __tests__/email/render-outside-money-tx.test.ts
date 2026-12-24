@@ -1,107 +1,136 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A broken template never aborts the money or moderation write it rides on:
 // converted producers render before their transaction opens, and a render
 // failure stages nothing (or a `review:render_failed` row) instead of throwing.
 
-const mockEvents: string[] = [];
-const mockRender = jest.fn();
-const mockCreatedEmails: { data: Record<string, unknown> }[] = [];
-const mockDb = {
-  user: { findMany: jest.fn() },
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockEvents: string[] = vi.hoisted(() => []);
+const mockRender = vi.hoisted(() => vi.fn());
+const mockCreatedEmails: { data: Record<string, unknown> }[] = vi.hoisted(
+  () => [],
+);
+const mockDb = await vi.hoisted(async () => ({
+  user: { findMany: vi.fn() },
   emailOutbox: {
-    create: jest.fn(async (args: { data: Record<string, unknown> }) => {
+    create: vi.fn(async (args: { data: Record<string, unknown> }) => {
       mockCreatedEmails.push(args);
       return { id: `fe_${mockCreatedEmails.length}` };
     }),
   },
-  emailSuppression: { findUnique: jest.fn(async () => null) },
-  organizationInvoice: { findMany: jest.fn(), updateMany: jest.fn() },
-  orgAuditLog: { create: jest.fn(async () => ({})) },
-  expertReview: { findUnique: jest.fn(), updateMany: jest.fn() },
-  expertPayout: { updateMany: jest.fn(), findUnique: jest.fn() },
-  expertEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  notificationOutbox: { upsert: jest.fn() },
-  organizationPayout: { updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
-  organizationEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  tDSRecord: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  orgMembership: { findMany: jest.fn(async () => [{ userId: "owner-1" }]) },
-  $transaction: jest.fn(async (run: (tx: unknown) => Promise<unknown>) => {
+  emailSuppression: { findUnique: vi.fn(async () => null) },
+  organizationInvoice: { findMany: vi.fn(), updateMany: vi.fn() },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+  expertReview: { findUnique: vi.fn(), updateMany: vi.fn() },
+  expertPayout: { updateMany: vi.fn(), findUnique: vi.fn() },
+  expertEarnings: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  notificationOutbox: { upsert: vi.fn() },
+  organizationPayout: { updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
+  organizationEarnings: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  tDSRecord: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  orgMembership: { findMany: vi.fn(async () => [{ userId: "owner-1" }]) },
+  $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => {
     mockEvents.push("begin");
     const result = await run(mockDb);
     mockEvents.push("commit");
     return result;
   }),
-};
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
 // No case here ends a collaboration; the Stream graph behind it stays unloaded.
-jest.mock("@/lib/stream/access-revocation", () => ({}));
-jest.mock("@/lib/email/render", () => ({
+vi.mock("@/lib/stream/access-revocation", () => ({}));
+vi.mock("@/lib/email/render", () => ({
   renderEmail: (...args: unknown[]) => {
     mockEvents.push("render");
     return mockRender(...args);
   },
 }));
-jest.mock("@/lib/email/deliver", () => ({
-  ...jest.requireActual("@/lib/email/deliver"),
-  attempt: jest.fn(),
-  deliver: jest.fn(async () => ({ success: true, staged: true })),
+vi.mock("@/lib/email/deliver", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/email/deliver")>(
+    "@/lib/email/deliver",
+  )),
+  attempt: vi.fn(),
+  deliver: vi.fn(async function () {
+    return { success: true, staged: true };
+  }),
 }));
-jest.mock("@/emails/payments/PayoutStatusEmail", () => ({
+vi.mock("@/emails/payments/PayoutStatusEmail", () => ({
   PayoutStatusEmail: () => {
     throw new Error("payout template boom");
   },
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@/lib/payments/payouts/clawback-recovery", () => ({
-  releaseClawbackRecovery: jest.fn(),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@/lib/payments/payouts/clawback-recovery", () => ({
+  releaseClawbackRecovery: vi.fn(),
 }));
-jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("@/lib/novu/service", () => ({
-  notifyPayoutFailed: jest.fn(async () => null),
-  notifyPayoutProcessed: jest.fn(async () => null),
+vi.mock("@/lib/novu/service", () => ({
+  notifyPayoutFailed: vi.fn(async () => null),
+  notifyPayoutProcessed: vi.fn(async () => null),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/db/serializable-retry", () => ({
+vi.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),
 }));
-jest.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: false }));
-jest.mock("@/lib/payments/core/razorpay", () => ({
-  readRazorpayOrderHolding: jest.fn(),
+vi.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: false }));
+vi.mock("@/lib/payments/core/razorpay", () => ({
+  readRazorpayOrderHolding: vi.fn(),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
-  applyOrgInvoiceCapture: jest.fn(),
-  invoiceOutstandingPaise: jest.fn(),
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  applyOrgInvoiceCapture: vi.fn(),
+  invoiceOutstandingPaise: vi.fn(),
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({
-  notifyOrgInvoiceOverdue: jest.fn(async () => []),
-  notifyOrgPayoutFailed: jest.fn(async () => []),
-  rosterForOrg: jest.fn(async () => ["owner-1"]),
+vi.mock("@/lib/novu/org-workflows", () => ({
+  notifyOrgInvoiceOverdue: vi.fn(async () => []),
+  notifyOrgPayoutFailed: vi.fn(async () => []),
+  rosterForOrg: vi.fn(async () => ["owner-1"]),
   VISIBILITY_ROLES: ["OWNER"],
 }));
-jest.mock("@/lib/novu/outbox", () => ({ attemptTrigger: jest.fn() }));
-jest.mock("@/lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("@/lib/novu/outbox", () => ({ attemptTrigger: vi.fn() }));
+vi.mock("@/lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("@/lib/novu", () => ({ attemptTrigger: jest.fn() }));
-jest.mock("@/lib/reviews", () => ({ recomputeConsultantRating: jest.fn() }));
-jest.mock("@/lib/stream-client", () => ({}));
+vi.mock("@/lib/novu", () => ({ attemptTrigger: vi.fn() }));
+vi.mock("@/lib/reviews", () => ({ recomputeConsultantRating: vi.fn() }));
+vi.mock("@/lib/stream-client", () => ({}));
 
 import * as Sentry from "@sentry/nextjs";
 import { runDunning } from "@/jobs/billing/dunning";
@@ -130,16 +159,16 @@ function user(id: string) {
 const boom = () => Promise.reject(new Error("template boom"));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockEvents.length = 0;
   mockCreatedEmails.length = 0;
   process.env.EMAIL_DELIVERY_MODE = "live";
   mockDb.user.findMany.mockResolvedValue([user("owner-1")]);
   mockRender.mockImplementation(boom);
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
-  jest.spyOn(console, "info").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const traceRows = () =>
   mockCreatedEmails
@@ -233,21 +262,25 @@ it("payment-success receipt: a render that failed before the capture stages its 
 it("payout batch: a broken payout template commits every payout with one trace row each and no Sentry event", async () => {
   mockRender.mockResolvedValue({ html: "<p>ok</p>", text: "ok" });
   mockDb.expertPayout.updateMany.mockResolvedValue({ count: 1 });
-  mockDb.expertPayout.findUnique.mockImplementation(async () => ({
-    amount: 10_000,
-    currency: "INR",
-    method: "BANK_TRANSFER",
-    expertProfile: { userId: "owner-1" },
-  }));
+  mockDb.expertPayout.findUnique.mockImplementation(async function () {
+    return {
+      amount: 10_000,
+      currency: "INR",
+      method: "BANK_TRANSFER",
+      expertProfile: { userId: "owner-1" },
+    };
+  });
   mockDb.organizationPayout.updateMany.mockResolvedValue({ count: 1 });
   mockDb.organizationPayout.findUniqueOrThrow.mockImplementation(
-    async (args: { where: { id: string } }) => ({
-      id: args.where.id,
-      organizationId: "org-1",
-      netPayoutPaise: 20_000,
-      currency: "INR",
-      organization: { name: "Org" },
-    }),
+    async function (args: { where: { id: string } }) {
+      return {
+        id: args.where.id,
+        organizationId: "org-1",
+        netPayoutPaise: 20_000,
+        currency: "INR",
+        organization: { name: "Org" },
+      };
+    },
   );
 
   for (const id of ["po-1", "po-2", "po-3"]) {

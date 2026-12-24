@@ -3,9 +3,14 @@
  * is and does. The learner's refund is the same for every kind of booking, and their list
  * names the canceller of a webinar or class as the notice does.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "../booking/harness-cancel-route";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("../booking/harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
 import { NextRequest } from "next/server";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
@@ -32,9 +37,10 @@ import {
 
 refundOnRowsEachTest();
 
-const { notifyAppointmentCancelled } = jest.requireMock<{
-  notifyAppointmentCancelled: jest.Mock;
-}>("../../../lib/novu");
+const { notifyAppointmentCancelled } =
+  (await import("../../../lib/novu")) as unknown as {
+    notifyAppointmentCancelled: Mock;
+  };
 
 interface Booking {
   org: SeededOrg;

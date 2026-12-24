@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,17 +11,20 @@
  * series cancel also needs a fresh sign-in.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-let mockRole: "STAFF" | "ADMIN" = "STAFF";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+let mockRole: "STAFF" | "ADMIN" = vi.hoisted(() => "STAFF");
 /** When the operator last signed in; the step-up window is 15 minutes. */
-let mockSignedInAt = new Date();
-jest.mock("../../lib/auth-helpers", () => {
-  const { NextResponse } = jest.requireActual("next/server");
-  const { hasBackofficePermission } = jest.requireActual(
-    "../../lib/auth/backoffice-permissions",
-  );
+let mockSignedInAt = vi.hoisted(() => new Date());
+vi.mock("../../lib/auth-helpers", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
+    typeof import("../../lib/auth/backoffice-permissions")
+  >("../../lib/auth/backoffice-permissions");
   return {
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockRole, surface)
         ? {
             session: {
@@ -32,8 +35,12 @@ jest.mock("../../lib/auth-helpers", () => {
         : { error: NextResponse.json({}, { status: 403 }) },
   };
 });
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (t: unknown) => unknown) =>
@@ -41,43 +48,70 @@ jest.mock("../../lib/prisma", () => ({
     opsActionLog: { create: (a: unknown) => create(a) },
   },
 }));
-const cancelAppointment = jest.fn();
-jest.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({
+const cancelAppointment = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({
   POST: (...a: unknown[]) => cancelAppointment(...a),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: jest.fn(),
+vi.mock("../../utils/appointmentlock", () => ({
+  withAppointmentLock: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(),
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(),
 }));
-jest.mock("../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+vi.mock("../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).moneyBudgetModule(),
 );
-jest.mock("../../lib/backoffice/class-doors", () => ({
-  ...jest.requireActual("../../lib/backoffice/class-doors"),
-  hostedForClass: jest.fn(async () => ({ appointment: { id: "appt_1" } })),
+vi.mock("../../lib/maintenance-edge", () => ({
+  getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
-const mockCancelSession = jest.fn(async (..._a: unknown[]) => ({
-  misses: 1,
-  exitRight: false,
-  makeUpBy: new Date("2026-12-31T00:00:00.000Z"),
+vi.mock("../../lib/booking/platform-cancel", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/platform-cancel")>(
+    "../../lib/booking/platform-cancel",
+  )),
+  platformCancelCharges: vi.fn(async () => []),
 }));
-jest.mock("../../lib/booking/class-sessions", () => ({
-  ...jest.requireActual("../../lib/booking/class-sessions"),
+vi.mock("../../lib/backoffice/class-doors", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/backoffice/class-doors")>(
+    "../../lib/backoffice/class-doors",
+  )),
+  hostedForClass: vi.fn(async function () {
+    return { appointment: { id: "appt_1" } };
+  }),
+}));
+const mockCancelSession = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      misses: 1,
+      exitRight: false,
+      makeUpBy: new Date("2026-12-31T00:00:00.000Z"),
+    };
+  }),
+);
+vi.mock("../../lib/booking/class-sessions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/class-sessions")>(
+    "../../lib/booking/class-sessions",
+  )),
   cancelClassSession: (...a: unknown[]) => mockCancelSession(...a),
 }));
-const mockSettleSession = jest.fn(async (..._a: unknown[]) => ({
-  scanned: 1,
-  stamped: 1,
-  refunded: 3,
-  errors: 0,
-}));
-jest.mock("../../scripts/appointments/settle-cancelled-sessions", () => ({
+const mockSettleSession = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      scanned: 1,
+      stamped: 1,
+      refunded: 3,
+      errors: 0,
+    };
+  }),
+);
+vi.mock("../../scripts/appointments/settle-cancelled-sessions", () => ({
   settleCancelledSessionForOne: (...a: unknown[]) => mockSettleSession(...a),
 }));
 
@@ -99,7 +133,7 @@ const call = (door: typeof note, body: unknown): ReturnType<typeof note> =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole = "STAFF";
   mockSignedInAt = new Date();
 });

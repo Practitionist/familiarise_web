@@ -10,6 +10,7 @@
  *  - a second click changes nothing; an open window and a stranger are refused;
  *  - a pay-first hold, a trial and a webinar seat close the same way.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -28,58 +29,84 @@ import {
   STILL_SPENT,
 } from "./harness-consumed";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-const mockGateway = {
-  cancelRazorpayOrder: jest.fn(async (_orderId: string) => "no_live_payment"),
-  readRazorpayOrderHolding: jest.fn(
-    async (_orderId: string): Promise<unknown> => ({
+const mockGateway = vi.hoisted(() => ({
+  cancelRazorpayOrder: vi.fn(async (_orderId: string) => "no_live_payment"),
+  readRazorpayOrderHolding: vi.fn(async function (
+    _orderId: string,
+  ): Promise<
+    import("../../../lib/payments/core/razorpay").RazorpayOrderHolding
+  > {
+    return {
       kind: "empty",
       onlyFailed: false,
-    }),
-  ),
-};
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    };
+  }),
+}));
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   cancelRazorpayOrder: (orderId: string) =>
     mockGateway.cancelRazorpayOrder(orderId),
   readRazorpayOrderHolding: (orderId: string) =>
     mockGateway.readRazorpayOrderHolding(orderId),
 }));
-const mockReport = { message: jest.fn() };
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+const mockReport = vi.hoisted(() => ({ message: vi.fn() }));
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryMessage: (...args: unknown[]) => {
+    reportSentryMessage: (
+      ...args: Parameters<typeof actual.reportSentryMessage>
+    ) => {
       mockReport.message(...args);
       return actual.reportSentryMessage(...args);
     },
   };
 });
-const mockLock = { busy: false };
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+const mockLock = vi.hoisted(() => ({ busy: false }));
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   return {
     ...actual,
-    withAppointmentLock: async (id: string, ...rest: unknown[]) => {
-      if (mockLock.busy) throw new actual.AppointmentBusyError(id);
-      return actual.withAppointmentLock(id, ...rest);
+    withAppointmentLock: async (
+      ...args: Parameters<typeof actual.withAppointmentLock>
+    ) => {
+      if (mockLock.busy) throw new actual.AppointmentBusyError(args[0]);
+      return actual.withAppointmentLock(...args);
     },
   };
 });

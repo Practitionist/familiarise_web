@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,6 +22,7 @@
  * already loaded and the distributed lock closes the check-then-book race.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -33,23 +34,25 @@ import {
   webinar,
 } from "../booking/repro/checkout-harness/mocks/setup";
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   ProgramAssignmentLimitError: class extends Error {},
-  recordBookingUtilization: jest.fn(async () => ({
-    wasOverage: false,
-    engagementsConsumedDelta: 1,
-    engagementsUsedAfter: 1,
-    cap: null,
-    programType: "LICENSED_SEAT",
-    consumedPaiseAfter: 0,
-    creditBudgetPaise: null,
-  })),
+  recordBookingUtilization: vi.fn(async function () {
+    return {
+      wasOverage: false,
+      engagementsConsumedDelta: 1,
+      engagementsUsedAfter: 1,
+      cap: null,
+      programType: "LICENSED_SEAT",
+      consumedPaiseAfter: 0,
+      creditBudgetPaise: null,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
-  ensurePlatformCancellationPolicy: jest.fn(async () => undefined),
-  resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
+  ensurePlatformCancellationPolicy: vi.fn(async () => undefined),
+  resolveCheckoutCancellationPolicyId: vi.fn(async () => "policy-1"),
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
@@ -102,7 +105,7 @@ beforeEach(() => {
   mintOrder("order_1");
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("a user cannot book their own plan", () => {
   it("refuses a seat whose event is not on the plan named, so a foreign planId cannot dodge the guard", async () => {

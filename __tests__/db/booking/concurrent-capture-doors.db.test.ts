@@ -5,6 +5,7 @@
  * CaptureLockBusyError and leaves nothing written. Later lock waits are not
  * bounded by it.
  */
+import { expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { CaptureLockBusyError } from "../../../lib/payments/webhooks/capture-lock";
@@ -19,12 +20,18 @@ import {
 } from "./harness";
 
 /** Parks the first capture inside its transaction, after its confirm write, lock held. */
-const referralGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/referrals/capture", () => {
-  const actual = jest.requireActual("../../../lib/referrals/capture");
+const referralGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/referrals/capture", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/referrals/capture")
+  >("../../../lib/referrals/capture");
   return {
     ...actual,
-    recordReferralCaptureInSavepoint: async (...args: unknown[]) => {
+    recordReferralCaptureInSavepoint: async (
+      ...args: Parameters<typeof actual.recordReferralCaptureInSavepoint>
+    ) => {
       const g = referralGate.current;
       if (g) {
         referralGate.current = null;
@@ -34,12 +41,14 @@ jest.mock("../../../lib/referrals/capture", () => {
     },
   };
 });
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/payments/billing/consumer-invoice", () => ({
+vi.mock("../../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
-  mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
+  mintConsumerInvoiceBestEffort: vi.fn(async () => undefined),
 }));
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";

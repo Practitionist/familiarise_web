@@ -9,6 +9,7 @@
  * pending request, and would make the audit trail unable to say who ended it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   RESCHEDULE_ALLOWED_FROM,
   RESCHEDULE_OPEN_STATUSES,

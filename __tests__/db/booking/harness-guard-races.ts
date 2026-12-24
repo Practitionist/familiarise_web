@@ -4,6 +4,7 @@
  * issue door, the refund sweep and the Refunds queue. Import
  * `harness-guard-mocks.ts` before it.
  */
+import { beforeAll, beforeEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -140,10 +141,11 @@ export function failNextDrive(paymentId: string, times = 1): void {
  * through the real writer, a door's refund failing where `failNextDrive` says.
  */
 export function realWriterEachTest(): void {
-  const writer = jest.requireActual<
-    typeof import("../../../lib/payments/operations/booking-refund")
-  >("../../../lib/payments/operations/booking-refund");
+  let writer: typeof import("../../../lib/payments/operations/booking-refund");
   beforeAll(async () => {
+    writer = await vi.importActual<
+      typeof import("../../../lib/payments/operations/booking-refund")
+    >("../../../lib/payments/operations/booking-refund");
     opsAdmin.id = (await seedUser("ADMIN")).userId;
   });
   beforeEach(() => {

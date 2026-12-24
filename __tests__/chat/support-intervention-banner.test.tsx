@@ -3,6 +3,7 @@
  * Familiarise Support user is a member and goes when it leaves, re-rendering
  * from the channel-state context the SDK refreshes on member.added/removed.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
@@ -19,7 +20,7 @@ let channelState: {
   members?: Members;
 };
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChannelStateContext: () => channelState,
 }));
 

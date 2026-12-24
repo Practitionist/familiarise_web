@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,13 +22,14 @@
  *    one Payment per attendee
  */
 
-const mockAppointmentFindFirst = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockRescheduleFindMany = jest.fn(
-  async (..._args: unknown[]) => [] as unknown[],
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockAppointmentFindFirst = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockRescheduleFindMany = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
 );
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -43,7 +44,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
@@ -112,7 +113,7 @@ function subscriptionRow() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRecordSystemError.mockResolvedValue(undefined);
 });
 

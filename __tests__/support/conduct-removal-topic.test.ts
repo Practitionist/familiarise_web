@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** A conduct removal case has its own topic, label and filter, never "Other". */
+import { expect, it } from "vitest";
 import {
   CASE_TOPIC_LABEL,
   caseBookingLink,

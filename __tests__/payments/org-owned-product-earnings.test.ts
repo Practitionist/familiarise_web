@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,25 +13,30 @@
  * Worked example: ₹500 list price + 18% GST = 59,000 paise charged.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const ORG = "org-seller";
 const AUTHOR = "consultant-author";
 const PAYMENT_ID = "pay-dp-1";
 const HOLD_MS = 168 * 3600_000;
 
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_HOST_ORGS: true,
 }));
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn(async () => []),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn(async () => []),
 }));
-jest.mock("../../lib/api/organizations/rate-card", () => ({
-  resolveEffectiveRateCard: jest.fn(),
+vi.mock("../../lib/api/organizations/rate-card", () => ({
+  resolveEffectiveRateCard: vi.fn(),
   isScopedRateCardResolutionEnabled: () => false,
 }));
 
@@ -43,60 +48,74 @@ type LedgerCreate = {
   entries: { create: Entry[] };
 };
 
-const created = {
+const created = vi.hoisted(() => ({
   ledger: [] as LedgerCreate[],
   consultant: [] as Array<Record<string, unknown>>,
   org: [] as Array<Record<string, unknown>>,
-};
+}));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const mockTx = {
-    supportCase: { findMany: jest.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     ledgerTransaction: {
-      findUnique: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: { data: LedgerCreate }) => {
+      findUnique: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: LedgerCreate }) => {
         created.ledger.push(data);
         return { id: `ltxn-${created.ledger.length}` };
       }),
     },
-    ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
-    platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
-    expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
-    payment: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    ledgerAccount: {
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    platformFeeSchedule: { findFirst: vi.fn(async () => null) },
+    expertFeeWaiver: { findFirst: vi.fn(async () => null) },
+    expertCustomerRelationship: { findUnique: vi.fn(async () => null) },
+    payment: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
     paymentLeg: {
-      findMany: jest.fn(async () => [{ source: "CARD", amountPaise: 59_000 }]),
-      findUnique: jest.fn(async () => null),
+      findMany: vi.fn(async () => [{ source: "CARD", amountPaise: 59_000 }]),
+      findUnique: vi.fn(async () => null),
     },
     overageEvent: {
-      findMany: jest.fn(async () => []),
-      updateMany: jest.fn(async () => ({ count: 0 })),
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
     expertEarnings: {
-      findFirst: jest.fn(async () => null),
-      count: jest.fn(async () => 1),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      findFirst: vi.fn(async () => null),
+      count: vi.fn(async () => 1),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         created.consultant.push(data);
         return { id: `earn-${created.consultant.length}`, ...data };
       }),
     },
     organizationEarnings: {
-      findFirst: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         created.org.push(data);
         return { id: `org-earn-${created.org.length}`, ...data };
       }),
     },
-    organization: { findUnique: jest.fn(async () => ({ status: "ACTIVE" })) },
-    organizationInvoice: { count: jest.fn(async () => 1) },
-    orgMembership: { findFirst: jest.fn(async () => null) },
-    webinarPlan: { findUnique: jest.fn(async () => null) },
-    classPlan: { findUnique: jest.fn(async () => null) },
+    organization: {
+      findUnique: vi.fn(async function () {
+        return { status: "ACTIVE" };
+      }),
+    },
+    organizationInvoice: { count: vi.fn(async () => 1) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
+    webinarPlan: { findUnique: vi.fn(async () => null) },
+    classPlan: { findUnique: vi.fn(async () => null) },
   };
   return {
     __esModule: true,
     default: {
-      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
         fn(mockTx),
       ),
       __mockTx: mockTx,
@@ -104,22 +123,25 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma, { type Tx } from "@/lib/prisma";
+import { type Tx } from "@/lib/prisma";
 import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
 import {
   createEarningsFromPayment,
   type CreateEarningsParams,
 } from "@/lib/payments/payouts/earnings-service";
 
-const tx = (
-  prisma as unknown as {
-    __mockTx: {
-      orgMembership: { findFirst: jest.Mock };
-      organizationEarnings: { findFirst: jest.Mock };
-    } & Record<string, unknown>;
-  }
-).__mockTx;
-const rateCard = jest.mocked(resolveEffectiveRateCard);
+const tx = await vi.hoisted(async () => {
+  const { default: prisma } = await import("@/lib/prisma");
+  return (
+    prisma as unknown as {
+      __mockTx: {
+        orgMembership: { findFirst: Mock };
+        organizationEarnings: { findFirst: Mock };
+      } & Record<string, unknown>;
+    }
+  ).__mockTx;
+});
+const rateCard = vi.mocked(resolveEffectiveRateCard, { deep: true });
 
 const NO_CARD = {
   rateCardId: null,
@@ -358,7 +380,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
 
 describe("a consultant-owned product sale on an approved fee schedule", () => {
   const schedule = (
-    tx as unknown as { platformFeeSchedule: { findFirst: jest.Mock } }
+    tx as unknown as { platformFeeSchedule: { findFirst: Mock } }
   ).platformFeeSchedule.findFirst;
 
   it("charges the own-link rate when the Payment is stamped OWN_LINK, else the marketplace rate", async () => {

@@ -1,6 +1,7 @@
-/** @jest-environment node */
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  releaseClawbackRecovery: jest.fn(async () => undefined),
+/** @vitest-environment node */
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  releaseClawbackRecovery: vi.fn(async () => undefined),
 }));
 
 import { EarningsHoldReason, type EarningStatus } from "@prisma/client";
@@ -33,7 +34,7 @@ function world() {
   const events: Record<string, unknown>[] = [];
   const openCases: { id: string }[] = [{ id: "case-1" }];
   const payoutTable = {
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -51,7 +52,7 @@ function world() {
   };
   const withFindFirst = (table: typeof store.db.expertEarnings) => ({
     ...table,
-    findFirst: jest.fn(
+    findFirst: vi.fn(
       async (args: { where?: Record<string, unknown> }) =>
         (await table.findMany(args))[0] ?? null,
     ),
@@ -60,7 +61,7 @@ function world() {
   // relation filters `consultantEarnings: { paymentId }` resolve.
   const earningsHold = {
     ...store.db.earningsHold,
-    findMany: jest.fn(async (args: Record<string, never> = {}) => {
+    findMany: vi.fn(async (args: Record<string, never> = {}) => {
       for (const hold of store.holds) {
         Object.assign(hold, {
           expertEarnings: store.consultant.find(
@@ -80,9 +81,9 @@ function world() {
     earningsHold,
     expertPayout: payoutTable,
     organizationPayout: payoutTable,
-    supportCase: { findMany: jest.fn(async () => openCases) },
+    supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {
@@ -96,7 +97,7 @@ function world() {
             )
             .reverse(),
       ),
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         events.push(data);
         return data;
       }),
@@ -308,9 +309,11 @@ it("refuses when an earning stays batched in a payout it could not cancel", asyn
 it("maps an earning that keeps moving under the hold to EARNING_CHANGED", async () => {
   const { store, tx, raw } = world();
   store.consultant.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
-  raw.expertEarnings.updateMany.mockImplementation(async () => ({
-    count: 0,
-  }));
+  raw.expertEarnings.updateMany.mockImplementation(async function () {
+    return {
+      count: 0,
+    };
+  });
   await expect(
     holdPaymentForCase(tx, { caseId: "case-1", paymentId: "pay-1", note: "x" }),
   ).rejects.toMatchObject({ code: "EARNING_CHANGED" });

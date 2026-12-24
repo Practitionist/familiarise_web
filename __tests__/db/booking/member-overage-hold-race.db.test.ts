@@ -3,6 +3,7 @@
  * failing: whichever commits first, the earnings end free once the overage no
  * longer owes the parent anything.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import {
@@ -20,15 +21,19 @@ import {
   seedUnpaidMemberOverage,
 } from "./harness-overage";
 
-const parked = { gate: null as null | ReturnType<typeof gate> };
-jest.mock("../../../lib/payments/payouts/earnings-holds", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/earnings-holds",
-  );
+const parked = vi.hoisted(() => ({
+  gate: null as null | ReturnType<typeof gate>,
+}));
+vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/earnings-holds")
+  >("../../../lib/payments/payouts/earnings-holds");
   return {
     ...actual,
     // The writer parks after it has decided to hold, before it writes the hold.
-    placeEarningsHolds: async (...args: unknown[]) => {
+    placeEarningsHolds: async (
+      ...args: Parameters<typeof actual.placeEarningsHolds>
+    ) => {
       const g = parked.gate;
       parked.gate = null;
       if (g) await g.park();

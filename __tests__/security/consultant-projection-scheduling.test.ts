@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Scheduling routes: every `consultantProfile` relation they read is a shared
  * projection, never a bare `true` or an `include`, so the response cannot carry
  * the sensitive profile columns. Request-for-approval is driven in
- * `__tests__/booking-algorithm/consultant-request-gate.vt.test.ts`, which owns its mocks.
+ * `__tests__/booking-algorithm/consultant-request-gate.test.ts`, which owns its mocks.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expectNoBareProfile,
   hasKey,
@@ -22,11 +23,11 @@ import {
 } from "../../lib/booking/list-selects";
 import { CONSULTANT_PII_FIELDS } from "../../lib/data/consultant-public";
 
-const mockAppointmentFindUnique = jest.fn();
-const mockAppointmentFindMany = jest.fn();
-const mockRequireApiAuth = jest.fn();
+const mockAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const mockAppointmentFindMany = vi.hoisted(() => vi.fn());
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -35,16 +36,16 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockRequireApiAuth(...a),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { getConsultantAppointments } from "../../lib/data/consultant-appointments";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("scheduling expert projection (behavioural)", () => {
   it("appointment detail gives 1:1 parties the party select and seat holders the host select", async () => {

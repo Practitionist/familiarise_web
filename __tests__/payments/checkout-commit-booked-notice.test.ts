@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A booking that checkout confirms without a gateway never sees a capture, so its commit stages
@@ -7,10 +7,15 @@
 // naming the paying organisation on its rails, unless the learner owes the part over its
 // programme's limit. A card booking waits for its capture.
 
-const $transaction = jest.fn();
-const mockReadAppointment = jest.fn();
-const mockReadLearner = jest.fn(async () => ({ name: "Riya" }));
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const $transaction = vi.hoisted(() => vi.fn());
+const mockReadAppointment = vi.hoisted(() => vi.fn());
+const mockReadLearner = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { name: "Riya" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
@@ -19,13 +24,16 @@ jest.mock("../../lib/prisma", () => ({
     appointment: { findUnique: () => mockReadAppointment() },
   },
 }));
-const mockRing = jest.fn(async (..._args: unknown[]) => [
-  { success: true, staged: { id: "bell-1" } },
-]);
-jest.mock("../../lib/novu", () => ({
+const mockRing = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [
+    { success: true, staged: { id: "bell-1" } },
+  ]),
+);
+vi.mock("../../lib/novu", () => ({
   notifyAppointmentBooked: (...a: unknown[]) => mockRing(...a),
 }));
-jest.mock("../../lib/email/preferences", () => ({
+vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
   loadEmailRecipients: async (userIds: string[]) =>
     userIds.map((userId) => ({
       userId,
@@ -37,9 +45,11 @@ jest.mock("../../lib/email/preferences", () => ({
       unsubscribeUrl: null,
     })),
 }));
-jest.mock("../../lib/email/render", () => {
+vi.mock("../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -47,91 +57,112 @@ jest.mock("../../lib/email/render", () => {
     },
   };
 });
-const mockStagePrepared = jest.fn(
-  async (_tx: unknown, _prepared: PreparedRecipientEmails) => [
+const mockStagePrepared = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _prepared: PreparedRecipientEmails) => [
     { staged: { id: "mail-1" } },
-  ],
+  ]),
 );
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  ...jest.requireActual("../../lib/email/send-to-recipients"),
+vi.mock("../../lib/email/send-to-recipients", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/email/send-to-recipients")
+  >("../../lib/email/send-to-recipients")),
   stagePreparedEmails: (tx: unknown, prepared: PreparedRecipientEmails) =>
     mockStagePrepared(tx, prepared),
 }));
-jest.mock("../../lib/booking/allocation/host-time-locks", () => ({
-  lockHostTimeInTx: jest.fn(async () => {}),
+vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: vi.fn(async () => {}),
 }));
-jest.mock("../../lib/booking/expert-standing", () => ({
-  assertPlanExpertStandsInTx: jest.fn(async () => {}),
+vi.mock("../../lib/booking/expert-standing", () => ({
+  assertPlanExpertStandsInTx: vi.fn(async () => {}),
 }));
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
-  resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+  resolveCheckoutCancellationPolicyId: vi.fn(async () => "policy-1"),
 }));
-jest.mock("../../lib/payments/checkout/self-hold", () => ({
-  findSelfHoldAppointmentIds: jest.fn(async () => []),
+vi.mock("../../lib/payments/checkout/self-hold", () => ({
+  findSelfHoldAppointmentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  assertConsulteeHasNoOverlappingSession: jest.fn(async () => {}),
-  consulteeOverlapError: jest.fn(),
+vi.mock("../../lib/payments/checkout/occupancy-validate", () => ({
+  assertConsulteeHasNoOverlappingSession: vi.fn(async () => {}),
+  consulteeOverlapError: vi.fn(),
 }));
-const PLAN = { expertProfileId: "ep-1", organizationId: null };
-jest.mock("../../lib/payments/checkout/handlers/consultation", () => ({
-  handleConsultationCheckout: jest.fn(async () => ({
-    appointment: { id: "appt-1" },
-    plan: PLAN,
-  })),
+const PLAN = vi.hoisted(() => ({
+  expertProfileId: "ep-1",
+  organizationId: null,
 }));
-jest.mock("../../lib/payments/checkout/handlers/subscription", () => ({
-  handleSubscriptionCheckout: jest.fn(async () => ({
-    appointment: { id: "appt-1" },
-    plan: PLAN,
-  })),
+vi.mock("../../lib/payments/checkout/handlers/consultation", () => ({
+  handleConsultationCheckout: vi.fn(async function () {
+    return {
+      appointment: { id: "appt-1" },
+      plan: PLAN,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/checkout/handlers/webinar", () => ({
-  handleWebinarCheckout: jest.fn(async () => ({
-    appointment: { id: "appt-1", occurrences: [] },
-    plan: PLAN,
-    priorSeat: null,
-    heldAt: null,
-    amount: 0,
-  })),
+vi.mock("../../lib/payments/checkout/handlers/subscription", () => ({
+  handleSubscriptionCheckout: vi.fn(async function () {
+    return {
+      appointment: { id: "appt-1" },
+      plan: PLAN,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/checkout/org-funding", () => ({
-  readInvoiceExposurePaise: jest.fn(async () => 0),
-  assertWithinInvoiceCreditLimit: jest.fn(),
+vi.mock("../../lib/payments/checkout/handlers/webinar", () => ({
+  handleWebinarCheckout: vi.fn(async function () {
+    return {
+      appointment: { id: "appt-1", occurrences: [] },
+      plan: PLAN,
+      priorSeat: null,
+      heldAt: null,
+      amount: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/checkout/commit/org-utilization", () => ({
-  recordCheckoutUtilization: jest.fn(async () => ({
-    capNearBell: null,
-    overageBell: null,
-  })),
+vi.mock("../../lib/payments/checkout/org-funding", () => ({
+  readInvoiceExposurePaise: vi.fn(async () => 0),
+  assertWithinInvoiceCreditLimit: vi.fn(),
 }));
-jest.mock("../../lib/payments/checkout/commit/ledger", () => ({
-  recordSynchronousEarnings: jest.fn(async () => {}),
+vi.mock("../../lib/payments/checkout/commit/org-utilization", () => ({
+  recordCheckoutUtilization: vi.fn(async function () {
+    return {
+      capNearBell: null,
+      overageBell: null,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/checkout/commit/payment-legs", () => ({
-  settleCheckoutLegs: jest.fn(async () => ({
-    actualCreditsApplied: 0,
-    creditsRemainingAfter: null,
-  })),
+vi.mock("../../lib/payments/checkout/commit/ledger", () => ({
+  recordSynchronousEarnings: vi.fn(async () => {}),
 }));
-jest.mock("../../lib/payments/checkout/commit/payment-row", () => ({
-  writeCheckoutPayment: jest.fn(async () => ({
-    id: "pay-1",
-    rejoined: false,
-    reusedPaymentIntent: null,
-    expiresAt: null,
-  })),
+vi.mock("../../lib/payments/checkout/commit/payment-legs", () => ({
+  settleCheckoutLegs: vi.fn(async function () {
+    return {
+      actualCreditsApplied: 0,
+      creditsRemainingAfter: null,
+    };
+  }),
 }));
-jest.mock("../../lib/referrals/referral-notify", () => ({
-  stageCreditsApplied: jest.fn(async () => ({})),
+vi.mock("../../lib/payments/checkout/commit/payment-row", () => ({
+  writeCheckoutPayment: vi.fn(async function () {
+    return {
+      id: "pay-1",
+      rejoined: false,
+      reusedPaymentIntent: null,
+      expiresAt: null,
+    };
+  }),
 }));
-const stageOneToOneNoticeTx = jest.fn();
-const stageSeatNoticeTx = jest.fn();
-jest.mock("../../lib/payments/checkout/booked-notice", () => ({
-  readSeatJoin: jest.fn(async () => ({
-    participantId: "part-1",
-    joinId: "hist-1",
-  })),
+vi.mock("../../lib/referrals/referral-notify", () => ({
+  stageCreditsApplied: vi.fn(async function () {
+    return {};
+  }),
+}));
+const stageOneToOneNoticeTx = vi.hoisted(() => vi.fn());
+const stageSeatNoticeTx = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/booked-notice", () => ({
+  readSeatJoin: vi.fn(async function () {
+    return {
+      participantId: "part-1",
+      joinId: "hist-1",
+    };
+  }),
   stageOneToOneNoticeTx: (...a: unknown[]) => stageOneToOneNoticeTx(...a),
   stageSeatNoticeTx: (...a: unknown[]) => stageSeatNoticeTx(...a),
 }));
@@ -213,10 +244,10 @@ function commit(
 }
 
 /** The commit's only own write here is the chat mark of the booking it wrote. */
-const chatTx = () => ({ chatChannelDirtyMark: { createMany: jest.fn() } });
+const chatTx = () => ({ chatChannelDirtyMark: { createMany: vi.fn() } });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   $transaction.mockImplementation(
     async (fn: (tx: object) => Promise<unknown>) => fn(chatTx()),
   );
@@ -296,9 +327,9 @@ it("a card mentorship waits for its capture", async () => {
 });
 
 it("a WALLET webinar seat the programme refuses after its seat write stages no booked notice", async () => {
-  jest
-    .mocked(recordCheckoutUtilization)
-    .mockRejectedValueOnce(new Error("programme cap exhausted"));
+  vi.mocked(recordCheckoutUtilization, { deep: true }).mockRejectedValueOnce(
+    new Error("programme cap exhausted"),
+  );
 
   await expect(commit("WEBINAR", { isOrgWalletPayment: true })).rejects.toThrow(
     "programme cap exhausted",
@@ -329,8 +360,8 @@ it("a write conflict's rolled-back notice is replaced by the retry's", async () 
   expect(result.bookedNotice).toBe(RETRY_BUNDLE);
 });
 
-describe("an organisation's booking, read as the learner reads it", () => {
-  const { prepareSeatNotice, ...real } = jest.requireActual<
+describe("an organisation's booking, read as the learner reads it", async () => {
+  const { prepareSeatNotice, ...real } = await vi.importActual<
     typeof import("../../lib/payments/checkout/booked-notice")
   >("../../lib/payments/checkout/booked-notice");
   const NAMES_THE_PAYER = "Booked by Acme Corp — nothing for you to pay.";
@@ -372,7 +403,9 @@ describe("an organisation's booking, read as the learner reads it", () => {
     ...answers: (typeof withinLimit | typeof overLimit)[]
   ) =>
     answers.forEach((answer) =>
-      jest.mocked(recordCheckoutUtilization).mockResolvedValueOnce(answer),
+      vi
+        .mocked(recordCheckoutUtilization, { deep: true })
+        .mockResolvedValueOnce(answer),
     );
 
   const booked = NOVU_WORKFLOW_TEMPLATES.find(
@@ -471,7 +504,7 @@ describe("an organisation's booking, read as the learner reads it", () => {
     const first = learnerReads();
 
     // The replay carries the first attempt's idempotency key, which its payment write refuses.
-    jest.mocked(writeCheckoutPayment).mockRejectedValueOnce(
+    vi.mocked(writeCheckoutPayment, { deep: true }).mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("duplicate key", {
         code: "P2002",
         clientVersion: "7.10.1",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,6 +23,7 @@
  * the emitted journal is inspected.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   mockPostLedgerTxn,
   mockRecordTdsReversal,
@@ -116,7 +117,7 @@ function sum(postings: Posting[], direction: "DEBIT" | "CREDIT"): number {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   payment = paymentRow();
   mockPostLedgerTxn.mockResolvedValue({ id: "txn-1" });
   mockReverseBookingUtilization.mockResolvedValue({
@@ -428,7 +429,7 @@ describe("a past-cutoff refund of a taxed member overage side-payment", () => {
   });
 });
 
-describe("charged batch overages on a partial refund then the remainder", () => {
+describe("charged batch overages on a partial refund then the remainder", async () => {
   const charged = [
     {
       id: "ov-org",
@@ -443,9 +444,8 @@ describe("charged batch overages on a partial refund then the remainder", () => 
       invoiceLineItemId: null,
     })),
   ];
-  const { transitionOverage } = jest.requireMock(
-    "../../lib/payments/billing/overage-transitions",
-  );
+  const { transitionOverage } =
+    await import("../../lib/payments/billing/overage-transitions");
 
   // The WALLET leg collected the CHARGE_ORG marginal inside the booking payment.
   const walletParent = {

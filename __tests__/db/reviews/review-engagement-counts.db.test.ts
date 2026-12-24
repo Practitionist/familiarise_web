@@ -4,6 +4,7 @@
  * a free or refunded one stays published with its tag. A host's group review is
  * not copied onto a co-presenter, and the data migration removes the copies that exist.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";

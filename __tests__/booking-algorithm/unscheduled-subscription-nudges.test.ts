@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,49 +10,70 @@
  * through its own EmailOutbox row, so a re-run repeats neither.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn(),
     },
     mentorship: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn(),
     },
-    appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
-    $queryRaw: jest.fn(async () => []),
-    notificationOutbox: { findMany: jest.fn().mockResolvedValue([]) },
-    emailOutbox: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
+    $queryRaw: vi.fn(async () => []),
+    notificationOutbox: { findMany: vi.fn().mockResolvedValue([]) },
+    emailOutbox: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
+vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: jest.fn(),
+  notifyConsulteeRequestExpired: vi.fn(),
 }));
-const mockNudgeBell = jest.fn(async () => ({ success: true }));
-jest.mock("../../lib/novu/service", () => ({
+const mockNudgeBell = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { success: true };
+  }),
+);
+vi.mock("../../lib/novu/service", () => ({
   notifyUnscheduledSubscriptionNudge: (...a: unknown[]) =>
     mockNudgeBell(...(a as [])),
 }));
-const mockNudgeEmail = jest.fn(async (..._a: unknown[]) => ({
-  staged: [{}],
-  renderFailures: 0,
-}));
-jest.mock("../../lib/email", () => ({
+const mockNudgeEmail = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      staged: [{}],
+      renderFailures: 0,
+    };
+  }),
+);
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
   SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUBSCRIPTION_UNSCHEDULED_NUDGE",
   unscheduledNudgeEntityRef: (id: string, hour: number) =>
@@ -71,9 +92,9 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 const db = prisma as unknown as {
-  mentorship: { findMany: jest.Mock };
-  notificationOutbox: { findMany: jest.Mock };
-  emailOutbox: { findMany: jest.Mock };
+  mentorship: { findMany: Mock };
+  notificationOutbox: { findMany: Mock };
+  emailOutbox: { findMany: Mock };
 };
 
 function waitingSubscription(ageHours: number) {
@@ -94,12 +115,12 @@ function waitingSubscription(ageHours: number) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
   db.notificationOutbox.findMany.mockResolvedValue([]);
   db.emailOutbox.findMany.mockResolvedValue([]);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("nudge stage", () => {
   it("is the latest of 12 / 24 / 36 hours the row has reached", () => {
@@ -167,8 +188,8 @@ describe("nudgeUnscheduledSubscriptions", () => {
 
 describe("render failures across the cohort", () => {
   it("are reported once per run, never per plan", async () => {
-    const capture = jest.requireMock("@sentry/nextjs") as {
-      captureException: jest.Mock;
+    const capture = (await import("@sentry/nextjs")) as unknown as {
+      captureException: Mock;
     };
     db.mentorship.findMany.mockImplementation(
       async (args: { where: { deletedAt?: null } }) =>

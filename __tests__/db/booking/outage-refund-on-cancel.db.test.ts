@@ -1,8 +1,11 @@
 /** A plan session the platform ruined comes back at its full share when the plan closes before making it up, whatever its terms, on real Postgres. */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
 import prisma from "../../../lib/prisma";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
@@ -44,8 +47,8 @@ async function ruinedPlan() {
 }
 
 /** The refund door as production runs it; only the organisation and credit rails, which never leave the machine. */
-function realRefundDoor() {
-  const writer = jest.requireActual<
+async function realRefundDoor() {
+  const writer = await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
   >("../../../lib/payments/operations/booking-refund");
   refundDoor.refundBookingPayment.mockImplementation(
@@ -200,7 +203,7 @@ it.each([
   async (_case, byHand, named) => {
     const plan = await ruinedPlan();
     await payFromWallet(plan);
-    realRefundDoor();
+    await realRefundDoor();
     refundDoor.refundBookingPayment.mockRejectedValueOnce(new Error("down"));
     await learnerCancels(plan.learner, plan.appointmentId);
     const operator = await seedConsultee();
@@ -260,7 +263,7 @@ it("an organisation's plan returns the ruined session to its wallet, takes the s
       status: "PENDING",
     },
   });
-  realRefundDoor();
+  await realRefundDoor();
 
   expect((await learnerCancels(plan.learner, plan.appointmentId)).status).toBe(
     200,

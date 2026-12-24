@@ -6,21 +6,32 @@
  * plan's weekly tranches give back the returned credit's expert share from the
  * unpaid weeks first, so a paid week is clawed back only once those run out.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 import { seedClassUnderWay, seatClassBuyer } from "./harness-class-series";
 import { seedSeatBuyer } from "./harness-seats";
 
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).renderedEmailMock(),
 );
-const mockRevokeSeat = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  ...jest.requireActual("../../../lib/stream/access-revocation"),
+const mockRevokeSeat = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../../lib/stream/access-revocation", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/stream/access-revocation")
+  >("../../../lib/stream/access-revocation")),
   revokeRefundedSeatAccess: (...a: unknown[]) => mockRevokeSeat(...a),
 }));
 
@@ -39,9 +50,11 @@ import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds
 import { prorate } from "../../../lib/payments/utils/money";
 
 // The database tier stubs the refund doors; this suite drives the real ones.
-const { refundBookingPayment, restoreSessionCredits } = jest.requireActual(
+const { refundBookingPayment, restoreSessionCredits } = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>(
   "../../../lib/payments/operations/booking-refund",
-) as typeof import("../../../lib/payments/operations/booking-refund");
+)) as typeof import("../../../lib/payments/operations/booking-refund");
 
 const DAY_MS = 24 * HOUR_MS;
 const CREDIT = 120_000;
@@ -212,7 +225,7 @@ const seatDecisions = async (s: Seeded) =>
     })
   ).map((r) => r.endsSeat);
 
-beforeEach(() => mockRevokeSeat.mockClear());
+beforeEach(() => void mockRevokeSeat.mockClear());
 
 it("two sessions of four keep the seat; the next two, the last credit, end it as a whole restoration, once", async () => {
   const s = await seedCreditSeat();
@@ -322,7 +335,7 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
     expect(await accessOf(s)).toEqual(ended);
   });
 
-  it("with one session delivered, the two missed come back at the unit and the delivered one's credit stays spent", async () => {
+  it("with one session delivered, the two missed come back at their own prices, the last with the odd paisa, and the delivered one's credit stays spent", async () => {
     const s = await seedCreditSeat({
       credit: ONE_THOUSAND,
       sessions: 3,
@@ -331,10 +344,10 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
 
     const back = await returnSessions(s, 2, `ops:${randomUUID()}`);
 
-    expect(back.restoredPaise).toBe(66_666);
+    expect(back.restoredPaise).toBe(66_667);
     expect(await creditOf(s.paymentId)).toEqual({
-      consumed: 33_334,
-      restored: 66_666,
+      consumed: 33_333,
+      restored: 66_667,
     });
     expect(await accessOf(s)).toEqual(kept);
     expect(mockRevokeSeat).not.toHaveBeenCalled();
@@ -707,13 +720,13 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
 
     expect(await earningOf(earningId)).toEqual({
       status: "READY",
-      refunded: 53_332,
+      refunded: 53_333,
     });
     expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(
-      EXPERT - 53_332,
+      EXPERT - 53_333,
     );
     const { stages } = await journalOf(s.paymentId);
-    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_332]);
+    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_333]);
   });
 });
 

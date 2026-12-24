@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the schema defaults, and a save sends only what changed with the value it
  * replaces.
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_REQUESTS_RANGE,
   parseMaxOpenRequests,
@@ -95,7 +96,7 @@ describe("booking requests settings", () => {
         status,
         headers: { "content-type": "application/json" },
       });
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         json(

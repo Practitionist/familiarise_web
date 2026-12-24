@@ -1,15 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * "Get paid now" and its preview give a payee the same answer whether payouts are stopped for everyone or
  * paused for them alone: status, headers and body are identical, so the answer never says which.
  */
-const mockControls = { row: null as Record<string, unknown> | null };
-const mockProfile = { payoutsPausedAt: null as Date | null };
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockControls = vi.hoisted(() => ({
+  row: null as Record<string, unknown> | null,
+}));
+const mockProfile = vi.hoisted(() => ({
+  payoutsPausedAt: null as Date | null,
+}));
 
-jest.mock("../../../lib/prisma", () => ({
+vi.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
     platformPayoutConfig: { findUnique: async () => mockControls.row },
@@ -21,7 +26,7 @@ jest.mock("../../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../../lib/auth-helpers", () => ({
+vi.mock("../../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
       user: { id: "user_1" },
@@ -29,18 +34,20 @@ jest.mock("../../../lib/auth-helpers", () => ({
     },
   }),
 }));
-jest.mock("../../../lib/auth-server", () => ({
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "user_1" } }),
 }));
-jest.mock("../../../lib/auth/step-up", () => ({
+vi.mock("../../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-jest.mock("../../../lib/rate-limit", () => ({
+vi.mock("../../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   moneyOpsLimiter: {},
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
 
@@ -69,9 +76,9 @@ async function answer(door: () => Promise<Response> = POST) {
 beforeEach(() => {
   mockControls.row = null;
   mockProfile.payoutsPausedAt = null;
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("answers a stop and a pause identically: 409 PAYOUTS_PAUSED, the same headers and body", async () => {
   mockControls.row = STOPPED_ROW;

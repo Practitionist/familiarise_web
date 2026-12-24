@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * Pure modules only — no Prisma or server-only imports here.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   canUploadVerificationDoc,
   resolveOnboardingEmailUpdate,

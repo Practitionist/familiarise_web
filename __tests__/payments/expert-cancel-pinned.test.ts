@@ -1,23 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * An expert, admin or host-org cancel always refunds the buyer in full: the org
  * policy API refuses any other figure and the engine ignores an older stored one.
  */
-const mockTransaction = jest.fn();
+import { describe, expect, it, vi } from "vitest";
+const mockTransaction = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => mockTransaction(...a),
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "mem-1", userId: "user-owner" },
-  })),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "mem-1", userId: "user-owner" },
+    };
+  }),
 }));
 
 import { PUT } from "@/app/api/organizations/[orgId]/cancellation-policy/route";

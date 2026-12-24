@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The supplier on tax invoices, credit notes and IRP payloads is the legal
  * entity in lib/company.ts; its GST state is the GSTIN's first two digits.
  */
 
+import { afterEach, describe, expect, it } from "vitest";
 import { getPlatformSupplier } from "@/lib/pdf/supplier";
 import {
   SupplierStateMismatchError,

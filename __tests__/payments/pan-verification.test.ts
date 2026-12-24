@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,16 +7,20 @@
  * entering a PAN must state that name, and a new PAN or a different name resets the check.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const role = { current: "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => {
-  const { hasBackofficePermission } = jest.requireActual(
-    "../../lib/auth/backoffice-permissions",
-  );
-  const { NextResponse } = jest.requireActual("next/server");
+const role = vi.hoisted(() => ({ current: "ADMIN" as PlatformRole }));
+vi.mock("../../lib/auth-helpers", async () => {
+  const { hasBackofficePermission } = await vi.importActual<
+    typeof import("../../lib/auth/backoffice-permissions")
+  >("../../lib/auth/backoffice-permissions");
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
   return {
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(role.current, surface)
         ? {
             session: {
@@ -27,41 +31,53 @@ jest.mock("../../lib/auth-helpers", () => {
         : { error: NextResponse.json({}, { status: 403 }) },
   };
 });
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-const signedInAt = { current: new Date() };
-jest.mock("../../lib/api/consultant-profile", () => ({
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+const signedInAt = vi.hoisted(() => ({ current: new Date() }));
+vi.mock("../../lib/api/consultant-profile", () => ({
   requireOwnConsultantProfile: async () => ({
     profileId: "cp_1",
     session: { session: { createdAt: signedInAt.current } },
   }),
 }));
-jest.mock("../../lib/payments/tax/pan-crypto", () => ({
+vi.mock("../../lib/payments/tax/pan-crypto", () => ({
   encryptPAN: () => ({ encrypted: new Uint8Array([9]), last4: "234F" }),
 }));
 
 const PAN = new Uint8Array([1, 2, 3]);
-const tx = {
-  $executeRaw: jest.fn(async () => 1),
-  expertProfile: { findUnique: jest.fn(async () => ({ id: "cp_1" })) },
+const tx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(async () => 1),
+  expertProfile: {
+    findUnique: vi.fn(async function () {
+      return { id: "cp_1" };
+    }),
+  },
   expertTaxInfo: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
-    upsert: jest.fn(async () => ({ isPanVerified: false })),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
+    upsert: vi.fn(async function () {
+      return { isPanVerified: false };
+    }),
   },
   payoutAccount: {
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(async () => ({ count: 0 })),
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   },
-  opsActionLog: { create: jest.fn(async (_args: unknown) => ({ id: "log" })) },
-};
-const db = {
+  opsActionLog: {
+    create: vi.fn(async function (_args: unknown) {
+      return { id: "log" };
+    }),
+  },
+}));
+const db = vi.hoisted(() => ({
   $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
   expertProfile: {
-    update: jest.fn(),
-    findUnique: jest.fn(async () => null),
+    update: vi.fn(),
+    findUnique: vi.fn(async () => null),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -105,7 +121,7 @@ const putTaxInfo = (body: Record<string, unknown>) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   role.current = "ADMIN";
   tx.expertTaxInfo.updateMany.mockResolvedValue({ count: 1 });
   tx.expertTaxInfo.findUnique.mockResolvedValue({

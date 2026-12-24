@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,15 @@
  * is for an account with an expert profile; each tab links to its full list.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -19,18 +28,18 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-const mockRefresh = jest.fn();
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+const mockRefresh = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/users/u-1",
   useSearchParams: () => mockSearch,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({
     StaffSupportComposeDialog: ({
@@ -236,17 +245,15 @@ const originalFetch = global.fetch;
 let requests: { url: string; init?: RequestInit }[] = [];
 function serve() {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      const section = /\/sections\/(\w+)$/.exec(url)?.[1];
-      return {
-        ok: true,
-        json: async () => (section ? SECTIONS[section] : {}),
-      };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    const section = /\/sections\/(\w+)$/.exec(url)?.[1];
+    return {
+      ok: true,
+      json: async () => (section ? SECTIONS[section] : {}),
+    };
+  }) as unknown as typeof fetch;
 }
 const sectionRequests = () =>
   requests.map((r) => r.url).filter((url) => url.includes("/sections/"));
@@ -289,7 +296,7 @@ const hrefOf = (name: string | RegExp) =>
   screen.getByRole("link", { name }).getAttribute("href");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serve();
 });
 afterEach(() => {
@@ -298,7 +305,7 @@ afterEach(() => {
 
 describe("the header", () => {
   it("names the person, their roles, status and join date, with the email, phone and id each copyable", () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPage(expert());
 
@@ -376,7 +383,7 @@ describe("the overflow menu", () => {
   });
 
   it("opens the dashboard through the audited action, with the reason", async () => {
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         requests.push({ url: String(input), init });
         return {
@@ -504,7 +511,7 @@ describe("tabs", () => {
   });
 
   it("writes the picked tab to the URL, and takes it out again for the Overview", () => {
-    const replace = jest.spyOn(window.history, "replaceState");
+    const replace = vi.spyOn(window.history, "replaceState");
     const first = renderPage(expert());
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Payments" }), {
       button: 0,

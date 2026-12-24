@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,6 +20,7 @@
  * EARLIER than they typed, and it never changes how long their session is.
  */
 
+import { describe, expect, it } from "vitest";
 import "../booking-algorithm/setup";
 import {
   validateCustomWindow,

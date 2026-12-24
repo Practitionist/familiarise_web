@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,6 +22,7 @@
  * copy that nobody remembered to update.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { calculatePricing } from "@/app/checkout/plans/math";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
 import { MIN_CREDIT_REDEMPTION_PAISE } from "@/lib/referrals/constants";
@@ -283,7 +284,7 @@ describe("checkout price parity — the edges that actually move money", () => {
   it("never reads the credit balance for an order under the floor", async () => {
     // The lazy resolver is what keeps the balance out of the checkout
     // transaction's read set when the order could not spend a credit anyway.
-    const resolve = jest.fn(() => 20000);
+    const resolve = vi.fn(() => 20000);
     await deriveCheckoutAmount({
       basePaise: 30000, // ₹300 + 18% = ₹354, below the floor
       gstRegime: "REGISTERED",

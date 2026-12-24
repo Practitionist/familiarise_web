@@ -3,12 +3,13 @@
  * where the review appears only when that profile is public.
  */
 
+import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -28,7 +29,7 @@ it.each([
 ])(
   "profileIsPublic=%s: the form and the saved message say where the review shows",
   async (profileIsPublic, description) => {
-    global.fetch = jest.fn().mockResolvedValue({
+    global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 201,
       json: async () => ({ id: "rev_1", rating: 5, profileIsPublic }),

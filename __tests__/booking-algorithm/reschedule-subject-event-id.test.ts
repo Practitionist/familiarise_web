@@ -4,6 +4,7 @@
  * foreign bookings.
  */
 
+import { describe, expect, it } from "vitest";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import { buildRescheduleSubject } from "@/lib/scheduling/time-picker-subject";
 

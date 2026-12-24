@@ -4,6 +4,7 @@
  * strike; everyone without `catalog.manage` in that organisation finds no trial; and a
  * cancel by the learner, the expert and the organisation at one moment is one cancel.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { MemberStatus, OrgRole } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -17,23 +18,39 @@ import {
   type SeededOrg,
 } from "./harness-org";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("../booking/harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).authHelpersMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("../booking/harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).noFlushMock(),
 );
 
 /** While set, a cancel waits here until every racer has read the trial, so Postgres alone decides. */
-const mockStart: { waitFor: number; waiting: (() => void)[] } = {
-  waitFor: 0,
-  waiting: [],
-};
-jest.mock("../../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../../utils/appointmentlock"),
+const mockStart: { waitFor: number; waiting: (() => void)[] } = vi.hoisted(
+  () => ({
+    waitFor: 0,
+    waiting: [],
+  }),
+);
+vi.mock("../../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../../utils/appointmentlock")>(
+    "../../../utils/appointmentlock",
+  )),
   withAppointmentLock: async (_id: string, run: () => Promise<unknown>) => {
     if (mockStart.waitFor > 0) {
       await new Promise<void>((resolve) => {

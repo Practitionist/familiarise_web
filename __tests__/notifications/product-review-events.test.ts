@@ -3,10 +3,11 @@
  * never asks for a good rating, and every documented event count equal to the
  * events `families.ts` maps.
  */
+import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { EVENT_FAMILY, templateFor } from "@/lib/novu/templates";

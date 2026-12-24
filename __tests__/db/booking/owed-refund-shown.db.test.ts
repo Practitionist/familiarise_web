@@ -2,6 +2,7 @@
  * A refund recorded with a cancel and not sent yet: the learner's booking page and Billing
  * say it is on its way, from the stored amount, and once it is sent it is not counted twice.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,44 +9,47 @@
  * attempt would otherwise vanish from the tile while its row shows the net.
  */
 
+import { expect, it, vi, type Mock } from "vitest";
 import prisma from "@/lib/prisma";
 import { buildConsultantEarningsPayload } from "@/lib/data/consultant-earnings-analytics";
 import { getConsultantEarnings } from "@/lib/payments/payouts";
 import { getConsultantPayouts } from "@/lib/payments/payouts/payout-service";
 import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertEarnings: { groupBy: jest.fn() },
-    expertPayout: { findMany: jest.fn() },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
-    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
-    platformPayoutConfig: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertEarnings: { groupBy: vi.fn() },
+    expertPayout: { findMany: vi.fn() },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
+    ledgerEntry: { findMany: vi.fn().mockResolvedValue([]) },
+    platformPayoutConfig: { findUnique: vi.fn().mockResolvedValue(null) },
     expertProfile: {
-      findUnique: jest.fn().mockResolvedValue({ payoutsPausedAt: null }),
+      findUnique: vi.fn().mockResolvedValue({ payoutsPausedAt: null }),
     },
   },
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  getConsultantEarningsSummary: jest.fn().mockResolvedValue({}),
-  getConsultantEarnings: jest
+vi.mock("../../lib/payments/payouts", () => ({
+  getConsultantEarningsSummary: vi.fn().mockResolvedValue({}),
+  getConsultantEarnings: vi
     .fn()
     .mockResolvedValue({ earnings: [], total: 0, hasMore: false }),
-  checkPayoutEligibility: jest.fn().mockResolvedValue({}),
+  checkPayoutEligibility: vi.fn().mockResolvedValue({}),
 }));
-jest.mock("../../lib/payments/payouts/payout-service", () => ({
-  getConsultantPayouts: jest.fn().mockResolvedValue([]),
-  nextBatchTakesPaise: jest.fn().mockResolvedValue(null),
+vi.mock("../../lib/payments/payouts/payout-service", () => ({
+  getConsultantPayouts: vi.fn().mockResolvedValue([]),
+  nextBatchTakesPaise: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  clawbackRecoveredByPayout: jest.fn().mockResolvedValue(new Map()),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  clawbackRecoveredByPayout: vi.fn().mockResolvedValue(new Map()),
 }));
 
-const groupBy = prisma.expertEarnings.groupBy as jest.Mock;
-const findMany = prisma.expertPayout.findMany as jest.Mock;
+const groupBy = prisma.expertEarnings.groupBy as Mock;
+const findMany = prisma.expertPayout.findMany as Mock;
 
 it("a COMPLETED payout with netAmountPaise null counts as amount − tdsAmountPaise in the tile", async () => {
   groupBy.mockResolvedValue([]);
@@ -77,7 +80,7 @@ it("a COMPLETED payout with netAmountPaise null counts as amount − tdsAmountPa
 it("names INR on each earning row and its payment, though neither stores a currency", async () => {
   groupBy.mockResolvedValue([]);
   findMany.mockResolvedValue([]);
-  jest.mocked(getConsultantEarnings).mockResolvedValueOnce({
+  vi.mocked(getConsultantEarnings, { deep: true }).mockResolvedValueOnce({
     earnings: [
       {
         id: "e-1",
@@ -115,7 +118,7 @@ it("names INR on each earning row and its payment, though neither stores a curre
 it("shows a FAILED payout with no recovery, even one read while a late completion retook it", async () => {
   groupBy.mockResolvedValue([]);
   findMany.mockResolvedValue([]);
-  jest.mocked(getConsultantPayouts).mockResolvedValueOnce([
+  vi.mocked(getConsultantPayouts, { deep: true }).mockResolvedValueOnce([
     {
       id: "po_failed",
       status: "FAILED",
@@ -127,8 +130,7 @@ it("shows a FAILED payout with no recovery, even one read while a late completio
       failureReason: "bank rejected",
     },
   ] as unknown as Awaited<ReturnType<typeof getConsultantPayouts>>);
-  jest
-    .mocked(clawbackRecoveredByPayout)
+  vi.mocked(clawbackRecoveredByPayout, { deep: true })
     .mockResolvedValueOnce(new Map())
     .mockResolvedValueOnce(new Map([["po_failed", 2_000]]));
 

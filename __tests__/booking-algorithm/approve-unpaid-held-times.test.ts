@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,14 +7,15 @@
  * still PENDING, and an approval makes it hold that time again. So approving
  * an unpaid request confirms the time is still free first, as a paid one does.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 
-const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
-const START = new Date(Date.now() + 3 * 24 * 3_600_000);
+const ID = vi.hoisted(() => "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d");
+const START = vi.hoisted(() => new Date(Date.now() + 3 * 24 * 3_600_000));
 
-const mockRevalidate = jest.fn();
-const requestRow = () => ({
+const mockRevalidate = vi.hoisted(() => vi.fn());
+const requestRow = vi.hoisted(() => () => ({
   id: ID,
   status: "PENDING",
   pendingPaymentUrl: null,
@@ -25,72 +26,96 @@ const requestRow = () => ({
     expertProfile: { id: "cp-1", user: { id: "u-expert" } },
   },
   appointment: { id: "appt-1", deletedAt: null, payments: [], occurrences: [] },
-});
-const mockTx = {
+}));
+const mockTx = vi.hoisted(() => ({
   consultation: {
-    findUnique: jest.fn(async () => requestRow()),
-    findUniqueOrThrow: jest.fn(async () => requestRow()),
-    count: jest.fn(async () => 0),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: vi.fn(async () => requestRow()),
+    findUniqueOrThrow: vi.fn(async () => requestRow()),
+    count: vi.fn(async () => 0),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
   appointment: {
-    findFirst: jest.fn(async () => null),
-    findUnique: jest.fn(async () => ({
-      participants: [
-        { userId: "u-expert", role: "EXPERT" },
-        { userId: "u-learner", role: "LEARNER" },
-      ],
-      occurrences: [
-        {
-          startsAt: START,
-          endsAt: new Date(START.getTime() + 3_600_000),
-          expertProfileId: "cp-1",
-        },
-      ],
-    })),
+    findFirst: vi.fn(async () => null),
+    findUnique: vi.fn(async function () {
+      return {
+        participants: [
+          { userId: "u-expert", role: "EXPERT" },
+          { userId: "u-learner", role: "LEARNER" },
+        ],
+        occurrences: [
+          {
+            startsAt: START,
+            endsAt: new Date(START.getTime() + 3_600_000),
+            expertProfileId: "cp-1",
+          },
+        ],
+      };
+    }),
   },
   appointmentOccurrence: {
-    findFirst: jest.fn(async () => ({ startsAt: START })),
+    findFirst: vi.fn(async function () {
+      return { startsAt: START };
+    }),
   },
-  bookingStatusHistory: { create: jest.fn(async () => ({})) },
-};
+  bookingStatusHistory: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
-      findUnique: jest.fn(async () => requestRow()),
-      findUniqueOrThrow: jest.fn(async () => requestRow()),
+      findUnique: vi.fn(async () => requestRow()),
+      findUniqueOrThrow: vi.fn(async () => requestRow()),
     },
-    $transaction: jest.fn(async (run: (tx: unknown) => unknown) => run(mockTx)),
+    $transaction: vi.fn(async (run: (tx: unknown) => unknown) => run(mockTx)),
   },
 }));
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    revalidateConflicts: mockRevalidate,
-  })),
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: vi.fn().mockImplementation(function () {
+    return {
+      revalidateConflicts: mockRevalidate,
+    };
+  }),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../utils/appointmentlock"),
-  lockConsultationApproval: jest.fn(async () => ({})),
-  renewApprovalLock: jest.fn(async () => undefined),
-  unlockApproval: jest.fn(async () => undefined),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
+    "../../utils/appointmentlock",
+  )),
+  lockConsultationApproval: vi.fn(async function () {
+    return {};
+  }),
+  renewApprovalLock: vi.fn(async () => undefined),
+  unlockApproval: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/booking/approve-request", () => ({
-  ...jest.requireActual("../../lib/booking/approve-request"),
-  mintApprovalPaymentAfterCommit: jest.fn(async () => ({
-    status: "not_delivered",
-  })),
+vi.mock("../../lib/booking/approve-request", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/approve-request")>(
+    "../../lib/booking/approve-request",
+  )),
+  mintApprovalPaymentAfterCommit: vi.fn(async function () {
+    return {
+      status: "not_delivered",
+    };
+  }),
 }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/route-auth-mock").routeAuthMock(() => ({
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/route-auth-mock")>(
+      "../fixtures/route-auth-mock",
+    )
+  ).routeAuthMock(() => ({
     id: "u-expert",
     role: "CONSULTANT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   })),
 );
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { PATCH } from "../../app/api/bookings/consultations/[consultationId]/route";
 

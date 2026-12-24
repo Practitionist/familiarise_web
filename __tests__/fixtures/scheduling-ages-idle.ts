@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import type { SchedulingAges } from "@/lib/observability/betterstack-telemetry";
 
 /**
@@ -18,7 +19,7 @@ export const schedulingAgesFound: { current: Partial<SchedulingAges> } = {
   current: NO_SCHEDULING_AGES,
 };
 
-export const readSchedulingAges = jest.fn(
+export const readSchedulingAges = vi.fn(
   async (_tx: unknown, _now: Date, outOfTime: () => boolean) =>
     outOfTime() ? {} : schedulingAgesFound.current,
 );

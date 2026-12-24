@@ -4,6 +4,7 @@
  * ended the pair's only booking link; a group chat drops the erased person and
  * stays open; and a reconcile racing the erasure never reopens the DM.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma, { type Tx } from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
 import {
@@ -39,30 +40,41 @@ import {
   sponsoredSeat,
 } from "./harness-chat";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () =>
-    jest.requireActual("../../fixtures/chat-channel-harness")
-      .streamClientModule,
+  async () =>
+    (
+      await vi.importActual<
+        typeof import("../../fixtures/chat-channel-harness")
+      >("../../fixtures/chat-channel-harness")
+    ).streamClientModule,
 );
-jest.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn(async () => ({ droppedIds: [] })),
+vi.mock("../../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: vi.fn(async function () {
+    return { droppedIds: [] };
+  }),
 }));
-jest.mock("../../../lib/stream/system-message", () => ({
-  sendSystemMessage: jest.fn(async () => true),
+vi.mock("../../../lib/stream/system-message", () => ({
+  sendSystemMessage: vi.fn(async () => true),
 }));
-jest.mock(
+vi.mock(
   "../../../lib/supabase-storage-core",
-  () =>
-    jest.requireActual("../../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<
+        typeof import("../../fixtures/fake-object-storage")
+      >("../../fixtures/fake-object-storage")
+    ).fakeStorageCore,
 );
-jest.mock("../../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../../lib/storage/r2-client"),
+vi.mock("../../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/storage/r2-client")>(
+    "../../../lib/storage/r2-client",
+  )),
   isR2Configured: () => true,
   listR2Keys: async () => ({ keys: [], truncated: false }),
   deleteR2Object: async () => ({ success: true }),
 }));
-jest.mock("../../../lib/novu/subscriber", () => ({
+vi.mock("../../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
 }));
 

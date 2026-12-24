@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,32 +15,37 @@
  * before the claim (refused) or after it (the entitlement stands).
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: {
-      user: { id: "buyer_1", expertProfileId: null, role: "USER" },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "buyer_1", expertProfileId: null, role: "USER" },
+      },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   checkoutLimiter: {},
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   BookingLockUnavailableError: class extends Error {},
   DigitalProductPurchaseInProgressError: class extends Error {},
   lockDigitalProductPurchase: (_p: string, _b: string, fn: () => unknown) =>
     fn(),
 }));
-const mockStageReceipt = jest.fn(async () => [{ staged: { id: "fe_1" } }]);
-jest.mock("../../lib/digital-products/purchase-email", () => ({
+const mockStageReceipt = vi.hoisted(() =>
+  vi.fn(async () => [{ staged: { id: "fe_1" } }]),
+);
+vi.mock("../../lib/digital-products/purchase-email", () => ({
   prepareDigitalProductReceipt: async (input: { purchaseId: string }) => ({
     purchaseId: input.purchaseId,
   }),
@@ -57,7 +62,7 @@ type Product = {
   takenDownAt: Date | null;
   pricePaise: number;
 };
-const mockState = {
+const mockState = vi.hoisted(() => ({
   product: null as unknown as Product,
   org: { status: "ACTIVE", canHost: true },
   /** Rows the organisation swap matches: 0 when a deactivation committed first. */
@@ -73,10 +78,10 @@ const mockState = {
   /** The order in which the claim's insert and the removal took effect. */
   effects: [] as string[],
   purchases: [] as Array<Record<string, unknown>>,
-};
+}));
 
 /** Removals that wait on the claim's hold of the membership row; they run when its transaction ends. */
-const mockWaitingRemovals: Array<() => void> = [];
+const mockWaitingRemovals: Array<() => void> = vi.hoisted(() => []);
 
 /** A removal writes the membership row; while the claim holds that row, it waits for the claim to end. */
 function mockRemoveMember() {
@@ -88,47 +93,51 @@ function mockRemoveMember() {
   else remove();
 }
 
-const mockTx = {
-  $executeRaw: jest.fn(async () => 1),
+const mockTx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(async () => 1),
   digitalProduct: {
-    findFirst: jest.fn(async () => ({
-      id: mockState.product.id,
-      expertProfileId: mockState.product.expertProfileId,
-      organizationId: mockState.product.organizationId,
-    })),
-    findUnique: jest.fn(async () => ({
-      ...mockState.product,
-      ...mockState.locked,
-    })),
+    findFirst: vi.fn(async function () {
+      return {
+        id: mockState.product.id,
+        expertProfileId: mockState.product.expertProfileId,
+        organizationId: mockState.product.organizationId,
+      };
+    }),
+    findUnique: vi.fn(async function () {
+      return {
+        ...mockState.product,
+        ...mockState.locked,
+      };
+    }),
   },
   organization: {
-    updateMany: jest.fn(async () => {
+    updateMany: vi.fn(async () => {
       if (mockState.removalAt === "beforeMembership") mockRemoveMember();
       return { count: mockState.orgSwapCount };
     }),
   },
   orgMembership: {
-    findFirst: jest.fn(async () =>
+    findFirst: vi.fn(async () =>
       mockState.memberStatus === "ACTIVE" ? { id: "mem_1" } : null,
     ),
-    updateMany: jest.fn(async ({ where }: { where: { status: string } }) => {
+    updateMany: vi.fn(async ({ where }: { where: { status: string } }) => {
       if (where.status !== mockState.memberStatus) return { count: 0 };
       mockState.memberRowHeld = true;
       return { count: 1 };
     }),
   },
   digitalProductPurchase: {
-    findFirst: jest.fn(async () => null),
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+    findFirst: vi.fn(async () => null),
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       if (mockState.removalAt === "beforeInsert") mockRemoveMember();
       mockState.purchases.push(data);
       mockState.effects.push("claimed");
       return { id: data.id };
     }),
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {
@@ -170,7 +179,7 @@ function orgProduct(): Product {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.ENABLE_HOST_ORGS = "true";
   mockState.product = orgProduct();
   mockState.org = { status: "ACTIVE", canHost: true };

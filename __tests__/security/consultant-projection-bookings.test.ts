@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the sensitive profile columns.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   expectNoBareProfile,
@@ -23,12 +24,12 @@ import {
 } from "../../lib/booking/list-selects";
 import { CONSULTANT_PII_FIELDS } from "../../lib/data/consultant-public";
 
-const mockConsultationFind = jest.fn();
-const mockSubscriptionFind = jest.fn();
-const mockWebinarFind = jest.fn();
-const mockClassFind = jest.fn();
+const mockConsultationFind = vi.hoisted(() => vi.fn());
+const mockSubscriptionFind = vi.hoisted(() => vi.fn());
+const mockWebinarFind = vi.hoisted(() => vi.fn());
+const mockClassFind = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
@@ -43,39 +44,41 @@ jest.mock("../../lib/prisma", () => ({
     class: { findUniqueOrThrow: (...a: unknown[]) => mockClassFind(...a) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "admin", role: "ADMIN" } },
-  })),
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin", role: "ADMIN" } },
+    };
+  }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  authorizeEventAccess: jest.fn(async () => null),
-  forbiddenResponse: jest.fn(),
+  authorizeEventAccess: vi.fn(async () => null),
+  forbiddenResponse: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   APPROVAL_LOCK_TTL_MS: 1,
   ApprovalLockLostError: class extends Error {},
-  lockConsultationApproval: jest.fn(),
-  renewApprovalLock: jest.fn(),
-  unlockApproval: jest.fn(),
+  lockConsultationApproval: vi.fn(),
+  renewApprovalLock: vi.fn(),
+  unlockApproval: vi.fn(),
 }));
-jest.mock("../../lib/booking/approve-request", () => ({
-  approvalMintConflict: jest.fn(),
-  mintApprovalPaymentAfterCommit: jest.fn(),
+vi.mock("../../lib/booking/approve-request", () => ({
+  approvalMintConflict: vi.fn(),
+  mintApprovalPaymentAfterCommit: vi.fn(),
 }));
-jest.mock("../../lib/booking/rejection-refund", () => ({
-  refundRejectedRequest: jest.fn(),
+vi.mock("../../lib/booking/rejection-refund", () => ({
+  refundRejectedRequest: vi.fn(),
 }));
-jest.mock("../../lib/booking/backup-interest", () => ({
-  flushBackupInterestNotices: jest.fn(),
+vi.mock("../../lib/booking/backup-interest", () => ({
+  flushBackupInterestNotices: vi.fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
-jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
+vi.mock("../../lib/stream-utils", () => ({ bookingOrgId: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 function expectProjection(args: unknown, expected: unknown) {
   const profiles = expectNoBareProfile(args);
@@ -84,7 +87,7 @@ function expectProjection(args: unknown, expected: unknown) {
 
 const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("booking expert projection (behavioural)", () => {
   it("consultation detail GET uses HOST_PROFILE_SELECT", async () => {

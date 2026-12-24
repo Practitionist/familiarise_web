@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,7 @@
  * Paging values outside the bounds fall back or clamp.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { breachSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/BreachesTab";
@@ -101,7 +102,7 @@ describe.each(CASES)("%s", (_name, schema, good, bad) => {
 });
 
 it("a non-2xx answer takes the error path before parsing", async () => {
-  const res = { ok: false, json: jest.fn() } as unknown as Response;
+  const res = { ok: false, json: vi.fn() } as unknown as Response;
   await expect(readListBody(res, payoutListPageSchema, "nope")).rejects.toThrow(
     "nope",
   );

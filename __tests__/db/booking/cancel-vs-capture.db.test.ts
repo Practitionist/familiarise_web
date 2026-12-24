@@ -8,6 +8,7 @@
  *  - a click made on an unpaid screen never cancels a booking that has since
  *    been paid, and a retired payment never reads as a capture.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { sessionUser } from "./harness-session";
 import { randomUUID } from "node:crypto";
@@ -24,12 +25,18 @@ import {
   untilLockWaiter,
 } from "./harness";
 
-const readGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/cancellation-scope", () => {
-  const actual = jest.requireActual("../../../lib/booking/cancellation-scope");
+const readGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/cancellation-scope", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/cancellation-scope")
+  >("../../../lib/booking/cancellation-scope");
   return {
     ...actual,
-    resolveBookingRefundContext: async (...args: unknown[]) => {
+    resolveBookingRefundContext: async (
+      ...args: Parameters<typeof actual.resolveBookingRefundContext>
+    ) => {
       const ctx = await actual.resolveBookingRefundContext(...args);
       const g = readGate.current;
       if (g) {
@@ -42,12 +49,18 @@ jest.mock("../../../lib/booking/cancellation-scope", () => {
 });
 
 /** Parks the first request CAS after the cancel's capture probe, before its write. */
-const casGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/transitions", () => {
-  const actual = jest.requireActual("../../../lib/booking/transitions");
+const casGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/transitions", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/transitions")
+  >("../../../lib/booking/transitions");
   return {
     ...actual,
-    transitionConsultationRequest: async (...args: unknown[]) => {
+    transitionConsultationRequest: async (
+      ...args: Parameters<typeof actual.transitionConsultationRequest>
+    ) => {
       const g = casGate.current;
       if (g) {
         casGate.current = null;
@@ -59,14 +72,18 @@ jest.mock("../../../lib/booking/transitions", () => {
 });
 
 /** Parks the cancel right after it expired the live payment, row lock held. */
-const expiryGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/pending-payment-expiry", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/pending-payment-expiry",
-  );
+const expiryGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/pending-payment-expiry", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/pending-payment-expiry")
+  >("../../../lib/booking/pending-payment-expiry");
   return {
     ...actual,
-    expirePendingPaymentsInTx: async (...args: unknown[]) => {
+    expirePendingPaymentsInTx: async (
+      ...args: Parameters<typeof actual.expirePendingPaymentsInTx>
+    ) => {
       const out = await actual.expirePendingPaymentsInTx(...args);
       const g = expiryGate.current;
       if (g) {
@@ -166,9 +183,10 @@ async function finalState(consultationId: string, paymentId: string) {
   return { consultation, payment, refunds };
 }
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 /** Never a cancelled booking holding captured money with nothing owed back. */
 function expectNoSilentKeep(state: Awaited<ReturnType<typeof finalState>>) {

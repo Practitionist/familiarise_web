@@ -1,10 +1,11 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const mockList = jest.fn();
-jest.mock("@/lib/data/digital-products-public", () => ({
+const mockList = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/digital-products-public", () => ({
   listPublicDigitalProducts: (query: unknown) => mockList(query),
 }));
 

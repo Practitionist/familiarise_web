@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,41 +23,40 @@
  * helper decides coverage from the run's first start and last end.
  */
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only under this Jest
-// transform; none of it is reached by the availability helper, which is handed
-// its own transaction client.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// Boundary mocks. `lib/payments/checkout` transitively imports the auth stack through the payouts
+// barrel; none of it is reached by the availability helper, which is handed its own tx client.
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/index", () => ({
+vi.mock("../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(),
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   CHECKOUT_WAIT_RETRY_CONFIG: { retryCount: 5 },
   CHECKOUT_LOCK_TTL_MS: {},
   EventFullError: class extends Error {},
-  lockSlotBooking: jest.fn(),
-  unlockSlotBooking: jest.fn(),
-  lockEventCheckout: jest.fn(),
-  unlockEventCheckout: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(),
-  extendSlotInterval: jest.fn(),
+  lockSlotBooking: vi.fn(),
+  unlockSlotBooking: vi.fn(),
+  lockEventCheckout: vi.fn(),
+  unlockEventCheckout: vi.fn(),
+  lockConsulteeBooking: vi.fn(),
+  unlockConsulteeBooking: vi.fn(),
+  extendLock: vi.fn(),
+  extendSlotInterval: vi.fn(),
 }));
 
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
   PURPOSE_CODES: { SESSION_BOOKING: "SESSION_BOOKING" },
 }));
 

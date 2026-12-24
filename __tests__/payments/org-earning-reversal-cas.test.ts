@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -30,65 +30,72 @@
  * pass regardless of the code under test.
  */
 
-const mockApplyReversal = jest.fn();
-const mockReverseCredits = jest.fn();
-const mockReverseUtilization = jest.fn();
-const mockPostLedgerTxn = jest
-  .fn()
-  .mockResolvedValue({ transactionId: "txn", created: true });
-const mockRecordTdsReversal = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockFindDeduped = jest.fn(async (..._a: unknown[]) => null as unknown);
-
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
-}));
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockApplyReversal = vi.hoisted(() => vi.fn());
+const mockReverseCredits = vi.hoisted(() => vi.fn());
+const mockReverseUtilization = vi.hoisted(() => vi.fn());
+const mockPostLedgerTxn = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ transactionId: "txn", created: true }),
 );
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+const mockRecordTdsReversal = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockFindDeduped = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null as unknown),
+);
+
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
+}));
+vi.mock(
+  "../../lib/payments/ledger/refund-reversal-basis",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/no-refund-reversal-basis")
+    >("../fixtures/no-refund-reversal-basis"),
+);
+vi.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: (...a: unknown[]) => mockRecordTdsReversal(...a),
   // No org TDS withheld in these fixtures, so the clawback is the whole share.
-  recordOrgTdsReversal: jest.fn().mockResolvedValue(null),
+  recordOrgTdsReversal: vi.fn().mockResolvedValue(null),
 }));
 
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerCreditNote: jest.fn().mockResolvedValue({
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerCreditNote: vi.fn().mockResolvedValue({
     consumerCreditNoteId: null,
   }),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn().mockResolvedValue(null),
-  attemptTrigger: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn().mockResolvedValue(null),
+  attemptTrigger: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 1 },
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "REFUND_PROCESSED" },
-  stageRefundProcessedEmail: jest.fn().mockResolvedValue([]),
+  stageRefundProcessedEmail: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   reverseBookingUtilization: (...a: unknown[]) => mockReverseUtilization(...a),
 }));
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => mockReverseCredits(...a),
-  restoreCreditsForPaymentUpTo: jest.fn(
+  restoreCreditsForPaymentUpTo: vi.fn(
     async (_p: string, _t: unknown, n: number) => n,
   ),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  refundPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  refundPayment: vi.fn(),
   findDedupedRefund: (...a: unknown[]) => mockFindDeduped(...a),
   isDedupeKeyConflict: () => false,
   RefundValidationError: class RefundValidationError extends Error {
@@ -102,30 +109,39 @@ jest.mock("../../lib/payments/operations/refund", () => ({
   },
 }));
 // The real clawback writers, so their posting is observable; only the dispatcher is mocked.
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
-  ...jest.requireActual("../../lib/payments/operations/reversal-engine"),
+vi.mock("../../lib/payments/operations/reversal-engine", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/operations/reversal-engine")
+  >("../../lib/payments/operations/reversal-engine")),
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
 }));
 
-const tx: Record<string, Record<string, jest.Mock>> = {
-  ...creditRailTxBase(),
-  payment: { findUniqueOrThrow: jest.fn() },
-  expertEarnings: {
-    update: jest.fn(),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUnique: jest.fn(async () => null),
-    findMany: jest.fn(async () => []),
-  },
-  organizationEarnings: {
-    update: jest.fn(),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUnique: jest.fn(async () => null),
-  },
-  organizationPayout: { update: jest.fn() },
-  orgAuditLog: { create: jest.fn() },
-};
+const tx: Record<string, Record<string, Mock>> = await vi.hoisted(async () => {
+  const { creditRailTxBase } = await import("../fixtures/credit-rail-tx");
+  return {
+    ...creditRailTxBase(),
+    payment: { findUniqueOrThrow: vi.fn() },
+    expertEarnings: {
+      update: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
+    organizationEarnings: {
+      update: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findUnique: vi.fn(async () => null),
+    },
+    organizationPayout: { update: vi.fn() },
+    orgAuditLog: { create: vi.fn() },
+  };
+});
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -149,11 +165,7 @@ import {
 } from "../../lib/payments/payouts/earning-reversal-cas";
 import { IllegalEarningStatusTransitionError } from "../../lib/payments/payouts/earning-status";
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
-import {
-  CREDIT_FUNDED,
-  creditRailTxBase,
-  creditStillConsumed,
-} from "../fixtures/credit-rail-tx";
+import { CREDIT_FUNDED, creditStillConsumed } from "../fixtures/credit-rail-tx";
 
 const PAYMENT_ID = "pay-free-org-1";
 const REFUND = { cause: "REFUND", refundId: "rf-1" } as const;
@@ -200,7 +212,7 @@ function makeDelegate<T extends { id: string; status: EarningStatus }>(
   amountColumn: keyof T & string,
   refuseAlways = false,
 ) {
-  const updateMany = jest.fn(
+  const updateMany = vi.fn(
     async ({
       where,
       data,
@@ -232,7 +244,7 @@ function makeDelegate<T extends { id: string; status: EarningStatus }>(
       return { count };
     },
   );
-  const findUnique = jest.fn(async ({ where }: { where: { id: string } }) => {
+  const findUnique = vi.fn(async ({ where }: { where: { id: string } }) => {
     const r = rows.find((x) => x.id === where.id);
     if (!r) return null;
     return { status: r.status, [amountColumn]: r[amountColumn] };
@@ -251,13 +263,17 @@ const consStore = (rows: ConsRow[], refuseAlways = false) => {
     ...d,
     db: {
       expertEarnings: d,
-      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+      expertEarningsReversal: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
     } as never,
   };
 };
 
-const whereOf = (m: jest.Mock, call = 0) => m.mock.calls[call][0].where;
-const dataOf = (m: jest.Mock, call = 0) => m.mock.calls[call][0].data;
+const whereOf = (m: Mock, call = 0) => m.mock.calls[call][0].where;
+const dataOf = (m: Mock, call = 0) => m.mock.calls[call][0].data;
 
 // ---------------------------------------------------------------------------
 // 1. A second concurrent writer is refused
@@ -495,7 +511,7 @@ describe("org capped earning reversal — zero never reaches the journal", () =>
   it("two refusals in a row report zero rather than claiming a write", async () => {
     const r = orgRow();
     const { db, updateMany } = orgStore([r], true);
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const out = await applyCappedOrgEarningReversal(db, { ...r }, 1_000);
 
@@ -581,7 +597,7 @@ describe("the generalisation leaves the expert rail alone", () => {
       refundedSharePaise: 0,
     };
     const { db } = consStore([r], true);
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await applyCappedEarningReversal(db, { ...r }, 1_000, REFUND);
 
@@ -676,9 +692,10 @@ function lastPosting(): PostingArg[] {
 }
 
 function clawbackPosts() {
-  return mockPostLedgerTxn.mock.calls.filter(
-    ([, arg]: [unknown, { idempotencyKey: string }]) =>
-      String(arg?.idempotencyKey).startsWith("clawback:"),
+  return (
+    mockPostLedgerTxn.mock.calls as [unknown, { idempotencyKey: string }][]
+  ).filter(([, arg]: [unknown, { idempotencyKey: string }]) =>
+    String(arg?.idempotencyKey).startsWith("clawback:"),
   );
 }
 
@@ -692,7 +709,7 @@ function noZeroAmountPosting() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.refund.findFirst.mockResolvedValue(null);
   tx.refund.create.mockResolvedValue({ id: "refund-row-1" });
   mockReverseCredits.mockResolvedValue(118_000);
@@ -739,11 +756,15 @@ describe("free_ credits rail — the org clawback reads the APPLIED amount", () 
       status: EarningStatus.REFUNDED,
     });
     // The payout counter took the APPLIED figure.
-    const clawback = tx.organizationPayout.update.mock.calls.find(
+    const clawback = (
+      tx.organizationPayout.update.mock.calls as [
+        { data?: { clawbackAmountPaise?: number } },
+      ][]
+    ).find(
       ([arg]: [{ data?: { clawbackAmountPaise?: number } }]) =>
         !!arg?.data?.clawbackAmountPaise,
     );
-    expect(clawback?.[0].data.clawbackAmountPaise).toEqual({
+    expect(clawback?.[0].data?.clawbackAmountPaise).toEqual({
       increment: 20_000,
     });
     // …and so did the audit row and the clawback journal, exactly once.
@@ -778,7 +799,7 @@ describe("free_ credits rail — the org clawback reads the APPLIED amount", () 
     tx.organizationEarnings.updateMany = d.updateMany;
     tx.organizationEarnings.findUnique = d.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(orgOnlySettlement([r]));
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await refundBookingPayment({
       paymentId: PAYMENT_ID,

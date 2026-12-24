@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Refund is unique only on dedupeKey, and a sweep's cron lock can expire
 // mid-run, so every sweep refund must carry a key or two overlapping runs both
 // refund. Source-level because the sweeps' unit suites mock the refund door.
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

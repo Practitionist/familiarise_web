@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * resolver, one link for every recipient; a personal request opens in the
  * expert's inbox; every other bell keeps the link its producer set.
  */
+import { beforeAll, describe, expect, it } from "vitest";
 import { toWire } from "@/lib/novu/templates";
 import type { NovuWorkflowId } from "@/lib/novu/templates/types";
 

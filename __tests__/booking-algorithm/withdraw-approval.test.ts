@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -26,6 +26,7 @@
  * word they wrote.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "./setup";
 import {
   C_ID,
@@ -42,10 +43,7 @@ import { lapseApprovedRequest } from "../../lib/booking/lapse-approved-request";
 import { POST as withdrawConsultation } from "../../app/api/bookings/consultations/[consultationId]/withdraw-approval/route";
 import { NextRequest } from "next/server";
 
-const db = prisma as unknown as Record<
-  string,
-  Record<string, jest.Mock> & jest.Mock
->;
+const db = prisma as unknown as Record<string, Record<string, Mock> & Mock>;
 const post = <P extends Record<string, string>>(
   handler: (req: NextRequest, ctx: { params: Promise<P> }) => Promise<Response>,
   params: P,
@@ -55,7 +53,7 @@ const post = <P extends Record<string, string>>(
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetWithdrawWorld(db.appointment.findFirst);
 });
 

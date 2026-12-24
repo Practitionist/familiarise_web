@@ -3,6 +3,15 @@
  * booking is confirmed at birth, and because no money moves there is no
  * booking journal, no tax invoice and no reconciler finding.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -16,27 +25,37 @@ import {
 import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 import { sessionUser } from "./harness-session";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryError: jest.fn(actual.reportSentryError),
+    reportSentryError: vi.fn(actual.reportSentryError),
   };
 });
 
@@ -45,7 +64,7 @@ import { POST as checkout } from "../../../app/api/checkout/route";
 import { reportSentryError } from "../../../lib/observability/report";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 
-const reported = jest.mocked(reportSentryError);
+const reported = vi.mocked(reportSentryError, { deep: true });
 
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;
 // A configured supplier, so "no invoice" means the ₹0 guard and not a missing GSTIN.
@@ -56,7 +75,7 @@ afterAll(() => {
   if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
   else process.env.PLATFORM_GSTIN = OLD_GSTIN;
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 /** A ₹0 mentorship plan of the host's. */
 const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
@@ -90,8 +109,8 @@ const TRIAL_AFTER_FREE_PURCHASE = (subscriptionId: string | null) => ({
 
 /** The buyer's one payment, after asserting it settled at ₹0 with nothing journalled or invoiced. */
 async function expectFreeSettledPayment(userId: string) {
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
+  const gateway = (await import("../../../lib/payments/index")) as unknown as {
+    createPaymentIntent: Mock;
   };
   expect(gateway.createPaymentIntent).not.toHaveBeenCalled();
   const payment = await prisma.payment.findFirstOrThrow({ where: { userId } });

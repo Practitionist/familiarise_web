@@ -3,6 +3,7 @@
  * Postgres: the editor's own save runs against the create route, which schedules the
  * sessions on the delivering expert's calendar by the rules an expert's own create follows.
  */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../booking/harness-request-doors";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -16,10 +17,14 @@ import {
   type SeededOrg,
 } from "./harness-org";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("../booking/harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/api/after-safe", () => ({
+vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
 

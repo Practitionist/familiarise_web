@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * session, each run on its own query: the pre-save check, the auto search, the
  * co-host check and the publish re-check. The draft never blocks itself.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/allocator-search";
 import { findAvailableSlots } from "@/lib/booking/allocation/search/find-available-slots";
 import { validationRefusal } from "@/lib/booking/allocation/refusal-copy";
@@ -45,7 +46,7 @@ const readerDb = (appointments: Row[]) =>
   occupancyDb(appointments) as unknown as PrismaLike;
 
 beforeEach(() => freezeDateAt(NOW.toISOString()));
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("the pre-save check", () => {
   const check = (
@@ -183,11 +184,20 @@ describe("a draft adding to its own saved sessions, nothing of its own left out"
   });
 });
 
+// Errors compare by name and message, as this pin intends: the clash window is not part of it.
+expect.addEqualityTesters([
+  (a: unknown, b: unknown) =>
+    a instanceof CollaboratorUnavailableError &&
+    b instanceof CollaboratorUnavailableError
+      ? a.name === b.name && a.message === b.message
+      : undefined,
+]);
+
 describe("the co-host check of another event", () => {
   const teamOf = (appointments: Row[]) => ({
     ...occupancyDb(appointments),
     collaborator: {
-      findMany: jest.fn().mockResolvedValue([
+      findMany: vi.fn().mockResolvedValue([
         {
           expertProfileId: COHOST.profileId,
           expertProfile: { user: { id: COHOST.userId, name: "Bea" } },

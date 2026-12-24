@@ -10,6 +10,7 @@
  * a removal committed first, or in flight, refuses it, and a removal that reads
  * before a claim commits fails to serialize and its retry leaves the entitlement.
  */
+import { beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "../../lib/prisma";

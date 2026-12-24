@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,33 +8,41 @@
  * consultation keyed by its payment. The notice commits or rolls back with the booking.
  */
 
-const mockBooked = jest.fn(async (..._args: unknown[]) => [
-  { success: true, staged: { id: "bell-1" } },
-]);
-const mockPaymentSuccess = jest.fn();
-jest.mock("../../lib/novu", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockBooked = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [
+    { success: true, staged: { id: "bell-1" } },
+  ]),
+);
+const mockPaymentSuccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu", () => ({
   notifyAppointmentBooked: (...args: unknown[]) => mockBooked(...args),
   notifyPaymentSuccess: (...args: unknown[]) => mockPaymentSuccess(...args),
 }));
-const mockStageEmails = jest.fn(async (..._args: unknown[]) => [
-  { id: "mail-1" },
-]);
-const mockEvents: string[] = [];
-const PREPARED = { key: "booked-args", prepared: { rows: [] } };
-const mockPrepareEmails = jest.fn(async (..._args: unknown[]) => {
-  mockEvents.push("render");
-  return PREPARED;
-});
-jest.mock("../../lib/email/senders/booking", () => ({
+const mockStageEmails = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [{ id: "mail-1" }]),
+);
+const mockEvents: string[] = vi.hoisted(() => []);
+const PREPARED = vi.hoisted(() => ({
+  key: "booked-args",
+  prepared: { rows: [] },
+}));
+const mockPrepareEmails = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => {
+    mockEvents.push("render");
+    return PREPARED;
+  }),
+);
+vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentBookedEmail: (...args: unknown[]) => mockStageEmails(...args),
   prepareAppointmentBookedEmail: (...args: unknown[]) =>
     mockPrepareEmails(...args),
 }));
-const mockGlobalAppointmentRead = jest.fn(
-  async (_args: unknown): Promise<unknown> => mockAppointment,
+const mockGlobalAppointmentRead = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown> => mockAppointment),
 );
 // Reads before the commit go through the global client; nothing opens a transaction of its own.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: () => {
@@ -58,7 +66,7 @@ import {
   stageSeatNoticeTx,
 } from "@/lib/payments/checkout/booked-notice";
 
-const mockAppointment = {
+const mockAppointment = vi.hoisted(() => ({
   id: "appt-1",
   organizationId: null,
   organization: null,
@@ -79,7 +87,7 @@ const mockAppointment = {
       expertProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
-};
+}));
 const mockConsultation = {
   ...mockAppointment,
   id: "appt-c",
@@ -107,7 +115,7 @@ const stage = (joinId = "hist-join-1") =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockEvents.length = 0;
 });
 
@@ -172,7 +180,7 @@ it("renders the email before the commit opens, from one joined read, so the comm
 });
 
 describe("a consultation confirmed at checkout", () => {
-  const consultationRead = jest.fn(
+  const consultationRead = vi.fn(
     async (_args: unknown): Promise<unknown> => mockConsultation,
   );
   // Only the booking is read in the commit: the buyer's name came from before it.

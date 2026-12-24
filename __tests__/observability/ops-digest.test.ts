@@ -1,22 +1,22 @@
-/** @jest-environment node */
-import { OPERATIONAL_COMPLETION_REQUIREMENTS } from "@/lib/cron/operational-health";
+/** @vitest-environment node */
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@sentry/core", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/core", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("@/lib/email/deliver", () => ({ deliver: jest.fn() }));
+vi.mock("@/lib/email/deliver", () => ({ deliver: vi.fn() }));
 
-const now = new Date("2026-11-03T03:30:00Z");
-const ago = (ms: number) => new Date(now.getTime() - ms);
+const now = vi.hoisted(() => new Date("2026-11-03T03:30:00Z"));
+const ago = vi.hoisted(() => (ms: number) => new Date(now.getTime() - ms));
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface GroupByArgs {
@@ -26,22 +26,28 @@ interface GroupByArgs {
 }
 
 /** Bell recipients on SENT rows since the month began, as the Novu read sums them. */
-let novuRunsThisMonth = 0;
+let novuRunsThisMonth = vi.hoisted(() => 0);
 
 /** The newest skip row, the streak start and its reason, when a skip is standing. */
-let standingSkip: { lastSeen: Date; firstSeen: Date } | null = null;
+let standingSkip: { lastSeen: Date; firstSeen: Date } | null = vi.hoisted(
+  () => null,
+);
 
-const watchedFresh = OPERATIONAL_COMPLETION_REQUIREMENTS.filter(
-  (job) => job.tier === "watched",
-).map((job) => ({
-  jobName: job.jobName,
-  status: "COMPLETED",
-  _max: { endedAt: ago(60_000) },
-}));
+const watchedFresh = await vi.hoisted(async () => {
+  const { OPERATIONAL_COMPLETION_REQUIREMENTS } =
+    await import("@/lib/cron/operational-health");
+  return OPERATIONAL_COMPLETION_REQUIREMENTS.filter(
+    (job) => job.tier === "watched",
+  ).map((job) => ({
+    jobName: job.jobName,
+    status: "COMPLETED",
+    _max: { endedAt: ago(60_000) },
+  }));
+});
 
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   systemJobExecution: {
-    groupBy: jest.fn(async (args: GroupByArgs) => {
+    groupBy: vi.fn(async (args: GroupByArgs) => {
       if (args.by.length === 2) return watchedFresh;
       if (!standingSkip) return [];
       if (args._min) {
@@ -62,8 +68,8 @@ const mockDb = {
       }
       return [];
     }),
-    findFirst: jest.fn(async () => null),
-    findMany: jest.fn(async () =>
+    findFirst: vi.fn(async () => null),
+    findMany: vi.fn(async () =>
       standingSkip
         ? [
             {
@@ -74,7 +80,7 @@ const mockDb = {
         : [],
     ),
   },
-  $queryRaw: jest.fn(async (query: { sql: string }) => {
+  $queryRaw: vi.fn(async (query: { sql: string }) => {
     if (query.sql.includes('"refundsOwed"')) {
       return [
         {
@@ -99,54 +105,70 @@ const mockDb = {
     return [];
   }),
   emailOutbox: {
-    groupBy: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
-    findMany: jest.fn(async () => []),
+    groupBy: vi.fn(async () => []),
+    count: vi.fn(async () => 0),
+    findMany: vi.fn(async () => []),
   },
   notificationOutbox: {
-    count: jest.fn(async () => 0),
-    findMany: jest.fn(async () => []),
+    count: vi.fn(async () => 0),
+    findMany: vi.fn(async () => []),
   },
   webhookOutbox: {
-    count: jest.fn(async () => 0),
-    findMany: jest.fn(async () => []),
+    count: vi.fn(async () => 0),
+    findMany: vi.fn(async () => []),
   },
   webhookEvent: {
-    count: jest.fn(async () => 0),
-    findMany: jest.fn(async () => []),
-    groupBy: jest.fn(async () => []),
+    count: vi.fn(async () => 0),
+    findMany: vi.fn(async () => []),
+    groupBy: vi.fn(async () => []),
   },
   emailEvent: {
-    aggregate: jest.fn(async () => ({ _max: { receivedAt: null } })),
+    aggregate: vi.fn(async function () {
+      return { _max: { receivedAt: null } };
+    }),
   },
   payment: {
-    aggregate: jest.fn(async () => ({
-      _sum: { amountPaise: 0, taxAmountPaise: 0 },
-    })),
-    findFirst: jest.fn(async () => null),
+    aggregate: vi.fn(async function () {
+      return {
+        _sum: { amountPaise: 0, taxAmountPaise: 0 },
+      };
+    }),
+    findFirst: vi.fn(async () => null),
   },
   referralCreditUsage: {
-    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
+    aggregate: vi.fn(async function () {
+      return { _sum: { amountPaise: 0 } };
+    }),
   },
-  refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
-  chatChannel: { count: jest.fn(async () => 0) },
+  refund: {
+    aggregate: vi.fn(async function () {
+      return { _sum: { amountPaise: 0 } };
+    }),
+  },
+  chatChannel: { count: vi.fn(async () => 0) },
   streamRevocationOutbox: {
-    count: jest.fn(async (_args?: unknown) => 0),
-    findMany: jest.fn(async (_args?: unknown) => [] as { id: string }[]),
-    aggregate: jest.fn(async (_args?: unknown) => ({
-      _count: { _all: 0 },
-      _min: { createdAt: null as Date | null },
-    })),
+    count: vi.fn(async (_args?: unknown) => 0),
+    findMany: vi.fn(async (_args?: unknown) => [] as { id: string }[]),
+    aggregate: vi.fn(async function (_args?: unknown) {
+      return {
+        _count: { _all: 0 },
+        _min: { createdAt: null as Date | null },
+      };
+    }),
   },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("@/lib/cron/scheduling-ages", () =>
-  jest.requireActual("../fixtures/scheduling-ages-idle"),
+vi.mock(
+  "@/lib/cron/scheduling-ages",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/scheduling-ages-idle")>(
+      "../fixtures/scheduling-ages-idle",
+    ),
 );
 
 import * as SentryCore from "@sentry/core";
@@ -159,13 +181,13 @@ import {
   schedulingAgesFound,
 } from "../fixtures/scheduling-ages-idle";
 
-const deliverMock = jest.mocked(deliver);
-const fetchMock = jest.fn(async () => new Response(null, { status: 200 }));
+const deliverMock = vi.mocked(deliver, { deep: true });
+const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
 const HEARTBEAT = "https://uptime.betterstack.com/api/v1/heartbeat/digest";
 const originalEnv = process.env;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.streamRevocationOutbox.count.mockResolvedValue(0);
   mockDb.streamRevocationOutbox.findMany.mockResolvedValue([]);
   standingSkip = null;
@@ -295,6 +317,8 @@ describe("daily ops digest", () => {
             "ERASURE_REVOKE",
             "CONDUCT_CALL_BLOCK",
             "COLLAB_REVOKE",
+            "RECORDING_STOP",
+            "RECORDING_START_CHECK",
           ],
         },
         attempts: { gte: 6 },
@@ -384,7 +408,7 @@ describe("daily ops digest", () => {
   it("starts no scheduling read once the money gauges have used the sample's budget, and still prints the money gauges", async () => {
     const realNow = Date.now.bind(Date);
     let spentMs = 0;
-    const clock = jest
+    const clock = vi
       .spyOn(Date, "now")
       .mockImplementation(() => realNow() + spentMs);
     // The parked-capture read, the last before the scheduling reads.

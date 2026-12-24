@@ -2,11 +2,12 @@
  * The wizard's Review step shows the hours in the zones the availability step
  * typed them in, and names each zone.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-let mockDeviceZone: string | null = "Asia/Kolkata";
-jest.mock("../../hooks/useTimezone", () => ({
+let mockDeviceZone: string | null = vi.hoisted(() => "Asia/Kolkata");
+vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: mockDeviceZone, isLoading: false }),
 }));
 

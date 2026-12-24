@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -30,6 +30,7 @@
  * the restore itself.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/no-open-dispute";
 import "./setup";
 
@@ -97,17 +98,17 @@ function matchSlots(where: SlotCas["where"]): SlotRow[] {
 function makeTx() {
   return {
     // The restore re-anchors the payout hold; these bookings carry no earnings.
-    appointment: { findUnique: jest.fn(async () => null) },
+    appointment: { findUnique: vi.fn(async () => null) },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // #1589 R-P1-01 — the origin read: the row the reschedule route wrote.
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         state.origin === undefined ? null : { fromStatus: state.origin },
       ),
     },
     rescheduleRequest: {
-      findUnique: jest.fn(async () => state.request),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      findUnique: vi.fn(async () => state.request),
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.request;
         if (!row || row.id !== where.id) return { count: 0 };
         // The CAS: the from-set is the state machine.
@@ -119,21 +120,21 @@ function makeTx() {
       }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: SlotCas) =>
+      findMany: vi.fn(async ({ where }: SlotCas) =>
         matchSlots(where).map((s) => ({
           id: s.id,
           completionStatus: s.completionStatus,
         })),
       ),
-      updateManyAndReturn: jest.fn(async ({ where, data }: SlotCas) => {
+      updateManyAndReturn: vi.fn(async ({ where, data }: SlotCas) => {
         const targets = matchSlots(where);
         targets.forEach((s) => Object.assign(s, data));
         return targets.map((s) => ({ id: s.id }));
       }),
     },
     consultation: {
-      findUnique: jest.fn(async () => state.consultation ?? null),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      findUnique: vi.fn(async () => state.consultation ?? null),
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.consultation;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
@@ -144,12 +145,12 @@ function makeTx() {
       }),
     },
     mentorship: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         state.mentorship && state.mentorship.id === where.id
           ? { status: state.mentorship.status }
           : null,
       ),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.mentorship;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
@@ -207,10 +208,9 @@ const OVERLAP_VIOLATION = Object.assign(
 );
 
 /**
- * Mock prisma (relative path required — @/ aliases fail in jest.mock), with the
- * client declared INSIDE the factory.
+ * Mock prisma, with the client declared INSIDE the factory.
  *
- * `jest.mock` is hoisted above this file's top-level statements and its factory
+ * `vi.mock` is hoisted above this file's top-level statements and its factory
  * is evaluated the moment the module under test is first required — which is
  * before a `const mockPrisma` further down the file had run, so closing over one
  * read it in the temporal dead zone and the whole suite never loaded. The
@@ -219,46 +219,48 @@ const OVERLAP_VIOLATION = Object.assign(
  * module and casting per call. The `findFirst` argument is declared only to
  * document the shape; the tests install a real matcher through the cast.
  */
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: {
       // Nothing found unless `seed` says otherwise.
-      findUnique: jest.fn(async () => null),
+      findUnique: vi.fn(async () => null),
     },
     appointmentOccurrence: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (_args: {
           where: { id: { in: string[] }; completionStatus?: string };
         }): Promise<unknown> => null,
       ),
     },
-    $transaction: jest.fn((fn: (t: unknown) => unknown) => runTransaction(fn)),
+    $transaction: vi.fn((fn: (t: unknown) => unknown) => runTransaction(fn)),
   },
 }));
 
-jest.mock("../../lib/booking/allocation", () => ({
-  allocate: jest.fn(),
+vi.mock("../../lib/booking/allocation", () => ({
+  allocate: vi.fn(),
 }));
 
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
   reportSentryMessage: (...args: unknown[]) => reportSentryMessage(...args),
 }));
 
-const recordSystemErrorSafe = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
+const recordSystemErrorSafe = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
   recordSystemErrorSafe: (...args: unknown[]) => recordSystemErrorSafe(...args),
 }));
 
-const withAppointmentLock = jest.fn(
-  (_appointmentId: string, fn: () => unknown) => fn(),
+const withAppointmentLock = vi.hoisted(() =>
+  vi.fn((_appointmentId: string, fn: () => unknown) => fn()),
 );
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   withAppointmentLock: (...args: [string, () => unknown]) =>
     withAppointmentLock(...args),
@@ -266,10 +268,10 @@ jest.mock("../../utils/appointmentlock", () => ({
   BookingLockUnavailableError: class extends Error {},
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: jest.fn().mockResolvedValue(undefined),
+  sendAppointmentRescheduledEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
 import prisma from "@/lib/prisma";
@@ -388,20 +390,22 @@ function seed(
     },
   };
 
-  (prisma.rescheduleRequest.findUnique as jest.Mock).mockImplementation(
-    async () => ({
-      // The decline reads this row twice off two different selects — once for
-      // the restore fields, once for the notification side — so the mock answers
-      // with their union, as one row would.
-      ...state.request,
-      appointment: {
-        consultationId,
-        mentorshipId: subscriptionId,
-        ...state.notify.appointment,
-      },
-    }),
+  (prisma.rescheduleRequest.findUnique as Mock).mockImplementation(
+    async function () {
+      return {
+        // The decline reads this row twice off two different selects — once for
+        // the restore fields, once for the notification side — so the mock answers
+        // with their union, as one row would.
+        ...state.request,
+        appointment: {
+          consultationId,
+          mentorshipId: subscriptionId,
+          ...state.notify.appointment,
+        },
+      };
+    },
   );
-  (prisma.appointmentOccurrence.findFirst as jest.Mock).mockImplementation(
+  (prisma.appointmentOccurrence.findFirst as Mock).mockImplementation(
     async ({
       where,
     }: {
@@ -424,12 +428,10 @@ function seed(
   reportSentryMessage.mockClear();
   recordSystemErrorSafe.mockClear();
   withAppointmentLock.mockClear();
-  (notifyAppointmentRescheduled as jest.Mock).mockClear();
+  (notifyAppointmentRescheduled as Mock).mockClear();
   // A miss is the exception, not the default: every other suite in this file
   // needs the plain write.
-  (prisma.$transaction as jest.Mock).mockImplementation((fn) =>
-    runTransaction(fn),
-  );
+  (prisma.$transaction as Mock).mockImplementation((fn) => runTransaction(fn));
 }
 
 /** The `-partial` reports, so a clean restore can be asserted as silent. */
@@ -714,7 +716,7 @@ describe("a decline whose original time is gone parks instead of failing", () =>
    */
   async function seedWithOverlappingClaim() {
     seed();
-    (prisma.$transaction as jest.Mock).mockImplementation(async (fn) => {
+    (prisma.$transaction as Mock).mockImplementation(async (fn) => {
       const saved = snapshot();
       tx = makeTx();
       tx.appointmentOccurrence.updateManyAndReturn.mockImplementation(() => {

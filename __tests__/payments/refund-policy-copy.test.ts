@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The public refund policy is worded from the engine's constants, so the page
  * cannot promise a tier, window or allowance the quote does not apply.
  */
+import { describe, expect, it } from "vitest";
 import { MAX_CONSULTEE_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,

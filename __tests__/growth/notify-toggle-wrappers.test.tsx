@@ -1,15 +1,16 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockQuery = "a=1";
-const refresh = jest.fn();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh }),
+let mockQuery = vi.hoisted(() => "a=1");
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh }),
   usePathname: () => "/explore/x",
   useSearchParams: () => new URLSearchParams(mockQuery),
 }));
-const toast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { NotifyWhenFreeButton } from "@/components/booking/NotifyWhenFreeButton";
@@ -17,7 +18,7 @@ import { NotifyWhenFreeButton } from "@/components/booking/NotifyWhenFreeButton"
 let calls: { url: string; method: string; body?: string }[] = [];
 function mockFetch(status = 200, body: unknown = {}) {
   calls = [];
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({
       url,
       method: init?.method ?? "GET",
@@ -135,7 +136,7 @@ describe("NotifyWhenFreeButton", () => {
   it("POSTs the window, then reads Waiting with a withdraw even when the re-read fails; shows a refusal inline", async () => {
     let gets = 0;
     calls = [];
-    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       calls.push({ url, method, body: init?.body as string });
       if (method === "POST") {
@@ -176,7 +177,7 @@ describe("NotifyWhenFreeButton", () => {
 
   it("sends a signed-out visitor to sign in instead of posting", () => {
     mockFetch();
-    const onSignIn = jest.fn();
+    const onSignIn = vi.fn();
     wrap(
       <NotifyWhenFreeButton
         window={window}
