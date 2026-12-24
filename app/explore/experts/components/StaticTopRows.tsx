@@ -1,9 +1,9 @@
 "use client";
 
 import { memo } from "react";
-import { Briefcase, Clock, Flame } from "lucide-react";
+
+import { rowLayout } from "@/lib/explore/shelves";
 import type { IExpertCardData } from "@/types/expert";
-import SectionHeader from "@/app/explore/components/SectionHeader";
 import ExpertRow from "./ExpertRow";
 import DomainGrid from "./DomainGrid";
 import type { SortOption } from "./SearchBar";
@@ -18,11 +18,8 @@ interface StaticTopRowsProps {
 }
 
 /**
- * The "above the fold" rows that depend only on RSC-fetched static data:
- * Recently reviewed experts, Newly Joined, and Browse by Domain.
- *
- * Receives only static props (data + stable callbacks) so the parent
- * memoizes this and filter state changes never re-render any of it.
+ * Recently reviewed, Newly joined and the field tiles. Takes only server data
+ * and stable callbacks, so changing a filter never re-renders it.
  */
 function StaticTopRowsImpl({
   metadata,
@@ -30,51 +27,37 @@ function StaticTopRowsImpl({
   newestExperts,
   onSeeAllSort,
   onDomainSelect,
-}: StaticTopRowsProps) {
+}: Readonly<StaticTopRowsProps>) {
+  const trending = rowLayout(trendingExperts.length);
+  const newest = rowLayout(newestExperts.length);
   return (
     <>
-      {/* Recently reviewed experts row */}
-      <div className="mb-14">
-        <SectionHeader
-          title="Recently reviewed experts"
-          icon={<Flame className="w-5 h-5 text-white" />}
-          onSeeAllClick={() => onSeeAllSort("trending")}
-        />
+      {trending !== "none" && (
         <ExpertRow
+          title="Recently reviewed"
+          label="Recently reviewed experts"
+          intro="People whose learners wrote in lately."
           experts={trendingExperts}
           badge="trending"
-          isLoading={false}
+          layout={trending}
+          onSeeAll={() => onSeeAllSort("trending")}
         />
-      </div>
-
-      {/* Newly Joined Row */}
-      <div className="mb-14">
-        <SectionHeader
-          title="Newly Joined"
-          icon={<Clock className="w-5 h-5 text-white" />}
-          onSeeAllClick={() => onSeeAllSort("newest")}
+      )}
+      {newest !== "none" && (
+        <ExpertRow
+          title="Newly joined"
+          label="Newly joined experts"
+          experts={newestExperts}
+          badge="new"
+          layout={newest}
+          onSeeAll={() => onSeeAllSort("newest")}
         />
-        <ExpertRow experts={newestExperts} badge="new" isLoading={false} />
-      </div>
-
-      {/* Browse by Domain. The nav's "Browse by domain" item deep-links to
-          #domains; scroll-mt clears the fixed navbar so the heading isn't
-          hidden under it on landing. */}
+      )}
       {metadata?.expertMetadata?.expertsByDomain && (
-        <div
-          id="domains"
-          className="mb-14 scroll-mt-[calc(var(--header-height,5rem)+1rem)]"
-        >
-          <SectionHeader
-            title="Browse by Domain"
-            icon={<Briefcase className="w-5 h-5 text-white" />}
-          />
-          <DomainGrid
-            domains={metadata.expertMetadata.expertsByDomain}
-            isLoading={false}
-            onDomainSelect={onDomainSelect}
-          />
-        </div>
+        <DomainGrid
+          domains={metadata.expertMetadata.expertsByDomain}
+          onDomainSelect={onDomainSelect}
+        />
       )}
     </>
   );

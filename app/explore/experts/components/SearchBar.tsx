@@ -1,8 +1,7 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useState, type FormEvent } from "react";
 import { useDebouncedCallback } from "use-debounce";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -10,7 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { cn } from "@/utils/tailwind";
+
+import { FOCUS } from "./theme";
 
 export type SortOption =
   | "recommended"
@@ -21,101 +22,122 @@ export type SortOption =
   | "trending"
   | "newest";
 
+const SORT_OPTIONS: [SortOption, string][] = [
+  ["recommended", "Recommended"],
+  ["nameAsc", "Name (A to Z)"],
+  ["nameDesc", "Name (Z to A)"],
+  ["reviewCount", "Most reviews"],
+  ["rating", "Highest rating"],
+  ["trending", "Recently reviewed"],
+  ["newest", "Newest"],
+];
+
 interface SearchBarProps {
   onSearch: (value: string) => void;
-  onSort: (option: SortOption) => void;
-  sortBy: SortOption;
   initialSearch?: string;
+  label: string;
+  placeholder: string;
+  /** Adds a Search button, and runs this when the form is sent. */
+  onSubmit?: () => void;
+  className?: string;
+  inputClassName?: string;
 }
 
 /**
- * Controlled search input.
- *
- * - `localValue` is updated synchronously on every keystroke so typing
- *   feels instant.
- * - `onSearch` propagation to the parent is debounced by 300 ms so the
- *   `filters.search` mutation (which becomes a React Query key change)
- *   only fires once per typing burst. Without this debounce the
- *   listing would refetch `/api/user/experts` on every keystroke.
- * - `localValue` re-syncs from `initialSearch` whenever the parent's
- *   value changes (e.g. clearing the Search chip / clear-all) so the
- *   input doesn't get stuck on stale text.
- *
- * The parent's `useExpertsFilters` hook still debounces the URL mirror
- * separately; that's an independent concern (URL writes vs filter
- * state mutations).
+ * Typing shows at once; `onSearch` waits 300 ms so the listing is fetched once
+ * per burst. The text follows `initialSearch`, so removing the chip clears it.
  */
 function SearchBarImpl({
   onSearch,
-  onSort,
-  sortBy,
   initialSearch = "",
-}: SearchBarProps) {
+  label,
+  placeholder,
+  onSubmit,
+  className,
+  inputClassName,
+}: Readonly<SearchBarProps>) {
   const [localValue, setLocalValue] = useState(initialSearch);
 
-  // Re-sync local input from parent state. Necessary so external
-  // mutations (filter chip removal, clear all, URL hydration) clear
-  // the input — without this useEffect, useState only initializes
-  // once and the input would stay stuck on the initial value.
   useEffect(() => {
     setLocalValue(initialSearch);
   }, [initialSearch]);
 
-  const debouncedOnSearch = useDebouncedCallback((value: string) => {
-    onSearch(value);
-  }, 300);
+  const debouncedOnSearch = useDebouncedCallback(onSearch, 300);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    debouncedOnSearch.flush();
+    onSubmit?.();
+  };
 
   return (
-    <div className="flex flex-col sm:flex-row gap-4">
-      {/* Search Input */}
-      <div className="flex-1 relative rounded-xl focus-within:ring-2 focus-within:ring-ring transition-shadow">
-        <div className="absolute left-4 top-1/2 -translate-y-1/2">
-          <Search className="w-6 h-6 text-muted-foreground/70" />
-        </div>
-        <Input
-          className="w-full h-14 pl-14 pr-4 bg-muted border border-border rounded-xl focus:ring-0 focus-visible:ring-0 placeholder:text-muted-foreground/70 text-base"
-          aria-label="Search experts"
-          placeholder="Search experts by name, skill, or specialty..."
-          type="search"
-          value={localValue}
-          onChange={(e) => {
-            setLocalValue(e.target.value);
-            debouncedOnSearch(e.target.value);
-          }}
-        />
-      </div>
-
-      {/* Sort Dropdown */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 px-4 h-14 bg-muted border border-border rounded-xl">
-          <SlidersHorizontal className="w-4 h-4 text-muted-foreground" />
-          <span className="text-sm font-medium text-muted-foreground hidden sm:inline">
-            Sort by
-          </span>
-        </div>
-        <Select
-          value={sortBy}
-          onValueChange={(value) => onSort(value as SortOption)}
+    <form
+      role="search"
+      onSubmit={submit}
+      className={cn("flex gap-2.5", className)}
+    >
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={localValue}
+        onChange={(e) => {
+          setLocalValue(e.target.value);
+          debouncedOnSearch(e.target.value);
+        }}
+        className={cn(
+          "min-h-11 w-full min-w-0 rounded-xl border border-zinc-500 bg-white px-4 text-base placeholder:text-zinc-500",
+          FOCUS,
+          inputClassName,
+        )}
+      />
+      {onSubmit && (
+        <button
+          type="submit"
+          className={cn(
+            "shrink-0 rounded-xl bg-page-deep px-5 font-bold text-white hover:opacity-90 md:min-w-[clamp(7rem,12vw,15rem)]",
+            FOCUS,
+          )}
         >
-          <SelectTrigger
-            aria-label="Sort experts by"
-            className="w-full sm:w-[180px] flex-1 sm:flex-initial min-w-0 h-14 bg-muted border border-border rounded-xl focus:ring-ring"
-          >
-            <SelectValue placeholder="Sort by" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="recommended">Recommended</SelectItem>
-            <SelectItem value="nameAsc">Name (A-Z)</SelectItem>
-            <SelectItem value="nameDesc">Name (Z-A)</SelectItem>
-            <SelectItem value="reviewCount">Most Reviews</SelectItem>
-            <SelectItem value="rating">Highest Rating</SelectItem>
-            <SelectItem value="trending">Recently reviewed</SelectItem>
-            <SelectItem value="newest">Newest</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
+          Search
+        </button>
+      )}
+    </form>
   );
 }
 
 export const SearchBar = memo(SearchBarImpl);
+
+export function SortSelect({
+  value,
+  onSort,
+}: Readonly<{ value: SortOption; onSort: (option: SortOption) => void }>) {
+  return (
+    <div className="flex items-center gap-2.5 text-sm font-semibold">
+      <span aria-hidden="true" className="hidden md:inline">
+        Sort by
+      </span>
+      <Select
+        value={value}
+        onValueChange={(next) => {
+          const option = SORT_OPTIONS.find(([key]) => key === next);
+          if (option) onSort(option[0]);
+        }}
+      >
+        <SelectTrigger
+          aria-label="Sort experts by"
+          className="h-12 w-[11.5rem] rounded-xl border-zinc-500 bg-white"
+        >
+          <SelectValue placeholder="Sort by" />
+        </SelectTrigger>
+        <SelectContent>
+          {SORT_OPTIONS.map(([key, label]) => (
+            <SelectItem key={key} value={key} className="min-h-11">
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}

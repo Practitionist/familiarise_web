@@ -1,7 +1,5 @@
 "use client";
 
-import { X } from "lucide-react";
-
 export interface ActiveFilter {
   key: string;
   label: string;
@@ -14,36 +12,37 @@ interface FilterChipsProps {
   onClearAll: () => void;
 }
 
+const FOCUS =
+  "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-page-deep";
+
 export default function FilterChips({
   filters,
   onRemove,
   onClearAll,
-}: FilterChipsProps) {
+}: Readonly<FilterChipsProps>) {
   if (filters.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       {filters.map((filter) => (
-        <span
+        <button
           key={filter.key}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-muted text-muted-foreground text-xs font-medium rounded-full border border-border"
+          type="button"
+          onClick={() => onRemove(filter.key)}
+          aria-label={`Remove ${filter.label} filter`}
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-full bg-page-soft px-4 text-sm font-semibold text-zinc-950 hover:opacity-80 ${FOCUS}`}
         >
-          <span className="text-muted-foreground/70">{filter.label}:</span>
+          <span className="font-normal">{filter.label}:</span>
           {filter.value}
-          <button
-            onClick={() => onRemove(filter.key)}
-            className="hover:bg-muted rounded-full p-0.5 transition-colors"
-            aria-label={`Remove ${filter.label} filter`}
-          >
-            <X className="h-3 w-3" />
-          </button>
-        </span>
+          <span aria-hidden="true">×</span>
+        </button>
       ))}
       <button
+        type="button"
         onClick={onClearAll}
-        className="text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-1.5 transition-colors"
+        className={`min-h-11 px-2 text-sm font-bold underline underline-offset-4 ${FOCUS}`}
       >
-        Clear All
+        Clear all
       </button>
     </div>
   );

@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Sparkles, Users, Star, TrendingUp } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Shell } from "@/components/marketing/Shell";
+import { PALETTES } from "@/components/marketing/palettes";
+import { WRAP } from "@/components/marketing/Section";
+import { countsWorthShowing, showsShelves } from "@/lib/explore/shelves";
+import { cn } from "@/utils/tailwind";
+import { ExpertsHead } from "../components/ExpertsHead";
 import { FeaturedExperts } from "../components/FeaturedExperts";
 import ExpertsInteractiveContent from "../ExpertsInteractiveContent";
 import {
@@ -9,11 +13,7 @@ import {
   getCuratedExperts,
 } from "@/lib/data/explore-experts";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
-import {
-  buildExpertHeroStats,
-  type ExpertStatKey,
-  type IPublicStat,
-} from "@/lib/data/public-stats";
+import { buildExpertHeroStats } from "@/lib/data/public-stats";
 
 // ISR, not force-dynamic. This listing reads no session and takes no
 // searchParams (filtering happens in the client component below), so the
@@ -43,72 +43,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/explore/experts" },
 };
 
-const STAT_ICONS: Record<ExpertStatKey, LucideIcon> = {
-  experts: Users,
-  rating: Star,
-  sessions: TrendingUp,
-};
-
-function HeroSection({
-  stats,
-}: Readonly<{ stats: IPublicStat<ExpertStatKey>[] }>) {
-  return (
-    <section className="relative pt-32 pb-20 bg-zinc-950 overflow-hidden">
-      <div className="absolute inset-0">
-        <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-zinc-800/30 rounded-full blur-[120px] animate-blob" />
-        <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-zinc-700/20 rounded-full blur-[100px] animate-blob animation-delay-2000" />
-      </div>
-      <div className="absolute inset-0 grid-pattern opacity-20" />
-
-      <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 relative z-10">
-        <div className="max-w-4xl mx-auto text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-2 bg-zinc-800/50 backdrop-blur-sm border border-zinc-700/50 rounded-full mb-8">
-            <Sparkles className="w-4 h-4 text-white" />
-            <span className="text-sm font-medium text-zinc-300">
-              World-Class Mentorship
-            </span>
-          </div>
-
-          <h1 className="text-fluid-4xl md:text-fluid-5xl font-bold tracking-tight text-white mb-6">
-            Meet Your Perfect <span className="silver-text">Mentor</span>
-          </h1>
-
-          <p className="text-lg md:text-xl text-zinc-400 mb-12 max-w-2xl mx-auto">
-            Ready to level up? Our amazing mentors are here to guide you!
-            Connect with industry experts who understand your journey.
-          </p>
-
-          {/* #1485 — real figures or nothing. Before launch every one of these
-              is zero, and the honest line below is what a visitor sees instead
-              of the "10K+ / 4.9 / 50K+" that used to be rendered from nowhere. */}
-          {stats.length > 0 ? (
-            <div className="flex flex-wrap justify-center gap-8 md:gap-16">
-              {stats.map((stat) => {
-                const Icon = STAT_ICONS[stat.key];
-                return (
-                  <div key={stat.key} className="text-center">
-                    <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-zinc-800/50 border border-zinc-700/50 flex items-center justify-center">
-                      <Icon className="w-6 h-6 text-white" />
-                    </div>
-                    <div className="text-2xl md:text-3xl font-bold text-white">
-                      {stat.display}
-                    </div>
-                    <div className="text-sm text-zinc-500">{stat.label}</div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-sm text-zinc-500">
-              Check back for newly listed experts.
-            </p>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export default async function ExploreExperts() {
   // These used to degrade to empty rows on a transient timeout. This route is ISR,
   // so that empty page would be cached and served to everyone until the window
@@ -121,40 +55,43 @@ export default async function ExploreExperts() {
       withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
     ]);
 
+  const stats = countsWorthShowing(
+    buildExpertHeroStats(metadata.expertMetadata),
+  );
+  const shelves = showsShelves(metadata.expertMetadata.totalExperts);
+
   return (
-    <main className="min-h-screen bg-background">
-      <HeroSection stats={buildExpertHeroStats(metadata.expertMetadata)} />
-
-      <FeaturedExperts experts={featuredExperts} isLoading={false} />
-
+    <Shell
+      palette={PALETTES.wine}
+      cta={{ label: "Find your person", href: "#all-experts" }}
+    >
+      {/* The list reads the address, so it renders in the browser; the fallback keeps the top of the page in the HTML. */}
       <Suspense
         fallback={
-          <section className="mx-auto max-w-[1600px] space-y-6 px-4 py-10 md:px-8 lg:px-12">
-            <div className="flex flex-wrap gap-2">
-              {Array.from({ length: 5 }).map((_, i) => (
+          <>
+            <ExpertsHead stats={stats}>
+              <div className="h-[3.75rem] rounded-xl border-2 border-page-line" />
+            </ExpertsHead>
+            {shelves && <FeaturedExperts experts={featuredExperts} />}
+            <div className={cn(WRAP, "space-y-4 py-9")} aria-busy="true">
+              {Array.from({ length: 4 }, (_, i) => (
                 <div
                   key={i}
-                  className="h-10 w-28 animate-pulse rounded-full bg-muted"
+                  className="h-44 animate-pulse rounded-[20px] bg-zinc-100 motion-reduce:animate-none"
                 />
               ))}
             </div>
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-56 animate-pulse rounded-xl bg-muted"
-                />
-              ))}
-            </div>
-          </section>
+          </>
         }
       >
         <ExpertsInteractiveContent
           metadata={metadata}
+          stats={stats}
+          featuredExperts={featuredExperts}
           trendingExperts={trendingExperts}
           newestExperts={newestExperts}
         />
       </Suspense>
-    </main>
+    </Shell>
   );
 }
