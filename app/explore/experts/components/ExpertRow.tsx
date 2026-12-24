@@ -3,7 +3,7 @@
 import { memo, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { IConsultantCardData } from "@/types/consultant";
-import ExpertMiniCard from "./ExpertMiniCard";
+import ExpertMiniCard from "@/components/explore/ExpertMiniCard";
 
 interface ExpertRowProps {
   experts: IConsultantCardData[];

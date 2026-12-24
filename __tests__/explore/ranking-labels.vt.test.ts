@@ -11,7 +11,7 @@ const read = (file: string) =>
 const RANKED_SURFACES = [
   "app/explore/experts/components/FeaturedExperts.tsx",
   "app/explore/experts/components/StaticTopRows.tsx",
-  "app/explore/experts/components/ExpertMiniCard.tsx",
+  "components/explore/ExpertMiniCard.tsx",
   "app/explore/experts/components/SearchBar.tsx",
   "app/explore/experts/hooks/useExpertFilterChips.ts",
   "app/explore/programs/components/StaticTopRows.tsx",
