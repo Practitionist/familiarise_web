@@ -29,6 +29,7 @@ import {
   extraLengthChoices,
   latestExtraStart,
 } from "@/lib/booking/extra-session-rules";
+import { RESCHEDULE_LEAD_TIME_MS } from "@/lib/booking/lead-time";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
@@ -58,13 +59,34 @@ const ExtrasSchema = z.object({
 });
 type Extras = z.infer<typeof ExtrasSchema>;
 type Extra = Extras["extras"][number];
+
+const WORDS = {
+  class: {
+    booking: "class",
+    allowance: "A class gets one for every four sessions it sold.",
+    empty: "Add a free doubt session or revision for the whole class.",
+    audience: "the whole class",
+    windowFrom: "the class's last session",
+    everyone: "Every learner in the class is",
+    told: "Your learners have been told.",
+  },
+  mentorship: {
+    booking: "plan",
+    allowance: "A plan gets one for every four sessions it sold.",
+    empty: "Add a free doubt session or revision for your learner.",
+    audience: "your learner",
+    windowFrom: "the plan ends",
+    everyone: "Your learner is",
+    told: "Your learner has been told.",
+  },
+} as const;
 const AddedSchema = z.object({ attendeesWithClash: z.number() });
 
 /**
- * A sold class's free extra sessions. The host adds one and cancels one still ahead; everybody in the class sees when
- * they are and joins from here, because an extra has no page of its own.
+ * The free extra sessions of a sold class or mentorship. The host adds one, and moves or cancels one still ahead; everybody in it
+ * sees when they are and joins from here, because an extra has no page of its own.
  */
-export function ClassExtraSessions({
+export function ExtraSessions({
   appointmentId,
   classId,
   expertProfileId,
@@ -74,24 +96,27 @@ export function ClassExtraSessions({
   recordingsHref,
 }: Readonly<{
   appointmentId: string;
-  classId: string;
+  /** The class, or null on a mentorship. */
+  classId: string | null;
   expertProfileId: string | null;
   role: "expert" | "learner";
-  /** The viewer acts for the class's host, not a co-host. */
+  /** The viewer acts for the host, not a co-host. */
   canManage: boolean;
   joinWindowMs?: number;
   /** The recordings page of one booking, on this viewer's side. */
   recordingsHref: (appointmentId: string) => string;
 }>) {
+  const words = WORDS[classId ? "class" : "mentorship"];
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const viewer = useViewerZone();
   const joinMeeting = useLazyJoinMeeting();
   const [joiningId, setJoiningId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  /** The dialog is open: to add one, or to move this one. */
+  const [placing, setPlacing] = useState<"new" | Extra | null>(null);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const url = `/api/appointments/${appointmentId}/extra-sessions`;
-  const queryKey = ["class-extra-sessions", appointmentId];
+  const queryKey = ["extra-sessions", appointmentId];
   const read = useQuery({
     queryKey,
     queryFn: async () => {
@@ -166,7 +191,7 @@ export function ClassExtraSessions({
             variant="outline"
             size="sm"
             disabled={usedUp || !expertProfileId}
-            onClick={() => setAdding(true)}
+            onClick={() => setPlacing("new")}
           >
             Add an extra session
           </Button>
@@ -190,14 +215,11 @@ export function ClassExtraSessions({
       )}
       {manages && usedUp && (
         <p className="mb-3 text-sm text-muted-foreground">
-          You&apos;ve used all {data.allowed}. A class gets one for every four
-          sessions it sold.
+          You&apos;ve used all {data.allowed}. {words.allowance}
         </p>
       )}
       {data?.extras.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          Add a free doubt session or revision for the whole class.
-        </p>
+        <p className="text-sm text-muted-foreground">{words.empty}</p>
       )}
       <ul className="divide-y divide-border">
         {data?.extras.map((extra) => {
@@ -207,8 +229,9 @@ export function ClassExtraSessions({
                 { ...extra, isTentative: false },
                 { joinWindowMs },
               );
-          const ahead =
-            !extra.cancelled && new Date(extra.startsAt).getTime() > Date.now();
+          const untilStart = new Date(extra.startsAt).getTime() - Date.now();
+          const ahead = !extra.cancelled && untilStart > 0;
+          const movable = ahead && untilStart >= RESCHEDULE_LEAD_TIME_MS;
           return (
             <li
               key={extra.id}
@@ -248,6 +271,16 @@ export function ClassExtraSessions({
                     Join
                   </Button>
                 )}
+                {manages && movable && expertProfileId && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Move Extra ${extra.ordinal}`}
+                    onClick={() => setPlacing(extra)}
+                  >
+                    Move
+                  </Button>
+                )}
                 {manages && ahead && (
                   <Button
                     variant="outline"
@@ -257,7 +290,7 @@ export function ClassExtraSessions({
                     onClick={() =>
                       setPending({
                         title: `Cancel Extra ${extra.ordinal}?`,
-                        body: `Every learner in the class is told that the session on ${when(extra.startsAt)} is off. The class itself goes ahead, and you can add another extra session instead.`,
+                        body: `${words.everyone} told that the session on ${when(extra.startsAt)} is off. The ${words.booking} itself goes ahead, and you can add another extra session instead.`,
                         confirmLabel: "Cancel this extra session",
                         onConfirm: () => cancel.mutate(extra),
                       })
@@ -275,24 +308,29 @@ export function ClassExtraSessions({
         pending={pending}
         onClose={() => setPending(null)}
       />
-      {adding && data && expertProfileId && (
-        <AddExtraDialog
+      {placing && data && expertProfileId && (
+        <PlaceExtraDialog
           url={url}
+          moving={placing === "new" ? null : placing}
           classId={classId}
           expertProfileId={expertProfileId}
           longestMinutes={data.longestMinutes}
           latestStart={latestExtraStart(new Date(data.lastSoldEndsAt))}
           onChanged={refresh}
-          onClose={() => setAdding(false)}
+          onClose={() => setPlacing(null)}
         />
       )}
     </section>
   );
 }
 
-/** One time and length, with what adding it means. It stays open when the server refuses, so another time can be picked. */
-function AddExtraDialog({
+/**
+ * One time, with what adding or moving it means; a new one also gets a length. It stays open when the server refuses,
+ * so another time can be picked.
+ */
+function PlaceExtraDialog({
   url,
+  moving,
   classId,
   expertProfileId,
   longestMinutes,
@@ -301,40 +339,54 @@ function AddExtraDialog({
   onClose,
 }: Readonly<{
   url: string;
-  classId: string;
+  /** The extra that moves, at its own length; null when one is added. */
+  moving: Extra | null;
+  classId: string | null;
   expertProfileId: string;
   longestMinutes: number;
   latestStart: Date;
   onChanged: () => void;
   onClose: () => void;
 }>) {
+  const words = WORDS[classId ? "class" : "mentorship"];
   const { toast } = useToast();
   const viewer = useViewerZone();
   const [keyFor] = useState(createSubmissionKeys);
-  const lengths = extraLengthChoices(longestMinutes);
-  const [minutes, setMinutes] = useState(lengths.at(-1) ?? 0);
+  const lengths = moving ? [] : extraLengthChoices(longestMinutes);
+  const [minutes, setMinutes] = useState(
+    moving
+      ? (Date.parse(moving.endsAt) - Date.parse(moving.startsAt)) / 60_000
+      : (lengths.at(-1) ?? 0),
+  );
+  const name = moving ? `Extra ${moving.ordinal}` : "an extra session";
+  const when = (startsAt: string) =>
+    formatForViewer(new Date(startsAt), viewer, "EEE d MMM, h:mm a");
   const [picked, setPicked] = useState<SingleTimeValue | null>(null);
-  const add = useMutation({
+  const place = useMutation({
     mutationFn: async (startsAt: string) => {
-      const body = { startsAt, minutes };
+      const body = moving ? { startsAt } : { startsAt, minutes };
       const key = keyFor(body);
       return AddedSchema.parse(
-        await postSessionAction(url, body, { "Idempotency-Key": key }),
+        await postSessionAction(
+          moving ? `${url}/${moving.id}/move` : url,
+          body,
+          { "Idempotency-Key": key },
+        ),
       );
     },
     onSuccess: ({ attendeesWithClash: busy }) => {
       toast({
-        title: "Extra session added",
+        title: moving ? "Extra session moved" : "Extra session added",
         description:
           busy === 0
-            ? "Your learners have been told."
-            : `Your learners have been told. ${busy === 1 ? "1 learner has" : `${busy} learners have`} another booking at that time.`,
+            ? words.told
+            : `${words.told} ${busy === 1 ? "1 learner has" : `${busy} learners have`} another booking at that time.`,
       });
       onClose();
     },
     onError: (error: Error) => {
       toast({
-        title: "Couldn't add the extra session",
+        title: `Couldn't ${moving ? "move" : "add"} the extra session`,
         description: error.message,
         variant: "destructive",
       });
@@ -346,31 +398,35 @@ function AddExtraDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add an extra session</DialogTitle>
+          <DialogTitle>{moving ? `Move ${name}` : `Add ${name}`}</DialogTitle>
           <DialogDescription>
-            A free session for the whole class. Pick a time at least 24 hours
-            away, and at most {EXTRA_SESSION_WINDOW_DAYS} days after the
-            class&apos;s last session.
+            {moving
+              ? `It is on ${when(moving.startsAt)} and keeps its length and its place.`
+              : `A free session for ${words.audience}.`}{" "}
+            Pick a time at least 24 hours away, and at most{" "}
+            {EXTRA_SESSION_WINDOW_DAYS} days after {words.windowFrom}.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <fieldset className="flex flex-wrap items-center gap-3 text-sm">
-            <legend className="mb-1 font-medium">Length</legend>
-            {lengths.map((length) => (
-              <label key={length} className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  name="extra-length"
-                  checked={minutes === length}
-                  onChange={() => {
-                    setMinutes(length);
-                    setPicked(null);
-                  }}
-                />
-                {length} min
-              </label>
-            ))}
-          </fieldset>
+          {!moving && (
+            <fieldset className="flex flex-wrap items-center gap-3 text-sm">
+              <legend className="mb-1 font-medium">Length</legend>
+              {lengths.map((length) => (
+                <label key={length} className="flex items-center gap-1.5">
+                  <input
+                    type="radio"
+                    name="extra-length"
+                    checked={minutes === length}
+                    onChange={() => {
+                      setMinutes(length);
+                      setPicked(null);
+                    }}
+                  />
+                  {length} min
+                </label>
+              ))}
+            </fieldset>
+          )}
           <SingleTimePicker
             className="w-full"
             expertId={expertProfileId}
@@ -379,7 +435,7 @@ function AddExtraDialog({
             audience="host"
             sessionMinutes={minutes}
             purpose="retime"
-            event={{ classId }}
+            event={classId ? { classId } : undefined}
             latestStart={latestStart}
             ownHoursOnly
             value={picked}
@@ -391,16 +447,13 @@ function AddExtraDialog({
               className="space-y-1 rounded-xl border border-border bg-muted/40 p-3 text-sm"
             >
               <p className="font-medium tabular-nums">
-                {formatForViewer(
-                  new Date(picked.startsAt),
-                  viewer,
-                  "EEE d MMM, h:mm a",
-                )}
+                {moving && `${when(moving.startsAt)} → `}
+                {when(picked.startsAt)}
               </p>
               <p className="text-muted-foreground">
-                It&apos;s free: you aren&apos;t paid for it, and no price,
-                refund or session of the class changes. Every learner in the
-                class is told now.
+                {moving
+                  ? `The ${words.booking}'s own sessions keep their times. ${words.everyone} told the old and the new time now.`
+                  : `It's free: you aren't paid for it, and no price, refund or session of the ${words.booking} changes. ${words.everyone} told now.`}
               </p>
             </div>
           )}
@@ -410,10 +463,10 @@ function AddExtraDialog({
             Not now
           </Button>
           <Button
-            disabled={!picked || add.isPending}
-            onClick={() => picked && add.mutate(picked.startsAt)}
+            disabled={!picked || place.isPending}
+            onClick={() => picked && place.mutate(picked.startsAt)}
           >
-            Add it
+            {moving ? "Move it" : "Add it"}
           </Button>
         </DialogFooter>
       </DialogContent>

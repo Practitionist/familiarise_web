@@ -65,7 +65,7 @@ function buildCancellationNotification(params: {
   planTitle: string;
   dateTime: string;
   learnerName?: string;
-  /** The class's extra sessions end with it. */
+  /** The class's or mentorship's extra sessions end with it. */
   hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
@@ -331,6 +331,7 @@ async function freezeMentorship(
 ): Promise<FreezeStepResult> {
   const mentorship = ctx.appointment.mentorship;
   if (!mentorship) return noEffects();
+  const hadExtras = await hasExtrasAhead(tx, ctx.appointment.id);
 
   try {
     await transitionMentorshipRequest(tx, {
@@ -361,6 +362,7 @@ async function freezeMentorship(
       planTitle: mentorship.mentorshipPlan?.title || "Mentorship",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
       learnerName: mentorship.requestedBy?.user?.name || "User",
+      hadExtras,
     }),
   );
   return effects;

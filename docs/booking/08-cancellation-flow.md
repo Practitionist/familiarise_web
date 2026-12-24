@@ -1535,11 +1535,13 @@ See [the money HLD](../start-here/02-money-system-hld.md#10-refunds) and worked 
 
 ## Free extra sessions
 
-The host may cancel an extra session of a class until it starts (`cancelClassExtraSession`, `lib/booking/class-extra-session.ts`). Its place in the allowance comes back. It is not a host miss: `hostCancelledAt` stays empty, so no strike, make-up or refund follows. Every confirmed learner gets the required bell and email, which say the class itself goes ahead.
+The host may cancel an extra session of a class or mentorship until it starts (`cancelExtraSession`, `lib/booking/extra-session-doors.ts`). Its place in the allowance comes back. It is not a host miss: `hostCancelledAt` stays empty, so no strike, make-up or refund follows. Every confirmed learner gets the required bell and email, which say the class or plan itself goes ahead.
 
-Cancelling the class, a ban of its host and a maintenance freeze all go through `transitionClassEvent`, which cancels the extras still ahead in the same transaction. They add nothing to the refund. When it had extras ahead, the class's own cancel notice says after the reason that its extra sessions are cancelled too (`reasonWithExtras`, `lib/booking/extra-session-seats.ts`).
+Cancelling the class, a ban of its host and a maintenance freeze all go through `transitionClassEvent`, and ending a mentorship early through `transitionMentorshipRequest`. Each cancels the extras still ahead in the same transaction. They add nothing to the refund. When it had extras ahead, the booking's own cancel notice says after the reason that its extra sessions are cancelled too (`reasonWithExtras`, `lib/booking/extra-session-seats.ts`).
 
-A ban of the class's host also cancels the extras still ahead of a class whose sold sessions are already over, one by one, with the ordinary cancel notice (`collectExpertWork`, `lib/moderation/cancel-user-engagements.ts`). A co-host's ban leaves them alone.
+A ban of the class's host also cancels the extras still ahead of a class whose sold sessions are already over, one by one, with the ordinary cancel notice (`collectExpertWork`, `lib/moderation/cancel-user-engagements.ts`). A co-host's ban leaves them alone. A ban of the expert or the learner does the same for a mentorship that is over.
+
+A lost bank dispute on a mentorship's payment cancels its extras still ahead, also when the plan is already over (`applyVerdictToPlan`, `lib/booking/dispute-freeze.ts`). While the dispute is open they stay, and nobody can add one.
 
 ## Deprecated & Superseded Approaches
 

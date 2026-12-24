@@ -15,10 +15,14 @@ const transitionOccurrenceCompletion = vi.hoisted(() =>
 const transitionRescheduleRequest = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => undefined),
 );
+const cancelExtrasAhead = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
 vi.mock("@/lib/booking/transitions", async () => ({
   ...(await vi.importActual<typeof import("@/lib/booking/transitions")>(
     "@/lib/booking/transitions",
   )),
+  cancelExtrasAhead: (...a: unknown[]) => cancelExtrasAhead(...a),
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...a),
   transitionRescheduleRequest: (...a: unknown[]) =>
@@ -233,6 +237,26 @@ describe("the plan's half of a dispute verdict", () => {
     await verdict(tx, "lost");
     expect(stageBell).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["APPROVED", "lost", 1],
+    ["COMPLETED", "lost", 1],
+    ["APPROVED", "won", 0],
+  ] as const)(
+    "on a plan that is %s, %s: %i cancel of the free extra sessions still ahead",
+    async (status, settledAs, times) => {
+      const { tx } = planTx({ ...livePlan(), status });
+      await verdict(tx, settledAs);
+      expect(cancelExtrasAhead).toHaveBeenCalledTimes(times);
+      if (times > 0) {
+        expect(cancelExtrasAhead).toHaveBeenCalledWith(
+          tx,
+          "apt-1",
+          expect.objectContaining({ at: NOW }),
+        );
+      }
+    },
+  );
 
   it("won: the end moves out by the time the plan was actually paused, and the pause is closed", async () => {
     const { tx, updateMany, writeMark } = planTx(livePlan());
