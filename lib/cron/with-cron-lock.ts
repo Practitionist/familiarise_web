@@ -30,7 +30,7 @@ import { newId } from "@/lib/ids/new-id";
 export { CronLeaseLostError, CronLockHeldError, CronLockUnavailableError };
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000; // workflows set timeout-minutes: 10
-/** Payout/reconcile family runs up to 30 min (ADR 05) — lock must outlive it. */
+/** Payout/reconcile family runs up to 30 min — lock must outlive it. */
 export const LONG_JOB_TTL_MS = 35 * 60 * 1000;
 
 export interface CronLockOpts {

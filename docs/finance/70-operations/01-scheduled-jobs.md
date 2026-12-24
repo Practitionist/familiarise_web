@@ -63,7 +63,7 @@ Minutes are past each quarter hour.
 | `reconcile-payment-status`         | :05     | 50, 15 s | yes  | Asks Razorpay about `PENDING` payments, and re-reads orders closed in the last 72 hours       |
 | `reconcile-orphaned-confirmations` | :05     | 10, 20 s | no   | Re-runs slot confirmation for paid bookings still tentative                                   |
 | `release-earnings`                 | :05     | 50, 15 s | yes  | Moves earnings past their hold to `READY`                                                     |
-| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered, refunding paid ones                                    |
+| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered; it moves no money                                      |
 | `retry-auto-refunds`               | :10     | 10, 20 s | yes  | Drives owed refunds, backing off 1 hour then 4; pages at the third failure                    |
 | `expire-stale-requests`            | :10     | 20, 20 s | yes  | Expires stale requests and refunds the paid ones                                              |
 
@@ -156,7 +156,7 @@ A good answer is a recent `COMPLETED` row. No recent row is normal when the job 
 
 ## Why a missed job is not lost
 
-The work queue is the unprocessed row itself: a `PENDING` refund, a paid payment with no earnings, a payout stuck in `PROCESSING`. There is no message to lose. A skipped tick, a 409 or a maintenance hold only delays the work to a later slot. The cost is latency, so the 15-minute tier holds the jobs on a buyer's critical path. The design record is [state as outbox and the scheduled ticker](../../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md).
+The work queue is the unprocessed row itself: a `PENDING` refund, a paid payment with no earnings, a payout stuck in `PROCESSING`. There is no message to lose. A skipped tick, a 409 or a maintenance hold only delays the work to a later slot. The cost is latency, so the 15-minute tier holds the jobs on a buyer's critical path. The design record is [state as outbox and the scheduled ticker](../../jobs/05-outboxes-and-owed-work.md#4-why-state-in-postgres-is-the-queue).
 
 ## Where in code
 

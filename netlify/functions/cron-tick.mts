@@ -1,5 +1,5 @@
 /**
- * Netlify scheduled ticker — ADR 27 (docs/enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md).
+ * Netlify scheduled ticker — docs/jobs/02-cron-and-reconciliation-reference.md.
  *
  * Every five minutes this POSTs the cleanup routes and background destinations in
  * {@link TARGETS}: the money sweeps, the Novu and email outbox relays, the
