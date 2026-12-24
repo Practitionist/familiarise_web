@@ -1,112 +1,136 @@
 ---
-title: Load test plan — 100, 300 and 1,000 virtual users
-band: 50-operations
-audience: sde3
-status: planned-not-executed
+title: Load test plan for 100, 300 and 1,000 virtual users
 type: how-to
+band: 50-operations
+audience: engineers and the owner, before the first staged load test of the site
+status: planned-not-executed
+last-reviewed: 2026-12-24
 ---
 
 # Load test plan
 
-> **Run only against a target that uses `familiarise-dev`, never against production.** The database split was done on 12 December 2026 ([the database split plan](../../deployment/db-split-plan.md)). A load test still loads the development project's connection pooler and writes rows other people will see. Nothing on this page has been run.
+How will the first staged read test run, and when does it stop? It measures whether the database path survives user-shaped reading. Booking correctness under concurrency is a different test, [the load gate](09-load-gate-runbook.md). The reasoning behind the numbers is in [the capacity ladder](08-capacity-ladder.md), which expects the first ceiling at about 300 to 500 concurrent users.
 
-This plan sets the stages, routes, pass criteria and abort rules for the first staged load test of the whole site. It is separate from the booking race harness in [the load gate runbook](09-load-gate-runbook.md): that harness proves booking correctness under concurrency (chaos scenarios 6, 14c and 17), while this plan measures whether the database path survives user-shaped read traffic. The reasoning behind the numbers is in [the capacity ladder](08-capacity-ladder.md) and [the ticker scale-path decision](../../decisions/2026-10-31-ticker-scale-path-and-queue.md): each SQL statement costs about 95 ms between Netlify in Singapore and Supabase in Mumbai, each function instance holds one connection (`PG_POOL_MAX=1`), and Supabase Micro admits 200 pooler clients. The first ceiling is expected at roughly 300 to 500 concurrent users.
+**Nothing on this page has been run, and the ten-route script does not exist yet (planned).**
 
-## Prerequisites
+> **Run only against a target that uses `familiarise-dev`, never production.** No tool here enforces that. `.github/workflows/load-test.yml` sends the load-test account's e-mail and password, then the traffic, to whatever `base_url` it is given, and `k6 run` by hand does the same. Read the URL twice. Even on the right target, a run loads the development database's pooler, which other people are using.
 
-1. The database split is done and verified, so the target deploy reads and writes `familiarise-dev` only.
-2. The target is a Netlify deploy preview or branch deploy, never the production hostname. `.github/workflows/load-test.yml` takes any `base_url`; the stricter host allowlist lives in `.github/workflows/load-gate.yml`.
-3. The dev project is seeded with the cast in `prisma/seedFiles/`, so every virtual user signs in as a seeded user and reads a seeded expert.
-4. The Supabase plan under test is the plan production will run: Pro with Micro compute. Record the compute size in the results, because Micro admits 200 pooler clients and Small admits 400 (Supabase compute and disk page).
-5. The run is scheduled in a quiet window and an owner is watching the dashboards below.
-6. Session cookies come from the dev project. The load gate replays production session cookies, which are meaningless after the split, so mint fresh ones as `load-tests/booking/lib/session.js` does.
+## 1. Before the first stage
 
-## The per-IP limiters decide the design
+1. Fix the sign-in in `load-tests/smoke.js`. It reads the cookie `better-auth.session_token`, but the app sets `__Secure-better-auth.session_token`, so setup stops with "Login failed".
+2. Pick a deploy preview or branch deploy, and confirm in Netlify that its context points at `familiarise-dev`.
+3. Seed that project from `prisma/seedFiles/` (the owner runs the seed), so every virtual user is a seeded user reading a seeded expert. Mint session cookies there.
+4. Put the compute under test on the project: Micro, the size production will start on. A change of plan or compute needs the owner's approval. Write the size down, because Micro admits 200 pooler clients and Small 400.
+5. Check the budget of the non-production Redis database. Previews use their own ([vendor separation](../../deployment/vendor-environment-separation.md#32-upstash-redis-one-database-per-environment)), a run spends commands from it, and a database at its cap rejects them. The run's rate-limit counters stay out of production's.
+6. Book a quiet window with the owner watching the dashboards in section 5.
 
-Middleware rate-limits public routes per client IP (`RATE_LIMIT_RULES` in `middleware.ts`): 60 requests a minute on expert search and recordings browse (`searchLimiter`), 30 on `/api/scheduling/availability/*` (`availabilityLimiter`) and 120 on the availability grid (`availabilityGridLimiter`), all in `lib/rate-limit.ts`. A single k6 runner has one IP, so from the first minute it would measure the limiter's 429 answers rather than the database. The only bypass is localhost outside production (`isBypassableIp`), which does not help against a deployed target.
+## 2. The limiters decide the design
 
-So the run must either spread the load across several source IPs (k6 Cloud load zones, or several runners), or count 429 answers separately and leave them out of the latency criterion. The rate-limit counters live in Upstash Redis. Previews and branch deploys use their own database (`familiarise-e2e`, [vendor environment separation](../../deployment/vendor-environment-separation.md) section 3.2), so a run's `rl:*` keys never reach production's.
+The app limits public routes per client IP (`middleware.ts`, `lib/rate-limit.ts`). A k6 run from one machine is one IP, and no deployed target lets it through.
 
-## Stages
+| Route                                            | Limit                |
+| ------------------------------------------------ | -------------------- |
+| `/api/user/experts`                              | 60 a minute per IP   |
+| `/api/scheduling/availability/*`                 | 30 a minute per IP   |
+| `/api/scheduling/availability-with-allocation/*` | 120 a minute per IP  |
+| `/api/checkout/context`                          | 30 a minute per user |
 
-Each stage ramps up for two minutes, holds for ten, and ramps down for two. Run them in order and stop at the first stage that fails. Do not start the next stage until the previous one's results are recorded.
+**Worked example.** At stage 1, 100 users who pause 3 seconds on average send about 30 requests a second, or 1,800 a minute. Expert search has 10 % of the mix, so 180 a minute arrive at a limit of 60 and two in three are refused. The stage would fail criterion 3 having measured the limiter.
 
-| Stage | Virtual users | Purpose                                                                                                         |
-| ----- | ------------- | --------------------------------------------------------------------------------------------------------------- |
-| 1     | 100           | Baseline. Expected to pass. It proves the scripts and the dashboards before load is real.                       |
-| 2     | 300           | The lower edge of the expected ceiling. The pooler client count is the number to watch.                         |
-| 3     | 1,000         | Past the expected ceiling. It is allowed to fail; what matters is which limit breaks first and how it degrades. |
+So either spread the run over several source IPs (several runners, or load zones), or accept that limited routes measure nothing. Never leave 429 answers inside a latency figure.
 
-Use the traffic mix in the next section's Weight column, not equal weights, and the same mix at every stage. Each virtual user picks a route by weight, then pauses a random 1 to 5 seconds before its next request. Weights are a starting guess and should be replaced with real analytics once there is traffic; record the weights and pause used with each stage's results.
+## 3. Stages
 
-## The ten routes
+Each stage ramps up for two minutes, holds for ten and ramps down for two.
 
-Every path below exists in `app/`. Public pages are ISR and mostly served from the cache, so they test the cache and the occasional regeneration; the API routes and the signed-in pages test the database path.
+| Stage | Virtual users | Purpose                                                                   |
+| ----- | ------------- | ------------------------------------------------------------------------- |
+| 1     | 100           | Baseline. It proves the script and the dashboards before the load is real |
+| 2     | 300           | The lower edge of the expected ceiling. Watch pooler clients              |
+| 3     | 1,000         | Past the ceiling. It may fail; what matters is which limit breaks first   |
 
-| #   | Route                                                         | Why it is on the list                                                                                                                    | Kind           | Weight |
-| --- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ |
-| 1   | `GET /`                                                       | Every visitor lands here. ISR with `revalidate = 3600`.                                                                                  | Public page    | 15 %   |
-| 2   | `GET /explore/experts`                                        | The main discovery listing. ISR with `revalidate = 300`.                                                                                 | Public page    | 15 %   |
-| 3   | `GET /explore/experts/[expertId]`                             | An expert's profile, the page every booking starts from. ISR per expert.                                                                 | Public page    | 15 %   |
-| 4   | `GET /api/user/experts?limit=20&page=1`                       | The search and filter query behind the listing; it is the heaviest public read and sits behind `searchLimiter`.                          | Public API     | 10 %   |
-| 5   | `GET /api/scheduling/availability-with-allocation/[expertId]` | The slot grid the booking page loads; it runs the scheduling engine's reads and sits behind `availabilityGridLimiter`.                   | Public API     | 10 %   |
-| 6   | `GET /api/plans/consultations/[consultationPlanId]`           | Plan detail loaded between the profile and checkout.                                                                                     | Public API     | 5 %    |
-| 7   | `GET /api/auth/get-session`                                   | Better Auth's session read. Every signed-in page and API route performs the equivalent lookup, so it is the most frequent database read. | Auth           | 15 %   |
-| 8   | `GET /api/checkout/context`                                   | The checkout page's tax and credits read, behind `checkoutContextLimiter`. Needs a session.                                              | Signed-in API  | 3 %    |
-| 9   | `GET /dashboard/learner/[learnerId]`                          | The buyer's dashboard page, a server-rendered page with several statements.                                                              | Signed-in page | 6 %    |
-| 10  | `GET /api/dashboard/learner/[learnerId]/events`               | The dashboard's appointments feed, which the page and its refreshes poll. The caller must be that learner.                               | Signed-in API  | 6 %    |
+The diagram shows what lets the next stage start and what stops a run at once.
 
-`GET /api/health` is also polled once a second by the harness as a probe, outside the ten. It reports database reachability and the maintenance phase, so a failing probe is the first sign the pooler is saturated. Checkout writes (`POST /api/checkout`) are deliberately not in the ten: they are covered by the load gate, and on a preview a purchase stops at a tentative hold against the real gateway (see the load gate runbook).
+```mermaid
+flowchart TD
+  accTitle: Stage gates and abort rules
+  accDescr: After the prerequisites each stage runs in turn. An abort rule ramps the run down at once. A stage that meets all four pass criteria opens the next one, and a failed stage ends the test until it is understood.
+  P["Prerequisites met"] --> R["Run the stage:<br/>100, then 300, then 1,000"]
+  R --> A{"Any abort rule<br/>during the hold?"}
+  A -->|yes| X["Ramp down, record why,<br/>wait for pooler clients<br/>to return to idle"]
+  A -->|no| C{"All four pass<br/>criteria met?"}
+  C -->|no| F["Record which limit broke<br/>and stop here"]
+  C -->|yes| N{"Another stage left?"}
+  N -->|yes| R
+  N -->|no| D["Record the results"]
+```
 
-## Pass criteria
+The mix is the same at every stage. Each user picks a route by weight and then pauses 1 to 5 seconds. The weights are a first guess, to be replaced with analytics when there is traffic, and each run records the ones it used.
 
-All four must hold at the stage under test. A stage that fails any of them fails.
+| #   | Route                                                         | What it tests                                                   | Weight |
+| --- | ------------------------------------------------------------- | --------------------------------------------------------------- | ------ |
+| 1   | `GET /`                                                       | Landing page, cached and regenerated every 3,600 s              | 15 %   |
+| 2   | `GET /explore/experts`                                        | Discovery listing, regenerated every 300 s                      | 15 %   |
+| 3   | `GET /explore/experts/[expertId]`                             | Expert profile, where a booking starts, regenerated every 300 s | 15 %   |
+| 4   | `GET /api/user/experts?limit=20&page=1`                       | The heaviest public read                                        | 10 %   |
+| 5   | `GET /api/scheduling/availability-with-allocation/[expertId]` | The booking grid, through the scheduling engine                 | 10 %   |
+| 6   | `GET /api/plans/consultations/[consultationPlanId]`           | Plan detail before checkout                                     | 5 %    |
+| 7   | `GET /api/auth/get-session`                                   | The session lookup every signed-in request performs             | 15 %   |
+| 8   | `GET /api/checkout/context`                                   | Tax and credits at checkout, signed in                          | 3 %    |
+| 9   | `GET /dashboard/learner/[learnerId]`                          | A server-rendered dashboard, signed in                          | 6 %    |
+| 10  | `GET /api/dashboard/learner/[learnerId]/events`               | The dashboard's appointments feed, for that learner only        | 6 %    |
 
-1. **Pooler clients under 150.** The Supabase pooler client count, read from the Supabase dashboard's reports for the project, stays below 150 throughout the hold. Micro admits 200, so 150 leaves 25 percent headroom.
-2. **p95 under 5 seconds on each of the ten routes.** Measured per route with a k6 tag on successful responses only, so one slow route cannot hide behind fast ones and fast errors cannot pass for speed.
-3. **At least 95 % of each route's requests answer without a 429, and at least 99 % of the rest succeed (2xx or 3xx).** Report both rates per route; a stage whose limiters refused more than that measured the limiter, not the database, and is re-run from more source IPs before it counts, and a route that mostly errors (a 404 included) fails the stage.
-4. **Zero `CRON_LOCK_UNAVAILABLE` answers.** This is the 503 a job returns when the database cannot grant its lease (`CronLockUnavailableError`, `lib/cron/cron-lock-errors.ts`). It shows that user traffic starved the job path of connections.
+The script also polls `GET /api/health` once a second as a probe, outside the ten. It reports whether the database answers. Checkout writes are left to the load gate.
 
-Criterion 4 is measured against the production-context deploy of the split database, the one deploy whose ticker and job doors run jobs; a preview refuses every job (`JOB_RUN_PRODUCTION_ONLY`) before any lease is requested, so it can never show the lock failing. Count the ticker's 503 answers whose body has `code: "CRON_LOCK_UNAVAILABLE"` during each hold. The criterion only counts when jobs actually ran: every ticker slot in the hold must show `SystemJobExecution` rows with `environment` production that took their lease and completed, and ticker timeouts and other job failures are counted alongside.
+The cached pages mostly test the cache. The API routes and the signed-in pages test the database path.
 
-## Tooling
+## 4. Pass and abort
 
-Use **k6**, the tool already in the repository.
+A stage passes only if all four hold.
 
-- `.github/workflows/load-test.yml` is a manual workflow that installs k6 and runs `load-tests/smoke.js` against a `base_url`, with seeded credentials from the `LOAD_TEST_EMAIL` and `LOAD_TEST_PASSWORD` secrets.
-- `load-tests/smoke.js` is the starting point for the scripts. Its sign-in step, its structure and its availability request (route 5 above, one week ahead) carry over. Its ramp (to 100 virtual users) matches stage 1 only.
-- `load-tests/booking/lib/` (`config.js`, `http.js`, `metrics.js`, `report.js`, `session.js`, `thresholds.js`, `window.js`) holds the shared helpers the load gate uses. Reuse them rather than writing new ones.
-- `.github/workflows/load-gate.yml` and [the load gate runbook](09-load-gate-runbook.md) cover the booking write storms (checkout, cancel, reschedule, allocate). Run the load gate after this plan's stage 2 passes, on the same isolated database, because the two together exercise reads and writes.
+| #   | Pass criterion                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------- |
+| 1   | Supabase pooler clients stay under 150 for the whole hold, which leaves a quarter of Micro's 200 free             |
+| 2   | p95 under 5 s on each of the ten routes, counted on successful answers only, so fast errors cannot pass for speed |
+| 3   | On each route at least 95 % of requests answer without 429, and at least 99 % of those are 2xx or 3xx             |
+| 4   | No job answers `CRON_LOCK_UNAVAILABLE`, the 503 that means user traffic starved the jobs of connections           |
 
-The GitHub Actions budget is exhausted, so a dispatched workflow may refuse to start. Run k6 from a laptop or a rented runner until the budget returns.
+**Criterion 4 cannot be measured on an allowed target today.** Only the production-context deploy runs jobs, and its database is production's; a preview refuses every job with `JOB_RUN_PRODUCTION_ONLY` before asking for a lease. Record the criterion as not run. When it can be measured, count the ticker's answers with that code. It counts only if every ticker slot in the hold shows completed `SystemJobExecution` rows, with job timeouts and other failures recorded beside it.
 
-Write the k6 thresholds so a stage fails automatically: `http_req_duration{route:<name>}: ["p(95)<5000"]` for each of the ten routes.
+Stop at once, by ramping down, if any of these happens:
 
-## What to watch while it runs
-
-| Where                                       | What to read                                                                                                                      |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Supabase dashboard (the dev project)        | Pooler client count and the database's active connections, CPU, memory and disk IO, and slow queries.                             |
-| Netlify function logs for the target deploy | Function duration, cold starts, 502 and 504 answers, and the edge's roughly 37 second receive timeout (see the deployment skill). |
-| Netlify function concurrency                | The site's default of 125 concurrent invocations from the capacity ladder, which can bite before the database does.               |
-| Sentry (the preview environment)            | Error rate by route, filtered to the `preview` environment so the run's errors are not confused with production's.                |
-| k6 output                                   | Per-route p95, the 429 count, the 5xx count and the probe's failures.                                                             |
-
-## Abort rules
-
-Stop the run at once, by ramping down, if any of these happens:
-
-1. The pooler client count passes 180, which is 90 percent of Micro's 200.
-2. The `/api/health` probe fails three times in a row.
-3. The 5xx rate on any route stays above 10 percent for one minute.
-4. Any request reaches production: a production row changed, or the production deploy's logs show the run's traffic. This means the split is not what it was believed to be. Stop, then revert nothing and investigate the environment variables first.
+1. Pooler clients pass 180.
+2. The health probe fails three times in a row.
+3. Any route answers 5xx for more than 10 % of requests for one minute.
+4. Any request reaches production. Stop, undo nothing, and check the environment variables first.
 5. The owner calls it.
 
-After an abort, wait for the pooler client count to return to its idle value before the next attempt, and record the abort reason in the results.
+After an abort, wait for pooler clients to return to idle, and record the reason.
 
-## Results table
+## 5. What to watch
 
-Fill one row per stage and keep the table with the run's date, the compute size, the commit and the Netlify deploy id.
+| Where                                | What to read                                                               |
+| ------------------------------------ | -------------------------------------------------------------------------- |
+| Supabase dashboard, dev project      | Pooler clients, active connections, CPU, memory, disk IO and slow queries  |
+| Netlify function logs for the deploy | Duration, cold starts, 502 and 504 (the edge gives up at about 26 to 38 s) |
+| Netlify concurrency                  | The limit on concurrent functions, which may bite before the database does |
+| Sentry, `preview` environment        | Error rate by route, filtered so that production errors are not mixed in   |
+| k6 output                            | p95 by route, the 429 and 5xx counts and the probe's failures              |
+
+## 6. Tooling
+
+Use k6, already in the repository.
+
+- `load-tests/smoke.js` is the starting point. Its sign-in (once fixed), structure and availability request carry over. Its ramp to 100 users matches stage 1 only.
+- `.github/workflows/load-test.yml` runs that script by hand. It takes `base_url` and `consultant_id` (an expert profile id) and the `LOAD_TEST_EMAIL` and `LOAD_TEST_PASSWORD` secrets.
+- `load-tests/booking/lib/` has shared helpers for sessions, metrics and reports. Reuse them.
+- Set one threshold per route, such as `http_req_duration{route:<name>}: ["p(95)<5000"]`, so that a stage fails by itself.
+
+Run the load gate after stage 2 passes, on the same database, so reads and writes are both exercised. Its own faults must be fixed first.
+
+## 7. Results
+
+One row per stage, kept with the date, compute size, commit and Netlify deploy id.
 
 | Stage | Date (IST) | Compute | Pooler clients, peak | Slowest route p95 | 5xx rate | 429 count | `CRON_LOCK_UNAVAILABLE` | Verdict |
 | ----- | ---------- | ------- | -------------------- | ----------------- | -------- | --------- | ----------------------- | ------- |
@@ -114,10 +138,15 @@ Fill one row per stage and keep the table with the run's date, the compute size,
 | 300   |            |         |                      |                   |          |           |                         |         |
 | 1,000 |            |         |                      |                   |          |           |                         |         |
 
-## Related
+## Where in code
 
-Issues #2466 and #2460.
+- `load-tests/smoke.js`, `load-tests/booking/lib/`, `.github/workflows/load-test.yml`.
+- Limits: `middleware.ts`, `lib/rate-limit.ts`.
+- Job refusal off production: `lib/cron/dispatch-refusal.ts`.
 
 ## Deprecated & Superseded Approaches
 
-- **Load testing the shared database.** The smoke workflow's older wording allowed a run against "a staging clone" that was in practice the shared project. Superseded: no run happens before the split.
+- Load testing the database that previews and production shared. The two are now separate projects.
+- Running k6 from a laptop because the GitHub Actions budget was spent. The repository is public and its runners are free.
+
+Related issues: #2466, #2460.

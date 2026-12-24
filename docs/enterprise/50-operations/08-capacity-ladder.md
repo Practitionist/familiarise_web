@@ -1,71 +1,66 @@
 ---
-title: Capacity ladder — what breaks at 1k/10k/100k concurrent users
+title: Capacity ladder
+type: explanation
 band: 50-operations
-audience: sde3
+audience: engineers deciding whether, when and what to scale
 status: live
-last-reviewed: 2026-06-10
+last-reviewed: 2026-12-24
 ---
 
 # Capacity ladder
 
-This document records the June 2026 capacity research so scale decisions
-start from criteria instead of anxiety. It complements ADR 13 (no message
-queues or workflow engines at this stage) with the concrete numbers for when
-that posture changes. The stack under discussion is Next.js on Netlify
-Functions, Supabase Postgres behind the Supavisor pooler (Prisma uses the
-pooled `DATABASE_URL`; `DIRECT_URL` is reserved for migrations), Upstash
-Redis for rate limits and locks, and GitHub Actions for the cron fleet.
+What breaks first as the number of concurrent users grows, and what do we do before it does? None of the figures below has been load tested. They are estimates from configuration and from single-statement timings, and [the load test plan](11-load-test-plan.md) is how they will be checked.
 
-## Around 1,000 concurrent users — fine, with one asterisk
+The stack is Next.js on Netlify functions in Singapore, one Supabase Postgres in Mumbai behind the Supavisor pooler, Upstash Redis for rate limits and locks, and one Netlify ticker that runs the background jobs.
 
-Connection-pool arithmetic says roughly ten pooled connections serve a
-thousand active users for an OLTP workload like ours, well inside the Pro
-tier's pooler limits. The asterisk is documented in our own incident
-history: the cron jobs of the since-retired queued event waitlist hit
-ETIMEDOUT at effectively zero user load (#821, #814) because background jobs
-collided on the pooler (#709). The first thing that breaks at this scale is
-not user traffic — it is our own cron fleet stampeding the pooler. The #476
-cron locks remove the collision overlap; the residual actions are setting
-`connect_timeout=30` and `pool_timeout=30` on the pooled connection string
-and re-running the scheduled jobs to confirm. The notify-only lists that
-replaced that waitlist have no job of their own; they ride the
-`expire-stale-requests` run.
+## 1. Why the database path goes first
 
-## Around 10,000 concurrent users — Netlify's function concurrency breaks first
+| Fact                                                                                                | Where it comes from                                                                                           |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| One SQL statement costs about 95 ms of round trip through the app (62 to 64 ms with raw `pg`)       | Measured 31 October 2026, [deployment](../../deployment/README.md#database-connections-and-pooling)           |
+| Each Netlify function instance holds exactly one database connection                                | `lib/db/pool-size.ts`, which refuses to start on any other `PG_POOL_MAX`                                      |
+| The pooler admits 200 clients on Micro compute and 400 on Small                                     | [Supabase compute and disk](https://supabase.com/docs/guides/platform/compute-and-disk), read 31 October 2026 |
+| A connection attempt gives up after 3 s and a query after 6 s                                       | `lib/prisma.ts`                                                                                               |
+| A booking request works to a 22 s budget, under the roughly 26 s at which the edge answers 504      | `lib/api/request-budget.ts`                                                                                   |
+| A checkout is the costliest request: Redis locks, a Serializable transaction and several row writes | [Checkout and pricing](../../finance/10-money-in/01-checkout-and-pricing.md)                                  |
 
-Netlify allows 125 concurrent function invocations per site by default. A
-checkout in this codebase is expensive — a Serializable transaction plus a
-Redis lock with up to ten retries and multi-table writes — so invocations
-are slow, and slow invocations eat the concurrency budget. At a P95 checkout
-latency of one to two seconds, the platform caps at roughly 60 to 120
-checkouts per second, and browse traffic shares the same budget. The ladder
-here is: move heavy read paths to ISR and edge caching (the #734 work
-doubles as capacity work), bump Supabase one compute tier, and negotiate the
-Netlify concurrency limit. Two instruments become load-bearing at this
-rung: the serializable-retry exhaustion rate (PostgreSQL SSI predicts 5–20%
-conflict rates under contention, so `withSerializableRetry` giving up is
-the early-warning signal) and pooler saturation.
+A function instance runs its statements one after another on its one connection. A request that issues 30 statements therefore spends about 3 s waiting on the network, and holds its pooler client all that time. When every pooler client is busy, new requests wait and then fail.
 
-## Around 100,000 concurrent users — the stack does not survive as composed, and that is fine
+The background jobs draw on the same pooler. The ticker calls up to 12 targets in a tick (`MAX_TARGETS_PER_TICK` in `lib/cron/schedule.ts`), and each is its own function instance with its own connection. Jobs that start together can use up connections with no users at all, which is why their offsets are spread ([dispatch](../../jobs/02-cron-and-reconciliation-reference.md)).
 
-At this scale Netlify compute pricing becomes prohibitive, the pooler is
-undersized by an order of magnitude, and realtime subsystems hit their
-ceilings. The required moves are persistent compute (Railway, Render, or
-EC2), a real job queue (BullMQ needs persistent workers, which is exactly
-why it is wrong for us today and right after leaving serverless), a larger
-Supabase tier with read replicas, and a CDN-fronted read path. The projected monthly spend at
-each rung: value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend). The migration is two to four weeks of
-work when the traffic justifies it; pre-building it now would cost months.
-The one cheap pre-commitment we make today is keeping all background work
-behind the existing job-entry abstraction so the GitHub-Actions-to-queue
-swap stays mechanical.
+## 2. The ladder
 
-## Queue and broker posture
+| Sustained concurrent users | What is expected to give                                          | What to do before it                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before any real money      | The Free plan has no backups                                      | Move to Supabase Pro with Micro compute                                                                                                       |
+| About 150                  | Pooler clients start to run short                                 | Move to Small compute                                                                                                                         |
+| About 300 to 500           | The first user-facing ceiling: pooler clients and round-trip time | Move the code that talks to the database to Mumbai **(planned)**, see [target architecture](../../jobs/09-target-architecture-and-roadmap.md) |
+| About 10,000               | Netlify's limit on concurrent functions, then the pooler again    | Cache the heavy reads (ISR and edge), raise the Supabase compute tier and ask Netlify for a higher limit                                      |
+| About 100,000              | The stack does not survive as composed, realtime vendors included | Persistent compute, a larger database with read replicas and a read path served from a CDN                                                    |
 
-No hosted queue (Inngest, QStash) is planned before the persistent-compute move:
-background work is the Netlify ticker plus the state-as-outbox tables, and the
-decided next step is a Postgres `Job` table claimed with `SKIP LOCKED`
-(`docs/jobs/05-outboxes-and-owed-work.md`). BullMQ becomes the
-default at the persistent-compute rung. Kafka is not a conversation worth
-having for this product before sustained six-figure events per second with
-multiple independent consumer groups; revisit thresholds live in ADR 13.
+The owner's recorded choice for the Mumbai step is to launch on Netlify and then pick between Vercel in Mumbai and a Mumbai virtual machine after two tests.
+
+At the 10,000 rung the arithmetic is this. The June 2026 [load report](../../architecture/concurrency-and-load-report.md) puts Netlify at 125 concurrent invocations for a site, a figure not re-read from Netlify since. A checkout that takes one to two seconds then caps the site at roughly 60 to 120 checkouts a second, and browsing shares the same budget.
+
+Two numbers give early warning:
+
+- How often `withSerializableRetry` (`lib/db/serializable-retry.ts`) gives up. It counts this on the Sentry metric `db.serializable_retry` with `exhausted: true`. A conflict that is retried and succeeds is expected under load; a give-up is a booking a buyer did not get.
+- The pooler's client count in the Supabase dashboard.
+
+Nothing for the 100,000 rung is built in advance. The move is a few weeks of work when the traffic justifies it, and building it now would cost months. The one cheap preparation is that every background job sits behind one registry (`lib/cron/cleanup-registry.ts`), so what runs the jobs can change without the jobs changing. Spend at each rung: value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
+
+## 3. Queues
+
+No rung adds a message broker. The reasons, and the triggers that would reopen the question, are in [why no message broker](../../jobs/05-outboxes-and-owed-work.md#why-no-message-broker). The queue that would come next is a Postgres `Job` table claimed with `FOR UPDATE SKIP LOCKED` **(planned)**.
+
+## Where in code
+
+- Pool size and connection budgets: `lib/db/pool-size.ts`, `lib/prisma.ts`.
+- Request and lock budgets: `lib/api/request-budget.ts`, `utils/appointmentlock.ts`.
+- Job dispatch: `netlify/functions/cron-tick.mts`, `lib/cron/schedule.ts`.
+
+## Deprecated & Superseded Approaches
+
+- GitHub Actions ran the job fleet. The Netlify ticker runs every job now.
+- `connect_timeout` and `pool_timeout` on the connection string were once the planned fix. The budgets are set in `lib/prisma.ts`.
+- QStash as the next step, and BullMQ as the default after leaving serverless, were both dropped.
