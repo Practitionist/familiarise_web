@@ -19,16 +19,16 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: u-maps, context: production, heap: 6144, limit: 14G }
-          - { name: u-nomaps, context: deploy-preview, heap: 6144, limit: 14G }
-          - { name: u-no-sourcemaps-at-all, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: u-maps-nominify, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMinify: false,/" }
-          - { name: u-maps-noscopehoist, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackScopeHoisting: false,/" }
-          - { name: u-maps-treeshake, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackTreeShaking: true,/" }
-          - { name: u-maps-keepexports, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackRemoveUnusedExports: false,/" }
-          - { name: u-maps-purge0, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: u-maps-cpus2, context: production, heap: 6144, limit: 14G, prefix: "taskset -c 0,1" }
-          - { name: u-maps-memlimit, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMemoryLimit: 4294967296,/" }
+          - { name: nomaps-off-1, context: deploy-preview, heap: 6144, limit: 8G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: nomaps-off-purge-1, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: nomaps-off-2, context: deploy-preview, heap: 6144, limit: 8G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: nomaps-off-purge-2, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: nomaps-off-3, context: deploy-preview, heap: 6144, limit: 8G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: nomaps-off-purge-3, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: m-analyse, context: production, heap: 6144, limit: 14G, analyse: "yes" }
+          - { name: m-purge-lazy, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0 MIMALLOC_ARENA_EAGER_COMMIT=0 MIMALLOC_EAGER_COMMIT=0" }
+          - { name: m-purge-nothp, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0 MIMALLOC_ALLOW_THP=0" }
+          - { name: m-purge-cpus2, context: production, heap: 6144, limit: 14G, prefix: "taskset -c 0,1", extra: "MIMALLOC_PURGE_DELAY=0" }
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -66,10 +66,11 @@ jobs:
           PREFIX: ${{ matrix.prefix }}
           EXTRA: ${{ matrix.extra }}
           PATCH: ${{ matrix.patch }}
+          ANALYSE: ${{ matrix.analyse }}
         run: |
           echo "127.0.0.1 sentry.io us.sentry.io o1.ingest.sentry.io" | sudo tee -a /etc/hosts > /dev/null
           [ -z "$PATCH" ] || sed -i "$PATCH" next.config.mjs
-          nproc; free -m
+          nproc; free -m; cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
           cat > /tmp/inner.sh <<'EOF'
           cg="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
           echo "$cg" > /tmp/cg
@@ -129,6 +130,31 @@ jobs:
               for(const [c,f] of top.slice(0,4))console.log(c+" "+f);
               for(const [k,c] of [...seen].sort((a,b)=>b[1]-a[1]).slice(0,25))console.log(c+" "+k);' | awk '{printf "%s%%0A", $0}')
             echo "::notice title=$NAME nft::$nft"
+            if [ -n "$ANALYSE" ]; then
+              cat > /tmp/an.js <<'EOF'
+          const fs=require("fs"),path=require("path");
+          for(const side of ["server","static"]){
+            const by=new Map(),files=new Map();let total=0,mapBytes=0;
+            const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);
+              if(e.isDirectory())walk(p);else if(p.endsWith(".map"))one(p)}};
+            const one=p=>{const t=fs.readFileSync(p,"utf8");mapBytes+=t.length;const m=JSON.parse(t);
+              for(const s of m.sections?m.sections.map(x=>x.map):[m])(s.sources||[]).forEach((src,i)=>{
+                const len=((s.sourcesContent||[])[i]||"").length;total+=len;
+                const i2=src.lastIndexOf("node_modules/");let k;
+                if(i2>=0){const a=src.slice(i2+13).split("/");k="npm "+(a[0].startsWith("@")?a[0]+"/"+a[1]:a[0])}
+                else k="app "+src.replace(/^.*\[project\]\//,"").split("/").slice(0,2).join("/");
+                by.set(k,(by.get(k)||0)+len);const f=files.get(src)||[0,len];f[0]++;files.set(src,f)})};
+            walk(".next/"+side);
+            console.log(side+": mapsMB="+(mapBytes/1e6|0)+" sourceMB="+(total/1e6|0)+" distinct="+files.size);
+            for(const [k,v] of [...by].sort((a,b)=>b[1]-a[1]).slice(0,30))console.log((v/1e6).toFixed(1)+" "+k);
+            console.log("-- most repeated");
+            for(const [k,[c,l]] of [...files].sort((a,b)=>b[1][0]*b[1][1]-a[1][0]*a[1][1]).slice(0,12))console.log(c+"x "+(l/1e3|0)+"k "+k.slice(-90));
+          }
+          EOF
+              node /tmp/an.js > /tmp/an.txt
+              echo "::notice title=$NAME server-maps::$(sed -n '1,/^static:/p' /tmp/an.txt | awk '{printf "%s%%0A", $0}')"
+              echo "::notice title=$NAME static-maps::$(sed -n '/^static:/,$p' /tmp/an.txt | awk '{printf "%s%%0A", $0}')"
+            fi
             echo "::notice title=$NAME size::$(du -sm .next .next/server .next/static | awk '{printf "%s=%sMB ", $2, $1}')"
           fi
           tail -40 /tmp/build.log
