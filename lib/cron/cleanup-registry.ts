@@ -1655,7 +1655,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           urgentCount: r.urgentCount,
           razorpayManualReviewCount: r.razorpayManualReviewCount,
           discovery: r.discovery,
-          errors: r.errors.slice(0, 5),
+          // Discovery adds its errors last, so the tail always holds them.
+          errors: r.errors.slice(-5),
+        }),
+        items: (r) => ({
+          processed: r.totalProcessed,
+          errors: r.errors.length,
         }),
         failureMessage: "Failed to reconcile disputes",
       }),

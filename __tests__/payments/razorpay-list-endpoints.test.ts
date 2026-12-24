@@ -34,6 +34,7 @@ vi.mock("razorpay", () => {
 
 import {
   fetchRazorpayRefundEntity,
+  getRazorpayCircuitStatus,
   listRazorpayRefundsCreatedBetween,
   resetRazorpayCircuitBreakerForTesting,
 } from "@/lib/payments/core/razorpay";
@@ -112,6 +113,21 @@ describe.each([
 
     await expect(page).resolves.toHaveLength(1);
     expect(sdk).toHaveBeenCalledTimes(3);
+    expect((await getRazorpayCircuitStatus()).totalRequests).toBe(1);
+  });
+
+  it("starts no further try once the call's time is spent", async () => {
+    sdk.mockImplementation(
+      () =>
+        new Promise((_, reject) => setTimeout(() => reject(limited), 29_900)),
+    );
+
+    const refused = expect(read()).rejects.toThrow("Too many requests");
+    await vi.waitFor(() => expect(sdk).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(40_000);
+
+    await refused;
+    expect(sdk).toHaveBeenCalledTimes(1);
   });
 
   it("gives up after the second wait, naming the limit", async () => {

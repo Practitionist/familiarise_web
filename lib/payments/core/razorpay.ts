@@ -280,28 +280,31 @@ const RATE_LIMIT_WAITS_MS = [1_000, 3_000];
 
 /**
  * A read that waits out Razorpay's rate limit (429) twice, with jitter, inside
- * the one breaker call, so an answered retry never counts as a failure. Reads
- * only: a repeated write could move money twice.
+ * the one breaker call, so an answered retry never counts as a failure. No try
+ * starts past that call's timeout. Reads only: a repeated write could move
+ * money twice.
  */
 export function readRazorpayList<T>(
   op: string,
   call: () => Promise<T>,
 ): Promise<T> {
-  const attempt = async (tried: number): Promise<T> => {
+  const attempt = async (tried: number, deadline: number): Promise<T> => {
     try {
       return await call();
     } catch (error) {
-      const wait = RATE_LIMIT_WAITS_MS[tried];
+      const longest = RATE_LIMIT_WAITS_MS[tried];
       const limited =
         !!error && typeof error === "object" && razorpayStatusOf(error) === 429;
-      if (!limited || wait === undefined) throw error;
-      await new Promise((resolve) =>
-        setTimeout(resolve, randomInt(wait / 2, wait + 1)),
-      );
-      return attempt(tried + 1);
+      if (!limited || longest === undefined) throw error;
+      const wait = randomInt(longest / 2, longest + 1);
+      if (Date.now() + wait >= deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      return attempt(tried + 1, deadline);
     }
   };
-  return withRazorpaySdkTimeout(op, () => attempt(0));
+  return withRazorpaySdkTimeout(op, () =>
+    attempt(0, Date.now() + SDK_CALL_TIMEOUT_MS),
+  );
 }
 
 // ============================================================================
