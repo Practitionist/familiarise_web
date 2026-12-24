@@ -8,9 +8,10 @@
   "CONSULTEE_NO_SHOW"
  ],
  "skipFiles": [
-  "__tests__/schema/learner-role-value.vt.test.ts",
   ".github/",
+  "__tests__/schema/learner-role-value.test.ts",
   "app/support/_data/help-articles.generated.ts"
  ],
- "wordStrings": true
+ "wordStrings": true,
+ "keepLines": {}
 }

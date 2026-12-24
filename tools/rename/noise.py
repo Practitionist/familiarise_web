@@ -1,7 +1,7 @@
 # noise.py <repo> <old> <new>: changed lines that are not explained by the rename itself (after normalising both words, whitespace and shorthand)
 import subprocess,sys,re
 repo,old,new=sys.argv[1:4]
-d=subprocess.run(["git","-C",repo,"diff","-M","-U0","origin/dev","--",":(exclude)docs",":(exclude)*.md"],capture_output=True,text=True).stdout
+d=subprocess.run(["git","-C",repo,"diff","-M","-U0",__import__("os").environ.get("BASE","origin/dev"),"--",":(exclude)docs",":(exclude)*.md"],capture_output=True,text=True).stdout
 def n(s):
     s=s.lower().replace(old,new); s=re.sub(r'\ban (?=expert)','a ',s); s=re.sub(r'\b(\w+): \1\b',r'\1',s); return re.sub(r'[\s,()]+','',s)
 f=None;m=[];p=[];out=[]

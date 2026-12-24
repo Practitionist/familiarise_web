@@ -20,11 +20,11 @@
   "(Management|Wellness|Educational|Leadership) Consultant"
  ],
  "skipFiles": [
-  "__tests__/schema/expert-compound-values.vt.test.ts",
-  "__tests__/schema/baseline-leftover-mentorship-names.vt.test.ts",
-  "__tests__/schema/expert-stored-json-keys.vt.test.ts",
-  "__tests__/schema/expert-ledger-finding-keys.test.ts",
   ".github/",
+  "__tests__/schema/baseline-leftover-mentorship-names.test.ts",
+  "__tests__/schema/expert-compound-values.test.ts",
+  "__tests__/schema/expert-ledger-finding-keys.test.ts",
+  "__tests__/schema/expert-stored-json-keys.test.ts",
   "prisma/sql/"
  ],
  "keepLines": {
