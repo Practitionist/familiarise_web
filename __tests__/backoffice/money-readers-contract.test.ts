@@ -382,7 +382,7 @@ describe("TDS experts view", () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&filing=FILED&page=2&pageSize=1",
+      "/api/admin/tds?fy=2026-27&view=experts&filing=FILED&page=2&pageSize=1",
     );
     expect(body).toMatchObject({
       total: 2,

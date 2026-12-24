@@ -56,7 +56,7 @@ it("writes the audit details with the stored consultantBps key and keeps expertB
       body: JSON.stringify({
         platformBps: 1000,
         orgBps: 1000,
-        consultantBps: 8000,
+        expertBps: 8000,
       }),
     }),
     { params: Promise.resolve({ orgId: "org1" }) },
@@ -83,7 +83,7 @@ it("refuses the old body key: the request field is expertBps", async () => {
       body: JSON.stringify({
         platformBps: 1000,
         orgBps: 1000,
-        expertBps: 8000,
+        consultantBps: 8000,
       }),
     }),
     { params: Promise.resolve({ orgId: "org1" }) },
