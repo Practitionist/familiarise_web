@@ -119,6 +119,7 @@ describe("tax routes", () => {
     const pan = tax.nodes.pan;
     expect(tds.body).toContain("Earnings & payouts");
     expect(tds.body).toContain("Tax & TDS");
+    expect(tds.body).toContain('"Export earnings and TDS"');
     expect(pan.body).toContain("Settings → Get paid → Tax details");
   });
 });
