@@ -64,7 +64,7 @@ export default function CollegeStudentsPage() {
         eyebrow={HERO.eyebrow}
         title={HERO.title}
         subtitle={HERO.subtitle}
-        searchLabel="Company, skill or topic"
+        searchLabel="Skill or topic"
         note={HERO.note}
         visual={<BookingMockup session="Mock interview" />}
       />
@@ -129,8 +129,8 @@ export default function CollegeStudentsPage() {
       <Faqs title={FAQS.title} items={FAQS.items} />
       <SearchClosing
         title="Book one session and see if it helps."
-        description="Search for the company you are preparing for, or the round that worries you."
-        searchLabel="Company, skill or topic"
+        description="Search for a skill, or for the round that worries you."
+        searchLabel="Skill or topic"
         reassurance={HERO.note}
       />
       <StickyCta cta={HERO.cta} />
