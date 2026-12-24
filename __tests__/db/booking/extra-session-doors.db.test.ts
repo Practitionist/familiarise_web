@@ -42,6 +42,7 @@ vi.mock("../../../lib/payments/index", async () =>
 import {
   addExtraSession,
   cancelExtraSession,
+  moveExtraSession,
 } from "../../../lib/booking/extra-session-doors";
 import { readExtraParent } from "../../../lib/booking/extra-session-parent";
 import { syncExtraSeats } from "../../../lib/booking/extra-session-seats";
@@ -64,7 +65,14 @@ async function extrasOf(host: SeededHost, appointmentId: string) {
     });
   const cancel = (extraId: string) =>
     cancelExtraSession({ parent, extraId, actorUserId });
-  return { add, cancel, startsAt };
+  const move = (extraId: string, hours: number) =>
+    moveExtraSession({
+      parent,
+      extraId,
+      startsAt: new Date(startsAt.getTime() + hours * HOUR_MS),
+      actorUserId,
+    });
+  return { add, cancel, move, startsAt };
 }
 
 async function openClass() {
@@ -121,6 +129,24 @@ it("refuses an extra that overlaps one already there", async () => {
   const { add } = await openClass();
   await add();
   await expect(add(0.5)).rejects.toMatchObject({ code: "SCHEDULE_CONFLICT" });
+});
+
+it("moves an extra over its own old time, keeps its number, and refuses the time of another extra", async () => {
+  const { add, move } = await openClass();
+  const { extra } = await add();
+  const other = await add(2);
+  const moved = await move(extra.id, 0.5);
+  expect(moved).toMatchObject({
+    extra: { id: extra.id, occurrenceId: extra.occurrenceId, ordinal: 1 },
+    used: 2,
+  });
+  expect(moved.extra.startsAt.getTime()).toBe(
+    extra.startsAt.getTime() + HOUR_MS / 2,
+  );
+  await expect(move(extra.id, 2)).rejects.toMatchObject({
+    code: "SCHEDULE_CONFLICT",
+  });
+  await expect(move(other.extra.id, 1.5)).resolves.toMatchObject({ used: 2 });
 });
 
 it("two different extras added at once never pass the allowance", async () => {

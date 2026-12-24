@@ -22,16 +22,21 @@ import {
 import {
   addExtraSession,
   cancelExtraSession,
+  moveExtraSession,
   readExtraSessions,
 } from "@/lib/booking/extra-session-doors";
 import type { ExtraParent } from "@/lib/booking/extra-session-parent";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { attendeeClashes } from "@/lib/booking/retime-leave";
 import { transitionMentorshipRequest } from "@/lib/booking/transitions";
-import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
+import {
+  stageAppointmentCancelledEmail,
+  stageAppointmentRescheduledEmail,
+} from "@/lib/email/senders/booking";
 import {
   notifyAppointmentBooked,
   notifyAppointmentCancelled,
+  notifyAppointmentRescheduled,
 } from "@/lib/novu/service";
 import prisma from "@/lib/prisma";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
@@ -473,6 +478,170 @@ it("lists the class's extras in time order with the allowance", async () => {
   });
 });
 
+describe("moving an extra session", () => {
+  const move = (
+    startsAt: Date,
+    { extraId = "extra-1", actorUserId = HOST.userId, parent = PARENT } = {},
+  ) =>
+    moveExtraSession({
+      parent,
+      extraId,
+      startsAt,
+      actorUserId,
+      viewer: VIEWER,
+    });
+
+  it("keeps the same extra, its number, length and place, and tells its learners the old and the new time", async () => {
+    const w = world([paidSeat("asha"), paidSeat("ben")]);
+    await add(TEN, 30);
+    vi.mocked(attendeeClashes).mockResolvedValueOnce(["ben"]);
+    await expect(move(later(WEEK))).resolves.toEqual({
+      extra: {
+        id: "extra-1",
+        occurrenceId: "extra-1-session",
+        ordinal: 1,
+        startsAt: later(WEEK),
+        endsAt: later(WEEK + HOUR / 2),
+      },
+      allowed: 1,
+      used: 1,
+      attendeesWithClash: 1,
+    });
+    expect(w.extras).toHaveLength(1);
+    expect(w.occurrences.rows.at(-1)).toMatchObject({
+      startsAt: later(WEEK),
+      completionStatus: "SCHEDULED",
+      isTentative: false,
+      deletedAt: null,
+    });
+    // The class's own free leave after a move reads this stamp.
+    expect(w.occurrences.rows.at(-1)).not.toHaveProperty("movedAt");
+    expect(w.tx.bookingStatusHistory.rows.at(-1)).toMatchObject({
+      entityId: "extra-1-session",
+      actorUserId: HOST.userId,
+      reason: expect.stringContaining(TEN.toISOString()),
+    });
+    // Its own old place is no conflict.
+    expect(attendeeClashes).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "extra-1",
+      ["asha", "ben"],
+      { startsAt: later(WEEK), endsAt: later(WEEK + HOUR / 2) },
+    );
+    expect(told(notifyAppointmentRescheduled)).toEqual([["ben"], ["asha"]]);
+    expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
+      ["asha"],
+      expect.objectContaining({
+        appointmentId: "class",
+        appointmentType: "EXTRA_SESSION",
+        outcome: "MOVED",
+        oldDateTime: TEN.toISOString(),
+        newDateTime: later(WEEK).toISOString(),
+        clash: false,
+      }),
+      expect.objectContaining({
+        required: { kind: "EVENT_MOVED", recipients: ["asha"] },
+      }),
+    );
+    expect(stageAppointmentRescheduledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        appointmentId: "extra-1",
+        userIds: ["asha"],
+        requiredFor: ["asha"],
+        oldStartsAt: TEN,
+        newStartsAt: later(WEEK),
+      }),
+    );
+  });
+
+  it("answers a repeat of the same time the same way and tells nobody again; a move back is told", async () => {
+    world();
+    await add();
+    const first = await move(later(WEEK));
+    await expect(move(later(WEEK))).resolves.toEqual(first);
+    expect(notifyAppointmentRescheduled).toHaveBeenCalledTimes(1);
+    await move(TEN);
+    expect(notifyAppointmentRescheduled).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the host when the organisation's operator moved it", async () => {
+    world();
+    await add();
+    await move(later(WEEK), { actorUserId: "operator" });
+    expect(told(notifyAppointmentRescheduled)).toEqual([
+      ["learner"],
+      [HOST.userId],
+    ]);
+  });
+
+  /** One extra at TEN; a refused move leaves it there and tells nobody. */
+  async function stays(
+    w: ReturnType<typeof world>,
+    run: Promise<unknown>,
+    code: string,
+    words: RegExp,
+  ) {
+    await refused(w, run, code, words);
+    expect(w.occurrences.rows.at(-1)).toMatchObject({ startsAt: TEN });
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+  }
+
+  it("needs 24 hours before the old time as well as before the new one", async () => {
+    const w = world();
+    await add();
+    freezeDateAt("2026-12-22T08:00:00.000Z");
+    await stays(w, move(later(-WEEK - HOUR / 2)), "EVENT_TIME_INVALID", /24/);
+    freezeDateAt(later(-DAY + 60_000).toISOString());
+    await stays(w, move(later(WEEK)), "RETIME_NOT_ALLOWED", /24 hours away/);
+  });
+
+  it("keeps the limits of adding: 14 days, published hours, free calendars", async () => {
+    const w = world();
+    await add();
+    const limits = [
+      [later(5 * WEEK), "EVENT_TIME_INVALID", /14 days/],
+      [later(HOUR), "HOST_OUTSIDE_HOURS", /published/],
+      [later(-HOUR / 2), "COHOST_OUTSIDE_HOURS", /Arjun/],
+    ] as const;
+    for (const [startsAt, code, words] of limits) {
+      await stays(w, move(startsAt), code, words);
+    }
+    const revalidateConflicts = vi.fn(async () => ({ isValid: false }));
+    vi.mocked(ScheduleValidationService).mockImplementationOnce(function () {
+      return { revalidateConflicts } as never;
+    });
+    await stays(w, move(later(WEEK)), "SCHEDULE_CONFLICT", /calendar/);
+    const [, , excluded] = revalidateConflicts.mock.calls[0] as unknown[];
+    expect(excluded).toEqual(["extra-1"]);
+  });
+
+  it("a time the database says is taken", async () => {
+    const w = world();
+    await add();
+    w.occurrences.updateManyAndReturn.mockRejectedValueOnce(
+      new Error("occurrence_no_confirmed_overlap"),
+    );
+    await stays(w, move(later(WEEK)), "SCHEDULE_CONFLICT", /calendar/);
+  });
+
+  it("is refused for a cancelled extra, for another class's, and on a class that is cancelled", async () => {
+    const w = world();
+    await add();
+    w.cls.status = "CANCELLED";
+    await stays(w, move(later(WEEK)), "EXTRA_SESSION_NOT_ALLOWED", /published/);
+    w.cls.status = "SCHEDULED";
+    await stays(
+      w,
+      move(later(WEEK), { extraId: "extra-9" }),
+      "RETIME_NOT_ALLOWED",
+      /isn't part of this class/,
+    );
+    await cancel("extra-1");
+    await stays(w, move(later(WEEK)), "RETIME_NOT_ALLOWED", /cancelled/);
+  });
+});
+
 describe("a mentorship's extra sessions", () => {
   /** Ten sessions sold, two of them refunded by support, on a plan that ends a week after TEN. */
   function planWorld(over: Row = {}, payment: Row = {}) {
@@ -539,6 +708,26 @@ describe("a mentorship's extra sessions", () => {
       "SCHEDULE_CONFLICT",
       /^Your learner already has another booking at that time\./,
     );
+  });
+
+  it("move under the plan's own limits, and not onto the learner's other booking", async () => {
+    const w = planWorld();
+    await addTo();
+    const move = (startsAt: Date) =>
+      moveExtraSession({
+        parent: PLAN,
+        extraId: "extra-1",
+        startsAt,
+        actorUserId: HOST.userId,
+      });
+    vi.mocked(attendeeClashes).mockResolvedValueOnce(["asha"]);
+    await refused(w, move(later(WEEK)), "SCHEDULE_CONFLICT", /Your learner/);
+    await refused(w, move(later(4 * WEEK)), "EVENT_TIME_INVALID", /14 days/);
+    await expect(move(later(WEEK))).resolves.toMatchObject({
+      extra: { id: "extra-1", ordinal: 1 },
+      used: 1,
+    });
+    expect(told(notifyAppointmentRescheduled)).toEqual([["asha"]]);
   });
 
   it.each(["PENDING", "CANCELLED", "EXPIRED"])(

@@ -271,6 +271,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 6. As B1, leave the class, then open the extra's room link again. As B2, buy a seat, then look at the section.
 7. As H2, turn on recording for the class, run an extra and press Record. Say no as someone on stage, then yes. When the file is ready, open the class as H2, B3 and B2 (who joined after it ran), and the Library as B3. Switch "late joiners get past recordings" off and on for B2.
 8. As H2, cancel the whole class while an extra is ahead.
+9. Before step 8, choose **Move** on an extra more than a day away. Look for a time past 14 days and one H3 has not published, then pick a free one. POST the same time again. Look at an extra that starts within 24 hours.
 
 **Expect:**
 
@@ -282,6 +283,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - Step 5: both enter the same room. A started extra has no **Cancel**.
 - Step 6: B1 can't enter. B2 sees the extra.
 - Step 7: Record is refused while the setting is off or someone who can be heard has not said yes. H2 and B3 see **Recording** beside the extra and a card "Extra N" under the class's name in the Library; its page goes back to the class. B2 sees it only while the setting is on. Extra 1 never appears as Session 1 of this or another batch.
+- Step 9: the box reads old time → new time. The extra keeps its number and length, and "used" does not change. B1 and B3 get a bell and an email with both times; the repeat sends nothing. An extra within 24 hours has **Cancel** and no **Move**.
 - Step 8: the extra is cancelled with the class, and the class's cancel notice says so. Refunds count the sold sessions only. A strike, a make-up or money for an extra is a **BUG** (P1).
 
 **Probe further:** complete a class, add an extra inside 14 days of its last session, then ban H2 as an admin: the extra is cancelled and B1 is told. Banning H3 instead leaves it.
