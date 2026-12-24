@@ -46,7 +46,6 @@ export default function EnterprisePageLayout({
   children,
   closing,
   faqsJsonLd,
-  notice,
 }: {
   hero: EnterpriseHeroData;
   children: ReactNode;
@@ -59,8 +58,6 @@ export default function EnterprisePageLayout({
   };
   /** Optional FAQPage JSON-LD for pages that include an FAQ section. */
   faqsJsonLd?: { question: string; answer: string }[];
-  /** What on this page is not open yet. */
-  notice?: string;
 }) {
   const faqJsonLd = faqsJsonLd
     ? {
@@ -86,11 +83,6 @@ export default function EnterprisePageLayout({
           />
         )}
         <EnterpriseHero data={hero} />
-        {notice && (
-          <p className="border-b border-border bg-muted px-4 py-3 text-center text-sm">
-            {notice}
-          </p>
-        )}
         {children}
         <EnterpriseClosing {...closing} />
         <StickyMobileCta cta={hero.primaryCta} />
