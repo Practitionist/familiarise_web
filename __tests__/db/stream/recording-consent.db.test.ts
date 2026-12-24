@@ -33,7 +33,7 @@ import {
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
-import { seedClassUnderWay } from "../booking/harness-class-series.vt";
+import { seedClassUnderWay } from "../booking/harness-class-series";
 import { seedWebinar } from "../booking/harness-seats";
 import { seedUser } from "../seed";
 import { seedOrgWithExpert } from "../enterprise/harness-org";
