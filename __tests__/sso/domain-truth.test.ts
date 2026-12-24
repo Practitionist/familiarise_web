@@ -161,7 +161,7 @@ describe("DELETE domain claim (D21)", () => {
     });
     expect(tx.ssoProvider.updateMany).toHaveBeenCalledWith({
       where: { organizationId: "org_1", providerId: { in: ["oidc-a"] } },
-      data: { domainVerified: false },
+      data: { domainVerified: false, provenAt: null, provenByUserId: null },
     });
     expect(tx.orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
