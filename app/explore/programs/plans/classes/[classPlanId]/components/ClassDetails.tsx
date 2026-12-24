@@ -100,9 +100,82 @@ export function ClassDetails({
       {/* Content */}
       <div className="w-full max-w-[92%] xl:max-w-[88%] 2xl:max-w-[1600px] mx-auto py-8 md:py-12">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
+          {/* Sidebar */}
+          <motion.div
+            className="contents lg:col-start-3 lg:row-start-1 lg:block"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1 }}
+          >
+            <div className="contents lg:sticky lg:top-24 lg:block lg:space-y-6">
+              {/* Date, price and the one action, before anything else. */}
+              <div className="order-1">
+                <ClientClassRegistration
+                  plan={plan}
+                  maxParticipants={plan.maxParticipants ?? undefined}
+                  enrolledAppointmentIds={enrolledAppointmentIds}
+                  waitingAppointmentIds={waitingAppointmentIds}
+                  viewerUserId={viewerUserId}
+                  waitlistEnabled={plan.waitlistEnabled}
+                  batch={cards.find((c) => c.canEnrol) ?? cards[0]}
+                  zone={zone}
+                />
+              </div>
+              <div className="order-3 space-y-6">
+                {/* Instructor Card */}
+                <Card className="border-border shadow-sm">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-lg">Your Instructor</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center gap-4 mb-4">
+                      <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
+                        <Image
+                          src={
+                            plan.expertProfile?.user?.image ??
+                            "/placeholder-user.jpg"
+                          }
+                          alt={plan.expertProfile?.user?.name ?? "Instructor"}
+                          fill
+                          className="object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-foreground">
+                          {plan.expertProfile?.user?.name}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                          Expert Instructor
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      An experienced professional dedicated to sharing knowledge
+                      and expertise.
+                    </p>
+                    {hasPublicExpertPage(plan.expertProfile) && (
+                      <Link
+                        href={`/explore/experts/${plan.expertProfile?.id}`}
+                        className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
+                      >
+                        View Full Profile
+                        <ArrowLeft className="w-4 h-4 rotate-180" />
+                      </Link>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <CoHostList
+                  collaborators={plan.collaborators}
+                  className="border-border shadow-sm"
+                />
+              </div>
+            </div>
+          </motion.div>
+
           {/* Main Content */}
           <motion.div
-            className="lg:col-span-2 space-y-8"
+            className="order-2 space-y-8 lg:col-span-2 lg:col-start-1 lg:row-start-1"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
@@ -150,7 +223,7 @@ export function ClassDetails({
             />
 
             {/* Schedule */}
-            <Card className="border-border shadow-sm">
+            <Card id="dates" className="scroll-mt-24 border-border shadow-sm">
               <CardContent className="p-6 md:p-8">
                 <h2 className="text-xl font-semibold text-foreground mb-6">
                   Class Schedule
@@ -167,76 +240,6 @@ export function ClassDetails({
             </Card>
 
             {reviews}
-          </motion.div>
-
-          {/* Sidebar */}
-          <motion.div
-            className="lg:col-span-1"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-          >
-            <div className="sticky top-24 space-y-6">
-              {/* Instructor Card */}
-              <Card className="border-border shadow-sm">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg">Your Instructor</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
-                      <Image
-                        src={
-                          plan.expertProfile?.user?.image ??
-                          "/placeholder-user.jpg"
-                        }
-                        alt={plan.expertProfile?.user?.name ?? "Instructor"}
-                        fill
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-semibold text-foreground">
-                        {plan.expertProfile?.user?.name}
-                      </h3>
-                      <p className="text-sm text-muted-foreground">
-                        Expert Instructor
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    An experienced professional dedicated to sharing knowledge
-                    and expertise.
-                  </p>
-                  {hasPublicExpertPage(plan.expertProfile) && (
-                    <Link
-                      href={`/explore/experts/${plan.expertProfile?.id}`}
-                      className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
-                    >
-                      View Full Profile
-                      <ArrowLeft className="w-4 h-4 rotate-180" />
-                    </Link>
-                  )}
-                </CardContent>
-              </Card>
-
-              <CoHostList
-                collaborators={plan.collaborators}
-                className="border-border shadow-sm"
-              />
-
-              {/* Registration Card */}
-              <ClientClassRegistration
-                plan={plan}
-                maxParticipants={plan.maxParticipants ?? undefined}
-                enrolledAppointmentIds={enrolledAppointmentIds}
-                waitingAppointmentIds={waitingAppointmentIds}
-                viewerUserId={viewerUserId}
-                waitlistEnabled={plan.waitlistEnabled}
-                batch={cards.find((c) => c.canEnrol) ?? cards[0]}
-                zone={zone}
-              />
-            </div>
           </motion.div>
         </div>
       </div>
