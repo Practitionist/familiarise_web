@@ -1,10 +1,12 @@
-// Photographs pages at 1440 and 390 px and reports sideways overflow, broken pictures and page errors.
-// node page-shots.cjs <base address> <output folder> <path> [path...]
-const { mkdirSync } = require("node:fs");
-const { join } = require("node:path");
-const { chromium } = require("playwright");
+// Photographs pages at 1920, 1440 and 390 px and reports sideways overflow, broken pictures and page errors.
+// node page-shots.mjs <base address> <output folder> <path> [path...]
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { chromium } from "playwright";
 
 const SIZES = [
+  [1920, 1080],
   [1440, 900],
   [390, 844],
 ];
@@ -55,7 +57,7 @@ async function shoot(browser, base, out, path, [width, height]) {
 async function main() {
   const [base, out, ...paths] = process.argv.slice(2);
   if (!base || !out || paths.length === 0) {
-    throw new Error("usage: page-shots.cjs <base address> <folder> <path>...");
+    throw new Error("usage: page-shots.mjs <base address> <folder> <path>...");
   }
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
@@ -72,4 +74,4 @@ async function main() {
   }
 }
 
-main();
+await main();

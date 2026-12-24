@@ -29,7 +29,7 @@ export function Shell({
       style={style}
       className={cn(
         hanken.variable,
-        "w-full overflow-x-clip bg-white text-zinc-950",
+        "w-full overflow-x-clip bg-white text-zinc-950 [@media(min-width:1700px)]:text-xl",
       )}
     >
       {children}

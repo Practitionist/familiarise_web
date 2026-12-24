@@ -5,12 +5,7 @@ import { Closing } from "@/components/marketing/Closing";
 import { TextLink } from "@/components/marketing/CtaLink";
 import { Faqs } from "@/components/marketing/Faqs";
 import { Hero, Stage } from "@/components/marketing/Hero";
-import {
-  LEAD,
-  Section,
-  SUBHEADING,
-  WRAP,
-} from "@/components/marketing/Section";
+import { LEAD, Section, WRAP } from "@/components/marketing/Section";
 import { Shell } from "@/components/marketing/Shell";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import { hostOrgsOpen } from "@/lib/enterprise/availability";
@@ -84,7 +79,7 @@ export default async function BecomeAnExpertPage() {
         </ol>
       </Section>
       <Section title="Teach it your way" flush>
-        <ul className="grid gap-x-10 md:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-x-10 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {FORMATS.map((format) => (
             <li
               key={format.href}
@@ -99,10 +94,10 @@ export default async function BecomeAnExpertPage() {
         </ul>
       </Section>
       <Section title="What we take care of" tone="soft">
-        <dl className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+        <dl className="grid gap-8 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {CARE.map((item) => (
             <div key={item.title}>
-              <dt className={SUBHEADING}>{item.title}</dt>
+              <dt className="text-2xl font-extrabold">{item.title}</dt>
               <dd className="mt-2">{item.text}</dd>
             </div>
           ))}
