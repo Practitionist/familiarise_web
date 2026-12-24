@@ -77,23 +77,39 @@
         "docs/booking/01-architecture.md",
         "docs/booking/02-event-types-and-validation.md",
         "docs/booking/03-interval-math-and-calculations.md",
-        "docs/booking/04-api-reference.md",
         "docs/booking/05-troubleshooting-and-changelog.md",
         "docs/booking/09-trials.md",
         "docs/booking/10-checkout-payment-integration.md",
-        "docs/booking/12-concurrency-and-locking.md",
         "docs/booking/13-cron-jobs-and-background-tasks.md",
         "docs/booking/14-local-development-and-testing.md",
         "docs/booking/15-checklist.md",
         "docs/booking/16-recurring-events-journey.md",
-        "docs/booking/17-org-funded-checkout.md",
         "docs/booking/19-dst-and-timezone-posture.md",
-        "docs/booking/20-availability-grid-cost.md",
         "docs/booking/21-schema-reference.md",
         "docs/booking/22-explore-booking-dialog.md",
         "docs/booking/23-allocator-objective-earliest-fit.md",
         "docs/booking/README.md",
         "docs/calendar/"
+      ],
+      "decisions": []
+    },
+    {
+      "id": "booking-changes",
+      "title": "booking: states, moves, cancellations and session outcomes",
+      "priority": "P0",
+      "worker": "sonnet-high",
+      "needs": ["booking"],
+      "notes": "Follow the plan the owner approved on the booking lane.",
+      "files": [
+        "docs/booking/04-api-reference.md",
+        "docs/booking/12-concurrency-and-locking.md",
+        "docs/booking/17-org-funded-checkout.md",
+        "docs/booking/20-availability-grid-cost.md",
+        "docs/booking/06-booking-lifecycle.md",
+        "docs/booking/07-rescheduling-flow.md",
+        "docs/booking/08-cancellation-flow.md",
+        "docs/booking/18-state-machines.md",
+        "docs/booking/24-late-joiners.md"
       ],
       "decisions": [
         "docs/enterprise/70-design-decisions/13-postgres-native-concurrency.md",
@@ -106,24 +122,7 @@
         "docs/decisions/2026-11-13-subscription-demand-bounds.md",
         "docs/decisions/2026-11-13-trial-and-public-booking-surfaces.md",
         "docs/decisions/2026-11-14-booking-states-and-demand-guidance.md",
-        "docs/decisions/2026-11-19-booking-audit-decisions.md"
-      ]
-    },
-    {
-      "id": "booking-changes",
-      "title": "booking: states, moves, cancellations and session outcomes",
-      "priority": "P0",
-      "worker": "sonnet-high",
-      "needs": ["booking"],
-      "notes": "Follow the plan the owner approved on the booking lane.",
-      "files": [
-        "docs/booking/06-booking-lifecycle.md",
-        "docs/booking/07-rescheduling-flow.md",
-        "docs/booking/08-cancellation-flow.md",
-        "docs/booking/18-state-machines.md",
-        "docs/booking/24-late-joiners.md"
-      ],
-      "decisions": [
+        "docs/decisions/2026-11-19-booking-audit-decisions.md",
         "docs/enterprise/70-design-decisions/28-typed-versioned-cancellation-policy.md",
         "docs/decisions/2026-09-25-session-outcomes.md",
         "docs/decisions/2026-11-05-reallocation-keeps-held-seats.md",
