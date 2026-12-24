@@ -48,6 +48,42 @@ describe("Timings on a trial", () => {
   });
 });
 
+describe("a webinar its host missed", () => {
+  const missed = (confirmedHoursAgo: number, over = {}) => ({
+    ...row(-60, "VOIDED"),
+    outcome: "HOST_ABSENT",
+    outcomeConfirmedAt: new Date(Date.now() - confirmedHoursAgo * 3_600_000),
+    ...over,
+  });
+  const labels = (rows: OccurrenceLike[], over: Partial<AppointmentVM> = {}) =>
+    overflow(
+      vm("WEBINAR", rows, { status: "SCHEDULED", bucket: "past", ...over }),
+    ).map((item) => item.label);
+
+  it("offers its host a new date for 3 days, once", () => {
+    expect(labels([missed(71)])).toContain("Set a new date");
+    expect(labels([missed(73)])).not.toContain("Set a new date");
+    expect(
+      labels([missed(100, { completionStatus: "CANCELLED" }), missed(1)]),
+    ).not.toContain("Set a new date");
+    expect(labels([missed(1)], { collaboratorRole: "CO_HOST" })).not.toContain(
+      "Set a new date",
+    );
+  });
+
+  it("moves like any other webinar once the new date is set", () => {
+    const after = [missed(1, { completionStatus: "CANCELLED" })];
+    const again = vm("WEBINAR", [...after, row(72, "SCHEDULED")], {
+      status: "SCHEDULED",
+      bucket: "upcoming",
+    });
+    again.raw.liveSeats = 2;
+    const shown = overflow(again).map((item) => item.label);
+    expect(shown).toContain("Move");
+    expect(shown).not.toContain("Set a new date");
+  });
+});
+
 /** A published class as the booking page's read returns it to its host. */
 function classDetail(seats: Array<{ role: string }>): TAppointmentDetail {
   return {

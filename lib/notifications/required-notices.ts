@@ -46,7 +46,7 @@ export const REQUIRED_NOTICE_LABEL: Record<RequiredNoticeKind, string> = {
   COLLABORATION_CHANGED:
     "co-hosting invitations and what the other side does with them",
   COHOST_CHANGED: "a co-host joining or leaving a class or webinar you booked",
-  NO_SHOW_CONFIRMED: "an expert's missed plan session, once it is confirmed",
+  NO_SHOW_CONFIRMED: "an expert's missed session, once it is confirmed",
 };
 
 /** Who a required notice can reach; `alwaysSentNotices` reads it against the viewer. */
@@ -73,7 +73,7 @@ export const REQUIRED_NOTICE_AUDIENCE: Record<
   CLASS_SESSION_REFUNDED: "booker",
   COLLABORATION_CHANGED: "expert",
   COHOST_CHANGED: "booker",
-  // Both sides of a plan hold USER accounts, which `reaches` counts as bookers.
+  // Both sides of a missed session hold USER accounts, which `reaches` counts as bookers.
   NO_SHOW_CONFIRMED: "booker",
 };
 

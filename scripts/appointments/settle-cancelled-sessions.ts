@@ -98,6 +98,7 @@ import {
   SETTLEABLE_VOID_VERDICT,
   UNCONFIRMED_NEGATIVE_VOID,
   voidWindowStartedBefore,
+  webinarAbsenceDueWhere,
 } from "@/lib/booking/misses";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import type { StagedTrigger } from "@/lib/novu/outbox";
@@ -239,7 +240,9 @@ async function settleUnlocked(
  * The cohort: a host-cancelled class session or a voided class, webinar or
  * consultation session whose make-up window is over; not yet settled.
  * A void whose negative verdict is unconfirmed waits for it, and its 14 days
- * then run from the confirmation. Mentorship voids settle with their plan instead.
+ * then run from the confirmation. A webinar its host missed waits 3 days for a
+ * new date, or not at all when that was missed too. Mentorship voids settle with
+ * their plan instead.
  */
 function dueWhere(now: Date): Prisma.AppointmentOccurrenceWhereInput {
   const windowOver = new Date(now.getTime() - MAKEUP_WINDOW_DAYS * DAY_MS);
@@ -263,6 +266,7 @@ function dueWhere(now: Date): Prisma.AppointmentOccurrenceWhereInput {
           ],
         },
       },
+      webinarAbsenceDueWhere(now),
     ],
   };
 }

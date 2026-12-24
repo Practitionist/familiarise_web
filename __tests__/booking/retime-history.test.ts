@@ -158,6 +158,8 @@ function fakeTx(rows: Row[]) {
       count: vi.fn(async () => 0),
     },
     appointmentOccurrence: {
+      // No session here was ever replaced by a new date.
+      findFirst: vi.fn(async () => null),
       findMany: vi.fn(async ({ where }: { where: RowWhere }) =>
         matching(where).map((row) => ({ ...row })),
       ),
