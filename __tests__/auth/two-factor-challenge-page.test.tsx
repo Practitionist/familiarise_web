@@ -154,6 +154,23 @@ describe("TwoFactorChallengePage", () => {
     expect(container.textContent).not.toContain("Your verification expired");
   });
 
+  it("sends an unreadable setup to an administrator and keeps the other ways in", async () => {
+    getSession.mockResolvedValue(signedOut);
+    verifyTotp.mockResolvedValue({
+      data: null,
+      error: { code: "TWO_FACTOR_SECRET_UNREADABLE", status: 422 },
+    });
+    await render();
+    typeInto(codeInput(), "123456");
+    await submit();
+
+    expect(container.textContent).toContain(
+      "Your two-factor setup can't be read. Ask an administrator to reset it from the Team page. If you are an administrator, sign in again and choose 'Can't use your authenticator or backup codes?'.",
+    );
+    expect(container.textContent).toContain("Use a backup code");
+    expect(codeInput().disabled).toBe(false);
+  });
+
   async function askForRecoveryLink() {
     const click = (label: string) => {
       const button = Array.from(container.querySelectorAll("button")).find(

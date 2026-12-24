@@ -92,9 +92,13 @@ vi.mock("../../lib/booking/seat-leave", () => ({
 vi.mock("../../lib/booking/class-session-move", () => ({
   moveClassSessions: (...a: unknown[]) => hosted(...a),
 }));
+vi.mock("../../lib/booking/class-end-early", () => ({
+  endClassEarly: (...a: unknown[]) => hosted(...a),
+}));
 vi.mock("../../lib/booking/extra-session-doors", () => ({
   addExtraSession: (...a: unknown[]) => hosted(...a),
   cancelExtraSession: (...a: unknown[]) => hosted(...a),
+  moveExtraSession: (...a: unknown[]) => hosted(...a),
 }));
 let extraKind: "class" | "mentorship" = "class";
 vi.mock("../../lib/booking/extra-session-parent", () => ({
@@ -122,6 +126,8 @@ import { POST as retimeWebinar } from "@/app/api/appointments/[appointmentId]/re
 import { POST as moveSessions } from "@/app/api/appointments/[appointmentId]/move-sessions/route";
 import { POST as addExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/route";
 import { POST as cancelExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/[extraId]/cancel/route";
+import { POST as moveExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/[extraId]/move/route";
+import { POST as endEarly } from "@/app/api/appointments/[appointmentId]/end-early/route";
 import { POST as retimeSeries } from "@/app/api/appointments/[appointmentId]/retime-series/route";
 import { POST as cancelSession } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/cancel/route";
 import { POST as makeUp } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/make-up/route";
@@ -177,6 +183,16 @@ const DOORS = [
   {
     door: "class extra session cancel",
     call: () => cancelExtra(post({}), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class end early",
+    call: () => endEarly(post({ expectedRefundPaise: 0 }), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class extra session move",
+    call: () => moveExtra(post({ startsAt: START }), context),
     refusal: { status: 403, code: undefined },
   },
   {

@@ -25,10 +25,11 @@ legacy rows that carry a null `expiresAt`. `Payment` is indexed on
 A paid trial holds the learner's picked time the same way: a tentative session
 while the trial is `AWAITING_PAYMENT`, with `Trial.paymentDueAt` and the order's
 `expiresAt` both at `payWindowEnd` (24 hours, never later than 15 minutes before
-the session). The capture webhook confirms it (`transitionTrial` to `SCHEDULED`,
-then `confirmExistingAppointment`), and the expire-unpaid-trials sweep cancels
+the session). The capture webhook confirms it (`confirmExistingAppointment`, then
+`transitionTrial` to `SCHEDULED`), and the expire-unpaid-trials sweep cancels
 and tombstones a lapsed one (`bookTrialInTx` in `lib/trials/book-trial.ts`).
-The hold occupies its time until the sweep releases it.
+The hold occupies its time until `paymentDueAt` passes; the sweep then ends the
+row (`references/availability.md` §5).
 
 A webinar or class seat holds for 15 minutes instead: a 12-minute gateway
 window plus a 3-minute capture grace (`SEAT_CHECKOUT_HOLD_MS`; see
@@ -413,6 +414,23 @@ A capture that arrives after the first session started never confirms: the
 capture commit closes the request as EXPIRED, releases its holds, and the payment
 takes the late-capture path and is refunded in full
 (`closeStartedBeforePayment` in `lib/payments/webhooks/handlers.ts`).
+
+**A paid trial whose time went to someone else is never booked.**
+`confirmExistingAppointment` re-checks a trial's session as it does a
+consultation's: inside the pay window it yields to a confirmed session of either
+party, past it also to another booking's live hold. A refused trial ends
+`CANCELLED` in the capture's own commit with its session, seats and appointment
+released (`closeTrialAtCapture`), both parties get the `trial-session-cancelled`
+notice, and the payment is refunded in full once through the double-booking
+marker. The orphan-confirmation sweep closes a refused trial the same way and
+leaves the refund to `retry-auto-refunds`; it never re-drives a payment that
+already carries a refund marker. A trial a sweep does confirm moves to
+`SCHEDULED` in the same commit (`scheduleTrialAtCapture`).
+
+**A wrong-amount capture frees the time it held.** The commit that marks it for
+refund releases a consultation's, mentorship's or trial's unpaid hold
+(`releaseRefusedHold`). A webinar or class payment points at the shared event
+appointment, so nothing there is released.
 
 **A trial converts only when the plan is paid.** `convertCompletedTrial`
 (`lib/trials/conversion.ts`) moves the learner's COMPLETED trial with the same
@@ -947,6 +965,12 @@ itself: the `retry-auto-refunds` sweep, a financial job that pauses in DEGRADED
 maintenance, drives the markers, and each marker holds its payment's earnings
 (`RELEASABLE_PAYMENT` waits for `refundOwedKey: null`) until the refund settles
 and reverses the refunded share.
+
+**A host who ends a class early** (`endClassEarly`, `lib/booking/class-end-early.ts`)
+owes under the same key, sized as a released seat at that instant
+(`stampClassEndedEarlyRefundsOwed`), so missed sessions are in it and get
+`seatsSettledAt`. A `class-end:` refund keeps the seat while it leaves anything of
+the payment (`keepSeatIfPartial` in `driveRefundOwed`).
 
 **A class session the learner took back is not charged again.** When a seat ends,
 that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Library, Plus } from "lucide-react";
 
@@ -140,6 +140,12 @@ export function CatalogClient({
       CLASS: toggle("CLASS"),
     };
   }, [mutate]);
+
+  const classTimingsHref = useCallback(
+    (classId: string) =>
+      `/dashboard/organization/${orgId}/catalog/class/${classId}/timings`,
+    [orgId],
+  );
 
   const expertNamesById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -299,6 +305,7 @@ export function CatalogClient({
                   isMutating={setArchived.isPending}
                   expertNamesById={expertNamesById}
                   creationBlocked={blocked ? noExperts : undefined}
+                  timingsHref={classTimingsHref}
                 />
               ),
             })),

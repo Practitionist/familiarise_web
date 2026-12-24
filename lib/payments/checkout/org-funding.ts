@@ -217,7 +217,7 @@ export async function resolveOrgFunding(
   let fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE" | null =
     null;
   let programAssignmentId: string | null = null;
-  // ADR 18 — Program behind the assignment above; feeds the curated-panel
+  // Program behind the assignment above; feeds the curated-panel
   // check in revalidateInsideLock.
   let fundingProgramId: string | null = null;
   let callerMembershipId: string | null = null;
