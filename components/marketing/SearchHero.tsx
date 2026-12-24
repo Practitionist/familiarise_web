@@ -57,7 +57,7 @@ export function SearchHero({
     <section className="relative overflow-hidden bg-indigo-950 pt-28 pb-16 md:pt-40 md:pb-28">
       <div className="absolute -top-32 right-0 h-[520px] w-[520px] rounded-full bg-fuchsia-600/30 blur-[120px]" />
       <div className="absolute bottom-0 -left-32 h-[420px] w-[420px] rounded-full bg-indigo-500/40 blur-[120px]" />
-      <div className="container relative mx-auto grid max-w-6xl items-center gap-12 px-4 md:px-6 lg:grid-cols-[1.25fr_1fr]">
+      <div className="container relative mx-auto grid max-w-6xl grid-cols-1 items-center gap-12 px-4 md:px-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div>
           <p className="mb-4 text-fluid-sm font-semibold uppercase tracking-widest text-lime-300">
             {eyebrow}

@@ -82,7 +82,7 @@ export function Showcase({
       {items.map((item, i) => (
         <li
           key={item.title}
-          className="grid items-center gap-8 md:grid-cols-2 md:gap-16"
+          className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 md:gap-16"
         >
           <div className={cn(i % 2 === 1 && "md:order-2")}>
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-indigo-600 text-fluid-lg font-bold text-white">
