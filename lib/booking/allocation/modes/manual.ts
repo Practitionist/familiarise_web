@@ -45,7 +45,6 @@ import {
 } from "@/lib/booking/allocation/refusal-copy";
 import {
   getLearnerUserId,
-  getEventRelationField,
   getConsultantProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
@@ -294,7 +293,7 @@ export async function manualAllocate(
     }
 
     // Detect reschedule scenario: check for existing tentative slots
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     const existingAppointments: AppointmentWithSlots[] =
       await prisma.appointment.findMany({
         where: {

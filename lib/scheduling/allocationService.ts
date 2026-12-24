@@ -806,8 +806,7 @@ export class AllocationService {
   ) {
     try {
       const params = new URLSearchParams({
-        type:
-          eventType === "mentorship" ? "MENTORSHIP" : eventType.toUpperCase(),
+        type: eventType.toUpperCase(),
         expertProfileId: consultantProfileId,
       });
 

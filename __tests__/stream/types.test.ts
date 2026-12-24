@@ -102,7 +102,7 @@ describe("Stream Chat Types", () => {
         "consultation-xyz",
       );
       expect(generateEventChannelId("mentorship", "456")).toBe(
-        "subscription-456",
+        "mentorship-456",
       );
     });
   });

@@ -39,8 +39,7 @@ it.each(["consultation", "mentorship"] as const)(
         where: expect.objectContaining({
           payment: {
             appointment: {
-              [`${eventType === "mentorship" ? "mentorship" : eventType}Id`]:
-                "event-1",
+              [`${eventType}Id`]: "event-1",
             },
           },
         }),

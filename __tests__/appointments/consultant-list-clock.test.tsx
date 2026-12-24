@@ -80,14 +80,14 @@ it("offers the next plan week once the clock tick crosses into it", () => {
   mockTick = new Date("2026-10-11T18:29:45Z");
   const { rerender } = render(page());
   expect(
-    screen.getByText("subscription-sub-1 upcoming places 0"),
+    screen.getByText("mentorship-sub-1 upcoming places 0"),
   ).toBeInTheDocument();
 
   // Thirty seconds on it is Monday 12 October there: week 3 is open to place.
   mockTick = new Date("2026-10-11T18:30:15Z");
   rerender(page());
   expect(
-    screen.getByText("subscription-sub-1 upcoming places 2"),
+    screen.getByText("mentorship-sub-1 upcoming places 2"),
   ).toBeInTheDocument();
 });
 
@@ -97,12 +97,12 @@ it("files a plan under Past at the tick after its last placed session ends", () 
   mockTick = new Date("2026-10-08T06:00:00Z");
   const { rerender } = render(page());
   expect(
-    screen.getByText("subscription-sub-1 upcoming places 1"),
+    screen.getByText("mentorship-sub-1 upcoming places 1"),
   ).toBeInTheDocument();
 
   mockTick = new Date("2026-10-08T12:00:00Z");
   rerender(page());
   expect(
-    screen.getByText("subscription-sub-1 past places 1"),
+    screen.getByText("mentorship-sub-1 past places 1"),
   ).toBeInTheDocument();
 });

@@ -419,7 +419,7 @@ function mapGroup(
   });
   const groupId =
     first.appointmentType === "MENTORSHIP"
-      ? `subscription-${first.mentorshipId}`
+      ? `mentorship-${first.mentorshipId}`
       : `class-${first.classId}`;
   return {
     id: groupId,
@@ -591,7 +591,7 @@ function mapUnscheduledWebinar(
 /** The list row a stored appointment is drawn in: one per mentorship or class, else its own. */
 function listRowKeyOf(appointment: TAppointment): string {
   if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId)
-    return `subscription-${appointment.mentorshipId}`;
+    return `mentorship-${appointment.mentorshipId}`;
   if (appointment.appointmentType === "CLASS" && appointment.classId)
     return `class-${appointment.classId}`;
   return `single-${appointment.id}`;

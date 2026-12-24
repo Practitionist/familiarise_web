@@ -295,8 +295,8 @@ describe("an inbox body the renderers cannot draw", () => {
     await collect();
     expect([...kinds].sort()).toEqual([
       "consultation",
-      "next-cycle",
       "mentorship",
+      "next-cycle",
       "trial",
     ]);
     const body = await truncated();

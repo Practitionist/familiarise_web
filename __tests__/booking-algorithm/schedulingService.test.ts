@@ -3286,7 +3286,7 @@ describe("Edge cases", () => {
       "webinar",
       "class",
     ] as const) {
-      const model = eventType === "mentorship" ? "mentorship" : eventType;
+      const model = eventType;
       const freshTx = makeMockTx();
       (prisma.$transaction as Mock).mockImplementation(
         async (cb: (tx: unknown) => unknown) => cb(freshTx),

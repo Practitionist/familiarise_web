@@ -161,7 +161,7 @@ function mapMentorship(
     userId: viewerId,
   });
   return {
-    id: `subscription-${s.id}`,
+    id: `mentorship-${s.id}`,
     appointmentId: target?.id ?? null,
     kind: "MENTORSHIP",
     title: s.mentorshipPlan.title,

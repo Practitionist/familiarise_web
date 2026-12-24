@@ -8,7 +8,6 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 
 /**
@@ -59,7 +58,7 @@ export async function collectEventParticipantIds(
   eventType: EventType,
   eventId: string,
 ): Promise<string[]> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       // A released seat stays as history; only live learner seats are

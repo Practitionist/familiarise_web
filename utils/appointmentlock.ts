@@ -1056,7 +1056,7 @@ export function eventCheckoutKey(
   eventOrPlanId: string,
 ): string {
   const segment =
-    appointmentType === "MENTORSHIP" ? "MENTORSHIP" : appointmentType;
+    appointmentType === "MENTORSHIP" ? "SUBSCRIPTION" : appointmentType;
   return `event-checkout:${segment}:${eventOrPlanId}`;
 }
 

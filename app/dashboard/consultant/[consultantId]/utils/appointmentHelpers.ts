@@ -523,7 +523,7 @@ export const groupRecurringAppointments = (
       appointment.appointmentType === "MENTORSHIP" &&
       appointment.mentorship
     ) {
-      groupKey = `subscription-${appointment.mentorship.id}`;
+      groupKey = `mentorship-${appointment.mentorship.id}`;
     } else if (appointment.appointmentType === "CLASS" && appointment.class) {
       groupKey = `class-${appointment.class.id}`;
     } else {

@@ -4,9 +4,9 @@ import type {
   StaffAppointmentType,
 } from "@/lib/data/staff-appointments-schema";
 
-/** The row's lowercase wire label as the `AppointmentsType` value: "mentorship" is MENTORSHIP. */
+/** The row's lowercase wire label as the `AppointmentsType` value. */
 export function appointmentTypeOf(type: string): string {
-  return type === "mentorship" ? "MENTORSHIP" : type.toUpperCase();
+  return type.toUpperCase();
 }
 
 /** The kinds of booking in the operator's words; "all" is the type filter's no-filter value. */

@@ -1379,7 +1379,7 @@ describe("UnifiedCalendar saved picks", () => {
     // 12:00 to 13:00 on Wed 12 Jun is the closed lunch hour.
     const storeOutside = () =>
       window.sessionStorage.setItem(
-        "scheduling-picks:subscription:subscription-1",
+        "scheduling-picks:mentorship:subscription-1",
         JSON.stringify({
           starts: [at(12, 12), at(12, 12, 30)].map((start) =>
             new Date(start).toISOString(),
@@ -1423,7 +1423,7 @@ describe("UnifiedCalendar saved picks", () => {
     // Thu 20 Jun, a week the grid has not loaded; the switch was on.
     const later = [at(20, 12), at(20, 12, 30)];
     window.sessionStorage.setItem(
-      "scheduling-picks:subscription:subscription-1",
+      "scheduling-picks:mentorship:subscription-1",
       JSON.stringify({
         starts: later.map((start) => new Date(start).toISOString()),
         outsideHours: true,

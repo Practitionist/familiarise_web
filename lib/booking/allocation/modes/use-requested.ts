@@ -41,7 +41,6 @@ import {
 } from "@/lib/booking/allocation/refusal-copy";
 import {
   getLearnerUserId,
-  getEventRelationField,
   getConsultantProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
@@ -185,7 +184,7 @@ export async function useRequestedSlots(
 
     // CRITICAL FIX: Verify appointments actually exist before approving
     // This prevents approving requests with no actual bookings
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     const existingAppointments: AppointmentWithSlots[] =
       await prisma.appointment.findMany({
         where: {

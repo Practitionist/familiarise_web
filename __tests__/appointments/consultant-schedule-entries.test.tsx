@@ -170,7 +170,7 @@ describe("where Timings leads", () => {
   });
 
   it("a paid mentorship with nothing placed goes to the allocate page", () => {
-    const href = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=subscription`;
+    const href = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=mentorship`;
     expect(
       timings(
         vm(
@@ -206,7 +206,7 @@ describe("where Timings leads", () => {
 
 describe("Schedule remaining sessions on a mentorship", () => {
   const PLAN = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
-  const allocatePage = `/dashboard/consultant/ca-expert/requests/${PLAN}/allocate?type=subscription`;
+  const allocatePage = `/dashboard/consultant/ca-expert/requests/${PLAN}/allocate?type=mentorship`;
   /** An approved plan with one confirmed session ahead and room in its open plan week. */
   const plan = (
     overrides: Partial<AppointmentVM> = {},

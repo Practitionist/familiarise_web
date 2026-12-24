@@ -9,7 +9,6 @@ import {
 } from "@/utils/scheduling-engine/types";
 import type { FreedWindow } from "@/lib/booking/class-series";
 import { TWENTY_FOUR_HOURS_IN_MS } from "@/utils/scheduling-engine/slotTimeUtils";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 
@@ -47,7 +46,7 @@ export async function deleteExistingAppointments(
   // reuse: its @unique event FK is still taken, so a fresh create would P2002.
   reusableAppointmentId?: string;
 }> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const whereClause = {
     [`${relationField}Id`]: eventId,
   } as Prisma.AppointmentWhereInput;

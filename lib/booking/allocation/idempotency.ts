@@ -19,7 +19,6 @@ import {
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { mentorshipUnpaidError } from "@/lib/booking/booking-rule-error";
 import { AllocationIdempotencyMismatchError } from "@/utils/scheduling-engine/errors";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 
 /**
@@ -135,7 +134,7 @@ export async function loadIdempotentBatchAppointments(
   });
   if (!stamped) return null;
 
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const stampedEventId = (stamped as Record<string, string | null>)[
     `${relationField}Id`
   ];

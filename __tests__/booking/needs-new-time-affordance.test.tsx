@@ -163,7 +163,7 @@ describe("newTimeDoor", () => {
         mentorshipId: "sub-1",
       }).href,
     ).toBe(
-      "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=subscription",
+      "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=mentorship",
     );
   });
 

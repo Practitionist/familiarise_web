@@ -107,9 +107,7 @@ export function pendingPaymentsQuery(learnerId: string) {
  * an approved, unpaid request is AWAITING_PAYMENT and its action is "Pay ₹X".
  */
 function rowPresentation(payment: PendingPayment, viewerZone: string) {
-  // The wire label "mentorship" is the MENTORSHIP appointment type.
-  const appointmentType =
-    payment.type === "mentorship" ? "MENTORSHIP" : payment.type.toUpperCase();
+  const appointmentType = payment.type.toUpperCase();
   return deriveBookingPresentation(
     {
       appointmentType,

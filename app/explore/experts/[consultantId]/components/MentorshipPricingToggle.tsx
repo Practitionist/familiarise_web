@@ -274,7 +274,7 @@ export default function MentorshipPricingToggle({
       }
     };
 
-    checkEligibility();
+    void checkEligibility();
   }, [
     session?.user?.id,
     selectedPlanDetails?.id,

@@ -103,10 +103,3 @@ export function getAppointmentType(eventType: EventType): AppointmentsType {
   };
   return map[eventType];
 }
-
-/**
- * Get event relation field name for Prisma; `${field}Id` is its foreign key.
- */
-export function getEventRelationField(eventType: EventType): string {
-  return eventType === "mentorship" ? "mentorship" : eventType;
-}
