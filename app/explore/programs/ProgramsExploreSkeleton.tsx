@@ -1,5 +1,39 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
+/** Everything below the hero: tabs, a carousel row and the filtered grid. */
+export function ProgramsListSkeleton() {
+  return (
+    <section className="mx-auto max-w-[1600px] space-y-8 px-4 py-10 md:px-8 md:py-16 lg:px-12">
+      <div className="flex flex-wrap gap-2">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-10 w-28 rounded-full" />
+        ))}
+      </div>
+      <div className="space-y-3">
+        <Skeleton className="h-6 w-40" />
+        <div className="flex gap-4 overflow-hidden">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-48 w-[280px] shrink-0 rounded-xl" />
+          ))}
+        </div>
+      </div>
+      <div className="space-y-4">
+        <Skeleton className="h-6 w-36" />
+        <div className="flex flex-wrap gap-2">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <Skeleton key={i} className="h-9 w-24 rounded-full" />
+          ))}
+        </div>
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+            <Skeleton key={i} className="h-56 rounded-xl" />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** Explore programs list: dark hero + tabs/filters + carousel rows. */
 export function ProgramsExploreSkeleton() {
   return (
@@ -19,37 +53,7 @@ export function ProgramsExploreSkeleton() {
           </div>
         </div>
       </section>
-      <section className="mx-auto max-w-[1600px] space-y-8 px-4 py-10 md:px-8 md:py-16 lg:px-12">
-        <div className="flex flex-wrap gap-2">
-          {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-10 w-28 rounded-full" />
-          ))}
-        </div>
-        <div className="space-y-3">
-          <Skeleton className="h-6 w-40" />
-          <div className="flex gap-4 overflow-hidden">
-            {[1, 2, 3, 4].map((i) => (
-              <Skeleton
-                key={i}
-                className="h-48 w-[280px] shrink-0 rounded-xl"
-              />
-            ))}
-          </div>
-        </div>
-        <div className="space-y-4">
-          <Skeleton className="h-6 w-36" />
-          <div className="flex flex-wrap gap-2">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-9 w-24 rounded-full" />
-            ))}
-          </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-              <Skeleton key={i} className="h-56 rounded-xl" />
-            ))}
-          </div>
-        </div>
-      </section>
+      <ProgramsListSkeleton />
     </main>
   );
 }

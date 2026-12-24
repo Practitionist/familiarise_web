@@ -66,7 +66,10 @@ describe("#1119 — a cacheable route must never fail open", () => {
     // Guards against the walk silently matching nothing and passing vacuously.
     expect(files.length).toBeGreaterThan(50);
     expect(files.some((f) => isCacheable(f.src))).toBe(true);
-    expect(files.some((f) => degrades(f.src))).toBe(true);
+    // A fixture, because no route may need to degrade.
+    expect(degrades('read().catch(empty("x", { perRequest: true }))')).toBe(
+      true,
+    );
   });
 
   it("no route with a revalidate export opts into degrading", () => {

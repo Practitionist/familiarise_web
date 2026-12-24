@@ -3,19 +3,8 @@
 import { PlanLevel } from "@prisma/client";
 import { useCallback, useMemo } from "react";
 import { motion } from "framer-motion";
-import {
-  GraduationCap,
-  Video,
-  Users,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
-import {
-  buildProgramHeroStats,
-  type ProgramStatKey,
-} from "@/lib/data/public-stats";
 import {
   useCuratedPrograms,
   useInfiniteScroll,
@@ -33,44 +22,22 @@ import StaticTopRows from "./components/StaticTopRows";
 import ProgramResults from "./components/ProgramResults";
 import ResultsToolbar from "./components/ResultsToolbar";
 
-interface ProgramStats {
-  publishedClassCount: number;
-  publishedWebinarCount: number;
-  enrolledLearnerCount: number;
-}
-
 interface ProgramsInteractiveContentProps {
   initialTrending: Program[];
   initialNewest: Program[];
   initialTopics: TopicWithCount[];
-  initialStats: ProgramStats | null;
   firstPage?: FirstProgramsPage;
-  /** #664 — viewer's ACTIVE org memberships as { orgId: orgName }. */
-  viewerOrgs?: Record<string, string>;
   /** Every level in the catalog, read server-side — not just loaded rows. */
   availableLevels?: PlanLevel[];
   /** Every language a listed plan is taught in, read server-side. */
   availableLanguages?: string[];
 }
 
-// #1490 — there is no FALLBACK_STATS any more. It rendered "500+ Classes
-// Available", "200+ Live Webinars" and "25K+ Students Enrolled" whenever the
-// stats read returned null, and the data path kept the "25K+" regardless, so
-// that one was fabricated even when the others were real. A figure now either
-// comes from the database or is not shown.
-const PROGRAM_STAT_ICONS: Record<ProgramStatKey, LucideIcon> = {
-  classes: GraduationCap,
-  webinars: Video,
-  learners: Users,
-};
-
 export default function ProgramsInteractiveContent({
   initialTrending,
   initialNewest,
   initialTopics,
-  initialStats,
   firstPage,
-  viewerOrgs = {},
   availableLevels = [],
   availableLanguages = [],
 }: ProgramsInteractiveContentProps) {
@@ -92,12 +59,14 @@ export default function ProgramsInteractiveContent({
     clearAll: clearAllFilters,
   } = useProgramsFilters();
 
-  // Stats: server-fetched or absent. `null` means the read failed, and a hero
-  // with no numbers is the honest rendering of "we could not count them".
-  // No client useEffect — the RSC paid that cost.
-  const stats = useMemo(
-    () => (initialStats ? buildProgramHeroStats(initialStats) : []),
-    [initialStats],
+  // The viewer's own organisations come from their session, never from the shared page.
+  const memberships = session?.user?.organizationMemberships;
+  const viewerOrgs = useMemo(
+    () =>
+      Object.fromEntries(
+        (memberships ?? []).map((m) => [m.organizationId, m.organizationName]),
+      ),
+    [memberships],
   );
 
   // Data hooks. Curated and topics are pre-warmed via initialData for the
@@ -183,137 +152,79 @@ export default function ProgramsInteractiveContent({
   const uniqueLevels = availableLevels;
 
   return (
-    <main className="min-h-screen bg-background">
-      {/* Hero Section */}
-      <section className="relative pt-32 pb-20 bg-zinc-950 overflow-hidden">
-        <div className="absolute inset-0">
-          <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-zinc-800/30 rounded-full blur-[120px] animate-blob" />
-          <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-zinc-700/20 rounded-full blur-[100px] animate-blob animation-delay-2000" />
+    <section className="py-10 md:py-16">
+      <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12">
+        {/* Tabs */}
+        <div className="mb-10">
+          <ProgramTabs activeTab={programType} onTabChange={handleTabChange} />
         </div>
-        <div className="absolute inset-0 grid-pattern opacity-20" />
 
-        <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 relative z-10">
-          <div className="max-w-4xl mx-auto text-center">
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-zinc-800/50 backdrop-blur-sm border border-zinc-700/50 rounded-full mb-8">
-              <Sparkles className="w-4 h-4 text-white" />
-              <span className="text-sm font-medium text-zinc-300">
-                Learn from the Best
-              </span>
-            </div>
+        <StaticTopRows
+          trendingPrograms={trendingPrograms}
+          newPrograms={newPrograms}
+          topics={topicsWithCount}
+          trendingLoading={trendingLoading}
+          newLoading={newLoading}
+          topicsLoading={topicsLoading}
+          onTopicSelect={handleTopicSelect}
+        />
 
-            <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-6">
-              Classes & <span className="silver-text">Webinars</span>
-            </h1>
+        {/* All Programs Section */}
+        <div id="all-programs">
+          <SectionHeader title="All Programs" />
 
-            <p className="text-lg md:text-xl text-zinc-400 mb-12 max-w-2xl mx-auto">
-              Expand your knowledge with expert-led classes and live webinars.
-              Learn at your own pace or join interactive sessions.
-            </p>
-
-            {stats.length > 0 ? (
-              <div className="flex flex-wrap justify-center gap-8 md:gap-16">
-                {stats.map((stat) => {
-                  const Icon = PROGRAM_STAT_ICONS[stat.key];
-                  return (
-                    <div key={stat.key} className="text-center">
-                      <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-zinc-800/50 border border-zinc-700/50 flex items-center justify-center">
-                        <Icon className="w-6 h-6 text-white" />
-                      </div>
-                      <div className="text-2xl md:text-3xl font-bold text-white">
-                        {stat.display}
-                      </div>
-                      <div className="text-sm text-zinc-500">{stat.label}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-sm text-zinc-500">
-                Check back for new classes and webinars.
-              </p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Content Section */}
-      <section className="py-10 md:py-16">
-        <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12">
-          {/* Tabs */}
-          <div className="mb-10">
-            <ProgramTabs
-              activeTab={programType}
-              onTabChange={handleTabChange}
+          {/* Advanced Filters */}
+          <motion.div
+            className="mb-8"
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.5 }}
+          >
+            <AdvancedFilters
+              filters={filters}
+              onFiltersChange={updateFilters}
+              localSearch={localSearchValue}
+              onLocalSearchChange={onLocalSearchChange}
+              selectedLevel={selectedLevel}
+              onLevelChange={setSelectedLevel}
+              uniqueLevels={uniqueLevels}
+              languages={availableLanguages}
+              topics={topicsWithCount}
             />
-          </div>
+          </motion.div>
 
-          <StaticTopRows
-            trendingPrograms={trendingPrograms}
-            newPrograms={newPrograms}
-            topics={topicsWithCount}
-            trendingLoading={trendingLoading}
-            newLoading={newLoading}
-            topicsLoading={topicsLoading}
-            onTopicSelect={handleTopicSelect}
+          {/* Active Filter Chips */}
+          {chips.length > 0 && (
+            <div className="mb-6">
+              <FilterChips
+                filters={chips}
+                onRemove={removeChip}
+                onClearAll={clearAllChips}
+              />
+            </div>
+          )}
+
+          <ResultsToolbar
+            count={filteredAndSortedPrograms.length}
+            hasMore={hasMore}
+            isLoading={isLoading}
+            sort={filters.sort}
+            onSortChange={(sort) => updateFilters({ sort })}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
           />
 
-          {/* All Programs Section */}
-          <div id="all-programs">
-            <SectionHeader title="All Programs" />
-
-            {/* Advanced Filters */}
-            <motion.div
-              className="mb-8"
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-            >
-              <AdvancedFilters
-                filters={filters}
-                onFiltersChange={updateFilters}
-                localSearch={localSearchValue}
-                onLocalSearchChange={onLocalSearchChange}
-                selectedLevel={selectedLevel}
-                onLevelChange={setSelectedLevel}
-                uniqueLevels={uniqueLevels}
-                languages={availableLanguages}
-                topics={topicsWithCount}
-              />
-            </motion.div>
-
-            {/* Active Filter Chips */}
-            {chips.length > 0 && (
-              <div className="mb-6">
-                <FilterChips
-                  filters={chips}
-                  onRemove={removeChip}
-                  onClearAll={clearAllChips}
-                />
-              </div>
-            )}
-
-            <ResultsToolbar
-              count={filteredAndSortedPrograms.length}
-              hasMore={hasMore}
-              isLoading={isLoading}
-              sort={filters.sort}
-              onSortChange={(sort) => updateFilters({ sort })}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-            />
-
-            <ProgramResults
-              programs={filteredAndSortedPrograms}
-              isLoading={isLoading}
-              isRefreshing={isRefreshing}
-              viewMode={viewMode}
-              sentinelRef={sentinelRef}
-              viewerOrgs={viewerOrgs}
-            />
-          </div>
+          <ProgramResults
+            programs={filteredAndSortedPrograms}
+            isLoading={isLoading}
+            isRefreshing={isRefreshing}
+            viewMode={viewMode}
+            sentinelRef={sentinelRef}
+            viewerOrgs={viewerOrgs}
+          />
         </div>
-      </section>
-    </main>
+      </div>
+    </section>
   );
 }
