@@ -18,7 +18,7 @@ A start-here page has a short glossary and may end with one line of related issu
 
 ## Words and cast
 
-- **Expert, learner, mentorship.** Never consultant, consultee, or subscription for the 1:1 plan. An organisation member has a role (six values of `OrgRole`) and a persona (`EXPERT` or `LEARNER`).
+- **Expert, learner, mentorship.** The older names for these three are retired; `__tests__/schema/retired-words.test.ts` lists them and refuses them outside `docs/`. An organisation member has a role (six values of `OrgRole`) and a persona (`EXPERT` or `LEARNER`).
 - **Examples use the seeded people** (check names in `prisma/seedFiles/`), rupees and paise, and times with a zone.
 - **What enforces a rule** is usually a constraint or trigger in `prisma/migrations/`, a conditional `updateMany` in a transition helper, a Postgres lease, or a job in `lib/cron/cleanup-registry.ts`.
 
