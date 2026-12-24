@@ -73,13 +73,13 @@ It never expires a request with a live reschedule proposal or a released session
 
 ### g. Complete and judge sessions
 
-`auto-complete-appointments` runs one hour after a session's end. It first writes an outcome per session from Stream's record, then completes parents: a consultation, mentorship, webinar, class or trial. A verdict against the expert is only proposed, and a session nobody can judge waits for a person ([rules after the sale](./rules-after-the-sale.md)). A consultation in the shape of a no-show is left for the detector until four hours after its end (`NO_SHOW_HANDOFF_MINUTES`), so it is never completed out from under it. It never completes a booking with a session still waiting for a person, or a class between batches. Sessions waiting over 72 hours are reported, and over 7 days escalated.
+`auto-complete-appointments` runs one hour after a session's end. It first writes an outcome per session from Stream's record, then completes parents: a consultation, mentorship, webinar, class or trial. A verdict against the expert is only proposed, and a session nobody can judge waits for a person ([rules after the sale](./rules-after-the-sale.md)). A consultation in the shape of a no-show is left for the detector until four hours after its end (`NO_SHOW_HANDOFF_MINUTES`), so it is never completed out from under it. It completes a mentorship only when no session of the plan remains. It never completes a booking with a session still waiting for a person, or a class between batches. Sessions waiting over 72 hours are reported, and over 7 days escalated.
 
 Completing a class stamps a refund for seats sold sessions no row ever placed, so this job is a money job.
 
 ### h. Detect expert no-shows
 
-`detect-expert-no-shows` looks at consultations whose session ended at least 120 minutes ago, settles Stream's record and parks a no-show `UNVERIFIED` with an unconfirmed verdict. It moves no money. The window-close pass or an ops confirm claims the refund.
+`detect-expert-no-shows` looks at consultations only (a plan's miss is a per-session remedy) whose session ended at least 120 minutes ago, settles Stream's record and parks a no-show `UNVERIFIED` with an unconfirmed verdict. It moves no money. The window-close pass or an ops confirm claims the refund.
 
 ### i. Settle missed and ended bookings
 
@@ -88,6 +88,8 @@ Completing a class stamps a refund for seats sold sessions no row ever placed, s
 | `settle-cancelled-sessions`       | A host-cancelled or voided class, webinar or 1:1 session with no make-up in 14 days: each seat's share refunded. Ended plans: unused share ([plans](./16-recurring-events-journey.md#how-a-plan-ends)) | A frozen (disputed) booking, or a plan waiting on a verdict |
 | `settle-platform-incidents`       | Voids sessions overlapping a declared outage and applies each remedy ([runbook](../finance/70-operations/02-admin-money-doors.md#declaring-a-platform-incident))                                       | A refund another door already owes                          |
 | `maintenance-booking-remediation` | One cancellation an admin confirmed for a maintenance window, with its refunds, after maintenance ends                                                                                                 | Anything not confirmed                                      |
+
+A declared platform incident's remedy depends on the product: a 1:1 or paid trial is refunded 48 hours after the void, a webinar at once, a free trial is offered again and a plan's end is extended at once (or that session's share is paid in cash when it can no longer be), and a class gets nothing beyond the void. A remedy that fails three times is set aside for an operator, and "Settle now" gives the tries back.
 
 ### j. Finish a paid booking
 
