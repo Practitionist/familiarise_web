@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * /_next/image from its own CDN (Netlify, Vercel). Read as source: importing
  * next.config.mjs would load the Sentry webpack plugin.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

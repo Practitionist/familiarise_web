@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,19 +8,20 @@
  * read only for a viewer who holds `systemJobs.manage`, so staff never get them.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const mockRole = { current: "STAFF" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRole = vi.hoisted(() => ({ current: "STAFF" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "operator-1", role: mockRole.current } },
   }),
 }));
 
-const mockRead = jest.fn();
-jest.mock("../../lib/backoffice/support-metrics", () => ({
+const mockRead = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/support-metrics", () => ({
   readSupportMetrics: (...args: unknown[]) => mockRead(...args),
 }));
 
@@ -32,10 +33,12 @@ const get = (query = "") =>
 beforeEach(() => {
   mockRole.current = "STAFF";
   mockRead.mockReset();
-  mockRead.mockImplementation(async (days: number) => ({ period: { days } }));
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  mockRead.mockImplementation(async function (days: number) {
+    return { period: { days } };
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("reads the last 7 days when no period is named", async () => {
   const res = await get();
@@ -50,7 +53,7 @@ it.each([7, 30, 90])("reads the %i-day period the URL names", async (days) => {
 });
 
 it.each(["45", "0", "abc", "7.5", ""])(
-  "refuses the period %p without reading",
+  "refuses the period %j without reading",
   async (days) => {
     const res = await get(`?days=${days}`);
     expect(res.status).toBe(400);

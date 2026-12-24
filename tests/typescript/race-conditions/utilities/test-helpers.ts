@@ -32,7 +32,7 @@ import type {
 
 /**
  * Global slot booking registry to simulate database state across concurrent requests
- * Key format: "consultantId:slotTime"
+ * Key format: "expertId:slotTime"
  * Value: userId who successfully booked the slot
  */
 const bookedSlots = new Map<string, string>();
@@ -50,7 +50,7 @@ export function resetBookingRegistry(): void {
  */
 export async function simulateBookingAttempt(
   slotTime: string,
-  consultantId: string,
+  expertId: string,
   userId: string,
 ): Promise<BookingResult> {
   const startTime = Date.now();
@@ -58,10 +58,15 @@ export async function simulateBookingAttempt(
 
   try {
     // Acquire lock for this specific slot (15s TTL, matching production)
-    lock = await lockSlotBooking(consultantId, slotTime, thirtyAfter(slotTime), 15000);
+    lock = await lockSlotBooking(
+      expertId,
+      slotTime,
+      thirtyAfter(slotTime),
+      15000,
+    );
 
     // Simulate validation check (like SlotValidationService does)
-    const slotKey = `${consultantId}:${slotTime}`;
+    const slotKey = `${expertId}:${slotTime}`;
     const existingBooking = bookedSlots.get(slotKey);
 
     if (existingBooking) {
@@ -121,7 +126,7 @@ export async function simulateBookingAttempt(
  */
 export async function executeConcurrentBookings(
   slotTime: string,
-  consultantId: string,
+  expertId: string,
   concurrentUsers: number,
 ): Promise<BookingResult[]> {
   // Generate user IDs
@@ -132,7 +137,7 @@ export async function executeConcurrentBookings(
 
   // Execute all booking attempts in parallel (simulates concurrent requests)
   const bookingPromises = userIds.map((userId) =>
-    simulateBookingAttempt(slotTime, consultantId, userId),
+    simulateBookingAttempt(slotTime, expertId, userId),
   );
 
   return await Promise.all(bookingPromises);
@@ -241,7 +246,7 @@ export function generateTestReport(
 /**
  * Log test start with configuration
  */
-export function logTestStart(testName: string, config: any): void {
+export function logTestStart(testName: string, config: object): void {
   console.log("\n🧪 RACE CONDITION TEST: " + testName);
   console.log("=".repeat(60));
   console.log("\n📋 Configuration:");
@@ -372,7 +377,7 @@ export function generateMarkdownReport(report: SummaryReport): string {
  * Save JSON report to file
  */
 export async function saveJsonReport(
-  report: any,
+  report: unknown,
   filename: string,
 ): Promise<void> {
   const fs = await import("fs/promises");

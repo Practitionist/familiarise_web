@@ -97,10 +97,10 @@ function GroupTile({
 }
 
 export function CategoriesSection({
-  consultantsByDomain,
+  expertsByDomain,
 }: Readonly<{
-  /** Verified consultant counts keyed by lowercased domain name. */
-  consultantsByDomain: Record<string, number>;
+  /** Verified expert counts keyed by lowercased domain name. */
+  expertsByDomain: Record<string, number>;
 }>) {
   // A tile shows while any of its domains has verified experts, and lists only those domains.
   const groups = FIELD_GROUPS.map((group) => ({
@@ -108,7 +108,7 @@ export function CategoriesSection({
     domains: group.domains
       .map((name) => ({
         name,
-        count: consultantsByDomain[name.toLowerCase()] ?? 0,
+        count: expertsByDomain[name.toLowerCase()] ?? 0,
       }))
       .filter(({ count }) => count > 0),
   })).filter(({ domains }) => domains.length > 0);

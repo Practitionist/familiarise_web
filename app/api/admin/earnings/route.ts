@@ -6,7 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { EarningStatus, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -112,10 +112,10 @@ export async function GET(req: NextRequest) {
         where,
         include: {
           // An allowlist: STAFF hold `payouts.read`, so a bare `include:` would
-          // hand them the consultant's statutory fields (udyamNumber, MSME status).
+          // hand them the expert's statutory fields (udyamNumber, MSME status).
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               user: { select: { name: true, email: true } },
             },
           },

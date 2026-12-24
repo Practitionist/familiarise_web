@@ -11,7 +11,8 @@
  * combination instead of regex-scanning layout source.
  */
 
-jest.mock("@/lib/auth-client", () => ({ useSession: jest.fn() }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-client", () => ({ useSession: vi.fn() }));
 
 import { existsSync } from "fs";
 import { join } from "path";
@@ -35,8 +36,8 @@ import {
   type BackofficeTree,
 } from "@/lib/backoffice/capability";
 import { buildBackofficeDashboardNav } from "@/lib/dashboard/nav/backoffice";
-import { buildConsultantNav } from "@/lib/dashboard/nav/consultant";
-import { buildConsulteeNav } from "@/lib/dashboard/nav/consultee";
+import { buildExpertNav } from "@/lib/dashboard/nav/expert";
+import { buildLearnerNav } from "@/lib/dashboard/nav/learner";
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { buildWorkspaceNav } from "@/lib/dashboard/nav/workspace";
 import { flattenNav, type DashboardNav } from "@/lib/dashboard/nav/types";
@@ -94,16 +95,8 @@ describe("back-office nav targets resolve", () => {
 
 describe("personal + workspace nav targets resolve", () => {
   it.each([
-    [
-      "consultant",
-      buildConsultantNav("cp-1"),
-      "consultant/[consultantId]/(features)",
-    ],
-    [
-      "consultee",
-      buildConsulteeNav("ce-1"),
-      "consultee/[consulteeId]/(features)",
-    ],
+    ["expert", buildExpertNav("cp-1"), "expert/[expertId]/(features)"],
+    ["learner", buildLearnerNav("ce-1"), "learner/[learnerId]/(features)"],
     [
       "org-workspace",
       buildWorkspaceNav("ow-1"),
@@ -121,7 +114,7 @@ describe("personal + workspace nav targets resolve", () => {
   });
 
   it("the Library is a phone tab for learners and a top-level item for experts", () => {
-    const learner = buildConsulteeNav("ce-1");
+    const learner = buildLearnerNav("ce-1");
     expect(learner.mobileTabs).toEqual([
       "home",
       "appointments",
@@ -130,18 +123,23 @@ describe("personal + workspace nav targets resolve", () => {
     ]);
     // Billing stays reachable from the Menu sheet, which lists every item.
     expect(flattenNav(learner).map((i) => i.path)).toContain("payments");
-    const expert = flattenNav(buildConsultantNav("cp-1"));
+    const expert = flattenNav(buildExpertNav("cp-1"));
     expect(expert.find((i) => i.path === "library")?.name).toBe("My library");
     expect(expert.map((i) => i.path)).not.toContain("purchases");
   });
 
   it("the expert tree splits Sell from Studio and keeps no Offerings item", () => {
-    const nav = buildConsultantNav("cp-1");
+    const nav = buildExpertNav("cp-1");
     const group = (label: string) =>
       nav.groups.find((g) => g.label === label)?.items.map((i) => i.path);
     expect(group("Sell")).toEqual(["sell/sessions", "sell/programs"]);
     expect(group("Inbox")).toEqual(["requests", "messages", "collaborations"]);
-    expect(group("Studio")).toEqual(["recordings", "documents", "products"]);
+    expect(group("Studio")).toEqual([
+      "recordings",
+      "documents",
+      "products",
+      "blog",
+    ]);
     expect(group("Money")).toEqual(["earnings", "referrals"]);
     expect(group("Reputation")).toEqual(["reviews"]);
     expect(nav.groups.map((g) => g.label)).not.toContain("Reputation & growth");
@@ -151,15 +149,15 @@ describe("personal + workspace nav targets resolve", () => {
   });
 
   it("header CTAs and Help targets point at real pages", () => {
-    expect(buildConsultantNav("cp-1").pinnedCta?.href).toBe(
+    expect(buildExpertNav("cp-1").pinnedCta?.href).toBe(
       "/explore/experts/cp-1",
     );
     expect(
       existsSync(
-        join(process.cwd(), "app/explore/experts/[consultantId]/page.tsx"),
+        join(process.cwd(), "app/explore/experts/[expertId]/page.tsx"),
       ),
     ).toBe(true);
-    expect(buildConsulteeNav("ce-1").pinnedCta?.href).toBe("/explore/experts");
+    expect(buildLearnerNav("ce-1").pinnedCta?.href).toBe("/explore/experts");
     // The header Help menu's Support requests rows are the viewer's
     // own page; the back office has only the public Help Center.
     expect(
@@ -169,19 +167,19 @@ describe("personal + workspace nav targets resolve", () => {
       "/dashboard/org-workspace/ow-1/support/feedback",
     );
     const helpPages = [
-      buildConsultantNav("cp-1").support?.requestsHref,
-      buildConsulteeNav("ce-1").support?.requestsHref,
+      buildExpertNav("cp-1").support?.requestsHref,
+      buildLearnerNav("ce-1").support?.requestsHref,
       buildWorkspaceNav("ow-1").support?.requestsHref,
       "/support",
     ].map((href) =>
       (href ?? "")
         .replace(
-          "/dashboard/consultant/cp-1",
-          "dashboard/consultant/[consultantId]/(features)",
+          "/dashboard/expert/cp-1",
+          "dashboard/expert/[expertId]/(features)",
         )
         .replace(
-          "/dashboard/consultee/ce-1",
-          "dashboard/consultee/[consulteeId]/(features)",
+          "/dashboard/learner/ce-1",
+          "dashboard/learner/[learnerId]/(features)",
         )
         .replace(
           "/dashboard/org-workspace/ow-1",
@@ -190,9 +188,7 @@ describe("personal + workspace nav targets resolve", () => {
         .replace(/^\/support$/, "support"),
     );
     for (const dir of helpPages) {
-      expect(existsSync(join(process.cwd(), "app", dir, "page.tsx"))).toBe(
-        true,
-      );
+      expect(resolves(`../${dir}`)).toBe(true);
     }
   });
 });
@@ -346,8 +342,8 @@ describe("org nav role walk (#1527 matrix)", () => {
     ).toEqual([...EXPECTED[role]].sort());
   });
 
-  it("Requests follows the page's own predicate: a consultant profile", () => {
-    const paths = (consultantProfileId: string | null) =>
+  it("Requests follows the page's own predicate: an expert profile", () => {
+    const paths = (expertProfileId: string | null) =>
       flattenNav(
         buildOrganizationNav({
           orgId: "org-1",
@@ -355,7 +351,7 @@ describe("org nav role walk (#1527 matrix)", () => {
           persona: "EXPERT",
           canSponsor: false,
           canHost: true,
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         }),
       ).map((i) => i.path);
     expect(paths(null)).not.toContain("requests");
@@ -372,8 +368,8 @@ describe("no redundant group nesting", () => {
   const navs: Array<[string, DashboardNav["groups"]]> = [
     ["admin", buildBackofficeNav(backofficeCap("admin"))],
     ["staff", buildBackofficeNav(backofficeCap("staff"))],
-    ["consultant", buildConsultantNav("cp-1").groups],
-    ["consultee", buildConsulteeNav("ce-1").groups],
+    ["expert", buildExpertNav("cp-1").groups],
+    ["learner", buildLearnerNav("ce-1").groups],
     [
       "organization",
       buildOrganizationNav({
@@ -399,8 +395,8 @@ describe("no redundant group nesting", () => {
 
 describe("where Settings lives", () => {
   it.each([
-    ["consultant", buildConsultantNav("cp-1"), "Settings & help"],
-    ["consultee", buildConsulteeNav("ce-1"), "Operations"],
+    ["expert", buildExpertNav("cp-1"), "Settings & help"],
+    ["learner", buildLearnerNav("ce-1"), "Operations"],
     ["workspace", buildWorkspaceNav("ow-1"), "Operations"],
   ] as const)("%s exposes Settings once under %s", (_name, nav, label) => {
     expect(

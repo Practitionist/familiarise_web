@@ -1,14 +1,15 @@
 /** The cover picker shows the staged file its parent holds, so a change the parent refuses never shows. */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: ({ src, alt }: { src: string; alt: string }) => (
     <span role="img" aria-label={alt} data-src={src} />
   ),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import {
@@ -22,8 +23,8 @@ const png = (name: string) =>
   });
 
 beforeEach(() => {
-  URL.createObjectURL = jest.fn((file: Blob) => `blob:${(file as File).name}`);
-  URL.revokeObjectURL = jest.fn();
+  URL.createObjectURL = vi.fn((file: Blob) => `blob:${(file as File).name}`);
+  URL.revokeObjectURL = vi.fn();
 });
 
 const input = () => screen.getByLabelText("Upload plan cover image");
@@ -36,7 +37,7 @@ const shown = () =>
 
 /** Stages a.png, then refuses every change, as the editors do while a save runs. */
 function stageThenRefuse() {
-  const onStage = jest.fn();
+  const onStage = vi.fn();
   const props = { currentImageUrl: "https://cdn.test/saved.png", onStage };
   const { rerender } = render(<PlanImageUploader {...props} staged={null} />);
   pick(png("a.png"));
@@ -69,7 +70,7 @@ it("shows a staged file the picker did not pick itself", () => {
     <PlanImageUploader
       currentImageUrl={null}
       staged={{ kind: "upload", file: png("a.png") }}
-      onStage={jest.fn()}
+      onStage={vi.fn()}
     />,
   );
   expect(shown()).toBe("blob:a.png");

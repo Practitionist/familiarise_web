@@ -55,7 +55,7 @@ export function AllocateOrgBookingDialog({
   expertName,
   learnerName,
   learnerUserId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   sessionMinutes,
   trigger,
   onAllocated,
@@ -218,8 +218,8 @@ export function AllocateOrgBookingDialog({
               <div className="space-y-3">
                 <Label>Session times</Label>
                 <SingleTimePicker
-                  consultantId={consultantProfileId}
-                  consulteeUserId={learnerUserId ?? undefined}
+                  expertId={expertProfileId}
+                  learnerUserId={learnerUserId ?? undefined}
                   sessionMinutes={sessionMinutes}
                   zone={zone}
                   theme="light"

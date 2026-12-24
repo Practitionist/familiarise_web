@@ -6,6 +6,7 @@
  * implementation that now happens to be right.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { deriveGstBreakdown } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import {
@@ -128,15 +129,15 @@ describe("GST place of supply (#1132)", () => {
     // Clock frozen inside the fixture window (CR #1234).
     process.env.PLATFORM_LUT_NUMBER = "LUT/2627";
     process.env.PLATFORM_LUT_VALID_TILL = "2027-03-31";
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2027-03-31T12:00:00Z"));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-03-31T12:00:00Z"));
     const r = deriveGstBreakdown({
       subtotalPaise: 100_000,
       supplierStateCode: "KA",
       buyerStateCode: null,
       buyerCountry: "US",
     });
-    jest.useRealTimers();
+    vi.useRealTimers();
     delete process.env.PLATFORM_LUT_NUMBER;
     delete process.env.PLATFORM_LUT_VALID_TILL;
     expect(r.reason).toBe("ZERO_RATED_EXPORT");
@@ -313,7 +314,7 @@ describe("Section 194-O taxable base (#1132)", () => {
 
   it("treats an unknown entity type as ineligible rather than exempt", () => {
     // Under-withholding is our s.201 liability; over-withholding the
-    // consultant reclaims at assessment. Fail toward withholding.
+    // expert reclaims at assessment. Fail toward withholding.
     const r = resolve194OTaxablePaise({
       grossBeforePaise: 0,
       grossThisPayoutPaise: 100_000,

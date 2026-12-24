@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   getStreamVideoClient,
@@ -7,7 +8,7 @@ import {
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { conductRemovalStands } from "@/lib/support/conduct-removal-state";
 
-/** Rooms read per page while a drive walks the appointment's open rooms. */
+/** Rooms read per page while a drive walks the open rooms of the appointment and its extra sessions. */
 const ROOM_PAGE_SIZE = 50;
 
 type VideoCall = ReturnType<
@@ -121,7 +122,10 @@ async function saveProgress(
 
 function roomPage(appointmentId: string, after: string | null) {
   return prisma.meeting.findMany({
-    where: { occurrence: { appointmentId }, endedAt: null },
+    where: {
+      occurrence: { appointment: withExtraSessions({ id: appointmentId }) },
+      endedAt: null,
+    },
     select: { id: true, streamCallId: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: ROOM_PAGE_SIZE,

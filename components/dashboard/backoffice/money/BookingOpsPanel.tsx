@@ -108,6 +108,7 @@ export function BookingOpsPanel({
   // A booking with no session yet may still be awaiting its times.
   const canCancel =
     can("appointments.cancelForPlatform") &&
+    v.cancellable &&
     (v.sessions.length === 0 || v.sessions.some(isLive));
 
   return (

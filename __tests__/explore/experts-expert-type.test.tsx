@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 
@@ -27,10 +28,10 @@ const METADATA = {
   domains: [],
   subdomains: [],
   tags: [],
-  consultantMetadata: {
-    totalConsultants: 15,
+  expertMetadata: {
+    totalExperts: 15,
     affiliationCounts: { all: 15, independent: 9, agency: 6 },
-    consultantsByDomain: [],
+    expertsByDomain: [],
     averageRating: 0,
     publishedReviewCount: 0,
     completedSessions: 0,
@@ -45,7 +46,7 @@ function renderPanel(filters: Partial<IExpertFilters> = {}) {
   const props: PanelProps = {
     metadata: METADATA,
     filters: { ...DEFAULT_EXPERT_FILTERS, ...filters },
-    updateFilters: jest.fn(),
+    updateFilters: vi.fn(),
   };
   render(<FilterPanel {...props} />);
   return props;
@@ -99,9 +100,9 @@ describe("Filters panel: expert type", () => {
 
 describe("expert type as an active filter", () => {
   const setup = (filters: IExpertFilters) => {
-    const updateFilters = jest.fn();
+    const updateFilters = vi.fn();
     const { result } = renderHook(() =>
-      useExpertFilterChips(filters, METADATA, updateFilters, jest.fn()),
+      useExpertFilterChips(filters, METADATA, updateFilters, vi.fn()),
     );
     return { result, updateFilters };
   };

@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** `WebhookProvider` declares only the providers that write a `WebhookEvent`. */
 
+import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

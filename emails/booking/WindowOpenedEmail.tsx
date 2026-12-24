@@ -10,7 +10,7 @@ import {
 
 export interface WindowOpenedEmailProps {
   recipientName: string;
-  consultantName: string;
+  expertName: string;
   windowText: string;
   bookUrl: string;
   unsubscribeUrl?: string | null;
@@ -19,12 +19,12 @@ export interface WindowOpenedEmailProps {
 /** #1778 — a held time the learner asked about has freed; first to book wins. */
 export default function WindowOpenedEmail({
   recipientName,
-  consultantName,
+  expertName,
   windowText,
   bookUrl,
   unsubscribeUrl,
 }: WindowOpenedEmailProps) {
-  const title = `A time with ${consultantName} just opened`;
+  const title = `A time with ${expertName} just opened`;
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>

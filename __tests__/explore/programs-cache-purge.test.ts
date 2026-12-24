@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,41 +9,42 @@
  * the expert page that sells it and the public review strips.
  */
 
-const mockOneOnOnePlan = {
-  findUnique: jest.fn(),
-  findFirst: jest.fn(),
-  create: jest.fn(),
-  update: jest.fn(),
-  updateMany: jest.fn(),
-  deleteMany: jest.fn(),
-};
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockOneOnOnePlan = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findFirst: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+  deleteMany: vi.fn(),
+}));
 const mockTx = {
   consultationPlan: mockOneOnOnePlan,
   mentorshipPlan: mockOneOnOnePlan,
-  recording: { findMany: jest.fn().mockResolvedValue([]) },
-  classPlan: { create: jest.fn(), update: jest.fn() },
-  class: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
-  classContent: { deleteMany: jest.fn() },
+  recording: { findMany: vi.fn().mockResolvedValue([]) },
+  classPlan: { create: vi.fn(), update: vi.fn() },
+  class: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
+  classContent: { deleteMany: vi.fn() },
   webinarPlan: {
-    update: jest.fn(),
-    updateMany: jest.fn(),
-    findMany: jest.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    findMany: vi.fn(),
   },
-  webinar: { findUnique: jest.fn(), updateMany: jest.fn() },
-  appointment: { findMany: jest.fn().mockResolvedValue([]) },
-  payment: { count: jest.fn().mockResolvedValue(0) },
-  collaborator: { findMany: jest.fn().mockResolvedValue([]) },
+  webinar: { findUnique: vi.fn(), updateMany: vi.fn() },
+  appointment: { findMany: vi.fn().mockResolvedValue([]) },
+  payment: { count: vi.fn().mockResolvedValue(0) },
+  collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   appointmentOccurrence: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    findFirst: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   },
-  orgAuditLog: { create: jest.fn() },
-  chatChannelDirtyMark: { createMany: jest.fn() },
+  orgAuditLog: { create: vi.fn() },
+  chatChannelDirtyMark: { createMany: vi.fn() },
 };
 
-const transaction = jest.fn();
+const transaction = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
@@ -53,98 +54,109 @@ jest.mock("../../lib/prisma", () => ({
     get mentorshipPlan() {
       return mockOneOnOnePlan;
     },
-    mentorship: { count: jest.fn().mockResolvedValue(0) },
-    expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
+    mentorship: { count: vi.fn().mockResolvedValue(0) },
+    expertProfile: { findFirst: vi.fn(), findUnique: vi.fn() },
     classPlan: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
     webinarPlan: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
-    class: { findFirst: jest.fn(), update: jest.fn() },
-    webinar: { findFirst: jest.fn() },
+    class: { findFirst: vi.fn(), update: vi.fn() },
+    webinar: { findFirst: vi.fn() },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
     },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    orgMembership: { count: jest.fn().mockResolvedValue(0) },
-    organization: { findMany: jest.fn() },
+    collaborator: { findMany: vi.fn().mockResolvedValue([]) },
+    orgMembership: { count: vi.fn().mockResolvedValue(0) },
+    organization: { findMany: vi.fn() },
   },
 }));
 
-const mockPurge = { revalidateTag: jest.fn(), revalidatePath: jest.fn() };
-jest.mock("next/cache", () => ({
+const mockPurge = vi.hoisted(() => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
+vi.mock("next/cache", () => ({
   __esModule: true,
   revalidateTag: (...a: unknown[]) => mockPurge.revalidateTag(...a),
   revalidatePath: (...a: unknown[]) => mockPurge.revalidatePath(...a),
   unstable_cache: <T>(fn: T) => fn,
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn().mockResolvedValue({
-    user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+  getSession: vi.fn().mockResolvedValue({
+    user: { id: "user-1", role: "EXPERT", expertProfileId: "cp-1" },
   }),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/auth-helpers"),
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({
     session: {
-      user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "user-1", role: "EXPERT", expertProfileId: "cp-1" },
     },
   }),
   requireOrgAccess: async () => ({ member: { id: "member-1" } }),
   authorizeEventAccess: async () => null,
 }));
 
-jest.mock("../../lib/verification", () => ({
+vi.mock("../../lib/verification", () => ({
   __esModule: true,
-  checkConsultantVerification: jest
+  checkExpertVerification: vi
     .fn()
     .mockResolvedValue({ isVerified: true, status: "VERIFIED" }),
 }));
 
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/collaborators/notifications", () => ({
-  sendOwedCohostEmails: jest.fn().mockResolvedValue(undefined),
-  stageCollaboratorNotifications: jest.fn(),
+vi.mock("../../lib/collaborators/notifications", () => ({
+  sendOwedCohostEmails: vi.fn().mockResolvedValue(undefined),
+  stageCollaboratorNotifications: vi.fn(),
 }));
 
-jest.mock("../../lib/booking/feasibility", () => ({
-  ...jest.requireActual("../../lib/booking/feasibility"),
-  planPublishFeasibility: jest
+vi.mock("../../lib/booking/feasibility", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/feasibility")>(
+    "../../lib/booking/feasibility",
+  )),
+  planPublishFeasibility: vi
     .fn()
     .mockResolvedValue({ refusal: null, warnings: [] }),
 }));
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
-jest.mock("../../lib/topics", () => ({
+vi.mock("../../lib/topics", () => ({
   __esModule: true,
-  findOrCreateTopics: jest.fn().mockResolvedValue(["topic-1"]),
-  transformNestedPlanTopics: jest.fn((row: unknown) => row),
+  findOrCreateTopics: vi.fn().mockResolvedValue(["topic-1"]),
+  transformNestedPlanTopics: vi.fn((row: unknown) => row),
   transformTopicsToStrings: (row: unknown) => row,
 }));
-jest.mock("../../lib/data/plan-details", () => ({
-  fetchWebinarPlanDetail: jest.fn(),
-  fetchClassPlanDetail: jest.fn(),
+vi.mock("../../lib/data/plan-details", () => ({
+  fetchWebinarPlanDetail: vi.fn(),
+  fetchClassPlanDetail: vi.fn(),
 }));
 
 import "../fixtures/erasure-side-legs-free";
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
 import "../fixtures/host-slots-free";
 import "../fixtures/host-time-locks-free";
@@ -161,8 +173,8 @@ import { PATCH as classArchive } from "@/app/api/plans/classes/[classPlanId]/rou
 import { PATCH as webinarArchive } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import * as consultationRoute from "@/app/api/plans/consultations/[consultationPlanId]/route";
 import { POST as consultationPost } from "@/app/api/plans/consultations/route";
-import * as mentorshipRoute from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
-import { POST as mentorshipPost } from "@/app/api/plans/subscriptions/route";
+import * as mentorshipRoute from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
+import { POST as mentorshipPost } from "@/app/api/plans/mentorships/route";
 import { PUT as classInstancePut } from "@/app/api/bookings/classes/[classId]/route";
 import { DELETE as orgCatalogDelete } from "@/app/api/organizations/[orgId]/catalog/route";
 import {
@@ -175,7 +187,7 @@ import {
 import { afterCollaborationEnded } from "@/lib/collaborators/ending";
 import type { EndedCollaboration } from "@/lib/collaborators/ending";
 
-const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const db = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const json = (method: string, body: unknown) =>
   new NextRequest("http://localhost/api/x", {
@@ -231,7 +243,7 @@ const ended = (wasOnTeam: boolean) =>
   }) as unknown as EndedCollaboration;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   transaction.mockReset();
   transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
     callback(mockTx),
@@ -427,7 +439,7 @@ const consultationParams = {
   params: Promise.resolve({ consultationPlanId: "plan-1" }),
 };
 const mentorshipParams = {
-  params: Promise.resolve({ subscriptionPlanId: "plan-1" }),
+  params: Promise.resolve({ mentorshipPlanId: "plan-1" }),
 };
 
 const ONE_ON_ONE_EDITS: [string, () => Promise<Response>][] = [
@@ -594,14 +606,14 @@ describe("erasing a user clears the surfaces that showed them", () => {
   it("reads the profile, org slugs and reviews the user still has", async () => {
     const db = {
       expertProfile: {
-        findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }),
+        findFirst: vi.fn().mockResolvedValue({ id: "cp-1" }),
       },
       orgMembership: {
-        findMany: jest
+        findMany: vi
           .fn()
           .mockResolvedValue([{ organization: { slug: "acme" } }]),
       },
-      expertReview: { count: jest.fn().mockResolvedValue(2) },
+      expertReview: { count: vi.fn().mockResolvedValue(2) },
     };
 
     expect(await readPublicFootprint(db as never, "user-1")).toEqual({
@@ -622,7 +634,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
   };
 
   it("purges nothing when the user does not exist", async () => {
-    const db = { user: { findUnique: jest.fn().mockResolvedValue(null) } };
+    const db = { user: { findUnique: vi.fn().mockResolvedValue(null) } };
 
     await expect(scrubUser(db as never, "user-1")).rejects.toMatchObject({
       httpStatus: 404,
@@ -633,10 +645,10 @@ describe("erasing a user clears the surfaces that showed them", () => {
 
   it("purges nothing when a booking stops the scrub and it rolls back", async () => {
     const db = {
-      user: { findUnique: jest.fn().mockResolvedValue(erasable) },
-      orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
-      payoutAccount: { findMany: jest.fn().mockResolvedValue([]) },
-      $transaction: jest.fn().mockRejectedValue(
+      user: { findUnique: vi.fn().mockResolvedValue(erasable) },
+      orgMembership: { findMany: vi.fn().mockResolvedValue([]) },
+      payoutAccount: { findMany: vi.fn().mockResolvedValue([]) },
+      $transaction: vi.fn().mockRejectedValue(
         new ErasureBlockedByBookingsError({
           kind: "held",
           held: {},

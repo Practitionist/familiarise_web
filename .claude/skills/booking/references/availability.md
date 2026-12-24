@@ -1,6 +1,6 @@
 ---
 name: booking-availability
-description: How a consultant's published availability becomes bookable slots — weekly versus custom rows, the scheduleType discriminator, coalescing on save, the 30-minute atom, union coverage validation, the grid endpoint, the occupancy and dead-hold rules, and the three allocation modes with partial allocation and the collaborator guard. Load when working on availability rows, the booking calendar grid, slot generation, conflict detection, or anything under utils/scheduling-engine/, app/api/scheduling/, or the allocate routes.
+description: How an expert's published availability becomes bookable slots — weekly versus custom rows, the scheduleType discriminator, coalescing on save, the 30-minute atom, union coverage validation, the grid endpoint, the occupancy and dead-hold rules, and the three allocation modes with partial allocation and the collaborator guard. Load when working on availability rows, the booking calendar grid, slot generation, conflict detection, or anything under utils/scheduling-engine/, app/api/scheduling/, or the allocate routes.
 ---
 
 # Booking Availability
@@ -15,7 +15,7 @@ disagreement between two of those four stages.
 `ExpertProfile.scheduleType` is a non-nullable `enum ScheduleType { WEEKLY,
 CUSTOM }` with no default, so an expert publishes in exactly one mode. Both
 relations exist side by side. The Availability save
-(`PUT /api/user/consultants/[id]`) and the onboarding sync replace both tables,
+(`PUT /api/user/experts/[id]`) and the onboarding sync replace both tables,
 so rows of the dormant mode do not persist through either. Every reader still
 gates on the discriminator rather than unioning both tables, so a stray row of
 the dormant mode is never offered.
@@ -52,10 +52,10 @@ next Availability save, which rewrites the table from the submitted set and
 drops it (`dropUnchangedPastWindows`). Until then no reader offers or counts it:
 
 - the grid, the allocator and checkout bound their reads by time;
-- the profile reads (`GET /api/user/consultants/[id]` and `getConsultantDetail`)
+- the profile reads (`GET /api/user/experts/[id]` and `getExpertDetail`)
   leave it out of what they return, so the Availability editor never shows it;
 - the completion score (`lib/profiles/profile-completion.ts`) and the Home
-  checklist (`firstRunProfileSelect` in `lib/data/consultant-first-run.ts`)
+  checklist (`firstRunProfileSelect` in `lib/data/expert-first-run.ts`)
   count only custom rows that have not ended, so a CUSTOM expert whose every
   date has ended reads as having no availability. The two differ on the mode:
   the checklist counts the rows of the active mode only, while the completion
@@ -84,7 +84,7 @@ door does not look it up.
 
 An expert's hours have three writers, and none of them writes one row at a
 time. The Availability page saves the whole schedule through
-`PUT /api/user/consultants/[id]` (`app/api/user/consultants/[id]/route.ts`):
+`PUT /api/user/experts/[id]` (`app/api/user/experts/[id]/route.ts`):
 one Serializable transaction under `withSerializableRetry` that carries the
 stale-copy digest, the compare-and-set on `scheduleType`, the refusal of an
 empty schedule (`EMPTY`) and the preview of bookings left outside
@@ -153,14 +153,14 @@ row need cover the whole window — coverage is per-atom across the union.
 returns weekly rows only in WEEKLY mode and custom rows only in CUSTOM mode,
 never querying the dormant arm, so a stale row from a previous schedule mode
 cannot cover an atom no surface offers. It also **fails closed** on the profile
-itself — a missing or soft-deleted `ConsultantProfile` returns
+itself — a missing or soft-deleted `ExpertProfile` returns
 `{ scheduleType: null, weeklyRows: [], customRows: [] }`, so a deleted expert
 publishes nothing whatever rows survived the deletion. As of wave 5 (#1323)
 two callers enforce this inside their transaction: checkout
 (`revalidateInsideLock` in `lib/payments/checkout/revalidate.ts`), and every trial
 time writer through `trialWindowRefusal` (`lib/trials/slot-check.ts`) — the
-learner's pick, the consultant's accept and a trial reschedule — which refuses
-even when the consultant is the one scheduling, because a trial is a booking.
+learner's pick, the expert's accept and a trial reschedule — which refuses
+even when the expert is the one scheduling, because a trial is a booking.
 
 The display path matches: `mergeConsecutiveSlots` (`utils/scheduling-engine/intervals.ts`)
 joins free slots on **exact** adjacency — the merged end is the next start — and,
@@ -198,13 +198,13 @@ sees on-lattice cells. The merge (`mergeConsecutiveSlots`) requires exact
 adjacency; a tolerance advertises a seam no row publishes. The expert page reads
 the same windows through `windowsForDay`, with no merge of its own.
 
-The grid is `GET /api/scheduling/availability-with-allocation/[consultantId]` with
+The grid is `GET /api/scheduling/availability-with-allocation/[expertId]` with
 `startDateInUtc`, `endDateInUtc` and `timezone`, public in `middleware.ts`. The
 expert page asks for `zonedWeekWindow` bounds — viewer-zone local midnight to the
 local midnight seven days later, end exclusive — so the week's last 23:30 atom is
 inside the window; the dashboard grid's `dayRangeBounds` (`lib/time/grid-zone.ts`)
 is end-exclusive the same way.
-Both grids poll it, so a stale tab self-corrects. The consultee's expert-page
+Both grids poll it, so a stale tab self-corrects. The learner's expert-page
 queries (`useAvailabilityWindow`, `useAvailabilityMonth`) poll every 60 s plus
 jitter while the tab is visible, refetch on focus, back off to 5 minutes after
 three failed polls in a row, and send the ETag so an unchanged poll is a 304
@@ -222,9 +222,9 @@ rows, because three things change a cell without any row changing: the earliest
 live hold's `expiresAt` (`nextHoldExpiry`), so a hold that lapses by the clock
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
-and, when the overlay is asked for, the subscription quota fold. The change
+and, when the overlay is asked for, the mentorship quota fold. The change
 marker (`MARKER_VERSION` `av7`) also reads the newest seat row
-(`AppointmentParticipant.updatedAt`) of the consultant and the consultee on the
+(`AppointmentParticipant.updatedAt`) of the expert and the learner on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
 the booking horizon. The response sends `Vary: Cookie` with
@@ -278,7 +278,7 @@ own hours (`hostClosed` runs); `atomIndex` in
 `outside-cohost-hours` state, which is never selectable. A cell that
 starts later than `MAX_BOOKING_HORIZON_DAYS` (90, `lib/booking/lead-time.ts`)
 is flagged `beyondHorizon` ("Too far ahead", not selectable) for a 1:1 session,
-request or trial, placed or moved; a subscription's plan weeks, a webinar and a
+request or trial, placed or moved; a mentorship's plan weeks, a webinar and a
 class are not bound by it. A trial's block reads "Trial session", with the
 learner's name for the host. In a reschedule, a session of the same booking
 that is not being moved is not selectable. The caller names the writer it draws for with
@@ -288,7 +288,7 @@ and the route applies that writer's lead time from `leadMsFor`
 `now + leadMs` is "Too soon", the same boundary the writers refuse. The body
 carries a top-level `leadMs`, and the client re-applies it between polls
 (`isTooSoonAt` in `lib/scheduling/week-grid-model.ts`), so a cell flips to
-"Too soon" on the clock without waiting for the next poll. With `subscriptionId`
+"Too soon" on the clock without waiting for the next poll. With `mentorshipId`
 (and optionally `releasing`, the occurrence ids a reschedule is moving, which
 count as released) it adds the **quota overlay**: a `GridQuota`
 (`lib/scheduling/grid-quota.ts`) with the cycle `unit`, `capacity`, the open plan
@@ -300,7 +300,7 @@ footer reads "Week 3 of 26 · 2 of 3 booked" (or "Week 4 of 26 is set · next
 opens Mon 16 Mar"). The overlay is authorized and folded before the conditional
 GET, so a 304 never serves it to a caller who has lost access. The fixed plan week
 (§6) is the only
-weekly counter; there is no Sunday-week cap on a subscription.
+weekly counter; there is no Sunday-week cap on a mentorship.
 
 Host-cancelled class sessions keep their row (no `deletedAt`) for make-up and
 refund accounting, so every occupancy reader filters occurrences through
@@ -323,7 +323,7 @@ that `confirmExistingAppointment` runs for a consultation or mentorship: on a
 time freed by the clock, only `occurrence_no_confirmed_overlap` would stand
 behind it, and that constraint does not see a rival hold, the learner's other
 session, a co-host seat or the expert's own booking as a client
-(`occurrence-fix-pins.test.ts` pins the missing re-check). `buildConsultantOccupancyWhere`
+(`occurrence-fix-pins.test.ts` pins the missing re-check). `buildExpertOccupancyWhere`
 asks both questions the grid and allocator once asked separately: busy if
 connected to a live slot **or** if the appointment runs under one of their
 plans.
@@ -351,7 +351,7 @@ holding both confirmed and tentative live sessions would have both counted by
 the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
 writer produces that mix. A draft holds time and runs nothing: a job that
 reminds about, judges, voids or cancels sessions reads through `NOT_DRAFT_EVENT`
-(`__tests__/booking/draft-event-runs-nothing.vt.test.ts`). The draft never blocks itself:
+(`__tests__/booking/draft-event-runs-nothing.test.ts`). The draft never blocks itself:
 a re-plan and a publish leave out the event's own appointment
 (`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
 sessions are busy to its next pick, as they must be. The weekly pattern form's
@@ -377,10 +377,10 @@ there is at least one; in Prisma that needs `some: {}` alongside `every`, since
 `every` is vacuously true on an appointment with no payments. Two shapes
 qualify: an `APPROVED_PENDING_PAYMENT` request, and — new in wave 5 (#1328) — a
 `PENDING` request whose `bookingSource` is `DIRECT_CHECKOUT`, which never sees a
-consultant approval and so stayed blocked until the sweep caught up. A `PENDING`
+expert approval and so stayed blocked until the sweep caught up. A `PENDING`
 `REQUEST_SUBMITTED` request waits on the expert, not a payment, and occupies
 only while its hold window lasts: 48 hours for a consultation, 30 days for a
-subscription (`requestHoldCutoff`, from the same `requestHoldDeadline` window
+mentorship (`requestHoldCutoff`, from the same `requestHoldDeadline` window
 the request caps count by, so the cap and the calendar let go at the same
 instant). Past it the time is free by the clock, swept or not. A booking being
 moved (an open reschedule request or a released session, `BEING_MOVED_COUNTS`)
@@ -389,21 +389,21 @@ keeps its hold, because a reschedule puts the parent back to `PENDING`.
 ## 6. Allocation modes, partial allocation, and the collaborator guard
 
 There is one endpoint per event type — `PATCH
-/api/bookings/{consultations|subscriptions|webinars|classes}/[id]/allocate` —
+/api/bookings/{consultations|mentorships|webinars|classes}/[id]/allocate` —
 and the mode comes from the body, not the URL: `useRequestedSlots` wins, else
 `isAuto` (a required field), else manual, which needs a non-empty `slots` array
 of ISO datetimes. `AllocationMode` is the union `"auto" | "manual" |
 "requested"` in `utils/scheduling-engine/types.ts`.
 
-As of wave 5 (#1329), `allowPartial` lets the consultant say "place what fits
+As of wave 5 (#1329), `allowPartial` lets the expert say "place what fits
 now, the rest later". It defaults to false, is honoured only for the event's
-consultant or a privileged caller (`body.allowPartial === true && canOverride`),
+expert or a privileged caller (`body.allowPartial === true && canOverride`),
 reaches the `auto` and `manual` paths, and applies only to recurring event
 types — a consultation or webinar is one session, so it either fits or it does
 not. A partial success returns `partial`, `placedSessions`, `requiredSessions`
 and `unplacedSessions`; a refusal returns `SLOT_SHORTAGE` with
 `placeableSessions` so the client can offer the partial option instead of a
-dead end. The consultee learns of it through the Novu workflow
+dead end. The learner learns of it through the Novu workflow
 `appointment-partially-scheduled`. By hand (`assertPickedSessionCount` in
 `lib/booking/allocation/counts.ts`) a short pick is accepted on a fresh
 allocation and on a top-up, never while released sessions are being re-placed
@@ -412,7 +412,7 @@ The partial-offer dialog offers the partial save for a mentorship and for a
 class. A class saved in part is added to by its next save while it is unsold
 (the allocator derives the add from the sessions it holds; see the booking
 skill's class rows), so the class dialog offers "Schedule N now" and says the
-rest can be added later from Timings and that the class cannot be sold until
+rest can be added later with "Set times" and that the class cannot be sold until
 every session is scheduled (`CLASS_NOT_SCHEDULED` at checkout). The tray's
 "Save N now", a short pick by hand, is offered for a mentorship only. The phone
 button (`MobileAutoSchedule`) exists for a consultation and a mentorship only.
@@ -436,7 +436,7 @@ host's own hours only: an accepted co-host's published hours and busy time are
 checked whether or not it is set. On the grid it is set only by the allocate
 page's "Place outside my hours", which places a 1:1 or a mentorship
 (`TimePickerPolicy.placesOutsideHours`) and sends it only while a pick sits on
-closed time; the grid on Manage timings never offers or sends it, and the
+closed time; the grid behind "Set times" never offers or sends it, and the
 class weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
@@ -460,7 +460,7 @@ and the other picks are kept), `ALLOCATION_RACE` (auto found no free set after
 its re-searches; retryable), `SEARCH_TIMEOUT` (503, the auto search ran out of
 time), `TOO_CLOSE_TO_START` (an unpaid approval whose first session starts too
 soon to pay for), `CHECKOUT_IN_PROGRESS` (the buyer's own checkout is still
-being paid), `PROPOSAL_AWAITING_CLIENT` (placing times over the consultant's own
+being paid), `PROPOSAL_AWAITING_CLIENT` (placing times over the expert's own
 open proposal that names times; withdraw it first, `resolveConsumedPreferenceRequests`
 in `lib/booking/allocation/preference.ts`) and `SESSION_HAS_REMEDY`. The full union is `AllocationErrorCode` in
 `utils/scheduling-engine/types.ts`. Conflict text names a time, never another
@@ -495,7 +495,7 @@ validator, and the grid paints "Too soon" from the same function (§4). The
 pre-lock overlap probe checks each chosen interval on its own, so an unrelated
 session between two picks is not a conflict.
 
-For a subscription the auto search first sweeps with spacing: it keeps a free
+For a mentorship the auto search first sweeps with spacing: it keeps a free
 day between sessions (placed now or already held), so a week of 3 lands
 Mon/Wed/Fri rather than Mon/Tue/Wed. The unconditional earliest-fit sweep after
 it reconsiders everything the spaced sweep declined, so spacing never costs a
@@ -525,7 +525,7 @@ route keeps custom rows of any length (it used to drop rows over 24 hours);
 `processCustomSlots` clips each to the requested range and each atom is keyed
 by its own viewer day.
 
-A subscription is paced in fixed plan weeks (`subscriptionEntitlement` in
+A mentorship is paced in fixed plan weeks (`mentorshipEntitlement` in
 `lib/booking/entitlement.ts`). Week k is `[day0 + 7k, day0 + 7k + 7)`, where
 `day0` is the plan start's zone-day in `schedulingTimezone`. The open week is the
 current plan week, or the next one as soon as the current one is full, never
@@ -534,7 +534,7 @@ bounded by what remains. Delivery does not gate the next week. `cycle.count` is
 the number of plan weeks to the plan end and `cycle.ordinal` the zero-based open
 week; `planWeekNumber`, `planWeekStartsAt` and `rescheduleWindow` are exported
 for copy, reminders and the reschedule picker. Copy reads "Week N of W"
-(`subscriptionCycleHeading`, the grid footer).
+(`mentorshipCycleHeading`, the grid footer).
 
 No job places sessions: nothing goes on a calendar unless a person clicks.
 `scripts/appointments/reconcile-occurrence-availability.ts` only clears stale
@@ -645,7 +645,7 @@ is drawn once, at the start of each same-look run in a column, not in every
 half-hour cell.
 
 **A learner sees a near-binary grid.** `slotAudienceFor` reads the surface (a
-host's when `showConsultantLegend` says so, else when the mode is `allocate`),
+host's when `showExpertLegend` says so, else when the mode is `allocate`),
 and `paintKeyFor(key, "learner")` maps every state except Open, Picked, Just
 taken, This booking, Past and Closed to one look, `notAvailable` ("Not
 available", a minus glyph). It is paint only: `WeekGrid` paints the look and
@@ -706,7 +706,7 @@ anything (`canSwitchToDeviceZone`). The grid labels the zone it shows times in.
 
 ## 9. The mobile day list
 
-Below the `md` breakpoint a consultee picking times gets
+Below the `md` breakpoint a learner picking times gets
 `components/scheduling/MobileDayListPicker.tsx`, chosen by
 `components/scheduling/TimePicker.tsx`: day chips over `DAY_LIST_DAYS` (14) days
 and a list of times, built by `lib/scheduling/day-list.ts` from the same grid
@@ -721,7 +721,7 @@ overlap the moving session's own slot, so it offers exactly what the desktop
 grid would let a click take. Each `TimePickerPolicy` (`components/scheduling/time-picker-policy.ts`)
 carries a `lead`: allocate is `allocate`, unpaid from `AllocationRequest.settled`;
 both reschedule policies are `reschedule` (24 h); rebook is `book`. A
-subscription reschedule clamps the picker to `rescheduleWindow`
+mentorship reschedule clamps the picker to `rescheduleWindow`
 (`lib/booking/entitlement.ts`), the allocator's own window computed with the
 moved sessions released, so a pick the auto-confirm would drop is never offered.
 
@@ -734,10 +734,10 @@ never offered to a buyer, because every writer refuses a half-taken half-hour.
 A time over a booking is counted as taken; one the request door reported held
 is shown taken with "Notify me". It reads one month through `useAvailabilityMonth`.
 
-The consultant's allocate and availability grids stay desktop-only behind
+The expert's allocate and availability grids stay desktop-only behind
 `DesktopOnlyNotice`. On a phone the allocate page shows "Auto-schedule in my open
 hours" under the notice (`components/scheduling/MobileAutoSchedule.tsx`): one
-auto-mode allocation of a consultation or subscription, with `topUp` (and
+auto-mode allocation of a consultation or mentorship, with `topUp` (and
 `allowPartial`) for a plan that already holds confirmed sessions.
 
 ## 10. The hours editor
@@ -750,7 +750,7 @@ every edit; `AvailabilityEditor`, `AvailabilityGrid` and `CopyDayHours`
 (`components/schedule/`) draw them; `utils/schedule/editor-slots.ts` turns
 stored rows into editor rows and holds `copyDayWindows`. Each mount keeps only
 its persistence: the page's digest, preview and save in
-`useConsultantSettingsForm`, the wizard's own shape in
+`useExpertSettingsForm`, the wizard's own shape in
 `utils/schedule/onboarding-hours.ts`. Change editing behaviour in the shared
 pieces, never in one mount.
 
@@ -792,7 +792,7 @@ stores the selected type only, and the unselected type's note says so.
 - **Custom dates typed in the device's zone, and a type switch that emptied
   the other type.** The custom arm used the browser's zone and local date, and
   the Availability page cleared the type being left on toggle. See §10.
-- **The onboarding-only schedule form** (`ConsultantPreferredScheduleForm`). A
+- **The onboarding-only schedule form** (`ExpertPreferredScheduleForm`). A
   second editor with unlabelled inputs that re-sorted rows on every keystroke
   and typed weekly hours in the device's zone whatever zone the rows were
   stamped with. Replaced by the shared editor in §10.
@@ -827,10 +827,10 @@ stores the selected type only, and the unselected type's note says so.
 - **Browser-local grid rows.** Cells were once built from the browser's local
   `Date`, which dropped or doubled an hour on DST days and could not draw
   :30/:45 offsets. Use `dayRows` and `cellInstant`.
-- **The Sunday-week subscription cap.** The client counted subscription sessions
+- **The Sunday-week mentorship cap.** The client counted mentorship sessions
   per calendar week beside the rolling cycle, so the two caps disagreed at cycle
   edges. The fixed plan week is the only weekly counter.
-- **The delivery-gated rolling cycle.** A subscription's next 7-day window once
+- **The delivery-gated rolling cycle.** A mentorship's next 7-day window once
   opened only after the previous batch was delivered, anchored on the last
   session's end. Plan weeks are now fixed from the plan start (§4).
 - **`splitSlotsByDay`.** Blocks were cut at the viewer's midnight, which pushed
@@ -857,5 +857,5 @@ stores the selected type only, and the unselected type's note says so.
   single-time picker and `monthSummary`.
 - **Row-by-row availability writes.** The write verbs on `weekly`,
   `weekly/[id]`, `custom` and `custom/[id]`, the custom list `GET` and their
-  database coalescers (`coalesceConsultant*Rows`, `coalesceAndResolve*`) had no
+  database coalescers (`coalesceExpert*Rows`, `coalesceAndResolve*`) had no
   caller and skipped the save's digest and schedule-type check. Deleted (§2).

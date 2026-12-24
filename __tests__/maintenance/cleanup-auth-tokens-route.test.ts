@@ -1,29 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-  flush: jest.fn(),
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+  flush: vi.fn(),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
   withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
-const assertNotInMaintenance = jest.fn();
-jest.mock("../../lib/maintenance-cron", () => ({
+const assertNotInMaintenance = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/maintenance-cron", () => ({
   assertNotInMaintenance: (...a: unknown[]) => assertNotInMaintenance(...a),
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
 }));
 
-const cleanupAuthTokens = jest.fn();
-jest.mock("../../lib/auth/cleanup-auth-tokens", () => ({
+const cleanupAuthTokens = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/cleanup-auth-tokens", () => ({
   cleanupAuthTokens: (...args: unknown[]) => cleanupAuthTokens(...args),
 }));
 
@@ -44,7 +45,7 @@ describe("/api/cleanup/auth-tokens registry entry", () => {
   const original = process.env.CRON_SECRET;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
   });
 

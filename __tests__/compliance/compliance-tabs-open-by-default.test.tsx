@@ -4,24 +4,25 @@
  * item is never hidden behind a page of newer, decided ones. The erasure
  * tab's status filter is covered in compliance-page.test.tsx.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockQuery = { value: "" };
-jest.mock("next/navigation", () => ({
+const mockQuery = vi.hoisted(() => ({ value: "" }));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
   useSearchParams: () => new URLSearchParams(mockQuery.value),
   useRouter: () => ({
-    push: jest.fn(),
-    replace: jest.fn(),
-    refresh: jest.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
   }),
 }));
 
 import { CompliancePageClient } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const requested = () => mockFetch.mock.calls.map(([url]) => String(url));
 
 function renderPage(query: string) {
@@ -46,8 +47,8 @@ async function showHistory() {
 
 beforeAll(() => {
   // Radix Select needs these two, which jsdom lacks.
-  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   // The breach tab's dialogs pick sheet or modal by viewport.
   window.matchMedia = (query: string): MediaQueryList => ({
     matches: true,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,7 +8,8 @@
  * so a stale load can never move an event's capacity.
  */
 
-jest.mock("../../utils/contentValidation", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   validateTitle: () => true,
   validateDescription: () => true,
@@ -71,11 +72,13 @@ describe("a save with an untouched capacity", () => {
 
 describe("the editor read", () => {
   it("fetches the editor route with no-store", async () => {
-    const fetchMock = jest.fn(async () => ({
-      status: 200,
-      ok: true,
-      json: async () => ({ data: { ...loaded, webinars: [] } }),
-    }));
+    const fetchMock = vi.fn(async function () {
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ data: { ...loaded, webinars: [] } }),
+      };
+    });
     global.fetch = fetchMock as unknown as typeof fetch;
 
     await loadOfferingEvent("webinar", "plan-1", null);

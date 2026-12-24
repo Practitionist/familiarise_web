@@ -4,6 +4,7 @@
  * shared editor and come back out of it in the zones the step edits in, and a
  * round trip returns what was typed.
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   onboardingHoursFromEditor,
   onboardingHoursToEditor,
@@ -65,15 +66,15 @@ describe("weekly hours out of the editor", () => {
 
   it("do not depend on the date they are typed on, in a week the clocks change", () => {
     const typed = { monday: [valid("09:00", "10:00")] };
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       // The Saturday before and the Monday after Los Angeles springs forward.
-      jest.setSystemTime(new Date("2026-03-07T18:00:00.000Z"));
+      vi.setSystemTime(new Date("2026-03-07T18:00:00.000Z"));
       const before = weeklyOut(typed, LA);
-      jest.setSystemTime(new Date("2026-03-09T18:00:00.000Z"));
+      vi.setSystemTime(new Date("2026-03-09T18:00:00.000Z"));
       expect(weeklyOut(typed, LA)).toEqual(before);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

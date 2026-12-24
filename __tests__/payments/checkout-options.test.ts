@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
 
 // #1771 — saved cards and the EMI hide block are opt-in, so org sheets stay unchanged.

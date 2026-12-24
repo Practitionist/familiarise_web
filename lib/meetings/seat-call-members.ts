@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
 import {
   getStreamVideoClient,
@@ -7,14 +8,78 @@ import {
   streamHttpStatus,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
-import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
-import { assertValidUpdateCallMembers } from "@/lib/stream/video-contracts";
+import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
+import {
+  assertValidUpdateCallMembers,
+  assertValidUpdateUserPermissions,
+  STREAM_PUBLISH_PERMISSIONS,
+} from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
 
+/** Stream answers at most this many members a read and takes no more in one write. */
+const MEMBER_CHUNK = 100;
+
 /**
- * Adds confirmed webinar or class attendees to the Stream calls already provisioned for the
- * appointment, so their join skips the membership write. Best effort and post-commit: a missing
- * call is fine because the join route adds any member the call lacks. The caller fences the grants.
+ * Makes these seat holders viewers of one call. Someone who held another role loses their publish
+ * right first and keeps that role when the revoke fails: it is what the join route takes publish
+ * back on. Someone who is a viewer already is left alone, with any stage grant. `written` collects
+ * everyone a write was sent for, whether or not it landed.
+ */
+async function addViewers(
+  streamCallId: string,
+  userIds: string[],
+  written: Set<string>,
+): Promise<void> {
+  const call = getStreamVideoClient().video.call(
+    STREAM_CALL_TYPE,
+    streamCallId,
+  );
+  const failed: unknown[] = [];
+  for (let i = 0; i < userIds.length; i += MEMBER_CHUNK) {
+    const chunk = userIds.slice(i, i + MEMBER_CHUNK);
+    const { members } = await call.queryMembers({
+      filter_conditions: { user_id: { $in: chunk } },
+      limit: MEMBER_CHUNK,
+    });
+    const roles = new Map(members.map((m) => [m.user_id, m.role]));
+    const viewers: string[] = [];
+    for (const userId of chunk) {
+      if (roles.get(userId) === VIEWER_CALL_ROLE) continue;
+      written.add(userId);
+      if (roles.has(userId)) {
+        const revoke = {
+          user_id: userId,
+          revoke_permissions: [...STREAM_PUBLISH_PERMISSIONS],
+        };
+        assertValidUpdateUserPermissions(revoke);
+        try {
+          await call.updateUserPermissions(revoke);
+        } catch (error) {
+          failed.push(error);
+          continue;
+        }
+      }
+      viewers.push(userId);
+    }
+    if (viewers.length === 0) continue;
+    const payload = {
+      update_members: viewers.map((user_id) => ({
+        user_id,
+        role: VIEWER_CALL_ROLE,
+      })),
+    };
+    assertValidUpdateCallMembers(payload);
+    await call.updateCallMembers(payload);
+  }
+  if (failed.length > 0) throw failed[0];
+}
+
+/**
+ * Adds confirmed webinar or class attendees, as viewers, to the Stream calls already provisioned
+ * for the appointment and its extra sessions, so their join skips the membership write. A host or
+ * team member who also holds a seat keeps their own call role, also one who came to it while this
+ * wrote. Best effort and post-commit: a missing call is fine because the join route adds any member
+ * the call lacks. The caller fences the seats.
  */
 export async function addSeatHoldersToOpenCalls(
   appointmentId: string,
@@ -24,29 +89,31 @@ export async function addSeatHoldersToOpenCalls(
   const meetings = await prisma.meeting.findMany({
     where: {
       endedAt: null,
-      occurrence: { appointmentId, deletedAt: null },
+      occurrence: {
+        appointment: withExtraSessions({ id: appointmentId }),
+        deletedAt: null,
+      },
     },
     select: { streamCallId: true },
   });
   if (meetings.length === 0) return;
 
-  const memberPayload = {
-    update_members: userIds.map((user_id) => ({
-      user_id,
-      role: CALL_MEMBER_ROLE,
-    })),
-  };
-  assertValidUpdateCallMembers(memberPayload);
+  // Lazy: access-revocation reaches this module through the room drive.
+  const { appointmentStaff, restoreTeamPlaces } =
+    await import("@/lib/stream/access-revocation");
+  const { staff, plan } = await appointmentStaff(appointmentId);
+  const attendeeIds = userIds.filter((userId) => !staff.has(userId));
+  if (attendeeIds.length === 0) return;
 
+  const written = new Set<string>();
   const results = await Promise.allSettled(
     meetings.map(({ streamCallId }) =>
       withStreamCircuitBreaker(() =>
-        getStreamVideoClient()
-          .video.call(STREAM_CALL_TYPE, streamCallId)
-          .updateCallMembers(memberPayload),
+        addViewers(streamCallId, attendeeIds, written),
       ),
     ),
   );
+  if (plan) await restoreTeamPlaces(plan, [...written]);
   const failures = results.filter(
     (result): result is PromiseRejectedResult =>
       result.status === "rejected" &&

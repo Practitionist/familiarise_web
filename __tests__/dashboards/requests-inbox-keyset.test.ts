@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a time sort over one source pages every request through a SQL
@@ -7,12 +7,21 @@
 // separate counts, and ranked windows (every multi-source view) say when
 // they show only part of the view.
 
-jest.mock("../../lib/prisma", () => ({
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
+    consultation: { findMany: vi.fn(), count: vi.fn() },
+    mentorship: { findMany: vi.fn(), count: vi.fn() },
+    trial: { findMany: vi.fn(), count: vi.fn() },
   },
 }));
 
@@ -27,7 +36,7 @@ import {
 
 import { CP, NOW } from "../fixtures/requests-inbox";
 
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const m = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const person = (id: string) => ({
   id,
@@ -102,7 +111,7 @@ function findMany({ where, orderBy, take }: Args) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   m.consultation.findMany.mockImplementation(findMany);
   m.consultation.count.mockImplementation(({ where }: Args) =>
     Promise.resolve(

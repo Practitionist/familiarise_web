@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The payout controls: the IST day the daily caps count, the starting values a
  * missing row reads as, and the bounds a stored change must keep.
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   istDayWindow,
   payoutControlsProblem,
@@ -40,7 +41,7 @@ describe("istDayWindow", () => {
 describe("readPayoutControls", () => {
   it("a missing row reads as the starting values: nothing is approved automatically", async () => {
     const db = {
-      platformPayoutConfig: { findUnique: jest.fn(async () => null) },
+      platformPayoutConfig: { findUnique: vi.fn(async () => null) },
     };
     await expect(
       readPayoutControls(
@@ -52,7 +53,7 @@ describe("readPayoutControls", () => {
   it("a read error is not swallowed", async () => {
     const db = {
       platformPayoutConfig: {
-        findUnique: jest.fn(async () => {
+        findUnique: vi.fn(async () => {
           throw new Error("connection lost");
         }),
       },

@@ -2,9 +2,14 @@
  * Who the recording-ready notice reaches, on real Postgres: exactly the live
  * seats the playback route lets play the recording, and each of them once.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("../booking/harness-edges").markupEmailMock(),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).markupEmailMock(),
 );
 
 import type { Prisma } from "@prisma/client";

@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  robots: { index: false, follow: false },
-};
+import { blogRobots } from "@/lib/blog/seo";
+
+export function generateMetadata(): Metadata {
+  const robots = blogRobots();
+  return robots ? { robots } : {};
+}
 
 export default function BlogLayout({
   children,

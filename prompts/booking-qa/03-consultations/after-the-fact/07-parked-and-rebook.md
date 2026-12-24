@@ -2,7 +2,7 @@
 
 **Needs:** 03-e (reschedule fixtures), local mock pay, owner-approved SQL; sweeps are `[sweep]`.
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), ST.
-**Docs under test:** `.claude/skills/booking/SKILL.md` doctrine §1 (`restoreRescheduledBooking`, `parkParentForUnrestoredEnding`), `lib/booking/parked-consultation-sweep.ts`, `lib/booking/incident-rebook.ts`, `app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/rebook/page.tsx`.
+**Docs under test:** `.claude/skills/booking/SKILL.md` doctrine §1 (`restoreRescheduledBooking`, `parkParentForUnrestoredEnding`), `lib/booking/parked-consultation-sweep.ts`, `lib/booking/incident-rebook.ts`, `app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/rebook/page.tsx`.
 
 A **parked** consultation: a paid booking whose released session couldn't go back to its original time when a proposal was declined or expired. It sits `APPROVED` (or `SCHEDULED`) with only a released row and no open proposal. If nobody places a time within **7 days** of the park, or by **48 h after the original start** (whichever comes first), the parked sweep cancels it with a full refund under the marker `parked-consultation:<consultationId>:<paymentId>`; an expert who started the move takes a strike.
 
@@ -18,7 +18,7 @@ A **parked** consultation: a paid booking whose released session couldn't go bac
 
 - The decline commits: `RescheduleRequest` `DECLINED`, `restoredAt` NULL (nothing restored).
 - P-1: parent `APPROVED` (or `SCHEDULED`), one occurrence `RESCHEDULED`/tentative, no live confirmed session, no open proposal: parked.
-- B3's card copy: "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your consultant places that session at a new time instead." Then the detail must say the session needs a new time (quote it).
+- B3's card copy: "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead." Then the detail must say the session needs a new time (quote it).
 - H1's Requests row: "You released this session · pick a new time" or "Sessions need new times" with **Pick a new time**.
 - Payment untouched.
 
@@ -77,7 +77,7 @@ SELECT r."dedupeKey", r."amountPaise", r.status FROM "Refund" r JOIN "Payment" p
 **Steps:**
 
 1. As the learner open the booking detail: look for the rebook offer and the "bring the refund forward" option.
-2. Open `/dashboard/consultee/[uid]/appointments/[aid]/rebook`. Pick a free time ≥ 15 min ahead within 30 days. Submit **Rebook free**.
+2. Open `/dashboard/learner/[uid]/appointments/[aid]/rebook`. Pick a free time ≥ 15 min ahead within 30 days. Submit **Rebook free**.
 3. On a second remedy (or before step 2 on another booking), choose the refund instead.
 
 **Expect:**
@@ -93,7 +93,7 @@ SELECT r."dedupeKey", r."amountPaise", r.status FROM "Refund" r JOIN "Payment" p
 
 **Setup:** a completed consultation: shift a QA booking (CO-01's or a free one) to have ended yesterday, and set its occurrence `completionStatus = 'COMPLETED'` and the consultation `COMPLETED` with owner approval (or wait for `auto-complete-appointments`, 12).
 
-**Steps:** as the consultee open the completed booking's detail and the consultee home.
+**Steps:** as the learner open the completed booking's detail and the learner home.
 
 **Expect:** a clear way to book again (a "Book again" link to the expert's page or a review prompt). Record exactly what exists. If there's none, MISSED-OPPORTUNITY (P2). Booking again goes through the normal expert page and checkout (CO-01).
 

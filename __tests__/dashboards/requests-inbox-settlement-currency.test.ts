@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,8 +8,13 @@
  * (projected onto a mocked Prisma), so a mapper that reads a dropped column fails.
  */
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).inboxPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -21,12 +26,12 @@ import {
   NOW,
   awaitingConsultation,
   awaitingTrial,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
 } from "../fixtures/requests-inbox";
 
 type Row = Record<string, unknown>;
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const m = prisma as unknown as Record<string, Record<string, Mock>>;
 
 function serveProjected(model: string, rows: Parameters<typeof serve>[0]) {
   const s = serve(rows);
@@ -38,14 +43,14 @@ function serveProjected(model: string, rows: Parameters<typeof serve>[0]) {
 
 beforeEach(() => {
   serveProjected("consultation", [awaitingConsultation]);
-  serveProjected("mentorship", [paidUnallocatedSubscription]);
+  serveProjected("mentorship", [paidUnallocatedMentorship]);
   serveProjected("trial", [awaitingTrial]);
   m.orgMembership.findMany.mockResolvedValue([]);
 });
 
 it.each([
   ["consultation", 1],
-  ["subscription", 1],
+  ["mentorship", 1],
   ["trial", 0],
 ] as const)(
   "a %s row and each of its %i payments name INR",

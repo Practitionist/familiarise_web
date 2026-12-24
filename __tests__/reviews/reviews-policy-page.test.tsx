@@ -2,14 +2,20 @@
  * The reviews policy states the score thresholds and the page size the code
  * uses, read from the code's constants rather than typed into the copy.
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("@/lib/reviews-display", () => ({
-  ...jest.requireActual("@/lib/reviews-display"),
+vi.mock("@/lib/reviews-display", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/reviews-display")>(
+    "@/lib/reviews-display",
+  )),
   MIN_DISTINCT_REVIEWERS: 7,
 }));
-jest.mock("@/lib/data/expert-reviews", () => ({
+vi.mock("@/lib/data/expert-reviews", () => ({
   PUBLIC_REVIEWS_PAGE_SIZE: 17,
+}));
+vi.mock("@/lib/data/digital-product-reviews", () => ({
+  PRODUCT_REVIEWS_SHOWN: 13,
 }));
 
 import ReviewsPolicyPage from "@/app/(pages)/reviews-policy/page";
@@ -61,4 +67,26 @@ it("says who can remove each kind of review, as the two doors' permissions stand
   expect(
     screen.queryByText(/Only an administrator can remove a review/),
   ).toBeNull();
+});
+
+it("keeps the rules that hold only for experts out of what it says about products", () => {
+  render(<ReviewsPolicyPage />);
+  // What a product's page and its rating form do.
+  expect(
+    screen.getByText(/on the product's page, newest first, 13 at a time/),
+  ).toHaveTextContent("They cannot be posted without a name.");
+  expect(
+    screen.getByText(/from the product's page or your library/),
+  ).toHaveTextContent(
+    "My reviews in your dashboard lists reviews of experts only.",
+  );
+  expect(
+    screen.getByText("Sections 5 to 7 are about reviews of experts."),
+  ).toBeVisible();
+  expect(
+    screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent?.split(".")[0]),
+  ).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  expect(screen.queryByText(/every review you wrote/)).toBeNull();
 });

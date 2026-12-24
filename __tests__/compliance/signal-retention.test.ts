@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import {
   NULLED_PAYER_SIGNALS,
   NULLED_REFERRAL_SIGNALS,

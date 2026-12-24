@@ -30,7 +30,7 @@ guards on the current status to avoid racing the webhook. The problem is not the
 write itself but what the write means to everything downstream.
 
 `handlePaymentSuccess` — the function that confirms the appointment, creates
-`ConsultantEarnings`, posts the `booking:<paymentId>` journal transaction,
+`ExpertEarnings`, posts the `booking:<paymentId>` journal transaction,
 accrues GST, and sends notifications — opens with an idempotency guard:
 
 ```ts

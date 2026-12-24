@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,30 +10,31 @@
  * cancel restores none.
  */
 
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn(),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-const db = {
-  platformFeeSchedule: { findFirst: jest.fn() },
-  referralProgramConfig: { findUnique: jest.fn(), updateMany: jest.fn() },
-  expertCustomerRelationship: { findUnique: jest.fn(), deleteMany: jest.fn() },
+const db = vi.hoisted(() => ({
+  platformFeeSchedule: { findFirst: vi.fn() },
+  referralProgramConfig: { findUnique: vi.fn(), updateMany: vi.fn() },
+  expertCustomerRelationship: { findUnique: vi.fn(), deleteMany: vi.fn() },
   referral: {
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
-  referralCredit: { updateMany: jest.fn(), create: jest.fn() },
-  referralCreditUsage: { findMany: jest.fn(), delete: jest.fn() },
-  refund: { findUnique: jest.fn() },
-  payment: { count: jest.fn(), updateMany: jest.fn() },
-  expertFeeWaiver: { findFirst: jest.fn() },
-  appointmentOccurrence: { findFirst: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+  referralCredit: { updateMany: vi.fn(), create: vi.fn() },
+  referralCreditUsage: { findMany: vi.fn(), delete: vi.fn() },
+  refund: { findUnique: vi.fn() },
+  payment: { count: vi.fn(), updateMany: vi.fn() },
+  expertFeeWaiver: { findFirst: vi.fn() },
+  appointmentOccurrence: { findFirst: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: unknown) => unknown) => fn(db) },
 }));
@@ -63,7 +64,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const typedTx = (): Promise<Tx> => prisma.$transaction(async (t) => t);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.platformFeeSchedule.findFirst.mockResolvedValue({
     id: "fs-1",
     marketplaceBps: 2000,
@@ -95,7 +96,7 @@ it("gives a waived order no welcome discount and no credit room", async () => {
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
     expertProfileId: "cp-1",
-    consultantUserId: "expert",
+    expertUserId: "expert",
     viaToken: null,
     orgFunded: false,
     hasDiscountCode: false,
@@ -117,7 +118,7 @@ it("pauses new referees at 90% of budget but keeps an in-flight referee's welcom
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
     expertProfileId: "cp-1",
-    consultantUserId: "expert",
+    expertUserId: "expert",
     viaToken: null,
     orgFunded: false,
     hasDiscountCode: false,

@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * What the Stuck work "Refund to source" dialog sends is what its route accepts: the row's gateway payment id and
  * a reason the dialog lets through, parsed by the route's own body and the reason every console door adds.
  */
+import { expect, it } from "vitest";
 import { z } from "zod";
 
 import { parkedCaptureRefundRequest } from "@/components/dashboard/backoffice/ParkedCaptureRefundButton";

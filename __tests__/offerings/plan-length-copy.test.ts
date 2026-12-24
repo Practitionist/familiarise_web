@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Checkout names a plan's price as covering the whole plan, in weeks or months, and pluralises lengths. */
+import { expect, it } from "vitest";
 import {
   planDurationText,
   planPriceLabel,

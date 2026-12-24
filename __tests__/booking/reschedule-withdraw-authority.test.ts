@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,14 +10,15 @@
  * same side; a party's own move, and the other side's, stay out of reach.
  */
 
-const caller = {
-  current: { id: "u-ops", role: "CONSULTANT", expertProfileId: null } as {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const caller = vi.hoisted(() => ({
+  current: { id: "u-ops", role: "EXPERT", expertProfileId: null } as {
     id: string;
     role: string;
     expertProfileId: string | null;
   },
-};
-const open = {
+}));
+const open = vi.hoisted(() => ({
   current: {
     id: "rr-1",
     initiatedById: "u-ops",
@@ -34,58 +35,68 @@ const open = {
       trial: null,
     },
   },
-};
-const hostOrgOperators = new Set<string>();
-const mockSponsorAdmins = new Set<string>();
-const mockSuspended = jest.fn(async () => false);
+}));
+const hostOrgOperators = vi.hoisted(() => new Set<string>());
+const mockSponsorAdmins = vi.hoisted(() => new Set<string>());
+const mockSuspended = vi.hoisted(() => vi.fn(async () => false));
 // The real helper answers "staff" for a privileged role unless asked as a party.
-const mockHostActor = jest.fn(
-  async (
-    session: {
-      user: { id: string; role: string; expertProfileId: string | null };
+const mockHostActor = vi.hoisted(() =>
+  vi.fn(
+    async (
+      session: {
+        user: { id: string; role: string; expertProfileId: string | null };
+      },
+      _eventType: string,
+      _eventId: string,
+      options: { asParty?: boolean } = {},
+    ) => {
+      const privileged =
+        session.user.role === "ADMIN" || session.user.role === "STAFF";
+      if (privileged && !options.asParty) return "staff";
+      if (session.user.expertProfileId === "cp-1") return "expert";
+      return hostOrgOperators.has(session.user.id) ? "host-org" : null;
     },
-    _eventType: string,
-    _eventId: string,
-    options: { asParty?: boolean } = {},
-  ) => {
-    const privileged =
-      session.user.role === "ADMIN" || session.user.role === "STAFF";
-    if (privileged && !options.asParty) return "staff";
-    if (session.user.expertProfileId === "cp-1") return "consultant";
-    return hostOrgOperators.has(session.user.id) ? "host-org" : null;
-  },
+  ),
 );
-const mockWithdraw = jest.fn(async () => ({ withdrawn: true }));
+const mockWithdraw = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { withdrawn: true };
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    rescheduleRequest: { findFirst: jest.fn(async () => open.current) },
+    rescheduleRequest: { findFirst: vi.fn(async () => open.current) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({ session: { user: caller.current } })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return { session: { user: caller.current } };
+  }),
   resolveEventHostActor: (...a: Parameters<typeof mockHostActor>) =>
     mockHostActor(...a),
 }));
-jest.mock("../../lib/enterprise/suspended-member-sessions", () => ({
+vi.mock("../../lib/enterprise/suspended-member-sessions", () => ({
   isSuspendedInFundingOrg: (...a: unknown[]) => mockSuspended(...(a as [])),
   membershipSuspendedResponse: () =>
     Response.json({ code: "MEMBERSHIP_SUSPENDED" }, { status: 403 }),
 }));
-jest.mock("../../lib/booking/org-actor", () => ({
-  isOrgAdminOfAppointment: jest.fn(async (userId: string) =>
+vi.mock("../../lib/booking/org-actor", () => ({
+  isOrgAdminOfAppointment: vi.fn(async (userId: string) =>
     mockSponsorAdmins.has(userId),
   ),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   rescheduleAppointmentLimiter: {},
 }));
 // The authority the route asks is the real one; only the withdrawal is stubbed.
-jest.mock("../../lib/booking/reschedule-withdraw", () => ({
-  ...jest.requireActual("../../lib/booking/reschedule-withdraw"),
+vi.mock("../../lib/booking/reschedule-withdraw", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/reschedule-withdraw")
+  >("../../lib/booking/reschedule-withdraw")),
   withdrawRescheduleRequest: (...a: unknown[]) => mockWithdraw(...(a as [])),
 }));
 
@@ -104,10 +115,10 @@ const withdraw = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   caller.current = {
     id: "u-ops",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: null,
   };
   open.current = {
@@ -194,7 +205,7 @@ describe("a move an organisation actor opened", () => {
   const BUYER = { id: "u-buyer", role: "LEARNER", expertProfileId: null };
   const EXPERT = {
     id: "u-expert",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-1",
   };
   const sponsorMove = () => {

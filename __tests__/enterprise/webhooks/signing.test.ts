@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * check at once, so the assertions are intentionally low-level.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   DEFAULT_REPLAY_WINDOW_SECONDS,
   generateEndpointSecret,
@@ -62,9 +63,7 @@ describe("signPayload / verifySignature roundtrip", () => {
   });
 
   it("rejects malformed header values gracefully (no throw)", () => {
-    expect(verifySignature(secret, body, "not-a-sig-header").valid).toBe(
-      false,
-    );
+    expect(verifySignature(secret, body, "not-a-sig-header").valid).toBe(false);
     // Missing t= component.
     expect(verifySignature(secret, body, "v1=abcd").valid).toBe(false);
     // Missing v1= component.

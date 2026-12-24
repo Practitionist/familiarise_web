@@ -55,7 +55,7 @@ const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
   DECLINED:
     "Proposal declined. Your original session times have been put back and stand.",
   RELEASED:
-    "Proposal declined. That original time has since been booked, so the consultant will place those sessions at new times.",
+    "Proposal declined. That original time has since been booked, so the expert will place those sessions at new times.",
 };
 
 /**
@@ -64,7 +64,7 @@ const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
  * The counterparty answers the open proposal (#1163). Accept re-validates the
  * proposed times through the full allocator; decline ends the request and puts
  * the released slots back where they were, or — when the original time has been
- * taken while the proposal was open — leaves them in the consultant's allocate
+ * taken while the proposal was open — leaves them in the expert's allocate
  * queue. The initiator's withdraw reaches the same restore.
  */
 export async function POST(
@@ -157,7 +157,7 @@ export async function POST(
       // itself, AFTER the lock was released — a second reader of a decision
       // already committed, free to disagree with it: a slot cancelled in the
       // gap turned a completed restore into "we could not put your times back"
-      // and told a consultant their sessions were gone when they were not. The
+      // and told an expert their sessions were gone when they were not. The
       // module reports the outcome; this route words it.
       const outcome: RescheduleRespondCode = result.restoredFully
         ? "DECLINED"
@@ -223,7 +223,7 @@ export async function POST(
 
     let eventType: EventType | null = null;
     if (open.appointment?.consultationId) eventType = "consultation";
-    else if (open.appointment?.mentorshipId) eventType = "subscription";
+    else if (open.appointment?.mentorshipId) eventType = "mentorship";
     const eventId =
       open.appointment?.consultationId ?? open.appointment?.mentorshipId;
     if (!eventType || !eventId) {
@@ -237,7 +237,7 @@ export async function POST(
     // to new times. The sibling cancel and reschedule routes already serialize
     // on the `appointment-lock:` atom, so an accept that ran outside it was the
     // one mover that could interleave with a concurrent cancel — the allocator's
-    // own consultant/consultee locks are keyed by person, not by appointment,
+    // own expert/learner locks are keyed by person, not by appointment,
     // and never contend with a cancel at all. Lock order is unchanged: the
     // appointment atom is the coarsest and is taken before the allocator's.
     const result = await withAppointmentLock(appointmentId, (lock) =>

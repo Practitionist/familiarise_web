@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * auth-adjacent route inputs that previously flowed unvalidated into
  * services, Stream, or Prisma. Pure-shape tests — no DB, no network.
  */
+import { describe, expect, it } from "vitest";
 import {
   adminPayoutBatchSchema,
   adminPayoutsQuerySchema,
@@ -23,17 +24,17 @@ import {
 describe("adminPayoutBatchSchema", () => {
   it("accepts a non-empty id list", () => {
     const parsed = adminPayoutBatchSchema.safeParse({
-      consultantProfileIds: ["cp_1", "cp_2"],
+      expertProfileIds: ["cp_1", "cp_2"],
     });
     expect(parsed.success).toBe(true);
   });
 
   it.each([
     ["missing", {}],
-    ["not an array", { consultantProfileIds: "cp_1" }],
-    ["empty", { consultantProfileIds: [] }],
-    ["oversized", { consultantProfileIds: Array(201).fill("cp") }],
-    ["blank id", { consultantProfileIds: [""] }],
+    ["not an array", { expertProfileIds: "cp_1" }],
+    ["empty", { expertProfileIds: [] }],
+    ["oversized", { expertProfileIds: Array(201).fill("cp") }],
+    ["blank id", { expertProfileIds: [""] }],
   ])("rejects %s", (_label, body) => {
     expect(adminPayoutBatchSchema.safeParse(body).success).toBe(false);
   });
@@ -131,17 +132,17 @@ describe("parseJsonRequest", () => {
   });
 
   it("400s shape violations with issues attached", async () => {
-    const req = { json: async () => ({ consultantProfileIds: [] }) };
+    const req = { json: async () => ({ expertProfileIds: [] }) };
     const { data, error } = await parseJsonRequest(schema, req);
     expect(data).toBeUndefined();
     expect(error?.status).toBe(400);
   });
 
   it("passes valid bodies through untouched", async () => {
-    const req = { json: async () => ({ consultantProfileIds: ["cp_1"] }) };
+    const req = { json: async () => ({ expertProfileIds: ["cp_1"] }) };
     const { data, error } = await parseJsonRequest(schema, req);
     expect(error).toBeUndefined();
-    expect(data).toEqual({ consultantProfileIds: ["cp_1"] });
+    expect(data).toEqual({ expertProfileIds: ["cp_1"] });
   });
 
   it("parseRequestBody preserves caller error extras", () => {
@@ -153,7 +154,7 @@ describe("parseJsonRequest", () => {
 
   it("error body carries the message, issues, and extras", async () => {
     const { error } = await parseJsonRequest(schema, {
-      json: async () => ({ consultantProfileIds: [] }),
+      json: async () => ({ expertProfileIds: [] }),
     });
     expect(error?.status).toBe(400);
     const body = await error?.json();

@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -18,7 +18,7 @@ export async function seedLivePlan(
   organizationId: string | null = null,
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const first = Math.min(...starts.map((s) => s.getTime()));
   const last = Math.max(...starts.map((s) => s.getTime()));
   const bookedAt = new Date(Math.min(Date.now(), first) - 30 * DAY_MS);

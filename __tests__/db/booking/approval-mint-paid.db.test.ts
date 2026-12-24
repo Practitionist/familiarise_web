@@ -3,14 +3,15 @@
  * "already paid", never "the window lapsed"; a request that ended unpaid
  * still refuses as lapsed.
  */
-import { futureAt, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { describe, expect, it, vi } from "vitest";
+import { futureAt, seedLearner, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => {
+  createPaymentIntent: vi.fn(async () => {
     throw new Error("the gateway must not be called");
   }),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
 
 import {
@@ -21,16 +22,16 @@ import {
 
 async function mintFor(shape: Parameters<typeof seedOneToOne>[4]) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt: futureAt(6, 9), endsAt: futureAt(6, 10) },
     shape,
   );
   return createApprovalPaymentIntent({
-    userId: consultee.userId,
+    userId: learner.userId,
     appointmentType: "CONSULTATION",
     consultationId: booking.consultationId!,
     planId: booking.planId,

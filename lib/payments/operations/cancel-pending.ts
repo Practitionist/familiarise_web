@@ -16,7 +16,7 @@ import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpe
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { cancelPaymentIntent } from "@/scripts/payments/cleanup-abandoned-payments";
 import {
@@ -221,7 +221,7 @@ export async function cancelPendingCheckout(args: {
             });
           }
           if (appt.mentorship) {
-            await transitionSubscriptionRequest(tx, {
+            await transitionMentorshipRequest(tx, {
               where: { id: appt.mentorship.id },
               to: "CANCELLED",
               fromIn: ["PENDING"],

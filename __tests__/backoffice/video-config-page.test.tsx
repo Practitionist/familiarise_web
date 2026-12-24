@@ -3,6 +3,7 @@
  * differs from what was loaded, and a confirmation that says each change as
  * "from X to Y" and takes the reason.
  */
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -23,7 +24,7 @@ const LOADED = {
   screenshareTargetResolution: "1080p",
 } as const;
 
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 let answerLoad: (config: unknown) => void = () => undefined;
 
 function renderPage() {
@@ -57,8 +58,8 @@ async function choose(label: string, option: string) {
 }
 
 beforeAll(() => {
-  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   window.matchMedia = ((query: string) => ({
     matches: true,
     media: query,
@@ -66,7 +67,9 @@ beforeAll(() => {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
 });
-beforeEach(() => mockFetch.mockReset());
+beforeEach(() => {
+  mockFetch.mockReset();
+});
 afterEach(cleanup);
 
 it("shows a skeleton, not an empty card, until the settings load", async () => {

@@ -1,13 +1,14 @@
 /**
  * #1163 / #1169 PR 4b (UI half) — the respond endpoint has UI callers, and
  * withdraw has one. Source contracts: these assert the wiring that turns the
- * API loop shipped in PR 4a into something a consultee can actually click.
+ * API loop shipped in PR 4a into something a learner can actually click.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { requestCountLine } from "@/components/dashboard/shared/requests/request-count-line";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -28,10 +29,10 @@ const detailClient = read(
   "components/appointments/detail/AppointmentDetailClient.tsx",
 );
 const adapter = read(
-  "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+  "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
 );
 const eventActions = read(
-  "components/appointments/consultee/useEventActions.tsx",
+  "components/appointments/learner/useEventActions.tsx",
 );
 // #1775 — the Requests tab became the inbox: the row decides, the inbox calls.
 const inbox = read("components/dashboard/shared/requests/RequestsInbox.tsx");
@@ -42,7 +43,7 @@ const requestDecision = read(
   "components/dashboard/shared/requests/request-decision.ts",
 );
 const reschedulePage = read(
-  "app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page.tsx",
+  "app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page.tsx",
 );
 
 describe("#1163 — the proposal card answers through the lifecycle endpoints", () => {
@@ -67,7 +68,7 @@ describe("#1163 — the proposal card answers through the lifecycle endpoints", 
 
   it("invalidates the detail and events caches and relays the server message", () => {
     expect(proposalCard).toContain('["appointment-detail", appointmentId]');
-    expect(proposalCard).toContain('["consultee-events"]');
+    expect(proposalCard).toContain('["learner-events"]');
     expect(proposalCard).toContain("description: data.message");
   });
 
@@ -77,7 +78,7 @@ describe("#1163 — the proposal card answers through the lifecycle endpoints", 
   });
 });
 
-describe("#1163 — the consultee list surfaces the proposal", () => {
+describe("#1163 — the learner list surfaces the proposal", () => {
   it("the adapter navigates to the appointment CARRYING the proposal", () => {
     expect(adapter).toContain("openProposalTarget");
     expect(adapter).toContain("groupAppointments");
@@ -90,11 +91,11 @@ describe("#1163 — cancel/reschedule invalidation reaches the detail hub", () =
     expect(eventActions).toContain('["appointment-detail", appointmentId]');
   });
 
-  it("the adapter threads its resolved consulteeId instead of trusting useParams", () => {
-    expect(eventActions).toContain("consulteeIdOverride");
+  it("the adapter threads its resolved learnerId instead of trusting useParams", () => {
+    expect(eventActions).toContain("learnerIdOverride");
     // The adapter passes the id it resolved (options → params → session).
     expect(adapter).toMatch(
-      /useEventActions\(\{[\s\S]*?consulteeId,[\s\S]*?\}\)/,
+      /useEventActions\(\{[\s\S]*?learnerId,[\s\S]*?\}\)/,
     );
   });
 });
@@ -107,7 +108,7 @@ describe("the learner's reschedule toast", () => {
   });
 });
 
-describe("#1163 — the consultant inbox answers proposals", () => {
+describe("#1163 — the expert inbox answers proposals", () => {
   it("Approve routes an answerable proposal through respond-accept", () => {
     expect(inbox).toContain("answerableProposal");
     expect(inbox).toContain("/reschedule/respond");
@@ -116,17 +117,17 @@ describe("#1163 — the consultant inbox answers proposals", () => {
     expect(inboxRow).toContain("rescheduledSlotCount === 0");
   });
 
-  it("only a PENDING_REVIEW consultee-initiated proposal with times is answerable", () => {
+  it("only a PENDING_REVIEW learner-initiated proposal with times is answerable", () => {
     expect(inboxRow).toContain('p?.status !== "PENDING_REVIEW"');
     expect(inboxRow).toContain('p.initiatorRole !== "LEARNER"');
     expect(inboxRow).toContain("p.proposedTimes.length === 0");
   });
 
-  it("decline is confirmed, covers subscriptions, and disables in flight", () => {
+  it("decline is confirmed, covers mentorships, and disables in flight", () => {
     expect(inbox).toContain(
       "declineRequest({ id: row.id, type: requestType(row) })",
     );
-    expect(requestDecision).toContain("/api/bookings/subscriptions/");
+    expect(requestDecision).toContain("/api/bookings/mentorships/");
     expect(requestDecision).toContain('JSON.stringify({ status: "REJECTED" })');
     expect(inbox).toContain("decline.isPending");
     expect(inbox).toContain("AlertDialog");
@@ -140,9 +141,9 @@ describe("the reschedule page moves a trial with the buyer's slot list", () => {
   });
 });
 
-describe("#1766 — the Requests inbox sizes a subscription's batch off the entitlement", () => {
+describe("#1766 — the Requests inbox sizes a mentorship's batch off the entitlement", () => {
   it("asks for this cycle's nextBatch, never the lifetime total", () => {
-    // The requiredSlots arm for a fresh subscription (no tentative rows).
+    // The requiredSlots arm for a fresh mentorship (no tentative rows).
     const arm = inboxRead.slice(
       inboxRead.indexOf("const freshBatch ="),
       inboxRead.indexOf(
@@ -158,8 +159,8 @@ describe("#1766 — the Requests inbox sizes a subscription's batch off the enti
 });
 
 describe("#1766 — the Requests list row reads entitlement words", () => {
-  it("says booked-of-total and the pick, never a bare slot count, for a subscription", () => {
-    const entitlement = subscriptionEntitlement({
+  it("says booked-of-total and the pick, never a bare slot count, for a mentorship", () => {
+    const entitlement = mentorshipEntitlement({
       sessionsTotal: 12,
       sessionsRefunded: 0,
       sessionsPerWeek: 4,

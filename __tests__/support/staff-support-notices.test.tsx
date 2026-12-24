@@ -3,25 +3,26 @@
  * countdowns read in days from 48 hours, and a passed resolution date reads past.
  */
 
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-const mockPush = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }),
   }),
 );
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/UserSearchCombobox",
   () => ({
     UserSearchCombobox: ({
@@ -41,17 +42,17 @@ jest.mock(
   }),
 );
 
-const mockCase: Record<string, unknown> = {};
-jest.mock("../../lib/prisma", () => ({
+const mockCase: Record<string, unknown> = vi.hoisted(() => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findFirst: jest.fn(async () => mockCase),
-      findMany: jest.fn(async () => []),
+      findFirst: vi.fn(async () => mockCase),
+      findMany: vi.fn(async () => []),
     },
   },
 }));
-jest.mock("../../lib/observability/sentry-issues", () => ({
+vi.mock("../../lib/observability/sentry-issues", () => ({
   findUserIssues: async () => [],
 }));
 
@@ -181,12 +182,12 @@ describe("StaffSupportComposeDialog", () => {
   });
 
   async function submitWith(body: unknown, status: number) {
-    global.fetch = jest.fn().mockResolvedValue({
+    global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status,
       json: async () => body,
     });
-    const onOpenChange = jest.fn();
+    const onOpenChange = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
         <StaffSupportComposeDialog open onOpenChange={onOpenChange} />
@@ -223,7 +224,7 @@ describe("StaffSupportComposeDialog", () => {
   });
 
   it("starts from the customer and subject it is given, so only the message is left to write", async () => {
-    const fetchMock = jest.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 201,
       json: async () => ({
@@ -233,7 +234,7 @@ describe("StaffSupportComposeDialog", () => {
       }),
     });
     global.fetch = fetchMock;
-    const onOpenChange = jest.fn();
+    const onOpenChange = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
         <StaffSupportComposeDialog
@@ -267,7 +268,7 @@ describe("StaffSupportComposeDialog", () => {
   it("says before sending that an open case takes the message as a reply", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <StaffSupportComposeDialog open onOpenChange={jest.fn()} />
+        <StaffSupportComposeDialog open onOpenChange={vi.fn()} />
       </QueryClientProvider>,
     );
     expect(screen.getByLabelText("Message *")).toHaveAccessibleDescription(
@@ -288,9 +289,9 @@ describe("StaffSupportComposeDialog", () => {
   });
 
   it("offers the allowlisted issue types under their inbox topic and posts the pick as issue type and category", async () => {
-    window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-    window.HTMLElement.prototype.scrollIntoView = jest.fn();
-    global.fetch = jest.fn().mockResolvedValue({
+    window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 201,
       json: async () => ({
@@ -299,7 +300,7 @@ describe("StaffSupportComposeDialog", () => {
         dedupeReason: null,
       }),
     });
-    const onOpenChange = jest.fn();
+    const onOpenChange = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>
         <StaffSupportComposeDialog open onOpenChange={onOpenChange} />
@@ -337,7 +338,7 @@ describe("StaffSupportComposeDialog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Create request/ }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    const [, init] = jest.mocked(global.fetch).mock.calls[0];
+    const [, init] = vi.mocked(global.fetch, { deep: true }).mock.calls[0];
     expect(JSON.parse(String(init?.body))).toMatchObject({
       issueType: "TDS_CERTIFICATE",
       category: "TDS_CERTIFICATE",

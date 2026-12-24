@@ -2,14 +2,15 @@
  * The refund dialog's confirm stays disabled while its request is in flight, so a
  * double-click sends one refund request, not two.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("@/lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
 }));
 
@@ -42,7 +43,7 @@ it("disables the refund button while the request is pending, so a second click s
         door="issue"
         presetPaymentId="pay_1"
         presetAmountRupees="100"
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -68,7 +69,7 @@ it("asks for REFUND on ₹10,000 or more, says a refund cannot be undone, and se
         door="issue"
         presetPaymentId="pay_1"
         presetAmountRupees="15000"
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -97,7 +98,7 @@ it("forgets the typed REFUND when the payment or amount changes, and sends only 
   mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RefundDoorDialog door="issue" onClose={jest.fn()} />
+      <RefundDoorDialog door="issue" onClose={vi.fn()} />
     </QueryClientProvider>,
   );
   fireEvent.change(screen.getByLabelText("Payment id"), {
@@ -141,22 +142,24 @@ it("forgets the typed REFUND when a ladder override's percentage changes, though
   mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
   const PAY = "0199a1b2-0000-7000-8000-0000000000aa";
   const originalFetch = global.fetch;
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({
-      amountPaise: 3_000_000,
-      currency: "INR",
-      refunds: [],
-      disputes: [],
-    }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => ({
+        amountPaise: 3_000_000,
+        currency: "INR",
+        refunds: [],
+        disputes: [],
+      }),
+    };
+  }) as unknown as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient()}>
       <RefundDoorDialog
         door="override"
         presetPaymentId={PAY}
         presetAmountRupees="40"
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -176,24 +179,26 @@ describe("an amount refunded on a plan says what it is for", () => {
     mockFetchWithReauth
       .mockReset()
       .mockReturnValue(new Promise(() => undefined));
-    globalThis.fetch = jest.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        id: PLAN_PAYMENT,
-        amountPaise: 600_000,
-        currency: "INR",
-        refunds: [],
-        disputes: [],
-        appointment: { id: "a-1", appointmentType: type },
-      }),
-    })) as unknown as typeof fetch;
+    globalThis.fetch = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => ({
+          id: PLAN_PAYMENT,
+          amountPaise: 600_000,
+          currency: "INR",
+          refunds: [],
+          disputes: [],
+          appointment: { id: "a-1", appointmentType: type },
+        }),
+      };
+    }) as unknown as typeof fetch;
     render(
       <QueryClientProvider client={new QueryClient()}>
         <RefundDoorDialog
           door="issue"
           presetPaymentId={PLAN_PAYMENT}
           presetAmountRupees="500"
-          onClose={jest.fn()}
+          onClose={vi.fn()}
           {...props}
         />
       </QueryClientProvider>,

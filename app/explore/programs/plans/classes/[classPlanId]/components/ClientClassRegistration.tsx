@@ -293,7 +293,9 @@ export function ClientClassRegistration({
           className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
         >
           <Link href={checkoutUrl} prefetch>
-            Pay {formatBuyerPriceLabel(payPaise)} & Register Now
+            {payPaise > 0
+              ? `Pay ${formatBuyerPriceLabel(payPaise)} & Register Now`
+              : "Register Now"}
           </Link>
         </Button>
         {isWaiting && notifyMe}

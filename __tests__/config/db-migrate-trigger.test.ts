@@ -1,6 +1,7 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 // db-migrate.yml starts on every push and decides for itself whether a migration
 // is pending. These run its own steps in a throwaway repository.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

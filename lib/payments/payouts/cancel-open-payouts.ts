@@ -20,7 +20,7 @@ export async function cancelOpenPayoutsForPayment(
   tx: Tx,
   paymentId: string,
   failureReason: string,
-): Promise<{ consultant: string[]; org: string[] }> {
+): Promise<{ expert: string[]; org: string[] }> {
   return cancelOpenPayoutsForPayments(tx, [paymentId], failureReason);
 }
 
@@ -29,10 +29,10 @@ export async function cancelOpenPayoutsForPayments(
   tx: Tx,
   paymentIds: readonly string[],
   failureReason: string,
-): Promise<{ consultant: string[]; org: string[] }> {
-  if (paymentIds.length === 0) return { consultant: [], org: [] };
+): Promise<{ expert: string[]; org: string[] }> {
+  if (paymentIds.length === 0) return { expert: [], org: [] };
   const ofPayments = { paymentId: { in: [...paymentIds] } };
-  const consultantPayoutIds = [
+  const expertPayoutIds = [
     ...new Set(
       (
         await tx.expertEarnings.findMany({
@@ -48,8 +48,8 @@ export async function cancelOpenPayoutsForPayments(
         .filter((id): id is string => Boolean(id)),
     ),
   ];
-  const consultant: string[] = [];
-  for (const id of consultantPayoutIds) {
+  const expert: string[] = [];
+  for (const id of expertPayoutIds) {
     const { count } = await tx.expertPayout.updateMany({
       where: {
         id,
@@ -59,14 +59,14 @@ export async function cancelOpenPayoutsForPayments(
       },
       data: { status: "CANCELLED", failureReason },
     });
-    if (count === 1) consultant.push(id);
+    if (count === 1) expert.push(id);
   }
-  if (consultant.length > 0) {
+  if (expert.length > 0) {
     await tx.expertEarnings.updateMany({
-      where: { payoutId: { in: consultant }, status: EarningStatus.BATCHED },
+      where: { payoutId: { in: expert }, status: EarningStatus.BATCHED },
       data: { status: EarningStatus.READY, payoutId: null },
     });
-    for (const id of consultant) await releaseClawbackRecovery(tx, id);
+    for (const id of expert) await releaseClawbackRecovery(tx, id);
   }
 
   const orgPayoutIds = [
@@ -107,14 +107,12 @@ export async function cancelOpenPayoutsForPayments(
   }
 
   // A payout the cancel missed and that is still open was claimed before or is bound to a gateway payout: one event names them all.
-  const consultantMissed = consultantPayoutIds.filter(
-    (id) => !consultant.includes(id),
-  );
-  const consultantLeft =
-    consultantMissed.length > 0
+  const expertMissed = expertPayoutIds.filter((id) => !expert.includes(id));
+  const expertLeft =
+    expertMissed.length > 0
       ? await tx.expertPayout.findMany({
           where: {
-            id: { in: consultantMissed },
+            id: { in: expertMissed },
             status: { in: [...OPEN_PAYOUT_STATUSES] },
           },
           select: { id: true },
@@ -131,7 +129,7 @@ export async function cancelOpenPayoutsForPayments(
           select: { id: true },
         })
       : [];
-  if (consultantLeft.length + orgLeft.length > 0) {
+  if (expertLeft.length + orgLeft.length > 0) {
     await recordSystemEventSafe({
       db: tx,
       category: "PAYOUT",
@@ -140,11 +138,11 @@ export async function cancelOpenPayoutsForPayments(
         "OPEN_PAYOUT_NOT_CANCELLED_MAY_BE_IN_FLIGHT: an open payout that was claimed before or carries a gateway id was left with its earnings; its payment now holds money back",
       context: {
         paymentIds: [...paymentIds],
-        consultantPayoutIds: consultantLeft.map((p) => p.id),
+        expertPayoutIds: expertLeft.map((p) => p.id),
         orgPayoutIds: orgLeft.map((p) => p.id),
         cancelReason: failureReason,
       },
     });
   }
-  return { consultant, org };
+  return { expert, org };
 }

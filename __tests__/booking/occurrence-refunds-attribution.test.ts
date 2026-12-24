@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * a refund by the obligation it paid: its own key, or for a hand refund what its
  * record says it settled or paid; never its outer key alone. An ₹8,000 seat.
  */
+import { describe, expect, it } from "vitest";
 import { sessionsOwedPaiseFrom } from "@/lib/booking/class-series";
 
 const PAY = "pay-1";

@@ -5,27 +5,28 @@
  * before anything from `lib/booking/allocation`.
  */
 
+import { vi } from "vitest";
 import type { PrismaLike } from "../../lib/prisma";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findMany: jest.fn() },
-    rescheduleRequest: { findFirst: jest.fn() },
+    appointment: { findMany: vi.fn() },
+    rescheduleRequest: { findFirst: vi.fn() },
   },
   ALLOCATION_TX_MAX_WAIT_MS: 8000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
-  lockAutoAllocate: jest.fn(),
-  unlockAutoAllocate: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
+vi.mock("../../utils/appointmentlock", () => ({
+  lockAutoAllocate: vi.fn(),
+  unlockAutoAllocate: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
 }));
 
 /** A search client on which nobody is booked: every candidate the availability allows is placeable. */
 export const emptySearchDb = (): PrismaLike =>
   ({
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
   }) as unknown as PrismaLike;

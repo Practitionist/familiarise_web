@@ -44,7 +44,7 @@ export const UNSETTLED_MISS = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /**
- * An unsettled miss that holds its booking's earnings. A subscription's misses
+ * An unsettled miss that holds its booking's earnings. A mentorship's misses
  * do not: its earnings release per delivered tranche, and the money a miss is
  * owed is settled at plan end or by the cancel quote.
  */
@@ -168,7 +168,7 @@ export function voidWindowStartedBefore(
 /** Hours from a negative verdict (`outcomeAt`) to its window's close; must stay <= HOLD_PERIOD_HOURS.CONSULTATION. */
 export const OUTCOME_REPORT_WINDOW_HOURS = 48;
 
-/** A learner-absent verdict nobody confirmed holds its booking's earnings; on a subscription, every tranche of the plan. */
+/** A learner-absent verdict nobody confirmed holds its booking's earnings; on a mentorship, every tranche of the plan. */
 export const UNCONFIRMED_LEARNER_ABSENT = {
   outcome: "LEARNER_ABSENT",
   outcomeConfirmedAt: null,
@@ -225,7 +225,7 @@ export const AGREED_VERDICT = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** A consultation's host no-show, parked UNVERIFIED until its confirmation runs the no-show claim. */
-export const PROPOSED_CONSULTANT_NO_SHOW = {
+export const PROPOSED_EXPERT_NO_SHOW = {
   deletedAt: null,
   isTentative: false,
   completionStatus: "UNVERIFIED",
@@ -234,7 +234,7 @@ export const PROPOSED_CONSULTANT_NO_SHOW = {
   appointment: { consultationId: { not: null } },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
-/** A proposed consultant no-show whose window closed, or that the learner's report agrees with. */
+/** A proposed expert no-show whose window closed, or that the learner's report agrees with. */
 export function confirmableNoShowWhere(
   now: Date,
 ): Prisma.AppointmentOccurrenceWhereInput {
@@ -242,7 +242,7 @@ export function confirmableNoShowWhere(
     now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000,
   );
   return {
-    ...PROPOSED_CONSULTANT_NO_SHOW,
+    ...PROPOSED_EXPERT_NO_SHOW,
     OR: [
       { outcomeAt: { lt: closedBefore } },
       {

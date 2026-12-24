@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,16 @@
  * or by anyone on them.
  */
 
-const mockCount = jest.fn(async (_args: unknown) => 0);
-const mockFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
-const mockGroupBy = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+import { beforeEach, expect, it, vi } from "vitest";
+const mockCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 0));
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
+const mockGroupBy = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -25,7 +30,7 @@ jest.mock("../../lib/prisma", () => ({
     user: { findMany: async () => [] },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
@@ -37,7 +42,7 @@ import { searchWhere } from "../../lib/data/staff-appointment-filters";
 
 const UUID = "0193a8b2-5c4e-7abc-8def-0123456789ab";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 /** The search condition the route put on the All tab's count and on the page of ids. */
 async function searched(text: string) {

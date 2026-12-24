@@ -4,55 +4,57 @@
  * a tab the viewer holds.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-let mockRole: "ADMIN" | "STAFF" = "ADMIN";
-let mockSearch = "";
+let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
+let mockSearch = vi.hoisted(() => "");
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/referral-credits",
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      basePath: "/dashboard/admin",
-      can: (surface: BackofficeSurface) =>
-        jest
-          .requireActual<typeof import("@/lib/auth/backoffice-permissions")>(
-            "@/lib/auth/backoffice-permissions",
-          )
-          .hasBackofficePermission(mockRole, surface),
-    }),
-  }),
+  async () => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("@/lib/auth/backoffice-permissions")
+    >("@/lib/auth/backoffice-permissions");
+    return {
+      useBackofficeCapability: () => ({
+        basePath: "/dashboard/admin",
+        can: (surface: BackofficeSurface) =>
+          hasBackofficePermission(mockRole, surface),
+      }),
+    };
+  },
 );
-jest.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
   FeeScheduleTab: () => <p>fee schedule body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/pricing/TrialPricingTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/TrialPricingTab", () => ({
   TrialPricingTab: () => <p>trial pricing body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/pricing/DiscountCodesTab", () => ({
+vi.mock("@/components/dashboard/backoffice/pricing/DiscountCodesTab", () => ({
   DiscountCodesTab: () => <p>discount codes body</p>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/referrals/ProgramEconomicsTab",
   () => ({ ProgramEconomicsTab: () => <p>programme economics body</p> }),
 );
-jest.mock("@/components/dashboard/backoffice/referrals/FeeWaiversTab", () => ({
+vi.mock("@/components/dashboard/backoffice/referrals/FeeWaiversTab", () => ({
   FeeWaiversTab: () => <p>fee waivers body</p>,
 }));
-jest.mock("@/components/dashboard/backoffice/referrals/CreditsTab", () => ({
+vi.mock("@/components/dashboard/backoffice/referrals/CreditsTab", () => ({
   CreditsTab: () => <p>credits body</p>,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/referrals/HeldReferralsPanel",
   () => ({ HeldReferralsPanel: () => <p>held referrals body</p> }),
 );
 
-const mockPageGate = jest.fn();
-jest.mock("@/lib/auth-guard", () => ({
+const mockPageGate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-guard", () => ({
   requireBackofficePage: (...args: unknown[]) => mockPageGate(...args),
 }));
 

@@ -1,7 +1,7 @@
 # ADR: A mid-session recording decline stops the recording and discards it
 
-- **Status**: Accepted
-- **Implementation**: a non-host in a recorded 1:1 declines from the call itself through the "Stop recording me" control beside the REC indicator (`app/meetings/[id]/components/DeclineRecordingButton.tsx`), which posts `DECLINED` to the consent route through the same `useRecordingConsentDecision` hook the lobby uses; the route stops the recording, and the discard runs in the `recording_ready` webhook handler and the sync path through `discardDeclinedRecording` (`lib/stream/recording-decline.ts`). Group sessions get no in-call control because the route refuses their declines with a 409. See the [storage, retention and visibility ADR](2026-10-09-recording-storage-retention-visibility.md).
+- **Status**: Accepted for 1:1 sessions. The group part is amended by [Nobody is recorded without their own yes](2026-12-22-recording-consent-opt-in.md).
+- **Implementation**: a learner in a recorded 1:1 withdraws through the "Stop recording me" control beside the REC indicator (`app/meetings/[id]/components/RecordingChoiceButton.tsx`), which posts `DECLINED` to the consent route; the route stops the recording, and the discard runs in the `recording_ready` webhook handler and the sync path (`lib/stream/recording-decline.ts`). See the [storage, retention and visibility ADR](2026-10-09-recording-storage-retention-visibility.md).
 - **Date**: 2026-08-13
 - **Author**: teetangh
 - **Part of**: #1134, #1146
@@ -14,11 +14,7 @@ once recording had already started: no notice, no way to refuse, and no record
 that anyone had been told, on a product whose one-to-one sessions are career and
 health conversations.
 
-That work deliberately covered one moment only. `lib/stream/recording-consent.ts`
-carries an explicit scope note saying enforcement is start-time only, and the
-`DECLINED` check lives inside the atomic claim in
-`POST /api/stream/recordings/start`, so a decline arriving between the read and
-the write loses the race rather than being ignored.
+That work deliberately covered one moment only: enforcement was start-time only.
 
 What it does not answer is what happens when someone declines **after** recording
 has begun. At that moment a recording of them already exists, and every possible
@@ -43,14 +39,14 @@ precisely the artefact they objected to, and the fact that it is shorter than
 the full session does not change what it is.
 
 It is also the only answer consistent with what has already shipped. The
-one-to-one regime is `OPT_OUT`, and the notice tells people in as many words
+one-to-one notice tells people in as many words
 that declining is real and costs them nothing: they still join, and the
 consultant's recording endpoint refuses. A mid-session decline that quietly kept
 a partial recording would make that sentence untrue after the fact.
 
-Group sessions are unaffected. Their regime is `ACKNOWLEDGE`, where the
-recording is part of what attendees bought and was disclosed at purchase, and
-the only action available is to understand it. There is no decline to honour.
+In a webinar or class a decline is honoured for that person only: they leave the
+recording and it goes on without them. The rule and its reasons are in
+[Nobody is recorded without their own yes](2026-12-22-recording-consent-opt-in.md).
 
 ## Consequences
 
@@ -107,13 +103,11 @@ which is not consent.
 ## Follow-ups
 
 The in-call decline control, the server-side stop and the discard of Stream's
-copy and any stored asset are implemented. Pre-join copy stating that a decline can
-arrive at any time remains to be written.
+copy and any stored asset are implemented, and the lobby says the choice can be
+changed at any time.
 
 ## References
 
 - #1134 — the Stream audit that surfaced the consent gap.
-- #1139 — pre-join consent, and the `OPT_OUT` / `ACKNOWLEDGE` split.
+- #1139 — pre-join consent.
 - #1146 — remaining items, where the implementation is tracked.
-- `lib/stream/recording-consent.ts` — the scope note recording that enforcement
-  is start-time only.

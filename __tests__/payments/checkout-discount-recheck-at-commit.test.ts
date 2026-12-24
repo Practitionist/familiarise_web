@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The checkout commit spends a code's use only while the code still gives the buyer the
@@ -7,18 +7,41 @@
 // different amount is refused with the order's new total, and nothing is written. An
 // order already minted is resumed without reading the code again.
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/checkout-pricing-world").prismaOnPricingTx(),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/checkout-pricing-world")>(
+      "../fixtures/checkout-pricing-world",
+    )
+  ).prismaOnPricingTx(),
 );
-jest.mock("../../lib/profiles/ensure-consultee-profile", () =>
-  jest.requireActual("../fixtures/noop-module").noopModule(),
+vi.mock("../../lib/profiles/ensure-learner-profile", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/noop-module")>(
+      "../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../lib/payments/checkout/occupancy-validate", () =>
-  jest.requireActual("../fixtures/noop-module").noopModule(),
+vi.mock("../../lib/payments/checkout/occupancy-validate", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/noop-module")>(
+      "../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-const applyCredits: jest.Mock = jest.fn(async () => undefined);
-jest.mock("../../lib/referrals/service", () => ({
-  ...jest.requireActual("../../lib/referrals/service"),
+const applyCredits: Mock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/referrals/service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/referrals/service")>(
+    "../../lib/referrals/service",
+  )),
   applyCreditsToPayment: (...args: unknown[]) => applyCredits(...args),
 }));
 
@@ -32,7 +55,7 @@ import {
 } from "@/lib/payments/checkout/order-reuse";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
-  arrangeMarketplaceSubscription,
+  arrangeMarketplaceMentorship,
   arrangeReferredFirstPurchase,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
@@ -136,7 +159,7 @@ async function expectPriceChanged(
 beforeEach(() => {
   stored = quarterOff;
   tx.discountCode.findUnique.mockImplementation(async () => stored);
-  arrangeMarketplaceSubscription(LIST_PAISE);
+  arrangeMarketplaceMentorship(LIST_PAISE);
 });
 
 describe("a code that can no longer be used at the commit", () => {
@@ -260,7 +283,7 @@ describe("a code edited so the buyer's total changes", () => {
 });
 
 describe("a commit that waits for the code's row lock", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("takes the lock the use increment takes before it reads the code", async () => {
     const priced = await pricedThenChanged({}, {});
@@ -288,7 +311,7 @@ describe("a commit that waits for the code's row lock", () => {
     expect(priced.amount).toBe(QUOTED_PAISE);
     // Another writer holds the row and lets go without changing it, a second after the expiry.
     tx.$executeRaw.mockImplementation(async () => {
-      jest.setSystemTime(expiresAt.getTime() + 1_000);
+      vi.setSystemTime(expiresAt.getTime() + 1_000);
       return 1;
     });
 
@@ -304,7 +327,7 @@ describe("a commit that waits for the code's row lock", () => {
     const expiresAt = new Date(Date.now() + 60_000);
     const priced = await pricedThenChanged({ expiresAt }, {});
     tx.$executeRaw.mockImplementation(async () => {
-      jest.setSystemTime(expiresAt.getTime() - 1_000);
+      vi.setSystemTime(expiresAt.getTime() - 1_000);
       return 1;
     });
 
@@ -343,7 +366,7 @@ describe("on a GST-registered platform", () => {
 
 describe("a new total under the ₹1 gateway minimum", () => {
   // A ₹1.10 plan: the 22 paise fee less the 4 paise gateway estimate funds 18 paise of promo.
-  beforeEach(() => arrangeMarketplaceSubscription(110));
+  beforeEach(() => arrangeMarketplaceMentorship(110));
 
   it("is refused the way the pricing read refuses it, not shown as 99 paise, when a flat 10 paise becomes 11", async () => {
     const priced = await pricedThenChanged(flat(10), flat(11));
@@ -473,7 +496,7 @@ it("resumes an order already minted with the code without reading the code again
         checkout,
         "buyer",
         null,
-        priced.subscriptionSchedulingPeriod,
+        priced.mentorshipSchedulingPeriod,
       )!,
       expectedAmountPaise: priced.amount,
       expectedDiscountCodeId: priced.discountCodeId,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,18 +7,22 @@
  * scoping as the page, so a staff member exports only their own rows.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { CSV_EXPORT_ROW_CAP } from "../../lib/backoffice/csv-export";
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
-let mockViewer = { id: "0193a8b2-0000-7000-8000-000000000051", role: "STAFF" };
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+let mockViewer = vi.hoisted(() => ({
+  id: "0193a8b2-0000-7000-8000-000000000051",
+  role: "STAFF",
+}));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: {
@@ -59,7 +63,7 @@ const get = (query: string) =>
   GET(new NextRequest(`http://test/api/admin/ops-actions${query}`));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockViewer = { id: "0193a8b2-0000-7000-8000-000000000051", role: "STAFF" };
   mockFindMany.mockResolvedValue([]);
   mockCount.mockResolvedValue(0);

@@ -22,6 +22,7 @@
  * matters is which recipient list each trigger reaches for.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -40,8 +41,8 @@ const CONTENT_FIELDS = [
   "fileUrl",
   "storagePath",
   "requestNotes",
-  "feedbackFromConsultee",
-  "feedbackFromConsultant",
+  "feedbackFromLearner",
+  "feedbackFromExpert",
   "cancellationNotes",
   "transcript",
 ];
@@ -150,14 +151,14 @@ describe("ADR 23 — dual-context payloads are attributable", () => {
 describe("#536 — every payload leaves with customer-ready values", () => {
   const ISO = "2026-09-06T02:23:35.600Z";
 
-  const stage = jest.fn();
-  const findMany = jest.fn();
+  const stage = vi.fn();
+  const findMany = vi.fn();
 
-  jest.mock("../../lib/novu/client", () => ({
+  vi.doMock("../../lib/novu/client", () => ({
     isNovuConfigured: () => true,
     getNovuClient: () => ({}),
   }));
-  jest.mock("../../lib/prisma", () => ({
+  vi.doMock("../../lib/prisma", () => ({
     __esModule: true,
     default: {
       user: { findMany: (...args: unknown[]) => findMany(...args) },
@@ -171,11 +172,13 @@ describe("#536 — every payload leaves with customer-ready values", () => {
 
   beforeEach(() => {
     // Returned already SENT, so the attempt stops at the staged row.
-    stage.mockReset().mockImplementation(async ({ create }) => ({
-      id: create.transactionId,
-      ...create,
-      status: "SENT",
-    }));
+    stage.mockReset().mockImplementation(async function ({ create }) {
+      return {
+        id: create.transactionId,
+        ...create,
+        status: "SENT",
+      };
+    });
     // Two recipients in different zones: the same instant must reach each of
     // them written in their own time, which one shared payload cannot do.
     findMany.mockReset().mockResolvedValue([
@@ -187,8 +190,8 @@ describe("#536 — every payload leaves with customer-ready values", () => {
   const appointmentBase = {
     organizationId: null,
     scope: "personal" as const,
-    consultantName: "Sarah Chen",
-    consulteeName: "Aarav Anderson",
+    expertName: "Sarah Chen",
+    learnerName: "Aarav Anderson",
     planTitle: "Basic Consultation",
     dashboardUrl: "https://example.test/dashboard",
   };
@@ -236,7 +239,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
       amountFormatted: "₹55,679.48",
       amountPaise: 5_567_948,
       currency: "INR",
-      appointmentType: "subscription session",
+      appointmentType: "mentorship session",
       // #1484/#1489 — the plan's own title, never the plan id.
       planTitle: "Basic Consultation",
     });
@@ -299,7 +302,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     await notifyAppointmentCancelled(["u_kolkata", "u_newyork"], {
       ...appointmentBase,
       appointmentType: "CONSULTATION",
-      cancelledBy: "consultant",
+      cancelledBy: "expert",
     });
 
     // One payload reaches both parties, so a relative phrase would be false for
@@ -307,7 +310,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     // sentence with this field, and ends it on "Reason: ".
     expect(payloadOf(0)).toMatchObject({
       cancelledBy: "Sarah Chen",
-      cancelledByRole: "consultant",
+      cancelledByRole: "expert",
       reason: "No reason given",
     });
   });
@@ -329,7 +332,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     ],
     [
       "free text a user typed",
-      "consultee",
+      "learner",
       "I am travelling that week",
       "Aarav Anderson",
       "I am travelling that week",
@@ -337,7 +340,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
   ] as Array<
     [
       string,
-      "consultant" | "consultee" | "system",
+      "expert" | "learner" | "system",
       string | undefined,
       string,
       string,
@@ -380,7 +383,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     [
       "RELEASED",
       { outcome: "RELEASED", oldDateTime: ISO },
-      "a new time your consultant will confirm",
+      "a new time your expert will confirm",
     ],
     [
       "WITHDRAWN",

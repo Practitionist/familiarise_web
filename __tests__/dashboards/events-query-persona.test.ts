@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * as GET /api/user/[id] returns it, never the profile the role value names.
  */
 
+import { describe, expect, it } from "vitest";
 import { eventsQueryForUser } from "@/hooks/useEvents";
 
 // The relations lib/data/user-details.ts selects, as the route returns them.

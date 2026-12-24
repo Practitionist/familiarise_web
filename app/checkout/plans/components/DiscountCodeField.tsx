@@ -65,11 +65,7 @@ export function useDiscountCode(params: {
   /** The item being bought; the buyer's own open order for it does not use up the code. */
   checkout?: CheckoutInput | null;
 }) {
-  const {
-    amountPaise,
-    expertProfileId: consultantProfileId,
-    checkout,
-  } = params;
+  const { amountPaise, expertProfileId, checkout } = params;
   const [input, setInputValue] = useState("");
   const [applied, setApplied] = useState<AppliedDiscount | null>(null);
   const [isApplying, setIsApplying] = useState(false);
@@ -92,13 +88,13 @@ export function useDiscountCode(params: {
         body: JSON.stringify({
           code,
           amount: amountPaise,
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...(checkout ? { checkout } : {}),
         }),
       });
       return response.json();
     },
-    [amountPaise, consultantProfileId, checkout],
+    [amountPaise, expertProfileId, checkout],
   );
 
   const apply = useCallback(async () => {

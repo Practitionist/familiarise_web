@@ -1,4 +1,5 @@
 /** The break-glass runbook's SQL, read from the runbook itself and run exactly as written. */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";

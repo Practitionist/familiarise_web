@@ -1,27 +1,28 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * #1766 — a subscription's earnings are delivery-enforced escrow: ONE PENDING
+ * a mentorship's earnings are delivery-enforced escrow: ONE PENDING
  * tranche per cycle, `holdUntilAt` NULL until the cycle's last session
  * completes. The rows must sum to the fee and the pool exactly, with every
  * floored paisa on tranche 0, or EARNINGS_LEDGER_DRIFT fires against the
  * one booking journal the accrual still posts.
  */
 
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 const PAYMENT_ID = "pay-sub-1";
 const APPOINTMENT_ID = "appt-sub-1";
 const PROFILE_ID = "cp-1";
 
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_HOST_ORGS: false }));
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_HOST_ORGS: false }));
 // Collaborator splits are webinar/class only; the module drags Stream and
 // Better Auth in through its imports, so it is stubbed like the sibling suites.
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn(),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/rate-card", () => ({
-  resolveEffectiveRateCard: jest.fn(),
+vi.mock("../../lib/api/organizations/rate-card", () => ({
+  resolveEffectiveRateCard: vi.fn(),
   isScopedRateCardResolutionEnabled: () => false,
 }));
 
@@ -34,59 +35,67 @@ type EarningsCreate = {
   status: string;
 };
 
-let created: EarningsCreate[] = [];
-let subscriptionRow: unknown = null;
+let created: EarningsCreate[] = vi.hoisted(() => []);
+let mentorshipRow: unknown = vi.hoisted(() => null);
 
-jest.mock("../../lib/prisma", () => {
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => {
   const tx = {
     expertEarnings: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn(async ({ data }: { data: EarningsCreate }) => {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn(async ({ data }: { data: EarningsCreate }) => {
         created.push(data);
         return { id: `earn-${created.length}`, ...data };
       }),
       // Tranche 0 is created alone (its id is the owner id); the rest land in
       // one createMany.
-      createMany: jest.fn(async ({ data }: { data: EarningsCreate[] }) => {
+      createMany: vi.fn(async ({ data }: { data: EarningsCreate[] }) => {
         created.push(...data);
         return { count: data.length };
       }),
     },
     appointment: {
-      findUnique: jest.fn(async () => ({ mentorship: subscriptionRow })),
+      findUnique: vi.fn(async function () {
+        return { mentorship: mentorshipRow };
+      }),
     },
-    orgMembership: { findFirst: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findFirst: vi.fn().mockResolvedValue(null) },
     paymentLeg: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     overageEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    supportCase: { findMany: jest.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "ltxn-1" }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "ltxn-1" }),
     },
     ledgerAccount: {
-      createMany: jest.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
     // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    platformFeeSchedule: { findFirst: vi.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: vi.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
   };
   return {
     __esModule: true,
     default: {
-      $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
+      $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) =>
         fn(tx),
       ),
-      appointmentOccurrence: { findFirst: jest.fn().mockResolvedValue(null) },
+      appointmentOccurrence: { findFirst: vi.fn().mockResolvedValue(null) },
     },
   };
 });
@@ -109,14 +118,14 @@ function payment(originalAmount: number) {
 
 beforeEach(() => {
   created = [];
-  subscriptionRow = null;
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  mentorshipRow = null;
+  vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the pool, residual on 0", async () => {
-  subscriptionRow = {
+  mentorshipRow = {
     sessionsTotal: 10,
     mentorshipPlan: {
       totalSessions: 10,
@@ -168,13 +177,15 @@ it("a non-subscription payment keeps its single row with a stamped hold and no o
 });
 
 it("new earnings look for an open support case still holding their payment", async () => {
-  const db = jest.requireMock<{
-    default: {
-      $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
-    };
-  }>("../../lib/prisma").default;
+  const db = (
+    (await import("../../lib/prisma")) as unknown as {
+      default: {
+        $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
+      };
+    }
+  ).default;
   const tx = (await db.$transaction(async (t) => t)) as {
-    supportCase: { findMany: jest.Mock };
+    supportCase: { findMany: Mock };
   };
   tx.supportCase.findMany.mockClear();
 

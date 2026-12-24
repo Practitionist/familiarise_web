@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,31 +7,38 @@
  * under-18 date is a typed 400 VALIDATION on `dateOfBirth` and writes nothing.
  */
 
-const mockUserUpdate = jest.fn();
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+const mockUserUpdate = vi.hoisted(() => vi.fn());
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { update: (...a: unknown[]) => mockUserUpdate(...a) },
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "user_1", role: "LEARNER" } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "user_1", role: "LEARNER" } },
+    };
+  }),
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/data/user-details", () => ({ getUserDetails: jest.fn() }));
-jest.mock("../../utils/onboarding-server", () => ({}));
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
-jest.mock("../../lib/novu/subscriber", () => ({}));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/data/user-details", () => ({ getUserDetails: vi.fn() }));
+vi.mock("../../utils/onboarding-server", () => ({}));
+vi.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
+vi.mock("../../lib/novu/subscriber", () => ({}));
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -51,9 +58,9 @@ const put = (body: Record<string, unknown>) =>
 
 beforeAll(() => {
   // Only Date is faked, years ahead of the real clock; the body stream needs real timers.
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: NOW,
-    doNotFake: [
+    toNotFake: [
       "nextTick",
       "setImmediate",
       "clearImmediate",
@@ -65,7 +72,7 @@ beforeAll(() => {
     ],
   });
 });
-afterAll(() => jest.useRealTimers());
+afterAll(() => vi.useRealTimers());
 beforeEach(() => {
   mockUserUpdate.mockReset().mockResolvedValue({ id: "user_1" });
 });
@@ -114,7 +121,7 @@ it("refuses a phone that is not one", async () => {
 });
 
 it.each(["Mars/Base", "+05:30", 330, "A".repeat(65)])(
-  "refuses %p as a time zone and writes nothing",
+  "refuses %j as a time zone and writes nothing",
   async (currentTimezone) => {
     const bad = await put({ name: "Asha", currentTimezone });
     expect(bad.status).toBe(400);
@@ -130,7 +137,7 @@ it.each([
   ["Asia/Kathmandu", "Asia/Kathmandu"],
   // The form sends "" while no zone is chosen: the stored one stays.
   ["", undefined],
-])("takes the time zone %p", async (currentTimezone, stored) => {
+])("takes the time zone %j", async (currentTimezone, stored) => {
   expect((await put({ currentTimezone })).status).toBe(200);
   expect(mockUserUpdate.mock.calls[0][0].data.timezone).toBe(stored);
 });

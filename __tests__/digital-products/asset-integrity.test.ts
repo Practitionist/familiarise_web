@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,36 +8,43 @@
  * are allocated per lineage under the product row lock, an older version never
  * becomes current after a newer one, and the caps hold under concurrency.
  */
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u_1", expertProfileId: "cp_1" } },
   }),
 }));
 
-// Every r2-client call is a jest.fn: the signer and the R2 requests run as in production over the
+// Every r2-client call is a vi.fn: the signer and the R2 requests run as in production over the
 // mocked global fetch and the fake endpoint set below, and the multipart calls are stubbed.
-const mockR2Calls = {
-  createMultipart: jest.fn(async () => "up_1"),
-  abortMultipart: jest.fn(async () => ({ success: true })),
-};
-jest.mock("../../lib/storage/r2-client", () => {
-  const actual = jest.requireActual("../../lib/storage/r2-client");
+const mockR2Calls = vi.hoisted(() => ({
+  createMultipart: vi.fn(async () => "up_1"),
+  abortMultipart: vi.fn(async function () {
+    return { success: true };
+  }),
+}));
+vi.mock("../../lib/storage/r2-client", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/storage/r2-client")
+  >("../../lib/storage/r2-client");
   return {
     ...actual,
-    createR2PresignedPutUrl: jest.fn(actual.createR2PresignedPutUrl),
-    headR2Object: jest.fn(actual.headR2Object),
-    getR2ObjectRange: jest.fn(actual.getR2ObjectRange),
-    deleteR2Object: jest.fn(actual.deleteR2Object),
+    createR2PresignedPutUrl: vi.fn(actual.createR2PresignedPutUrl),
+    headR2Object: vi.fn(actual.headR2Object),
+    getR2ObjectRange: vi.fn(actual.getR2ObjectRange),
+    deleteR2Object: vi.fn(actual.deleteR2Object),
     createR2MultipartUpload: () => mockR2Calls.createMultipart(),
     abortR2MultipartUpload: () => mockR2Calls.abortMultipart(),
-    createR2PresignedUploadPartUrl: jest.fn(() => "https://r2/part"),
-    listR2MultipartParts: jest.fn(async () => []),
-    completeR2MultipartUpload: jest.fn(async () => undefined),
-    listR2Keys: jest.fn(async () => ({
-      keys: [],
-      truncated: false,
-      objects: [],
-    })),
+    createR2PresignedUploadPartUrl: vi.fn(() => "https://r2/part"),
+    listR2MultipartParts: vi.fn(async () => []),
+    completeR2MultipartUpload: vi.fn(async () => undefined),
+    listR2Keys: vi.fn(async function () {
+      return {
+        keys: [],
+        truncated: false,
+        objects: [],
+      };
+    }),
   };
 });
 
@@ -59,12 +66,12 @@ interface Asset {
     r2UploadId: string;
   } | null;
 }
-const mockAssets: Asset[] = [];
-const mockLocks: string[] = [];
+const mockAssets: Asset[] = vi.hoisted(() => []);
+const mockLocks: string[] = vi.hoisted(() => []);
 /** Writes to the asset and its upload session, each marked with whether a transaction ran it. */
-const mockWrites: string[] = [];
-const mockTx = { open: false };
-const mockProduct = {
+const mockWrites: string[] = vi.hoisted(() => []);
+const mockTx = vi.hoisted(() => ({ open: false }));
+const mockProduct = vi.hoisted(() => ({
   id: "dp_1",
   expertProfileId: "cp_1",
   organizationId: null,
@@ -73,7 +80,7 @@ const mockProduct = {
   status: "DRAFT",
   category: "TEMPLATE",
   takenDownAt: null,
-};
+}));
 
 type Where = Record<string, unknown>;
 function mockMatches(row: Asset, where: Where): boolean {
@@ -96,7 +103,7 @@ function mockMatches(row: Asset, where: Where): boolean {
   });
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const asset = {
     findMany: async ({
       where,
@@ -239,7 +246,7 @@ const product = {
   takenDownAt: null,
 };
 const MB = 1024 * 1024;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   mockProduct.category = "TEMPLATE";

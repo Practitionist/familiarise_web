@@ -1,21 +1,34 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A price that rose after the page showed it is refused with the new total before any order
 // exists; a code turned off or expired is priced as no code, and a lower charge goes through.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/checkout-pricing-world").prismaOnPricingTx(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/checkout-pricing-world")>(
+      "../fixtures/checkout-pricing-world",
+    )
+  ).prismaOnPricingTx(),
 );
-jest.mock("../../lib/profiles/ensure-consultee-profile", () =>
-  jest.requireActual("../fixtures/noop-module").noopModule(),
+vi.mock("../../lib/profiles/ensure-learner-profile", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/noop-module")>(
+      "../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../lib/payments/checkout/occupancy-validate", () =>
-  jest.requireActual("../fixtures/noop-module").noopModule(),
+vi.mock("../../lib/payments/checkout/occupancy-validate", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/noop-module")>(
+      "../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
@@ -24,7 +37,7 @@ import { classifyError } from "@/lib/errors/classification/payment-error-classif
 import { checkoutSchema, type CheckoutInput } from "@/schemas/checkout";
 import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-replay";
 import {
-  arrangeMarketplaceSubscription,
+  arrangeMarketplaceMentorship,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
 
@@ -59,7 +72,7 @@ let stored: typeof tenOff = tenOff;
 beforeEach(() => {
   stored = tenOff;
   tx.discountCode.findUnique.mockImplementation(async () => stored);
-  arrangeMarketplaceSubscription(LIST_PAISE);
+  arrangeMarketplaceMentorship(LIST_PAISE);
 });
 
 /** Prices the checkout now and judges it against `shownTotalPaise`; null is a page that sent none. */

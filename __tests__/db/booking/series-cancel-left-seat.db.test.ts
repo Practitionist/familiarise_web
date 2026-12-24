@@ -5,6 +5,7 @@
  *  - a seat still in the class gets every undelivered session back.
  * Real Postgres, the real cancel route, a refund door that writes Refund rows.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, type SeededHost } from "./harness";

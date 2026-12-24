@@ -15,7 +15,7 @@ import type { StreamInitialTokens } from "@/lib/stream/initial-tokens";
  * connector seeds its cache from these once and still refreshes through the
  * action when they age out.
  *
- * A context rather than a prop because the consultant and consultee layouts
+ * A context rather than a prop because the expert and learner layouts
  * that mount `<StreamProvider>` are client components under
  * `app/dashboard/layout.tsx` and cannot mint.
  *

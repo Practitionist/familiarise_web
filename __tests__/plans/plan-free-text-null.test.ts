@@ -1,19 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A plan's prerequisites and materials store null for "nothing to say": a blank
  * field from the editor becomes null, an absent field stays absent (a PATCH
  * leaves the column alone), and real text is kept as written.
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 
 // Only the ESM-only word list is stubbed: the gibberish check, which refuses blank text, is real.
-jest.mock("bad-words", () => ({
+vi.mock("bad-words", () => ({
   Filter: class {
     addWords() {}
     isProfane() {
@@ -24,7 +25,7 @@ jest.mock("bad-words", () => ({
 
 describe.each([
   ["consultation", ConsultationPlanSchema],
-  ["mentorship", SubscriptionPlanSchema],
+  ["mentorship", MentorshipPlanSchema],
   ["webinar", WebinarPlanSchema],
   ["class", ClassPlanSchema],
 ])("the %s plan's free text", (_name, schema) => {

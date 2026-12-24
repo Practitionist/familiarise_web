@@ -2,30 +2,35 @@
  * The vendor retry sweep on a one-connection pool, as on Netlify: a storage step
  * that holds the connection past the connect timeout fails nothing beside it.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma, { type Db } from "../../lib/prisma";
 import { seedUser } from "./seed";
 
-const mockOwner = { id: "" };
-const mockRun = {
+const mockOwner = vi.hoisted(() => ({ id: "" }));
+const mockRun = vi.hoisted(() => ({
   clockSkewMs: 0,
   order: [] as string[],
   storageStarted: () => {},
   storage: Promise.resolve(),
-};
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+}));
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/erasure-stream-client-stub")
+  >("../fixtures/erasure-stream-client-stub")),
   // The drains start nine and a half seconds into the run, late enough to hand over between them.
   isStreamConfigured: () => {
     mockRun.clockSkewMs = 9_500;
     return true;
   },
 }));
-jest.mock("../../lib/stream/access-revocation", () => ({
+vi.mock("../../lib/stream/access-revocation", () => ({
   redriveAccessRevocation: async (row: { userId: string }) => {
     if (row.userId !== mockOwner.id) return null;
     mockRun.order.push("revocation");
@@ -37,8 +42,10 @@ jest.mock("../../lib/stream/access-revocation", () => ({
     return null;
   },
 }));
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
-  ...jest.requireActual("../../lib/compliance/erasure/scrub-user"),
+vi.mock("../../lib/compliance/erasure/scrub-user", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/compliance/erasure/scrub-user")
+  >("../../lib/compliance/erasure/scrub-user")),
   redriveErasedUserStoredFiles: async (db: Db, userId: string) => {
     if (userId !== mockOwner.id) return { kind: "sent" };
     mockRun.order.push("storage");
@@ -57,10 +64,11 @@ jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
 async function sweepOnOneConnection() {
   const shared = globalThis as { prisma?: unknown };
   const cached = shared.prisma;
-  jest.replaceProperty(process, "env", { ...process.env, PG_POOL_MAX: "1" });
+  vi.stubEnv("PG_POOL_MAX", "1");
   shared.prisma = undefined;
   try {
-    await jest.isolateModulesAsync(async () => {
+    await vi.resetModules();
+    await (async () => {
       const single = (await import("../../lib/prisma")).default;
       const { retryModerationEnforcement } =
         await import("../../scripts/cleanup/retry-moderation-enforcement");
@@ -72,8 +80,9 @@ async function sweepOnOneConnection() {
       } finally {
         await single.$disconnect();
       }
-    });
+    })();
   } finally {
+    vi.unstubAllEnvs();
     shared.prisma = cached;
   }
 }
@@ -85,9 +94,9 @@ it("settles the revocation, the storage step and a request left to complete", as
     mockRun.storageStarted = resolve;
   });
   const realNow = Date.now;
-  jest
-    .spyOn(Date, "now")
-    .mockImplementation(() => realNow() + mockRun.clockSkewMs);
+  vi.spyOn(Date, "now").mockImplementation(
+    () => realNow() + mockRun.clockSkewMs,
+  );
   // Older than any other suite's rows, so a run of one row each takes these.
   const oldest = new Date("1999-01-01T00:00:00Z");
   const settled = await prisma.erasureRequest.create({
@@ -128,7 +137,7 @@ it("settles the revocation, the storage step and a request left to complete", as
   });
 
   await sweepOnOneConnection().catch(() => undefined);
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 
   expect(
     await prisma.erasureRequest.findUniqueOrThrow({

@@ -2,6 +2,7 @@
  * A join that fails for any reason other than a typed refusal gets a designed
  * face with a Retry; the provider-unavailable face also retries by itself.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
@@ -98,7 +99,7 @@ describe("JoinFailureCard", () => {
     ["room_full", "close that tab and try again"],
     ["unknown", "Try again"],
   ] as const)("shows guidance and a working Retry for %s", (kind, copy) => {
-    const onRetry = jest.fn();
+    const onRetry = vi.fn();
     render(
       <JoinFailureCard kind={kind} isRetrying={false} onRetry={onRetry} />,
     );
@@ -117,7 +118,7 @@ describe("JoinFailureCard", () => {
         kind="provider_unavailable"
         isRetrying={false}
         autoRetryCount={1}
-        onRetry={jest.fn()}
+        onRetry={vi.fn()}
       />,
     );
     expect(screen.getByTestId("join-failure-auto-retry").textContent).toContain(
@@ -129,7 +130,7 @@ describe("JoinFailureCard", () => {
         kind="provider_unavailable"
         isRetrying={false}
         autoRetryCount={MAX_PROVIDER_AUTO_RETRIES}
-        onRetry={jest.fn()}
+        onRetry={vi.fn()}
       />,
     );
     expect(screen.queryByTestId("join-failure-auto-retry")).toBeNull();
@@ -139,14 +140,14 @@ describe("JoinFailureCard", () => {
         kind="room_full"
         isRetrying={false}
         autoRetryCount={0}
-        onRetry={jest.fn()}
+        onRetry={vi.fn()}
       />,
     );
     expect(screen.queryByTestId("join-failure-auto-retry")).toBeNull();
   });
 
   it("disables Retry while a retry is in flight", () => {
-    render(<JoinFailureCard kind="unknown" isRetrying onRetry={jest.fn()} />);
+    render(<JoinFailureCard kind="unknown" isRetrying onRetry={vi.fn()} />);
     expect(
       (screen.getByTestId("join-retry") as HTMLButtonElement).disabled,
     ).toBe(true);

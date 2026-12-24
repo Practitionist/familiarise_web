@@ -55,7 +55,7 @@ interface DebugData {
   };
   database: {
     consultations: number;
-    subscriptions: number;
+    mentorships: number;
     webinars: number;
     classes: number;
   };
@@ -112,7 +112,7 @@ export const DebugDialog = ({
         setIsOpen(true);
         toast({
           title: "Debug data fetched successfully",
-          description: `Found ${data.stream?.channelCount || 0} channels, ${data.database?.consultations || 0} consultations, ${data.database?.subscriptions || 0} subscriptions, ${data.database?.webinars || 0} webinars, and ${data.database?.classes || 0} classes.`,
+          description: `Found ${data.stream?.channelCount || 0} channels, ${data.database?.consultations || 0} consultations, ${data.database?.mentorships || 0} mentorships, ${data.database?.webinars || 0} webinars, and ${data.database?.classes || 0} classes.`,
         });
       } else {
         toast({
@@ -363,10 +363,10 @@ export const DebugDialog = ({
                   </div>
                   <div className="bg-purple-50 dark:bg-purple-900/20 p-3 rounded-lg">
                     <div className="font-medium text-purple-900 dark:text-purple-100">
-                      Subscriptions
+                      Mentorships
                     </div>
                     <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">
-                      {debugData.database?.subscriptions || 0}
+                      {debugData.database?.mentorships || 0}
                     </div>
                   </div>
                   <div className="bg-orange-50 dark:bg-orange-900/20 p-3 rounded-lg">

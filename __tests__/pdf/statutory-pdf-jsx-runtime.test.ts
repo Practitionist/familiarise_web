@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #1468 — the statutory PDFs must create their elements with the same React
  * that `@react-pdf/reconciler` loads, because that package picks one of three
@@ -9,11 +9,12 @@
  * against Next's vendored React, and the two disagreed: every invoice PDF
  * answered 500 with React error #31.
  *
- * Jest cannot reproduce that split — it has exactly one React — so these
+ * The unit tier cannot reproduce that split — it has exactly one React — so these
  * assertions pin the two halves that survive into the bundle: the runtime the
  * components compile against, and the fact that Next's vendored React is a
  * genuinely different stamp rather than an interchangeable one.
  */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

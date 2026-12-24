@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,17 +7,20 @@
  * event and appointment type the buyer's Razorpay order was minted for.
  */
 
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import type { PlatformRole } from "@prisma/client";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-let mockRole = "ADMIN";
-let mockSessionCreatedAt = new Date();
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async (surface: string) => {
-    const { hasBackofficePermission } = jest.requireActual(
-      "../../lib/auth/backoffice-permissions",
-    );
+let mockRole = vi.hoisted(() => "ADMIN" as PlatformRole);
+let mockSessionCreatedAt = vi.hoisted(() => new Date());
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async (surface: BackofficeSurface) => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("../../lib/auth/backoffice-permissions")
+    >("../../lib/auth/backoffice-permissions");
     if (!hasBackofficePermission(mockRole, surface)) {
       return { error: NextResponse.json({}, { status: 403 }) };
     }
@@ -30,10 +33,14 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-const opsLogCreate = jest.fn(async (_a: unknown) => ({ id: "row" }));
-const paymentFindUnique = jest.fn();
-const paymentCount = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const opsLogCreate = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+const paymentFindUnique = vi.hoisted(() => vi.fn());
+const paymentCount = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -44,12 +51,14 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const fetchRazorpayOrder = jest.fn();
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const fetchRazorpayOrder = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay", () => ({
   fetchRazorpayOrder: (...a: unknown[]) => fetchRazorpayOrder(...a),
 }));
-const handlePaymentSuccess = jest.fn(async (..._a: unknown[]) => "confirmed");
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
+const handlePaymentSuccess = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => "confirmed"),
+);
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: (...a: unknown[]) => handlePaymentSuccess(...a),
   RecoveryAlreadyDoneError: class extends Error {},
   RecoveryRefusedError: class extends Error {},
@@ -81,7 +90,7 @@ const recover = (metadata: Record<string, string>) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole = "ADMIN";
   mockSessionCreatedAt = new Date();
   paymentCount.mockResolvedValue(1);

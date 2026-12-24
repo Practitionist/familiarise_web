@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * that same filtered list without paging.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PayoutStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
 
@@ -21,19 +22,19 @@ import {
   PAYOUT_STATUS_GROUPS,
 } from "../../lib/backoffice/payout-status-groups";
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   getPayoutStats: async () => ({}),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: {
@@ -84,7 +85,7 @@ const get = (query: string) =>
 const listWhere = () => mockFindMany.mock.calls.at(-1)?.[0].where;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValue([]);
   mockCount.mockResolvedValue(0);
 });
@@ -244,8 +245,8 @@ describe("a page", () => {
     const body = await (await get("?group=failed")).json();
     expect(body.payouts[0]).toMatchObject({
       id: PAYOUT_ID,
-      consultantUserId: "user-1",
-      consultantName: "Asha Rao",
+      expertUserId: "user-1",
+      expertName: "Asha Rao",
       amountPaise: 1_250_050,
       status: "FAILED",
       failureReason: "Beneficiary account closed",
@@ -269,7 +270,7 @@ describe("format=csv", () => {
   it("exports the list's own filtered rows in its order, without paging or a count", async () => {
     await get(`${QUERY}&limit=20&offset=20`);
     const page = mockFindMany.mock.calls[0][0];
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockFindMany.mockResolvedValue([
       row({
         expertProfile: {

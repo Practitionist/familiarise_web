@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import type { PlanLevel } from "@prisma/client";
 import {
   groupCurriculumBySection,
@@ -77,7 +78,7 @@ describe("groupCurriculumBySection", () => {
 
   it("does NOT merge a repeated label back into an earlier group", () => {
     // Merging non-adjacent groups would move session 3 above session 2 and
-    // silently reorder the roadmap the consultant authored.
+    // silently reorder the roadmap the expert authored.
     const groups = groupCurriculumBySection([
       item(1, "Week 1"),
       item(2, "Week 2"),

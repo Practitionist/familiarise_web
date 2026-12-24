@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,18 +9,26 @@
  * `requireApiAuth` refuses an operator session that exists but has no
  * enrolled second factor.
  */
-jest.mock("../../lib/auth-session-lookup", () => ({
-  lookupSession: jest.fn(),
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockedFunction,
+} from "vitest";
+vi.mock("../../lib/auth-session-lookup", () => ({
+  lookupSession: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({}));
-jest.mock("../../lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
-  setSentryOrgContext: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({}));
+vi.mock("../../lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
+  setSentryOrgContext: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { lookupSession } from "../../lib/auth-session-lookup";
 import { requireApiAuth, requireApiSession } from "../../lib/auth-helpers";
@@ -30,7 +38,7 @@ import {
   refusesOperatorSession,
 } from "../../lib/auth/operator-session-policy";
 
-const mockLookup = lookupSession as jest.MockedFunction<typeof lookupSession>;
+const mockLookup = lookupSession as MockedFunction<typeof lookupSession>;
 
 function sessionFor(role: string, twoFactorEnabled?: boolean) {
   return {
@@ -107,7 +115,9 @@ describe("refusesOperatorAccount", () => {
 });
 
 describe("requireApiAuth operator 2FA precondition", () => {
-  beforeEach(() => mockLookup.mockReset());
+  beforeEach(() => {
+    mockLookup.mockReset();
+  });
 
   it.each(["STAFF", "ADMIN"])(
     "answers 428 enroll-2fa for an unenrolled %s",

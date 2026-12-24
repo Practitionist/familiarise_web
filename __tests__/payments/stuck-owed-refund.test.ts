@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,23 +7,24 @@
  * the refund's own transaction, a hand refund that fails gives it back once,
  * and the needs-human queue lists a stuck one until it is gone.
  */
-const mockPaymentFindMany = jest.fn();
-const mockDisputeFindMany = jest.fn();
+import { describe, expect, it, vi } from "vitest";
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockDisputeFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findMany: (...a: unknown[]) => mockPaymentFindMany(...a) },
     dispute: { findMany: (...a: unknown[]) => mockDisputeFindMany(...a) },
   },
 }));
-const mockRecordSystemError = jest.fn();
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
   recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
 }));
-jest.mock("@/lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("@/lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
 
 import type { Tx } from "@/lib/prisma";
@@ -49,19 +50,21 @@ function fakeDb(
   const updates: unknown[] = [];
   const db = {
     payment: {
-      findUnique: jest.fn(async () => ({
-        refundOwedKey: "cancel:appt-1:pay-1",
-        refundOwedPaise: opts.owed === undefined ? 500_000 : opts.owed,
-        refundOwedReason: "cancellation",
-        refundOwedAttempts: opts.attempts ?? 1,
-      })),
-      updateMany: jest.fn(async (args: unknown) => {
+      findUnique: vi.fn(async function () {
+        return {
+          refundOwedKey: "cancel:appt-1:pay-1",
+          refundOwedPaise: opts.owed === undefined ? 500_000 : opts.owed,
+          refundOwedReason: "cancellation",
+          refundOwedAttempts: opts.attempts ?? 1,
+        };
+      }),
+      updateMany: vi.fn(async (args: unknown) => {
         updates.push(args);
         return { count: opts.casWins === false ? 0 : 1 };
       }),
     },
     refund: {
-      findUnique: jest.fn(async () => (opts.own ? { status: opts.own } : null)),
+      findUnique: vi.fn(async () => (opts.own ? { status: opts.own } : null)),
     },
   };
   return { db: db as unknown as Pick<Tx, "payment" | "refund">, updates };
@@ -196,8 +199,10 @@ function failedHandRefund(opts: {
   };
   const tx = {
     refund: {
-      findUnique: jest.fn(async () => ({ ...refund })),
-      updateMany: jest.fn(
+      findUnique: vi.fn(async function () {
+        return { ...refund };
+      }),
+      updateMany: vi.fn(
         async (a: {
           where: { updatedAt: Date };
           data: { metadata: Record<string, unknown> };
@@ -211,8 +216,10 @@ function failedHandRefund(opts: {
       ),
     },
     payment: {
-      findUnique: jest.fn(async () => ({ ...payment })),
-      updateMany: jest.fn(
+      findUnique: vi.fn(async function () {
+        return { ...payment };
+      }),
+      updateMany: vi.fn(
         async (a: {
           where: { refundOwedKey: string | null; refundOwedPaise?: number };
           data: Record<string, unknown>;
@@ -399,8 +406,10 @@ describe("a marker's own refund confirmed FAILED", () => {
     const bumps: unknown[] = [];
     const tx = {
       refund: {
-        findUnique: jest.fn(async () => ({ ...refund })),
-        updateMany: jest.fn(
+        findUnique: vi.fn(async function () {
+          return { ...refund };
+        }),
+        updateMany: vi.fn(
           async (a: {
             where: { updatedAt: Date };
             data: { metadata: Record<string, unknown> };
@@ -414,11 +423,13 @@ describe("a marker's own refund confirmed FAILED", () => {
         ),
       },
       payment: {
-        findUnique: jest.fn(async () => ({
-          refundOwedKey: "cancel:appt-1:pay-1",
-          refundOwedAttempts: bumps.length,
-        })),
-        updateMany: jest.fn(async (a: unknown) => {
+        findUnique: vi.fn(async function () {
+          return {
+            refundOwedKey: "cancel:appt-1:pay-1",
+            refundOwedAttempts: bumps.length,
+          };
+        }),
+        updateMany: vi.fn(async (a: unknown) => {
           bumps.push(a);
           return { count: 1 };
         }),

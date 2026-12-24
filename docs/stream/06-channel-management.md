@@ -38,13 +38,13 @@ graph LR
 
 Familiarise enforces one communication policy across all booking modalities (`lib/stream/dm-eligibility.ts`, `lib/stream/dm-eligibility-statuses.ts`, `lib/stream/chat-channel/desired-state.ts`):
 
-1. **One human pair is one DM channel (`dm-` / `dmo-`)** per scope across all repeat consultations, subscriptions, webinars and classes:
+1. **One human pair is one DM channel (`dm-` / `dmo-`)** per scope across all repeat consultations, mentorships, webinars and classes:
    - **Personal scope**: `dm-${userIdA}-${userIdB}` (ids ordered by UTF-16 code units, `a < b ? [a, b] : [b, a]`, never `localeCompare`; hashed to `dmh-${sha256}` past Stream's 64-character ceiling).
    - **Organisation scope**: `dmo-${sha256(orgId).slice(0, 12)}-${sha256(`${orgId}:${a}:${b}`).slice(0, 36)}` with `custom.organization_id = orgId`.
-   - Consultee-to-consultee DMs are refused: `canDirectMessage` needs a consultant to consultee link.
-2. **Paid or confirmed bookings only.** A consultation or subscription counts in `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`); `PENDING`, `APPROVED_PENDING_PAYMENT`, `CANCELLED`, `REJECTED` and `EXPIRED` never open a DM. A paid subscription that is `APPROVED` keeps the DM open until 30 days after its paid period ends.
+   - Learner-to-learner DMs are refused: `canDirectMessage` needs an expert to learner link.
+2. **Paid or confirmed bookings only.** A consultation or mentorship counts in `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`); `PENDING`, `APPROVED_PENDING_PAYMENT`, `CANCELLED`, `REJECTED` and `EXPIRED` never open a DM. A paid mentorship that is `APPROVED` keeps the DM open until 30 days after its paid period ends.
 3. **Webinars and classes give both an event chat and host DMs.** A `SCHEDULED` or `COMPLETED` event (`OPENABLE_EVENT_STATUSES`) has the `team` channel `webinar-${id}` / `class-${id}`, and each learner whose seat passes `paidParticipant()` shares a DM with the host and each accepted presenter. An unpaid hold gives neither.
-4. **A free trial (`TRIAL`) never grants chat.** `excludeNonDmDirectBooking` drops trial-backed and seat-refunded consultations and subscriptions from DM eligibility, so the desired state requires nobody, and `isInCallChatAllowed("TRIAL")` is false (`lib/meetings/room-ready.ts`).
+4. **A free trial (`TRIAL`) never grants chat.** `excludeNonDmDirectBooking` drops trial-backed and seat-refunded consultations and mentorships from DM eligibility, so the desired state requires nobody, and `isInCallChatAllowed("TRIAL")` is false (`lib/meetings/room-ready.ts`).
 
 When no booking in the DM's scope qualifies any more (every booking of the pair cancelled or refunded), the reconciler removes both people. A DM goes read-only 30 days after the pair's last session and reopens on the next booking.
 
@@ -58,7 +58,7 @@ Stream's server-side API bypasses its own permission system whenever the API sec
 
 - `actions/stream/chat/channel.action.ts` and `lib/stream/event-channel-service.ts` have no `"use server"` directive and cannot be called from the browser. `channel.action.ts` keeps only `createChannel`, for staff custom channels.
 - `POST /api/stream/channels/open` enforces `requireApiAuth()`, `streamApiLimiter`, the body schema `openChannelBodySchema` (`schemas/stream-channels.ts`), and `pairBookingContexts` for a DM, so a caller cannot forge another organisation's scope. `openChatChannel` then admits only a person the desired state requires or permits.
-- No end-user role creates a channel or changes its structure on `messaging` or `team` (`intendedChatTypeGrants` in `lib/stream/control-plane-contract.ts`, written by `scripts/stream/ensure-chat-type-grants.ts`). `channel_moderator` (hosts, co-hosts, co-instructors and moderator collaborators) keeps message moderation but cannot ban, set slow mode or change members, settings or the frozen flag. Reading, posting, reacting, flagging, muting and leaving come from `channel_member`.
+- No end-user role creates a channel or changes its structure on `messaging` or `team` (`intendedChatTypeGrants` in `lib/stream/control-plane-contract.ts`, written by `scripts/stream/ensure-chat-type-grants.ts`). `channel_moderator` (hosts, co-hosts, co-instructors and moderator collaborators) deletes any message but edits only its own (once the contract is applied to Stream), and cannot ban, set slow mode or change members, settings or the frozen flag. Reading, posting, reacting, flagging, muting and leaving come from `channel_member`.
 - `addMemberToChannel` (`actions/stream/chat/member.action.ts`) refuses every add to a managed channel, staff included, with `DERIVED_CHANNEL_MEMBERSHIP` before any Stream call; DMs stay closed to everyone. `isManagedChannel` (`lib/stream-channel-ids.ts`) is the predicate. The info dialog offers neither **Add Members** nor **Leave** on a managed channel (the reconciler would add a required member back); **Hide** stays.
 
 ### Participant Sources
@@ -96,6 +96,8 @@ const res = await fetch("/api/stream/channels/open", {
 ```
 
 A read-only channel shows `FrozenChannelNotice`, whose message follows the channel's `frozen_reason`.
+
+One member never fails the open for the others: an account that Stream has deleted or deactivated is left out of the channel, as a person without messaging consent is (see [07. User Management](./07-user-management.md#batch-user-upsert)). A DM with such a side and no channel yet answers 404 `NOT_FOUND`.
 
 ---
 

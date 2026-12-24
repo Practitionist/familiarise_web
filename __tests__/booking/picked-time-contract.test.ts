@@ -4,6 +4,7 @@
  * custom availability row, and the trial body carries the slot.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   buyerTimeOptions,
   singleTimeLeadMs,
@@ -21,8 +22,8 @@ const HOUR = 3_600_000;
 const DAY = Date.parse("2030-03-12T00:00:00.000Z");
 
 // The doors read the real clock; the pick is two days ahead of it.
-beforeEach(() => jest.useFakeTimers({ now: DAY - 48 * HOUR }));
-afterEach(() => jest.useRealTimers());
+beforeEach(() => vi.useFakeTimers({ now: DAY - 48 * HOUR }));
+afterEach(() => vi.useRealTimers());
 
 function pickFrom(type: "WEEKLY" | "CUSTOM") {
   const atoms = [10, 10.5].map((h) => ({

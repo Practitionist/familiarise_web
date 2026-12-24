@@ -5,16 +5,17 @@
  * file shows a "Document on file" badge that links nowhere.
  */
 
+import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
-import { AboutSection } from "@/app/explore/experts/[consultantId]/components/AboutSection";
-import { ExperienceSection } from "@/app/explore/experts/[consultantId]/components/ExperienceSection";
-import { ProfileHeader } from "@/app/explore/experts/[consultantId]/components/ProfileHeader";
-import type { ConsultantDetailData } from "@/app/explore/experts/[consultantId]/types";
+import { AboutSection } from "@/app/explore/experts/[expertId]/components/AboutSection";
+import { ExperienceSection } from "@/app/explore/experts/[expertId]/components/ExperienceSection";
+import { ProfileHeader } from "@/app/explore/experts/[expertId]/components/ProfileHeader";
+import type { ExpertDetailData } from "@/app/explore/experts/[expertId]/types";
 
 const MEDIA = "https://proj.supabase.co/storage/v1/object/public/profile-media";
 
-const consultant = (over: Partial<ConsultantDetailData>) =>
+const expert = (over: Partial<ExpertDetailData>) =>
   ({
     description: "Ten years building payment systems.",
     headline: "Payments engineer",
@@ -31,7 +32,7 @@ const consultant = (over: Partial<ConsultantDetailData>) =>
     videoIntroPath: null,
     videoIntroUrl: null,
     ...over,
-  }) as unknown as ConsultantDetailData;
+  }) as unknown as ExpertDetailData;
 
 const user = {
   name: "Asha Rao",
@@ -46,7 +47,7 @@ describe("ProfileHeader", () => {
     const { container } = render(
       <ProfileHeader
         userDetails={user}
-        consultantDetails={consultant({
+        expertDetails={expert({
           coverImagePath: `${MEDIA}/covers/cp1/a.jpg`,
         })}
         reviewCount={0}
@@ -62,7 +63,7 @@ describe("ProfileHeader", () => {
     const { container } = render(
       <ProfileHeader
         userDetails={user}
-        consultantDetails={consultant({})}
+        expertDetails={expert({})}
         reviewCount={0}
       />,
     );
@@ -75,7 +76,7 @@ describe("AboutSection intro video", () => {
     render(
       <AboutSection
         userDetails={user}
-        consultantDetails={consultant({
+        expertDetails={expert({
           videoIntroPath: `${MEDIA}/intro/cp1/v.mp4`,
           videoIntroUrl: "https://youtube.com/watch?v=old",
         })}
@@ -92,7 +93,7 @@ describe("AboutSection intro video", () => {
     render(
       <AboutSection
         userDetails={user}
-        consultantDetails={consultant({
+        expertDetails={expert({
           videoIntroUrl: "https://youtube.com/watch?v=old",
         })}
       />,

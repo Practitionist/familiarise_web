@@ -2,9 +2,9 @@
 
 **Needs:** `qa-WE-05` with B2 and B3 seated (WE-19), session more than 48 h away (shift with owner approval if needed, keeping UTC half hours). An unsold webinar (`qa-WE-06`). **[local]** for the refund cases.
 **Personas:** H2 (IST) host; B2 (Europe/London), B3 (America/Los_Angeles) buyers; B1 (IST) for a seat bought after a move; ST; H1 for an attendee clash.
-**Docs under test:** decisions 1, 2 and 5 of the scheduling ADR; `lib/booking/allocation/guards.ts` (`assertGroupEventUnsoldInTx`); `lib/booking/event-retime.ts` (`retimeWebinar`); `lib/booking/retime-leave.ts`; `lib/booking/seat-leave.ts`; `app/api/appointments/[appointmentId]/retime/route.ts`; the timings page `app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/page.tsx`.
+**Docs under test:** decisions 1, 2 and 5 of the scheduling ADR; `lib/booking/allocation/guards.ts` (`assertGroupEventUnsoldInTx`); `lib/booking/event-retime.ts` (`retimeWebinar`); `lib/booking/retime-leave.ts`; `lib/booking/seat-leave.ts`; `app/api/appointments/[appointmentId]/retime/route.ts`; the timings page `app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/page.tsx`.
 
-**Rule:** once a webinar has a live buyer seat (a `CONSULTEE` participant that is HELD, CONFIRMED or ATTENDED), nothing may re-plan it through Manage timings or the allocator (409 `USE_RETIME`). The host moves it with **Move** (re-time): at least 24 h ahead on the UTC half hour, same occurrence row, `movedAt` set, buyers told, and every seat bought before the move may leave with a full refund until `Webinar.retimeBy` = min(now + 7 days, new start).
+**Rule:** once a webinar has a live buyer seat (a `LEARNER` participant that is HELD, CONFIRMED or ATTENDED), nothing may re-plan it through Manage timings or the allocator (409 `USE_RETIME`). The host moves it with **Move** (re-time): at least 24 h ahead on the UTC half hour, same occurrence row, `movedAt` set, buyers told, and every seat bought before the move may leave with a full refund until `Webinar.retimeBy` = min(now + 7 days, new start).
 
 ## WE-29 — One door by sale: Set times before, Move after
 
@@ -25,7 +25,7 @@
 
 **Steps:**
 
-1. As H2, open `/dashboard/consultant/[H2 cid]/appointments/[qa-WE-05 aid]/timings` directly.
+1. As H2, open `/dashboard/expert/[H2 cid]/appointments/[qa-WE-05 aid]/timings` directly.
 2. Click the button.
 
 **Expect:**

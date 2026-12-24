@@ -2,6 +2,7 @@
  * The bank's holder name against the PAN name: each vector lands in its band, and the
  * band decides the name check.
  */
+import { describe, expect, it } from "vitest";
 import {
   decideHolderNameCheck,
   holderNameScore,

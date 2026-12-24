@@ -2,15 +2,16 @@
  * A plan page rendered for one viewer refreshes once when the client session
  * is someone else, and never loops when the server keeps rendering anonymously.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 
-const mockRefresh = jest.fn();
+const mockRefresh = vi.hoisted(() => vi.fn());
 let mockSession: { data: { user: { id: string } } | null; isPending: boolean };
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mockRefresh }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => mockSession,
 }));
 

@@ -3,21 +3,26 @@
  * earnings included; a section the viewer holds renders.
  */
 
-const mockNotFound = jest.fn(() => {
-  throw new Error("NEXT_NOT_FOUND");
-});
-const mockRedirect = jest.fn((href: string) => {
-  throw new Error(`NEXT_REDIRECT ${href}`);
-});
-jest.mock("next/navigation", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockNotFound = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+);
+const mockRedirect = vi.hoisted(() =>
+  vi.fn((href: string) => {
+    throw new Error(`NEXT_REDIRECT ${href}`);
+  }),
+);
+vi.mock("next/navigation", () => ({
   notFound: () => mockNotFound(),
   redirect: (href: string) => mockRedirect(href),
 }));
-let mockRole = "ADMIN";
-jest.mock("@/lib/auth-guard", () => ({
+let mockRole = vi.hoisted(() => "ADMIN");
+vi.mock("@/lib/auth-guard", () => ({
   requireUserRole: async () => ({ user: { id: "op1", role: mockRole } }),
 }));
-jest.mock("@/components/dashboard/backoffice/money/MoneyTabBody", () => ({
+vi.mock("@/components/dashboard/backoffice/money/MoneyTabBody", () => ({
   MoneyTabBody: () => null,
 }));
 

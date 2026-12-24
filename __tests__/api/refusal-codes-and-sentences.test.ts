@@ -1,14 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * 4xx answers carry a `code`, and the sentence a person reads is plain: no
  * route path, no bare "Required".
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/auth-helpers", () => ({
-  ...jest.requireActual("@/lib/auth-helpers"),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/auth-helpers")>(
+    "@/lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({
     session: { user: { id: "u-1", role: "LEARNER" } },
   }),
@@ -23,7 +26,7 @@ jest.mock("@/lib/auth-helpers", () => ({
     },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));

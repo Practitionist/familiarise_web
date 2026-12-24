@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,36 @@
  * profile a row belongs to and its schedule type, never the owner's user id.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type ProfileSelect = Record<string, boolean>;
 interface ByIdRead {
   where: { id: string };
   include: { expertProfile: { select: ProfileSelect } };
 }
 
-const PROFILE: Record<string, string> = {
+const PROFILE: Record<string, string> = vi.hoisted(() => ({
   id: "0193a8b2-5c4e-7abc-8def-0123456789aa",
   userId: "user-internal-id",
   scheduleType: "CUSTOM",
-};
-
-/** What Prisma returns for the read: the row, with only the profile columns the select names. */
-const mockRowWithProfile = jest.fn(async ({ where, include }: ByIdRead) => ({
-  id: where.id,
-  expertProfileId: PROFILE.id,
-  expertProfile: Object.fromEntries(
-    Object.keys(include.expertProfile.select).map((key) => [key, PROFILE[key]]),
-  ),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+/** What Prisma returns for the read: the row, with only the profile columns the select names. */
+const mockRowWithProfile = vi.hoisted(() =>
+  vi.fn(async function ({ where, include }: ByIdRead) {
+    return {
+      id: where.id,
+      expertProfileId: PROFILE.id,
+      expertProfile: Object.fromEntries(
+        Object.keys(include.expertProfile.select).map((key) => [
+          key,
+          PROFILE[key],
+        ]),
+      ),
+    };
+  }),
+);
+
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     availabilityWindowCustom: {
@@ -39,8 +47,8 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: async () => null }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: async () => null }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as customWindow } from "@/app/api/scheduling/availability/custom/[id]/route";
@@ -52,7 +60,9 @@ describe.each([
   ["custom", customWindow],
   ["weekly", weeklyWindow],
 ])("GET /api/scheduling/availability/%s/[id], signed out", (_kind, handler) => {
-  beforeEach(() => mockRowWithProfile.mockClear());
+  beforeEach(() => {
+    mockRowWithProfile.mockClear();
+  });
 
   it("answers with the profile id and schedule type, and no user id", async () => {
     const res = await handler(new NextRequest("http://localhost/api/x"), {

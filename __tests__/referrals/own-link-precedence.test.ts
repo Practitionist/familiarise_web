@@ -1,20 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Attribution order is relationship, then the expert's own-link token, then a consumer
 // referral: a buyer holding both a valid own-link token and a referral pays the own-link
 // rate with no welcome discount.
 
-const db = {
-  platformFeeSchedule: { findFirst: jest.fn() },
-  referralProgramConfig: { findUnique: jest.fn() },
-  expertCustomerRelationship: { findUnique: jest.fn() },
-  referral: { findFirst: jest.fn() },
-  payment: { count: jest.fn() },
-  expertFeeWaiver: { findFirst: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+const db = vi.hoisted(() => ({
+  platformFeeSchedule: { findFirst: vi.fn() },
+  referralProgramConfig: { findUnique: vi.fn() },
+  expertCustomerRelationship: { findUnique: vi.fn() },
+  referral: { findFirst: vi.fn() },
+  payment: { count: vi.fn() },
+  expertFeeWaiver: { findFirst: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: unknown) => unknown) => fn(db) },
 }));
@@ -23,15 +24,15 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import { expertShareHref } from "@/lib/referrals/attribution-token";
 
-const CONSULTANT = "cp-abcdefgh";
+const EXPERT = "cp-abcdefgh";
 const typedTx = (): Promise<Tx> => prisma.$transaction(async (t) => t);
 const ownLinkToken = () =>
-  decodeURIComponent(expertShareHref(CONSULTANT).split("via=")[1]);
+  decodeURIComponent(expertShareHref(EXPERT).split("via=")[1]);
 const attribute = async (viaToken: string | null) =>
   resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    expertProfileId: CONSULTANT,
-    consultantUserId: "expert",
+    expertProfileId: EXPERT,
+    expertUserId: "expert",
     viaToken,
     orgFunded: false,
     hasDiscountCode: false,
@@ -45,7 +46,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.platformFeeSchedule.findFirst.mockResolvedValue({
     id: "fs-1",
     marketplaceBps: 2000,

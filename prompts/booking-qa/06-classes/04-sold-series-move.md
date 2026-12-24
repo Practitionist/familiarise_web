@@ -110,6 +110,26 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Probe further:** the server re-checks the class per-day cap here (`assertClassDailyCap`, shared with the make-up). Send 8 starts with 3 on one day: expect 400 `EVENT_TIME_INVALID`, "A class can meet at most 2 times a day. Spread the sessions across more days." Report **BUG** (P2) if 3 land on one day.
 
+## CL-43b — A sold series moves twice
+
+**Docs under test:** `docs/decisions/2026-12-23-how-often-a-host-may-move-an-event.md`.
+
+**Setup:** a sold copy with B2 seated and never moved. For the webinar half, `qa-WE-05`'s copy with B1 seated.
+
+**Steps:**
+
+1. As H2, move the series. Open the dialog again and read it. Move a second time. Open it a third time.
+2. POST a third move by hand. Then POST the second move's starts again with a new `Idempotency-Key`.
+3. Use **Move this session** on one session.
+4. Do steps 1 and 2 on the webinar with **Move to a new date**.
+
+**Expect:**
+
+- After the first move the dialog says this is the last time. After the second it says to cancel and shows no pattern or picker.
+- Step 2: 409 `MOVE_LIMIT_REACHED`, then 409 `RETIME_NOT_ALLOWED` ("already at these times"). No history row, notice or new leave window.
+- Step 3 still works.
+- A class nobody has bought moves as often as the host likes.
+
 ## CL-44 — The editor can't move a sold class's dates
 
 **Steps:** as H2, open `qa-CL-38` in the editor and look for a date. Then PATCH `crud-with-plan` with another `startDate` via `evaluate_script`. Then change only the title in the editor.
@@ -197,7 +217,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 1. As H2, open the class. On session 3's row choose **Move this session**. Pick a time and read the box before saving. Save.
 2. Open session 3's menu again. Then the menu of a session under 24 hours away, and of a make-up.
-3. Open the picker for session 4 and look for a time outside H2's hours, a time H3 has not published, the time of session 5, and a day that already holds two sessions.
+3. Open the picker for session 4 and turn on **Show times outside my hours** and pick a time outside H2's hours, then look for a time H3 has not published, the time of session 5, and a day that already holds two sessions.
 4. Send the first POST again by hand, once with the same `Idempotency-Key` and once without. Then POST two sessions of which one is outside H3's hours.
 5. As ST and as H3, POST the same body.
 
@@ -207,7 +227,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - B1, B2 and B3 each get one bell and one email with the old and new time and a link. B1 and B2 read that the share may be taken back until the session starts; B3 does not. A buyer whose payment is already refunded in full, or under an open bank dispute, gets the notice without that sentence. Nobody reads "Leave with a full refund".
 - Block `GET …/move-sessions` in the browser and reload, as H2 and as B1: a message with **Try again** shows, H2's **Move this session** is greyed, and both come back after the retry.
 - Step 2: the action is greyed with its reason: already moved once, starts in less than 24 hours, a make-up can't be moved. **Cancel this session** still works.
-- Step 3: the first is not listed, the second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
+- Step 3: the first can be picked and reads "This time is outside your published hours. You can still use it." The second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
 - Step 4: both repeats answer 200 with the first answer and send nothing. The pair answers 409 `COHOST_OUTSIDE_HOURS` and moves neither.
 - Step 5: 403.
 

@@ -3,6 +3,16 @@
  * connect clears the failure, a dropped socket is a grace window rather than an
  * instant disconnect, and overlapping connects never downgrade a live client.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { act, render } from "@testing-library/react";
 
 type Handler = (event: { type: string; online?: boolean }) => void;
@@ -17,16 +27,23 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const USER = { id: "u1", name: "U One", image: null, role: "LEARNER" };
-const mockUserData = { current: { userDetails: { ...USER } } };
+const USER = vi.hoisted(() => ({
+  id: "u1",
+  name: "U One",
+  image: null,
+  role: "LEARNER",
+}));
+const mockUserData = vi.hoisted(() => ({
+  current: { userDetails: { ...USER } },
+}));
 
-const mockChat = {
+const mockChat = vi.hoisted(() => ({
   userID: undefined as string | undefined,
   wsConnection: null as { isHealthy: boolean; isConnecting?: boolean } | null,
   wsFallback: undefined,
   _hasConnectionID: () => mockChat.wsConnection?.isHealthy === true,
-  connectUser: jest.fn(),
-  openConnection: jest.fn(),
+  connectUser: vi.fn(),
+  openConnection: vi.fn(),
   listeners: new Set<Handler>(),
   on(handler: Handler) {
     mockChat.listeners.add(handler);
@@ -35,62 +52,64 @@ const mockChat = {
   emit(event: { type: string; online?: boolean }) {
     mockChat.listeners.forEach((h) => h(event));
   },
-};
+}));
 
-const videoConnects: Array<ReturnType<typeof deferred<void>>> = [];
-const mockVideoCtor = jest.fn();
+const videoConnects: Array<ReturnType<typeof deferred<void>>> = vi.hoisted(
+  () => [],
+);
+const mockVideoCtor = vi.hoisted(() => vi.fn());
 
-jest.mock("stream-chat", () => ({
+vi.mock("stream-chat", () => ({
   StreamChat: { getInstance: () => mockChat },
 }));
-jest.mock("@stream-io/video-react-sdk", () => ({
+vi.mock("@stream-io/video-react-sdk", () => ({
   StreamVideoClient: class {
     streamClient = {
       wsConnection: { isHealthy: true, isConnecting: false },
       _hasConnectionID: () => true,
-      openConnection: jest.fn(),
+      openConnection: vi.fn(),
     };
     constructor() {
       mockVideoCtor();
     }
-    connectUser = jest.fn(() => {
+    connectUser = vi.fn(() => {
       const d = deferred<void>();
       videoConnects.push(d);
       return d.promise;
     });
-    disconnectUser = jest.fn(() => Promise.resolve());
-    on = jest.fn(() => () => undefined);
+    disconnectUser = vi.fn(() => Promise.resolve());
+    on = vi.fn(() => () => undefined);
   },
 }));
-jest.mock("../../actions/stream/chat/stream.action", () => ({
-  chatTokenProvider: jest.fn(() => Promise.resolve({ ok: true, data: "tok" })),
-  tokenProvider: jest.fn(() => Promise.resolve({ ok: true, data: "tok" })),
+vi.mock("../../actions/stream/chat/stream.action", () => ({
+  chatTokenProvider: vi.fn(() => Promise.resolve({ ok: true, data: "tok" })),
+  tokenProvider: vi.fn(() => Promise.resolve({ ok: true, data: "tok" })),
 }));
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUserToStream: jest.fn(() => Promise.resolve()),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUserToStream: vi.fn(() => Promise.resolve()),
 }));
-jest.mock("../../hooks/useUserData", () => ({
+vi.mock("../../hooks/useUserData", () => ({
   useUserData: () => ({
     userDetails: mockUserData.current.userDetails,
     isLoading: false,
     failure: null,
-    retry: jest.fn(),
+    retry: vi.fn(),
   }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u1" } }, isPending: false }),
 }));
-jest.mock("../../lib/user", () => ({ mapRoleToStream: () => "user" }));
-jest.mock("../../components/stream/StreamInitialTokens", () => ({
+vi.mock("../../lib/user", () => ({ mapRoleToStream: () => "user" }));
+vi.mock("../../components/stream/StreamInitialTokens", () => ({
   useStreamInitialTokens: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -113,7 +132,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   mockChat.userID = undefined;
   mockChat.wsConnection = null;
   mockChat.listeners.clear();
@@ -129,7 +148,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 const succeedChatConnect = () =>
@@ -140,7 +159,7 @@ const succeedChatConnect = () =>
 
 async function advance(ms: number) {
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(ms);
+    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
@@ -174,9 +193,10 @@ describe("a successful connect after a failure", () => {
 
 describe("a consent refusal on a chat-only mount", () => {
   it("keeps the consent failure after the run settles", async () => {
-    const { upsertUserToStream } = jest.requireMock<{
-      upsertUserToStream: jest.Mock;
-    }>("../../actions/stream/chat/user.action");
+    const { upsertUserToStream } =
+      (await import("../../actions/stream/chat/user.action")) as unknown as {
+        upsertUserToStream: Mock;
+      };
     const refusal = Object.assign(new Error("consent required"), {
       name: "ConsentRequiredError",
     });

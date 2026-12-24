@@ -2,6 +2,7 @@
  * A draft invoice's generation row reaches only a role that manages billing,
  * on every org audit reader; issued-invoice rows stay under the audit grants.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { OrgRole } from "@prisma/client";
 import { NextRequest } from "next/server";
@@ -13,14 +14,16 @@ import { GET as getAudit } from "../../app/api/organizations/[orgId]/audit/route
 import { GET as exportAudit } from "../../app/api/organizations/[orgId]/audit/export/route";
 import { GET as getActivity } from "../../app/api/organizations/[orgId]/activity/route";
 
-let mockRole: OrgRole = "MAINTAINER";
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "u-1", timezone: "Asia/Kolkata" } },
-    // A platform admin reads through a stub membership that names no row.
-    member: { id: "__admin_stub_u-1", role: mockRole },
-    org: { id: "org" },
-  })),
+let mockRole: OrgRole = vi.hoisted(() => "MAINTAINER");
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-1", timezone: "Asia/Kolkata" } },
+      // A platform admin reads through a stub membership that names no row.
+      member: { id: "__admin_stub_u-1", role: mockRole },
+      org: { id: "org" },
+    };
+  }),
 }));
 
 const { INVOICE } = AUDIT_ACTIONS;

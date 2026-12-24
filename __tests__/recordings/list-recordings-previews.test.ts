@@ -1,22 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The list asks the playback rule about each participant-scope row and strips the thumbnail of a row it refuses. */
 
-const mockFindMany = jest.fn();
-const mockPlayback = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockPlayback = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
-      count: jest.fn(async () => 2),
+      count: vi.fn(async () => 2),
     },
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
 }));
-jest.mock("../../lib/stream/recording-slots", () => ({
+vi.mock("../../lib/stream/recording-slots", () => ({
   playbackAccess: (...args: unknown[]) => mockPlayback(...args),
 }));
 

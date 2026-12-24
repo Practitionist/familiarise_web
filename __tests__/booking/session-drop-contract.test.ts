@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * "I can't make this session": what the expert's button sends is what the drop
  * route's schema parses, and the button offers the drop on the route's rules.
  */
+import { expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

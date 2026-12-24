@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,61 +8,78 @@
  * ends no seat. Runs the real doors, eligibility, wrapper and dedupe lookup.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").adminSurfaceModule(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).adminSurfaceModule(),
 );
-jest.mock("../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+vi.mock("../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).moneyBudgetModule(),
 );
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-const mockTransitionParticipant = jest.fn(async (..._a: unknown[]) => 1);
-jest.mock("../../lib/booking/participants", () => ({
-  ...jest.requireActual("../../lib/booking/participants"),
+const mockTransitionParticipant = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 1),
+);
+vi.mock("../../lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/participants")>(
+    "../../lib/booking/participants",
+  )),
   transitionParticipant: (...a: unknown[]) => mockTransitionParticipant(...a),
 }));
-const mockPersistRevocation = jest.fn(
-  async (_tx: unknown, _i: unknown) => new Date("2026-11-22T10:00:00Z"),
+const mockPersistRevocation = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _i: unknown) => new Date("2026-11-22T10:00:00Z")),
 );
-jest.mock("../../lib/stream/revocation-intents", () => ({
+vi.mock("../../lib/stream/revocation-intents", () => ({
   persistRefundRevocationInTx: (tx: unknown, i: unknown) =>
     mockPersistRevocation(tx, i),
 }));
-const mockRevokeSeat = jest.fn(async (_i: unknown, _g: unknown) => undefined);
-jest.mock("../../lib/stream/access-revocation", () => ({
+const mockRevokeSeat = vi.hoisted(() =>
+  vi.fn(async (_i: unknown, _g: unknown) => undefined),
+);
+vi.mock("../../lib/stream/access-revocation", () => ({
   revokeRefundedSeatAccess: (i: unknown, g: unknown) => mockRevokeSeat(i, g),
 }));
 
 type Spent = { id: string; paymentId: string; amountPaise: number };
-const mockStore = {
+const mockStore = vi.hoisted(() => ({
   spent: null as (Spent & { dedupeKey: string }) | null,
   /** Key lookups that still find the spent refund before it fails and frees its key; null is every one. */
   lookupsLeft: null as number | null,
   /** The spent refund failed: it no longer counts against its payment's balance. */
   failed: false,
-};
-const mockFindByKey = (dedupeKey?: string) => {
+}));
+const mockFindByKey = vi.hoisted(() => (dedupeKey?: string) => {
   if (!dedupeKey || mockStore.spent?.dedupeKey !== dedupeKey) return null;
   if (mockStore.lookupsLeft !== null && mockStore.lookupsLeft-- <= 0) {
     mockStore.failed = true;
     return null;
   }
   return { ...mockStore.spent, status: "SUCCEEDED" };
-};
+});
 /** A ₹50 card seat (B, and A whose key is reused) and a credit-funded class seat (C). */
-const mockPayments: Record<string, Record<string, unknown>> = {
-  "pay-A": { paymentIntent: "order_A", userId: "buyer-A" },
-  "pay-B": { paymentIntent: "order_B", userId: "buyer-B" },
-  "pay-C": { paymentIntent: "free_C", userId: "buyer-C", amountPaise: 0 },
-  "pay-D": {
-    paymentIntent: "order_D",
-    userId: "buyer-D",
-    amountPaise: 5_000_000,
-  },
-};
-jest.mock("../../lib/prisma", () => ({
+const mockPayments: Record<string, Record<string, unknown>> = vi.hoisted(
+  () => ({
+    "pay-A": { paymentIntent: "order_A", userId: "buyer-A" },
+    "pay-B": { paymentIntent: "order_B", userId: "buyer-B" },
+    "pay-C": { paymentIntent: "free_C", userId: "buyer-C", amountPaise: 0 },
+    "pay-D": {
+      paymentIntent: "order_D",
+      userId: "buyer-D",
+      amountPaise: 5_000_000,
+    },
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: { create: async () => ({ id: "ops_1" }) },
@@ -169,7 +186,7 @@ const noSeatEnded = () => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStore.spent = null;
   mockStore.lookupsLeft = null;
   mockStore.failed = false;

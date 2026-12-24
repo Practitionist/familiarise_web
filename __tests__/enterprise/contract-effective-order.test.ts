@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { CreateContractBodySchema } from "@/schemas/contracts";
 
 const base = { billingAccountId: "ba-1" };

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,79 +8,86 @@
  * 409 PROFILE_IN_MEMBERSHIP before any write.
  */
 
-const mockMembershipCount = jest.fn();
-const mockExpertDelete = jest.fn();
-const mockLearnerDelete = jest.fn();
-const mockTransaction = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockMembershipCount = vi.hoisted(() => vi.fn());
+const mockExpertDelete = vi.hoisted(() => vi.fn());
+const mockLearnerDelete = vi.hoisted(() => vi.fn());
+const mockTransaction = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
-      findUnique: jest.fn(async () => ({
-        userId: "u-1",
-        deletedAt: null,
-        _count: {
-          earnings: 0,
-          organizationEarnings: 0,
-          payouts: 0,
-          tdsRecords: 0,
-        },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          userId: "u-1",
+          deletedAt: null,
+          _count: {
+            earnings: 0,
+            organizationEarnings: 0,
+            payouts: 0,
+            tdsRecords: 0,
+          },
+        };
+      }),
       delete: (...a: unknown[]) => mockExpertDelete(...a),
     },
     learnerProfile: {
-      findUnique: jest.fn(async () => ({ userId: "u-1" })),
+      findUnique: vi.fn(async function () {
+        return { userId: "u-1" };
+      }),
       delete: (...a: unknown[]) => mockLearnerDelete(...a),
     },
     orgMembership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
-    consultation: { count: jest.fn(async () => 0) },
-    mentorship: { count: jest.fn(async () => 0) },
-    webinar: { count: jest.fn(async () => 0) },
-    class: { count: jest.fn(async () => 0) },
-    payment: { count: jest.fn(async () => 0) },
+    consultation: { count: vi.fn(async () => 0) },
+    mentorship: { count: vi.fn(async () => 0) },
+    webinar: { count: vi.fn(async () => 0) },
+    class: { count: vi.fn(async () => 0) },
+    payment: { count: vi.fn(async () => 0) },
     $transaction: (...a: unknown[]) => mockTransaction(...a),
   },
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "u-1", role: "USER" } }),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({
     session: { user: { id: "u-1", role: "USER" } },
   }),
 }));
-jest.mock("../../lib/booking/active-appointments", () => ({
+vi.mock("../../lib/booking/active-appointments", () => ({
   checkActiveAppointments: async () => ({ hasActive: false, details: [] }),
 }));
-jest.mock("../../app/api/user/consultants/utils/consultee-bookings", () => ({
-  checkConsulteeActiveBookings: async () => ({
+vi.mock("../../app/api/user/experts/utils/learner-bookings", () => ({
+  checkLearnerActiveBookings: async () => ({
     hasActive: false,
     details: [],
   }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
-import { DELETE as deleteExpert } from "@/app/api/user/consultants/[id]/route";
-import { DELETE as deleteLearner } from "@/app/api/user/consultees/[id]/route";
+import { DELETE as deleteExpert } from "@/app/api/user/experts/[id]/route";
+import { DELETE as deleteLearner } from "@/app/api/user/learners/[id]/route";
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const call = (path: string) =>
   new NextRequest(`http://localhost${path}`, { method: "DELETE" });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each([
   [
     "expert",
-    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    () => deleteExpert(call("/api/user/experts/ep-1"), params("ep-1")),
   ],
   [
     "learner",
-    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    () => deleteLearner(call("/api/user/learners/lp-1"), params("lp-1")),
   ],
 ])(
   "refuses to hard-delete an %s profile a membership holds as its persona",
@@ -99,7 +106,7 @@ it("still deletes a learner profile no membership holds", async () => {
   mockMembershipCount.mockResolvedValue(0);
   mockLearnerDelete.mockResolvedValue({ id: "lp-1" });
   const res = await deleteLearner(
-    call("/api/user/consultees/lp-1"),
+    call("/api/user/learners/lp-1"),
     params("lp-1"),
   );
   expect(res.status).toBe(200);
@@ -119,12 +126,12 @@ const keyRefusal = (constraint: string) =>
 describe.each([
   [
     "expert",
-    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    () => deleteExpert(call("/api/user/experts/ep-1"), params("ep-1")),
     (error: unknown) => mockTransaction.mockRejectedValue(error),
   ],
   [
     "learner",
-    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    () => deleteLearner(call("/api/user/learners/lp-1"), params("lp-1")),
     (error: unknown) => mockLearnerDelete.mockRejectedValue(error),
   ],
 ])("a delete refused by a key after the counts, %s", (_kind, run, refuse) => {

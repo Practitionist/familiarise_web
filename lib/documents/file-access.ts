@@ -16,12 +16,14 @@ import { isPreviewableMimeType } from "./urls";
 import type { FileErrorCode } from "./file-errors";
 
 export interface AuthorizedFile {
+  /** The private bucket holding the file; `documents` when absent. */
+  bucket?: string;
   storagePath: string;
   originalName: string;
   mimeType: string;
   previewable: boolean;
   viewerIsUploader: boolean;
-  viewerRole: "consultee" | "consultant";
+  viewerRole: "learner" | "expert";
   /** The booking this file belongs to; null for plan materials. */
   appointmentId: string | null;
 }
@@ -103,7 +105,7 @@ export async function authorizeAppointmentDocument(
         document.originalName,
       ),
       viewerIsUploader,
-      viewerRole: party.role === "expert" ? "consultant" : "consultee",
+      viewerRole: party.role === "expert" ? "expert" : "learner",
       appointmentId: document.appointmentId,
     },
   };
@@ -236,7 +238,7 @@ export async function authorizePlanMaterial(
         material.originalName,
       ),
       viewerIsUploader,
-      viewerRole: viewerIsUploader ? "consultant" : "consultee",
+      viewerRole: viewerIsUploader ? "expert" : "learner",
       appointmentId: null,
     },
   };
@@ -248,7 +250,7 @@ function isVerificationReviewer(role: string | null | undefined): boolean {
 }
 
 /**
- * One verification document for its uploader, the consultant whose request
+ * One verification document for its uploader, the expert whose request
  * it belongs to, or platform ADMIN or STAFF; anyone else reads not found.
  */
 export async function authorizeVerificationDocument(
@@ -291,7 +293,7 @@ export async function authorizeVerificationDocument(
         document.originalName,
       ),
       viewerIsUploader: isOwner,
-      viewerRole: isOwner ? "consultant" : "consultee",
+      viewerRole: isOwner ? "expert" : "learner",
       appointmentId: null,
     },
   };
@@ -333,7 +335,7 @@ export async function authorizeCertificateFile(
       mimeType,
       previewable: isPreviewableMimeType(mimeType, originalName),
       viewerIsUploader: isOwner,
-      viewerRole: isOwner ? "consultant" : "consultee",
+      viewerRole: isOwner ? "expert" : "learner",
       appointmentId: null,
     },
   };
@@ -346,7 +348,7 @@ export function signAuthorizedFile(
   expiresInSeconds: number,
 ) {
   return createSignedStorageUrl({
-    bucket: "documents",
+    bucket: file.bucket ?? "documents",
     storagePath: file.storagePath,
     originalName: file.originalName,
     disposition:

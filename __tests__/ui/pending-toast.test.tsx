@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { expect, it } from "vitest";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 

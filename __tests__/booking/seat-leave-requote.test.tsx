@@ -6,46 +6,67 @@
  * callout's own confirm.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NOW, storedSeat } from "../fixtures/stored-bookings";
 import { learnerRows, learnerToast } from "../fixtures/learner-adapter-mocks";
 
-jest.mock("@/hooks/use-toast", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").learnerToastModule(),
+vi.mock("@/hooks/use-toast", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerToastModule(),
 );
-jest.mock("next/navigation", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerNavigationModule(),
+vi.mock("next/navigation", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerNavigationModule(),
 );
-jest.mock("@/components/appointments/consultee/useEventActions", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .noEventActionsModule(),
+vi.mock("@/components/appointments/learner/useEventActions", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).noEventActionsModule(),
 );
-jest.mock("@/lib/auth-client", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerSessionModule(),
+vi.mock("@/lib/auth-client", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerSessionModule(),
 );
-jest.mock("@/lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerListPrismaModule(),
+vi.mock("@/lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerListPrismaModule(),
 );
-jest.mock("@/hooks/scheduling/useLazyJoinMeeting", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").lazyJoinModule(),
+vi.mock("@/hooks/scheduling/useLazyJoinMeeting", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).lazyJoinModule(),
 );
-jest.mock("@/lib/appointments/report-anomalies", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").noAnomaliesModule(),
+vi.mock("@/lib/appointments/report-anomalies", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).noAnomaliesModule(),
 );
 
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import {
   confirmClassExit,
   openClassExit,
@@ -83,7 +104,7 @@ const left = { ok: true, status: 200, json: async () => ({ removed: true }) };
 
 /** GETs answer the preview; DELETEs answer in turn. */
 function serve(preview: unknown, deletes: unknown[]) {
-  const fetchMock = jest.fn((_url: string, init?: RequestInit) =>
+  const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
     Promise.resolve(
       init?.method === "DELETE"
         ? deletes.shift()
@@ -101,7 +122,7 @@ function serve(preview: unknown, deletes: unknown[]) {
 }
 
 function Harness({ vm }: { vm: AppointmentVM }) {
-  const adapter = useConsulteeAppointmentsAdapter();
+  const adapter = useLearnerAppointmentsAdapter();
   const leave = adapter.overflowItems(vm).find((i) => i.key === "leave");
   return (
     <>
@@ -117,8 +138,8 @@ beforeEach(() => learnerToast.mockReset());
 
 it("a re-quoted leave stays open on the new amount and the second click commits it", async () => {
   learnerRows.webinar = [storedSeat("paid")];
-  const [vm] = mapConsulteeEvents(
-    await readConsulteeEvents("cee-1", { kind: "personal" }),
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
     NOW,
   );
   const sent = serve(seatQuote(50_000), [requoted(25_000), left]);
@@ -179,7 +200,7 @@ it("the class exit shows its refund and sends it on the exit door", async () => 
       },
     },
   ]);
-  const previewUrls = (globalThis.fetch as unknown as jest.Mock).mock.calls.map(
+  const previewUrls = (globalThis.fetch as unknown as Mock).mock.calls.map(
     ([url]) => url,
   );
   expect(previewUrls).toContain(

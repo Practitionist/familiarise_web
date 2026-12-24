@@ -1,7 +1,7 @@
 /**
- * Reverse penny drop for a consultant's payout account (#1675 PR-Y2).
+ * Reverse penny drop for an expert's payout account.
  *
- * The consultant pays ₹1 from their own UPI app to the intent RazorpayX
+ * The expert pays ₹1 from their own UPI app to the intent RazorpayX
  * mints; RazorpayX refunds it and answers with the bank account behind that
  * UPI id. We then create the contact + fund account for that account and
  * persist a reference-only row: the fund-account id, the last four digits,
@@ -23,7 +23,7 @@ import {
   expertAccountView,
   PAYOUT_ACCOUNT_READ,
   type ExpertPayoutAccount,
-} from "@/lib/data/consultant-payout-setup";
+} from "@/lib/data/expert-payout-setup";
 import {
   EXPERT_ERASED,
   expertErasedRefusal,
@@ -86,13 +86,13 @@ async function gatewayCall<T>(call: () => Promise<T>): Promise<T> {
 }
 
 export async function startReversePennyDrop(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<ReversePennyDropStart> {
   const razorpayX = requireRazorpayX();
   const validation = await gatewayCall(() =>
     razorpayX.createReversePennyDrop({
       // The id is the ownership proof the poll step checks against.
-      referenceId: consultantProfileId,
+      referenceId: expertProfileId,
       notes: { purpose: "consultant_payout_account_rpd" },
     }),
   );
@@ -117,7 +117,7 @@ const SETTLE_LOCK_TTL_MS = 30_000;
  * serialises overlapping polls; the unique validation id is the durable claim.
  */
 export async function settleReversePennyDrop(
-  consultantProfileId: string,
+  expertProfileId: string,
   validationId: string,
 ): Promise<ReversePennyDropOutcome> {
   const razorpayX = requireRazorpayX();
@@ -125,7 +125,7 @@ export async function settleReversePennyDrop(
     razorpayX.fetchFundAccountValidation(validationId),
   );
 
-  if (validation.referenceId !== consultantProfileId) {
+  if (validation.referenceId !== expertProfileId) {
     throw new Refusal({
       code: "RPD_NOT_YOURS",
       httpStatus: 404,
@@ -147,7 +147,7 @@ export async function settleReversePennyDrop(
   // Another poll holds the claim; the next tick will find the persisted row.
   if (!lockToken) return { status: "pending" };
   try {
-    return await persistVerifiedAccount(razorpayX, consultantProfileId, {
+    return await persistVerifiedAccount(razorpayX, expertProfileId, {
       ...validation,
       bankAccount: validation.bankAccount,
     });
@@ -158,7 +158,7 @@ export async function settleReversePennyDrop(
 
 async function persistVerifiedAccount(
   razorpayX: ReturnType<typeof getRazorpayPayoutsService>,
-  consultantProfileId: string,
+  expertProfileId: string,
   validation: FundAccountValidationSummary & {
     bankAccount: NonNullable<FundAccountValidationSummary["bankAccount"]>;
   },
@@ -166,14 +166,11 @@ async function persistVerifiedAccount(
   const { accountNumber, ifsc, bankName } = validation.bankAccount;
   const accountNumberLast4 = accountNumber.slice(-4);
 
-  const settled = await accountForValidation(
-    consultantProfileId,
-    validation.id,
-  );
+  const settled = await accountForValidation(expertProfileId, validation.id);
   if (settled) return settled;
 
   const profile = await prisma.expertProfile.findUniqueOrThrow({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       userId: true,
       user: { select: { name: true, email: true, erasedAt: true } },
@@ -186,8 +183,7 @@ async function persistVerifiedAccount(
   });
   // No vendor object is made for an erased expert.
   if (profile.user.erasedAt) throw expertErasedRefusal();
-  const holderName =
-    validation.registeredName ?? profile.user.name ?? "Consultant";
+  const holderName = validation.registeredName ?? profile.user.name ?? "Expert";
 
   const existingContactId = profile.payoutAccounts[0]?.razorpayContactId;
   const contactId =
@@ -197,7 +193,7 @@ async function persistVerifiedAccount(
         name: holderName,
         email: profile.user.email ?? "",
         type: "vendor",
-        referenceId: consultantProfileId,
+        referenceId: expertProfileId,
       })
     ).id;
   const fundAccount = await razorpayX.createFundAccount({
@@ -207,7 +203,7 @@ async function persistVerifiedAccount(
   });
 
   const id = await saveExpertPayoutAccount({
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     payeeUserId: profile.userId,
     details: {
       provider: PaymentGateway.RAZORPAY,
@@ -315,13 +311,13 @@ export async function retireVendorObjects(
 }
 
 async function accountForValidation(
-  consultantProfileId: string,
+  expertProfileId: string,
   validationId: string,
 ): Promise<ReversePennyDropOutcome | null> {
   const account = await prisma.payoutAccount.findUnique({
     where: {
       fundAccountValidationId: validationId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
     },
     select: PAYOUT_ACCOUNT_READ,
   });

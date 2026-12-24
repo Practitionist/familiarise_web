@@ -2,6 +2,7 @@
  * Enter or Space on a row's "More actions" opens the menu and never the row's
  * detail panel: the trigger and the menu keep those keys to themselves.
  */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
@@ -17,16 +18,16 @@ function Row({ onOpen }: { onOpen: () => void }) {
       }}
     >
       <RowOverflowMenu
-        items={[{ key: "cancel", label: "Cancel", onClick: jest.fn() }]}
+        items={[{ key: "cancel", label: "Cancel", onClick: vi.fn() }]}
       />
     </div>
   );
 }
 
 it.each(["Enter", " "])(
-  "%p on the trigger opens the menu, not the row",
+  "%j on the trigger opens the menu, not the row",
   (key) => {
-    const onOpen = jest.fn();
+    const onOpen = vi.fn();
     render(<Row onOpen={onOpen} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), {
       key,
@@ -39,7 +40,7 @@ it.each(["Enter", " "])(
 );
 
 it("Enter on a menu item does not reach the row", () => {
-  const onOpen = jest.fn();
+  const onOpen = vi.fn();
   render(<Row onOpen={onOpen} />);
   fireEvent.keyDown(screen.getByRole("button", { name: "More actions" }), {
     key: "Enter",

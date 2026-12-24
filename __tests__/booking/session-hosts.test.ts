@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a past session's host side is the plan's owner plus every
 // collaborator whose accepted period overlaps the booked window. The viewer
 // gate alone reads today's roster.
 
+import { expect, it } from "vitest";
 import {
   currentSessionHostUserIds,
   SESSION_HOSTS_SELECT,

@@ -3,14 +3,14 @@
  * (#1326, #1348).
  *
  * Four write paths used to answer this question for themselves and two of them
- * answered it wrong: onboarding stored `0` for a consultant with no profile
+ * answered it wrong: onboarding stored `0` for an expert with no profile
  * timezone, as did the per-row PATCH, so every row they wrote projected as if
- * the consultant lived in UTC and the grid drew their availability five and a
+ * the expert lived in UTC and the grid drew their availability five and a
  * half hours away from where they published it. Nothing validated a caller who
  * sent an offset of their own either, so a client could contradict the profile
  * silently.
  *
- * The rule: the consultant's `User.timezone` is the source, a caller-supplied
+ * The rule: the expert's `User.timezone` is the source, a caller-supplied
  * value may only agree with it, and an absent or unusable zone falls back to
  * the launch offset rather than to UTC (ADR 17 — IST-only at launch).
  */
@@ -27,7 +27,7 @@ import {
 /**
  * The five local columns for a row the save path built: its UTC minutes were
  * converted on `WEEKLY_SAVE_PROBE_DATE`, so that date's offset recovers the
- * wall clock the consultant typed.
+ * wall clock the expert typed.
  */
 export function weeklyLocalColumnsForSave(
   row: WeeklyRowTimes,
@@ -55,7 +55,7 @@ export class WeeklyOffsetConflictError extends Error {
     readonly resolvedOffsetMinutes: number,
   ) {
     super(
-      `utcOffsetMinutes ${suppliedOffsetMinutes} contradicts the consultant's profile timezone (${resolvedOffsetMinutes})`,
+      `utcOffsetMinutes ${suppliedOffsetMinutes} contradicts the expert's profile timezone (${resolvedOffsetMinutes})`,
     );
     this.name = "WeeklyOffsetConflictError";
   }
@@ -82,7 +82,7 @@ function derivedOffsetMinutes(zone: string): number | null {
 }
 
 /**
- * The IANA zone stamped onto the row's `timezone` column: the consultant's own
+ * The IANA zone stamped onto the row's `timezone` column: the expert's own
  * when it resolves, the launch zone otherwise.
  */
 export function resolveWeeklyTimezone(
@@ -93,7 +93,7 @@ export function resolveWeeklyTimezone(
 }
 
 export interface ResolveWeeklyOffsetInput {
-  /** `User.timezone` of the consultant who owns the rows. */
+  /** `User.timezone` of the expert who owns the rows. */
   profileTimezone: string | null | undefined;
   /** What the request body asked for, if anything. May only agree. */
   callerSupplied?: number | null;

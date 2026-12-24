@@ -4,7 +4,7 @@
  * Single entry point for app-initiated refunds. Replaces the ad-hoc
  * inline cascade logic that used to live in
  * `scripts/refunds/cascade-refund-earnings.ts` (which only handled
- * ConsultantEarnings and ignored OrganizationEarnings, the wallet,
+ * ExpertEarnings and ignored OrganizationEarnings, the wallet,
  * BookingUtilization, PaymentLegs, and clawback).
  *
  * Two consumers:
@@ -27,7 +27,7 @@
  *     INVOICE_ACCRUAL negative sibling leg or clawback, LICENSE program
  *     restore, CARD/REFERRAL_CREDIT no-op).
  *   - BookingUtilization reversal via `reverseBookingUtilization`.
- *   - ConsultantEarnings.refundedSharePaise += proportional.
+ *   - ExpertEarnings.refundedSharePaise += proportional.
  *   - OrganizationEarnings.refundedAmountPaise += proportional;
  *     OrganizationPayout clawback when already COMPLETED.
  *   - OrgAuditLog row in PAYOUT category.
@@ -108,7 +108,8 @@ import {
   storedSeatIntent,
   type SeatDecision,
 } from "./refund-seat";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { releaseHoldAnsweredByRefundTx } from "./seat-share-row";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { generateOrgCreditNoteNumber } from "@/lib/payments/billing/credit-note-numbering";
 import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-order-draw";
@@ -160,12 +161,14 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
+import { reservedRefundRequest } from "./refund-request";
 import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
-import { paysTopUpsTx } from "./top-up-attribution";
+import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
   refundMetadataObject,
   type HandSettledOwed,
+  type PaidSessionPart,
   type PaidTopUp,
 } from "@/schemas/refund-metadata";
 
@@ -204,6 +207,8 @@ export type RefundInput = {
   replayOnly?: boolean;
   /** The refund may end the payment's booking seat: its seat intent is stored, and its settle decides. */
   bookingSeat?: boolean;
+  /** The caller's own limit, asked inside the Serializable transaction that writes the refund; a throw writes and sends nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>;
 } & OwedMarkerInput;
 
 export type RefundResult = {
@@ -212,7 +217,7 @@ export type RefundResult = {
   paymentId: string;
   amountRefundedPaise: number;
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
   /** SUCCEEDED = gateway confirmed and the cascade ran; PENDING = the
@@ -296,7 +301,7 @@ export async function findDedupedRefund(
     paymentId: row.paymentId,
     amountRefundedPaise: Number(row.amountPaise),
     legsReversed: 0,
-    consultantEarningsReversed: 0,
+    expertEarningsReversed: 0,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
     status: row.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
@@ -603,13 +608,16 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // successful reservation or a typed AMOUNT_EXCEEDS_REFUNDABLE rejection).
   let settledOwed = null as HandSettledOwed | null;
   let paysTopUps = null as PaidTopUp[] | null;
+  let paysSession = null as PaidSessionPart | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
+    ...(input.gatewayReceipt ? { gatewayReceipt: input.gatewayReceipt } : {}),
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
     ...(paysTopUps ? { paysTopUps } : {}),
+    ...(paysSession ? { paysSession } : {}),
   });
   const reserveRefund = () =>
     withSerializableRetry(() =>
@@ -617,6 +625,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         async (tx) => {
           settledOwed = null;
           paysTopUps = null;
+          paysSession = null;
+          await input.assertInTx?.(tx);
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
           // outer computation EXACTLY (refunds + lost chargebacks): the outer
@@ -708,6 +718,12 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             handPaise: requested,
             settled: settledOwed,
           });
+          paysSession = await paysSessionTx(
+            tx,
+            input.paymentId,
+            input.paysSession,
+            { handPaise: requested, settled: settledOwed },
+          );
 
           return tx.refund.create({
             data: {
@@ -814,22 +830,15 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   try {
     gateway = await createRefund({
       paymentIntentId: payment.paymentIntent,
-      amount: requested,
-      reason: input.reason,
-      // The Phase 1 reservation id is the logical refund's identity: minted
-      // before the gateway call and left untouched on the error path, so a
-      // retry reuses it and Razorpay returns the original refund instead of
-      // debiting us twice. Unique per reservation, so two legitimate partial
-      // refunds of the same amount still each get their own.
-      idempotencyKey: reserved.id,
-      ...(input.gatewayReceipt ? { receipt: input.gatewayReceipt } : {}),
+      ...reservedRefundRequest({
+        id: reserved.id,
+        amountPaise: requested,
+        reason: input.reason,
+        gatewayReceipt: input.gatewayReceipt,
+      }),
       ...(input.failureReportedByCaller
         ? { failureReportedByCaller: true }
         : {}),
-      // #676 B1 — the same id rides the gateway notes, so the refund WEBHOOK
-      // (and the reconcile sweep) can bind a gateway refund back to its
-      // PENDING reservation exactly, instead of amount+time-window guessing.
-      metadata: { reservationId: reserved.id },
     });
   } catch (err) {
     reportSentryError(err, {
@@ -1030,7 +1039,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       // An adopted webhook row may already have settled.
@@ -1049,7 +1058,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     paymentId: string;
     amountRefundedPaise: number;
     legsReversed: number;
-    consultantEarningsReversed: number;
+    expertEarningsReversed: number;
     organizationEarningsReversed: number;
     clawbackInitiated: boolean;
     status: "SUCCEEDED" | "PENDING";
@@ -1095,7 +1104,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               paymentId: payment.id,
               amountRefundedPaise: requested,
               legsReversed: 0,
-              consultantEarningsReversed: 0,
+              expertEarningsReversed: 0,
               organizationEarningsReversed: 0,
               clawbackInitiated: false,
               status:
@@ -1137,6 +1146,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                 receiptArgs.userId,
                 {
                   ...notificationScope(payment.organizationId),
+                  refundRowId: boundRefundRowId,
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
                   note: refundNote(cause, requested),
@@ -1196,7 +1206,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       status:
@@ -1252,7 +1262,7 @@ export type ApplyRefundCascadeInput = {
 
 export type ApplyRefundCascadeResult = {
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
 };
@@ -1268,7 +1278,6 @@ export async function applyRefundCascade(
   tx: Tx,
   rawInput: ApplyRefundCascadeInput,
 ): Promise<ApplyRefundCascadeResult> {
-  let input = rawInput;
   // #776 — atomic idempotency claim. Exactly one caller flips `cascadedAt`
   // null→now; an overlapping gateway-webhook + backstop-cron (or a redelivery)
   // sees count===0 and no-ops. The row lock on this conditional update serializes
@@ -1276,7 +1285,7 @@ export async function applyRefundCascade(
   // reversal, earnings increments, clawback — never double-applies. If the cascade
   // throws below, the whole tx rolls back and the claim reverts for a clean retry.
   const claim = await tx.refund.updateMany({
-    where: { id: input.refundId, cascadedAt: null },
+    where: { id: rawInput.refundId, cascadedAt: null },
     data: { cascadedAt: new Date() },
   });
   if (claim.count === 0) {
@@ -1288,51 +1297,19 @@ export async function applyRefundCascade(
       subsystem: "payments",
       tags: { feature: "refund" },
       expected: true,
-      extra: { refundId: input.refundId, paymentId: input.paymentId },
+      extra: { refundId: rawInput.refundId, paymentId: rawInput.paymentId },
     });
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
   }
 
   const payment = await tx.payment.findUniqueOrThrow({
-    where: { id: input.paymentId },
-    include: {
-      legs: { orderBy: { createdAt: "asc" } },
-      ...PAYMENT_SHARES_INCLUDE,
-      bookingUtilization: true,
-      appointment: {
-        select: {
-          mentorship: { select: { status: true } },
-          trial: { select: { status: true } },
-        },
-      },
-      // #1582 C-P0-03 — the cumulative cap at cascade time (owner decision Q3).
-      refunds: {
-        select: {
-          id: true,
-          refundId: true,
-          amountPaise: true,
-          status: true,
-          cascadedAt: true,
-          deletedAt: true,
-          dedupeKey: true,
-          metadata: true,
-          purpose: true,
-        },
-      },
-      disputes: {
-        select: {
-          ...REFUNDABLE_BALANCE_SELECT.disputes.select,
-          id: true,
-          disputeId: true,
-          decidedAt: true,
-        },
-      },
-    },
+    where: { id: rawInput.paymentId },
+    include: cascadePaymentInclude(),
   });
   const refundRow = payment.refunds.find((r) => r.id === rawInput.refundId);
   // The refund its owed marker waited on has settled, whoever settled it.
@@ -1343,7 +1320,64 @@ export async function applyRefundCascade(
       refundRow?.dedupeKey ?? null,
     );
   }
+  const reversed = await reverseSettledRefund(tx, rawInput, payment, refundRow);
+  await releaseHoldAnsweredByRefundTx(
+    tx,
+    payment.id,
+    refundRow?.dedupeKey ?? null,
+  );
+  return reversed;
+}
 
+/** What the cascade reads of the payment, once for every step; built when called, since the shares' include is in an import cycle. */
+const cascadePaymentInclude = () =>
+  ({
+    legs: { orderBy: { createdAt: "asc" } },
+    ...PAYMENT_SHARES_INCLUDE,
+    bookingUtilization: true,
+    appointment: {
+      select: {
+        mentorship: { select: { status: true } },
+        trial: { select: { status: true } },
+      },
+    },
+    // Every refund and dispute, so the reversal is capped by what is already off the sale.
+    refunds: {
+      select: {
+        id: true,
+        refundId: true,
+        amountPaise: true,
+        status: true,
+        cascadedAt: true,
+        deletedAt: true,
+        dedupeKey: true,
+        metadata: true,
+        purpose: true,
+      },
+    },
+    disputes: {
+      select: {
+        ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+        id: true,
+        disputeId: true,
+        decidedAt: true,
+      },
+    },
+  }) satisfies Prisma.PaymentInclude;
+type CascadePayment = Prisma.Result<
+  Tx["payment"],
+  { include: ReturnType<typeof cascadePaymentInclude> },
+  "findUniqueOrThrow"
+>;
+
+/** The claimed refund's reversals, from the payment as the cascade read it: legs, engagements, shares, tax and journal. */
+async function reverseSettledRefund(
+  tx: Tx,
+  rawInput: ApplyRefundCascadeInput,
+  payment: CascadePayment,
+  refundRow: CascadePayment["refunds"][number] | undefined,
+): Promise<ApplyRefundCascadeResult> {
+  let input = rawInput;
   // The cascade reverses only what the payment's settled facts (cascaded refunds,
   // settled losses) have left of the sale; wallet credit, the *_REVERSAL legs, the
   // `refund:<id>` journal and the org credit note all consume the clamped figure.
@@ -1436,7 +1470,7 @@ export async function applyRefundCascade(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1462,7 +1496,7 @@ export async function applyRefundCascade(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1675,7 +1709,7 @@ export async function applyRefundCascade(
   const {
     appliedByEarning,
     appliedByOrgEarning,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
     orgClawbackAudited,
@@ -1877,7 +1911,7 @@ export async function applyRefundCascade(
     // zero (the contract absorbs the cost, so no money moves per booking), yet
     // `Payment.amountPaise` is the full price. So `legAmounts` comes back empty,
     // `fundingTotal` is 0, and this whole block used to be skipped — while
-    // Steps 6 and 7 above had already reversed the consultant's and the org's
+    // Steps 6 and 7 above had already reversed the expert's and the org's
     // share. The booking journal DID post for these: with no funding debit it
     // debits DISCOUNT for the gross and credits the payables and GST
     // (earnings-service.ts). Leaving the reversal unposted stranded those
@@ -2112,7 +2146,7 @@ export async function applyRefundCascade(
 
   return {
     legsReversed,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
   };

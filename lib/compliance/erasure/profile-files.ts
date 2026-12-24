@@ -5,7 +5,11 @@ import { sessionDocumentParties } from "@/lib/documents/session-document-parties
 import { reportSentryError } from "@/lib/observability/report";
 import { NO_LEARNER_ENTITLED } from "@/lib/plans/material-access";
 import { planMaterialFolder } from "@/lib/plans/material-folder";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import { blogSubmissionFolder } from "@/lib/blog-submissions/folder";
+import {
+  BLOG_SUBMISSIONS_BUCKET,
+  UPLOAD_STAGING_BUCKET,
+} from "@/lib/storage/bucket-policies";
 import {
   coverFolder,
   type PlanImageType,
@@ -19,7 +23,7 @@ import { personalPlanOf } from "./personal-plans";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
- * consultant cover and intro video, certificate files, verification documents,
+ * expert cover and intro video, certificate files, verification documents, blog submissions,
  * the covers of their own plans and products, the materials of plans that leave
  * with the user and the files of their 1:1 bookings, with any staged upload for
  * the same folders. Every key carries its
@@ -31,7 +35,10 @@ const PROFILE_IMAGES = "profile-images";
 const PROFILE_MEDIA = "profile-media";
 const DOCUMENTS = "documents";
 type FileBucket =
-  typeof PROFILE_IMAGES | typeof PROFILE_MEDIA | typeof DOCUMENTS;
+  | typeof PROFILE_IMAGES
+  | typeof PROFILE_MEDIA
+  | typeof DOCUMENTS
+  | typeof BLOG_SUBMISSIONS_BUCKET;
 const PLAN_IMAGES = "plan-images";
 type PurgeBucket =
   FileBucket | typeof PLAN_IMAGES | typeof UPLOAD_STAGING_BUCKET;
@@ -45,6 +52,7 @@ const PURGE_BUCKETS: readonly PurgeBucket[] = [
   PROFILE_MEDIA,
   PLAN_IMAGES,
   DOCUMENTS,
+  BLOG_SUBMISSIONS_BUCKET,
 ];
 
 /** Object paths the scrub collected before nulling or deleting what named them, by bucket. */
@@ -52,7 +60,7 @@ export type ErasedProfileFiles = Record<FileBucket, string[]>;
 
 const PLAN_TYPES: readonly PlanType[] = [
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
 ];
@@ -78,13 +86,13 @@ async function departingPlanIds(
 ): Promise<Record<PlanType, string[]>> {
   const personal = personalPlanOf(userId);
   const select = { id: true } as const;
-  const [consultation, subscription, webinar, klass] = await Promise.all([
+  const [consultation, mentorship, webinar, klass] = await Promise.all([
     db.consultationPlan.findMany({
       where: { ...personal, ...NO_LEARNER_ENTITLED.consultation },
       select,
     }),
     db.mentorshipPlan.findMany({
-      where: { ...personal, ...NO_LEARNER_ENTITLED.subscription },
+      where: { ...personal, ...NO_LEARNER_ENTITLED.mentorship },
       select,
     }),
     db.webinarPlan.findMany({
@@ -107,7 +115,7 @@ async function departingPlanIds(
   const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
   return {
     consultation: ids(consultation),
-    subscription: ids(subscription),
+    mentorship: ids(mentorship),
     webinar: ids(webinar),
     class: ids(klass),
   };
@@ -120,7 +128,7 @@ function departingMaterialsWhere(
     organizationId: null,
     OR: [
       { consultationPlanId: { in: plans.consultation } },
-      { mentorshipPlanId: { in: plans.subscription } },
+      { mentorshipPlanId: { in: plans.mentorship } },
       { webinarPlanId: { in: plans.webinar } },
       { classPlanId: { in: plans.class } },
     ],
@@ -144,8 +152,8 @@ function ownedObject(
 
 /**
  * In the scrub transaction: collect the object paths, then null the cover and
- * intro video columns and delete the certification, verification document and
- * departing material rows. The caller nulls `User.image` and
+ * intro video columns and delete the certification, verification document, blog
+ * submission and departing material rows. The caller nulls `User.image` and
  * `profileDisplayImage`, read before the transaction and passed in.
  */
 export async function scrubProfileFilesTx(
@@ -188,6 +196,16 @@ export async function scrubProfileFilesTx(
       where: { id: { in: verificationDocuments.map((d) => d.id) } },
     });
   }
+
+  // The submission's words are theirs alone; a published article is a file in the repository.
+  const blogFiles = await tx.blogSubmissionFile.findMany({
+    where: { uploadedByUserId: userId },
+    select: { storagePath: true },
+  });
+  await tx.blogSubmissionFile.deleteMany({
+    where: { uploadedByUserId: userId },
+  });
+  await tx.blogSubmission.deleteMany({ where: { expertProfile: { userId } } });
 
   const materialsWhere = departingMaterialsWhere(
     await departingPlanIds(tx, userId),
@@ -236,6 +254,7 @@ export async function scrubProfileFilesTx(
       ...verificationDocuments.map((d) => d.storagePath),
       ...materials.map((m) => m.storagePath),
     ],
+    [BLOG_SUBMISSIONS_BUCKET]: blogFiles.map((f) => f.storagePath),
   };
 }
 
@@ -279,9 +298,7 @@ async function sessionDocumentFolders(
   const hosted = expertProfileId ? await booked(asExpert) : [];
   return [
     ...learned.map(({ id }) => `appointments/${id}`),
-    ...hosted.map(
-      ({ id }) => `appointments/${id}/consultant-${expertProfileId}`,
-    ),
+    ...hosted.map(({ id }) => `appointments/${id}/expert-${expertProfileId}`),
   ];
 }
 
@@ -313,7 +330,7 @@ async function takeDownCovers(db: Db, userId: string): Promise<string[]> {
     ...folders("webinar-plans", webinars),
     ...folders("class-plans", classes),
     ...folders("consultation-plans", consultations),
-    ...folders("subscription-plans", mentorships),
+    ...folders("mentorship-plans", mentorships),
     ...folders("digital-products", products),
   ];
 }
@@ -367,6 +384,7 @@ async function erasedFolders(
     ? [profileFolder("covers", profile.id), profileFolder("intro", profile.id)]
     : [];
   const covers = await takeDownCovers(db, userId);
+  const articles = [blogSubmissionFolder(userId)];
   const documents = [
     `certifications/${userId}`,
     `verification/${userId}`,
@@ -382,8 +400,12 @@ async function erasedFolders(
       ...media.map((folder) => stagedFolder(PROFILE_MEDIA, folder)),
       ...covers.map((folder) => stagedFolder(PLAN_IMAGES, folder)),
       ...documents.map((folder) => stagedFolder(DOCUMENTS, folder)),
+      ...articles.map((folder) =>
+        stagedFolder(BLOG_SUBMISSIONS_BUCKET, folder),
+      ),
     ],
     [DOCUMENTS]: documents,
+    [BLOG_SUBMISSIONS_BUCKET]: articles,
   };
 }
 
@@ -411,6 +433,7 @@ export async function purgeProfileFiles(
       [PROFILE_MEDIA]: [],
       [PLAN_IMAGES]: [],
       [DOCUMENTS]: [],
+      [BLOG_SUBMISSIONS_BUCKET]: [],
       [UPLOAD_STAGING_BUCKET]: [],
     };
     failures.push("profile_files: folders not resolved — re-run required");

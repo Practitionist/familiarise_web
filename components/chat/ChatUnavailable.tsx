@@ -13,8 +13,8 @@ import {
 /**
  * Fallback for chat surfaces when the Stream client fails to connect —
  * previously both dashboards rendered ChatLayout unconditionally, leaving
- * a blank fixed-height box on init failure. Shared by the consultant
- * Chats tab, the consultee Messages tab and the org Messages page.
+ * a blank fixed-height box on init failure. Shared by the expert
+ * Chats tab, the learner Messages tab and the org Messages page.
  *
  * Renders the classified failure, never the SDK's message: that string is a
  * JSON blob, and for a disabled account the honest offer is support, not a

@@ -251,7 +251,7 @@ export function checkoutRequestFingerprint(input: CheckoutInput): string {
     input.discountCode?.trim().toUpperCase() ?? "",
     input.useReferralCredits === true ? "credits" : "",
     input.organizationId ?? "",
-    input.renewsSubscriptionId ?? "",
+    input.renewsMentorshipId ?? "",
   ];
   // A class attempt is also the session numbers its page showed.
   if (input.classSessionsShown) {

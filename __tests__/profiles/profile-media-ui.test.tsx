@@ -5,6 +5,7 @@
  * and the certification dialog says its file changes save on their own. The
  * upload clients and `fetch` are mocked; no request leaves the process.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import {
   act,
@@ -15,40 +16,40 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
 }));
-jest.mock("@/components/dashboard/account/AccountDetailsSection", () => ({
+vi.mock("@/components/dashboard/account/AccountDetailsSection", () => ({
   AvatarEditor: () => null,
 }));
-jest.mock("next/navigation", () => ({
-  useParams: () => ({ consultantId: "cp1" }),
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ expertId: "cp1" }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: { user: { expertProfileId: "cp1" } },
     isPending: false,
   }),
 }));
-const mockUploadCertificate = jest.fn();
-const mockRemoveCertificate = jest.fn();
-jest.mock("@/lib/profiles/certificate-file-client", () => ({
+const mockUploadCertificate = vi.hoisted(() => vi.fn());
+const mockRemoveCertificate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/profiles/certificate-file-client", () => ({
   uploadCertificateFile: (...a: unknown[]) => mockUploadCertificate(...a),
   removeCertificateFile: (...a: unknown[]) => mockRemoveCertificate(...a),
 }));
-const mockUploadImage = jest.fn();
-jest.mock("@/lib/storage/image-upload-client", () => ({
+const mockUploadImage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/storage/image-upload-client", () => ({
   uploadImage: (...a: unknown[]) => mockUploadImage(...a),
 }));
-const mockUploadVideo = jest.fn();
-const mockRemoveVideo = jest.fn();
-jest.mock("@/lib/profiles/intro-video-client", () => ({
-  ...jest.requireActual<object>("@/lib/profiles/intro-video-client"),
+const mockUploadVideo = vi.hoisted(() => vi.fn());
+const mockRemoveVideo = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/profiles/intro-video-client", async () => ({
+  ...(await vi.importActual<object>("@/lib/profiles/intro-video-client")),
   uploadIntroVideo: (...a: unknown[]) => mockUploadVideo(...a),
   removeIntroVideo: (...a: unknown[]) => mockRemoveVideo(...a),
 }));
@@ -56,7 +57,7 @@ jest.mock("@/lib/profiles/intro-video-client", () => ({
 import { CertificateFileRow } from "@/components/profile/CertificateFileRow";
 import { ProfileMediaSection } from "@/components/profile/ProfileMediaSection";
 import { AddCertificationModal } from "@/app/form/onboarding/components/experience/AddCertificationModal";
-import { ExperienceForm } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/experience/ExperienceForm";
+import { ExperienceForm } from "@/app/dashboard/expert/[expertId]/(features)/settings/experience/ExperienceForm";
 
 /** jsdom has no `Response`; the clients read only `ok`, `status`, `headers` and `json()`. */
 const reply = (status: number, body: unknown) =>
@@ -85,7 +86,7 @@ const pick = (label: RegExp, name: string, type: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("Retry while a removal is pending", () => {
@@ -98,7 +99,7 @@ describe("Retry while a removal is pending", () => {
         certificationId="c1"
         certificationName="AWS"
         file={FILE}
-        onChange={jest.fn()}
+        onChange={vi.fn()}
       />,
     );
     pick(/Replace the certificate file/, "new.pdf", "application/pdf");
@@ -118,7 +119,7 @@ describe("Retry while a removal is pending", () => {
   it("the cover image and intro video uploaders hide Retry until the removal answers", async () => {
     const coverRemoval = deferred<Response>();
     const videoRemoval = deferred<void>();
-    global.fetch = jest.fn(async () => coverRemoval.promise) as typeof fetch;
+    global.fetch = vi.fn(async () => coverRemoval.promise) as typeof fetch;
     mockUploadImage.mockRejectedValue(new Error("offline"));
     mockUploadVideo.mockRejectedValue(new Error("offline"));
     mockRemoveVideo.mockReturnValue(videoRemoval.promise);
@@ -135,7 +136,7 @@ describe("Retry while a removal is pending", () => {
             durationSeconds: 30,
           },
         }}
-        onChange={jest.fn()}
+        onChange={vi.fn()}
       />,
     );
 
@@ -185,17 +186,14 @@ describe("ExperienceForm", () => {
   it("keeps a file removal confirmed while a save was pending over the save's older snapshot", async () => {
     const save = deferred<Response>();
     mockRemoveCertificate.mockResolvedValue(undefined);
-    global.fetch = jest.fn(
-      async (url: RequestInfo | URL, init?: RequestInit) => {
-        const href = String(url);
-        if (href === "/api/consultant/experience" && init?.method === "PUT") {
-          return save.promise;
-        }
-        if (href === "/api/consultant/experience")
-          return reply(200, loaded(FILE));
-        return reply(404, {});
-      },
-    ) as typeof fetch;
+    global.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url);
+      if (href === "/api/expert/experience" && init?.method === "PUT") {
+        return save.promise;
+      }
+      if (href === "/api/expert/experience") return reply(200, loaded(FILE));
+      return reply(404, {});
+    }) as typeof fetch;
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -235,15 +233,15 @@ describe("AddCertificationModal", () => {
     render(
       <AddCertificationModal
         isOpen
-        onClose={jest.fn()}
-        onSave={jest.fn()}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
         certification={{
           id: "c1",
           name: "AWS SA",
           issuingOrganization: "AWS",
           issueDate: new Date("2024-01-01"),
         }}
-        certificateFiles={{ byId: { c1: FILE }, onChange: jest.fn() }}
+        certificateFiles={{ byId: { c1: FILE }, onChange: vi.fn() }}
       />,
     );
     expect(

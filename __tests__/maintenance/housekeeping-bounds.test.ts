@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import type { Tx } from "../../lib/prisma";
 import { txDouble } from "../fixtures/tx-double";
 import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
@@ -10,20 +11,20 @@ import {
 import { pruneAuditLogs } from "../../scripts/cleanup/prune-audit-logs";
 import { expireOnboardingDrafts } from "../../scripts/cleanup/expire-onboarding-drafts";
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _name: string,
     _options: unknown,
     work: () => Promise<unknown>,
   ) => work(),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const delegate = () => ({
-    findMany: jest.fn(),
-    findFirst: jest.fn(),
-    deleteMany: jest.fn(),
-    updateMany: jest.fn(),
-    create: jest.fn(),
+    findMany: vi.fn(),
+    findFirst: vi.fn(),
+    deleteMany: vi.fn(),
+    updateMany: vi.fn(),
+    create: vi.fn(),
   });
   return {
     __esModule: true,
@@ -41,16 +42,16 @@ jest.mock("../../lib/prisma", () => {
       ledgerReconciliationReport: delegate(),
       referral: delegate(),
       payment: delegate(),
-      $transaction: jest.fn(),
-      $executeRaw: jest.fn(),
-      $queryRaw: jest.fn(),
+      $transaction: vi.fn(),
+      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn(),
     },
   };
 });
 
 type Delegate = Record<
   "findMany" | "findFirst" | "deleteMany" | "updateMany" | "create",
-  jest.Mock
+  Mock
 >;
 type Model =
   | "verification"
@@ -66,13 +67,13 @@ type Model =
   | "ledgerReconciliationReport"
   | "referral"
   | "payment";
-const { default: db } = jest.requireMock<{
+const { default: db } = (await import("../../lib/prisma")) as unknown as {
   default: Record<Model, Delegate> & {
-    $transaction: jest.Mock;
-    $executeRaw: jest.Mock;
-    $queryRaw: jest.Mock;
+    $transaction: Mock;
+    $executeRaw: Mock;
+    $queryRaw: Mock;
   };
-}>("../../lib/prisma");
+};
 const models: Model[] = [
   "verification",
   "session",
@@ -92,9 +93,9 @@ const NOW = new Date("2026-10-23T12:00:00Z");
 const DAY = 86_400_000;
 
 beforeEach(() => {
-  jest.resetAllMocks();
-  jest.useFakeTimers();
-  jest.setSystemTime(NOW);
+  vi.resetAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
   for (const model of models) {
     db[model].findMany.mockResolvedValue([]);
     db[model].findFirst.mockResolvedValue(null);
@@ -113,11 +114,11 @@ beforeEach(() => {
       ),
   );
   db.$queryRaw.mockResolvedValue([{ ready: true }]);
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 it.each(["verification", "idempotencyRecord"] as const)(
@@ -128,18 +129,18 @@ it.each(["verification", "idempotencyRecord"] as const)(
       expiry = new Date(NOW.getTime() + DAY);
       return [{ id: "refreshed" }];
     });
-    db[model].deleteMany.mockImplementation(
-      async ({
-        where,
-      }: {
-        where: { id: { in: string[] }; expiresAt: { lt: Date } };
-      }) => ({
+    db[model].deleteMany.mockImplementation(async function ({
+      where,
+    }: {
+      where: { id: { in: string[] }; expiresAt: { lt: Date } };
+    }) {
+      return {
         count:
           where.id.in.includes("refreshed") && expiry < where.expiresAt.lt
             ? 1
             : 0,
-      }),
-    );
+      };
+    });
     const result = await cleanupAuthTokens();
     expect(result).toMatchObject({
       success: true,
@@ -245,7 +246,7 @@ it("caps each auth arm and reports eligible rows remaining after the slice", asy
 
 it("shares the auth start budget across phases, including selection time", async () => {
   db.verification.findMany.mockImplementation(async () => {
-    jest.setSystemTime(NOW.getTime() + 16_001);
+    vi.setSystemTime(NOW.getTime() + 16_001);
     return [{ id: "late" }];
   });
   expect(await cleanupAuthTokens()).toMatchObject({
@@ -294,16 +295,16 @@ it("keeps a draft saved after its old version was selected", async () => {
     updatedAt = NOW;
     return [{ id: "draft" }];
   });
-  db.onboardingDraft.deleteMany.mockImplementation(
-    async ({
-      where,
-    }: {
-      where: { updatedAt: { lt: Date }; id: { in: string[] } };
-    }) => ({
+  db.onboardingDraft.deleteMany.mockImplementation(async function ({
+    where,
+  }: {
+    where: { updatedAt: { lt: Date }; id: { in: string[] } };
+  }) {
+    return {
       count:
         where.id.in.includes("draft") && updatedAt < where.updatedAt.lt ? 1 : 0,
-    }),
-  );
+    };
+  });
   expect(await expireOnboardingDrafts()).toMatchObject({
     success: true,
     deleted: 0,
@@ -351,7 +352,7 @@ it("keeps committed webhook deletes after a failure and starts no batch past the
     .mockResolvedValueOnce(WEBHOOK_DELETE_BATCH)
     .mockRejectedValueOnce(new Error("lock timeout"))
     .mockImplementationOnce(async () => {
-      jest.setSystemTime(NOW.getTime() + 17_000);
+      vi.setSystemTime(NOW.getTime() + 17_000);
       return WEBHOOK_DELETE_BATCH;
     });
   expect(await archiveWebhookEvents()).toMatchObject({
@@ -372,15 +373,15 @@ it("bounds the global audit cohort and commits each org's summary with its delet
   db.orgAuditLog.findMany.mockImplementation(
     async ({ take }: { take: number }) => rows.slice(0, take),
   );
-  db.orgAuditLog.deleteMany.mockImplementation(
-    async ({
-      where,
-    }: {
-      where: { category: { in: string[] }; id: { in: string[] } };
-    }) => ({
+  db.orgAuditLog.deleteMany.mockImplementation(async function ({
+    where,
+  }: {
+    where: { category: { in: string[] }; id: { in: string[] } };
+  }) {
+    return {
       count: where.category.in.includes("INVOICE") ? where.id.in.length : 0,
-    }),
-  );
+    };
+  });
   db.orgAuditLog.findFirst.mockResolvedValue({ id: "tail" });
   const result = await pruneAuditLogs({ limit: 2 });
   expect(result).toMatchObject({
@@ -424,7 +425,7 @@ it("counts only committed audit summaries after a commit failure and continues a
 
 it("does not start audit transactions once selection exhausts the shared budget", async () => {
   db.orgAuditLog.findMany.mockImplementation(async () => {
-    jest.setSystemTime(NOW.getTime() + 16_001);
+    vi.setSystemTime(NOW.getTime() + 16_001);
     return [{ id: "audit", organizationId: "org" }];
   });
   expect(await pruneAuditLogs()).toMatchObject({
@@ -482,7 +483,7 @@ it("keeps the newest maintenance transition, which carries the revision the next
 
 it("starts no maintenance transition lookup after the budget elapsed", async () => {
   db.opsActionLog.findMany.mockImplementation(async () => {
-    jest.setSystemTime(NOW.getTime() + 17_000);
+    vi.setSystemTime(NOW.getTime() + 17_000);
     return [];
   });
   const result = await pruneAuditLogs();

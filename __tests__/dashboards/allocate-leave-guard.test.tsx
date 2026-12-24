@@ -2,21 +2,22 @@
  * The leave guard on the allocate page, around "Next request": it holds the
  * link while picks are unsaved, and lets it through once they are saved.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const push = jest.fn();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push, refresh: jest.fn() }),
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push, refresh: vi.fn() }),
 }));
-jest.mock("@/components/dashboard/breadcrumb-override", () => ({
+vi.mock("@/components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => {},
 }));
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 // The grid, reduced to what it tells its host: unsaved picks, then a save.
-jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
+vi.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   SafeUnifiedCalendar: (props: {
     onUnsavedPicksChange?: (unsaved: boolean, kept: boolean) => void;
     onAllocationComplete?: (result: { success: boolean }) => void;
@@ -41,7 +42,7 @@ jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   ),
 }));
 
-import { AllocateClient } from "@/app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/AllocateClient";
+import { AllocateClient } from "@/app/dashboard/expert/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
 const NEXT = "/in-app/requests/r2/allocate?type=subscription";
 
@@ -79,7 +80,7 @@ it("holds Next request while picks are unsaved and lets it through once they are
     <AllocateClient
       subject={{
         expertProfileId: "c1",
-        eventType: "subscription",
+        eventType: "mentorship",
         eventId: "r1",
         sessionDurationInHours: 1,
       }}

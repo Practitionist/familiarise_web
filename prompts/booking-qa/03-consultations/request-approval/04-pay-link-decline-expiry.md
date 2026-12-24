@@ -109,7 +109,7 @@ SELECT kind, recipients, "createdAt" FROM "NotificationOutbox" WHERE "entityRef"
 
 **Expect:**
 
-- `PATCH /api/bookings/consultations/[id]` `{ status: "REJECTED" }` → 2xx; `REJECTED`; history reason "Request declined by consultant" (or H1's text); hold released; no money (none was taken).
+- `PATCH /api/bookings/consultations/[id]` `{ status: "REJECTED" }` → 2xx; `REJECTED`; history reason "Request declined by expert" (or H1's text); hold released; no money (none was taken).
 - B3 sees "declined" wording and a next step (book another time / another expert).
 - The time is offered again on H1's page.
 
@@ -126,7 +126,7 @@ SELECT kind, recipients, "createdAt" FROM "NotificationOutbox" WHERE "entityRef"
 3. As B1, `PATCH … { status: "REJECTED" }` on B1's own pending request.
 4. As B1, `PATCH … { status: "CANCELLED" }`.
 
-**Expect:** 1: 409 "This booking was already confirmed. Set times, or cancel it to refund the client." 2: 409 `USE_RESCHEDULE_RESPOND`. 3: 403 "Only the consultant can decline a request. Cancel it instead." 4: 4xx "Cancelling bookings via status PATCH is not supported. Use POST /api/appointments/{appointmentId}/cancel instead." (that last message is developer text: COPY finding if a user can ever see it).
+**Expect:** 1: 409 "This booking was already confirmed. Set times, or cancel it to refund the client." 2: 409 `USE_RESCHEDULE_RESPOND`. 3: 403 "Only the expert can decline a request. Cancel it instead." 4: 4xx "Cancelling bookings via status PATCH is not supported. Use POST /api/appointments/{appointmentId}/cancel instead." (that last message is developer text: COPY finding if a user can ever see it).
 
 ## CO-40 — A request nobody answers expires after 48 hours `[sweep]`
 
@@ -152,7 +152,7 @@ SELECT kind, recipients, "createdAt" FROM "NotificationOutbox" WHERE "entityRef"
 
 **Probe further:** B3's view: does it still say "waiting for approval" for a time already gone? FALSE-INFO if so.
 
-## CO-42 — What the consultee sees across the whole request journey
+## CO-42 — What the learner sees across the whole request journey
 
 **Why it matters:** one pass that reads every state from the buyer's side, in their zone.
 

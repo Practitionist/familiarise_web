@@ -3,11 +3,14 @@
  * wraps it as `cause` or `originalError`, answers with the first event id and sends nothing.
  */
 
-let next = 0;
-const captureException = jest.fn((..._args: unknown[]) => `evt-${++next}`);
-jest.mock("@sentry/core", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+let next = vi.hoisted(() => 0);
+const captureException = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => `evt-${++next}`),
+);
+vi.mock("@sentry/core", () => ({
   captureException: (...args: unknown[]) => captureException(...args),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import { reportSentryError } from "../../lib/observability/report";
@@ -15,7 +18,7 @@ import { PaymentError } from "../../lib/payments/core/types";
 
 beforeEach(() => {
   captureException.mockClear();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 it("captures a rethrown fault once and returns its first id", () => {

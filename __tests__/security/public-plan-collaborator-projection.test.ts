@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,40 +13,41 @@
  * to Prisma, so a select that is built and then dropped still fails.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
-const webinarPlanFindUnique = jest.fn();
-const classPlanFindUnique = jest.fn();
-const webinarPlanFindMany = jest.fn();
-const classPlanFindMany = jest.fn();
-const webinarFindMany = jest.fn();
-const classFindMany = jest.fn();
+const webinarPlanFindUnique = vi.hoisted(() => vi.fn());
+const classPlanFindUnique = vi.hoisted(() => vi.fn());
+const webinarPlanFindMany = vi.hoisted(() => vi.fn());
+const classPlanFindMany = vi.hoisted(() => vi.fn());
+const webinarFindMany = vi.hoisted(() => vi.fn());
+const classFindMany = vi.hoisted(() => vi.fn());
 
 // The detail readers memoize with React.cache, a server-only export.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     webinarPlan: {
       findUnique: (...args: unknown[]) => webinarPlanFindUnique(...args),
       findMany: (...args: unknown[]) => webinarPlanFindMany(...args),
-      count: jest.fn().mockResolvedValue(0),
+      count: vi.fn().mockResolvedValue(0),
     },
     classPlan: {
       findUnique: (...args: unknown[]) => classPlanFindUnique(...args),
       findMany: (...args: unknown[]) => classPlanFindMany(...args),
-      count: jest.fn().mockResolvedValue(0),
+      count: vi.fn().mockResolvedValue(0),
     },
     learnerProfile: {
-      findUnique: jest.fn().mockResolvedValue({ userId: "user_learner" }),
+      findUnique: vi.fn().mockResolvedValue({ userId: "user_learner" }),
     },
-    consultation: { findMany: jest.fn().mockResolvedValue([]) },
-    mentorship: { findMany: jest.fn().mockResolvedValue([]) },
-    trial: { findMany: jest.fn().mockResolvedValue([]) },
+    consultation: { findMany: vi.fn().mockResolvedValue([]) },
+    mentorship: { findMany: vi.fn().mockResolvedValue([]) },
+    trial: { findMany: vi.fn().mockResolvedValue([]) },
     webinar: {
       findMany: (...args: unknown[]) => webinarFindMany(...args),
     },
@@ -56,24 +57,28 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
-jest.mock("@/lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(),
-  isPrivileged: jest.fn(),
-  forbiddenResponse: jest.fn(),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(),
+  isPrivileged: vi.fn(),
+  forbiddenResponse: vi.fn(),
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 // schemas/plans loads `bad-words` (ESM-only) through utils/contentValidation.
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
 import {
   fetchClassPlanDetail,
   fetchWebinarPlanDetail,
 } from "@/lib/data/plan-details";
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { GET as listWebinarPlans } from "@/app/api/plans/webinars/route";
 import { GET as listClassPlans } from "@/app/api/plans/classes/route";
 
@@ -106,7 +111,7 @@ function collaboratorRelationsIn(query: unknown): CollaboratorRelation[] {
 }
 
 /** How the one query a reader sent loads the collaborator relation. */
-function collaboratorProjectionOf(mock: jest.Mock) {
+function collaboratorProjectionOf(mock: Mock) {
   if (mock.mock.calls.length !== 1) {
     throw new Error(`expected one query, saw ${mock.mock.calls.length}`);
   }
@@ -127,7 +132,7 @@ const listRequest = (path: string) =>
   new NextRequest(`https://familiarise.test${path}`);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   webinarPlanFindUnique.mockResolvedValue(null);
   classPlanFindUnique.mockResolvedValue(null);
   webinarPlanFindMany.mockResolvedValue([]);
@@ -164,7 +169,7 @@ describe("public plan reads select an allowlist of collaborator fields", () => {
 
 describe("the learner's events read selects an allowlist of collaborator fields", () => {
   it("for webinars and for classes", async () => {
-    await readConsulteeEvents("consultee_1", { kind: "personal" });
+    await readLearnerEvents("learner_1", { kind: "personal" });
     expect(collaboratorProjectionOf(webinarFindMany)).toEqual(ALLOWLISTED);
     expect(collaboratorProjectionOf(classFindMany)).toEqual(ALLOWLISTED);
   });

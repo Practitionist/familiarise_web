@@ -1,16 +1,17 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /**
  * The editor's scope control sends what the routes parse, the editor groups
  * files by scope with each group's count and cap, and the booking hub groups
  * session files under their session.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/link", () => ({
+vi.mock("next/link", () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: React.ReactNode }) =>
     React.createElement("a", { href }, children),
@@ -55,7 +56,7 @@ const CLASS_OPTIONS = {
 
 let container: HTMLDivElement;
 let root: Root;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();

@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The deadline is a decision, not a first look: every surface that states the
  * 72 hours says support decides within them.
  */
+import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -11,7 +12,7 @@ const SURFACES = [
   "app/(pages)/terms/page.tsx",
   "app/meetings/[id]/components/AttendeeModeration.tsx",
   "components/events/RemoveParticipantDialog.tsx",
-  "app/dashboard/consultant/[consultantId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
+  "app/dashboard/expert/[expertId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
   "lib/support/conduct-removal-case.ts",
 ];
 

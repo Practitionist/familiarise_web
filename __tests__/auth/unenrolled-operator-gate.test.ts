@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,40 +10,47 @@
  * the setup page's guard lets the operator in.
  */
 
-const mockGetSession = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
 );
-jest.mock("../../lib/auth", () => ({
+vi.mock("../../lib/auth", () => ({
   auth: { api: { getSession: (...a: unknown[]) => mockGetSession(...a) } },
 }));
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({ get: () => undefined }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
-  setSentryOrgContext: jest.fn(),
+vi.mock("../../lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
+  setSentryOrgContext: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/data/user-details", () => ({
-  getUserDetails: jest.fn(async (id: string) => ({ id })),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/data/user-details", () => ({
+  getUserDetails: vi.fn(async function (id: string) {
+    return { id };
+  }),
 }));
-jest.mock("../../utils/onboarding-server", () => ({}));
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
-jest.mock("../../lib/novu/subscriber", () => ({}));
-jest.mock("../../lib/profiles/ensure-org-workspace-profile", () => ({}));
+vi.mock("../../utils/onboarding-server", () => ({}));
+vi.mock("../../lib/compliance/erasure/scrub-user", () => ({}));
+vi.mock("../../lib/novu/subscriber", () => ({}));
+vi.mock("../../lib/profiles/ensure-org-workspace-profile", () => ({}));
 
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/user/[id]/route";
@@ -72,10 +79,14 @@ const getUser = (id: string) =>
     params: Promise.resolve({ id }),
   });
 
-beforeEach(() => mockGetSession.mockReset());
+beforeEach(() => {
+  mockGetSession.mockReset();
+});
 
 describe("an operator who has not enrolled 2FA", () => {
-  beforeEach(() => mockGetSession.mockResolvedValue(operator(false)));
+  beforeEach(() => {
+    mockGetSession.mockResolvedValue(operator(false));
+  });
 
   it("gets 401 from a route that checks the role inline", async () => {
     expect((await getUser("someone_else")).status).toBe(401);
@@ -106,7 +117,9 @@ describe("an operator who has not enrolled 2FA", () => {
 });
 
 describe("an enrolled operator", () => {
-  beforeEach(() => mockGetSession.mockResolvedValue(operator(true)));
+  beforeEach(() => {
+    mockGetSession.mockResolvedValue(operator(true));
+  });
 
   it("passes the inline role check", async () => {
     expect((await getUser("someone_else")).status).toBe(200);

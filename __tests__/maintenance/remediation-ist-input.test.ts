@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,13 +8,14 @@
  * with the route's own input schema. Run under TZ=UTC and America/Los_Angeles.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../actions/maintenance/freeze-appointments", () => ({
-  freezeAppointments: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../actions/maintenance/freeze-appointments", () => ({
+  freezeAppointments: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({ withCronLock: jest.fn() }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/cron/with-cron-lock", () => ({ withCronLock: vi.fn() }));
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
 }));
 
 import { previewBody } from "../../components/dashboard/MaintenanceBookingRemediation";

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Every phone column holds E.164, normalised by `schemas/phone.ts` at each
  * writer's own Zod schema: an Indian mobile in any common spelling becomes
  * `+91…`, an international number keeps its `+`, a blank field is absent, and
  * anything else is refused before it reaches the 16-character column.
  */
+import { describe, expect, it, vi } from "vitest";
 import { e164PhoneSchema, optionalE164PhoneSchema } from "@/schemas/phone";
 import { PersonalInfoAndRoleSchema } from "@/schemas/user";
 import {
@@ -15,8 +16,12 @@ import {
 } from "@/utils/onboarding";
 
 // schemas/user and utils/onboarding load the ESM-only bad-words checker; it is not under test here.
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
 describe("e164PhoneSchema", () => {

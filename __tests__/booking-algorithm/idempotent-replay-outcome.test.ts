@@ -5,6 +5,7 @@
  * confirmed.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
@@ -13,18 +14,18 @@ import type { PrismaLike } from "@/lib/prisma";
 function dbWith(status: string): PrismaLike {
   return {
     appointment: {
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         id: "apt-1",
         consultationId: "c-1",
         mentorshipId: null,
         webinarId: null,
         classId: null,
       }),
-      findMany: jest
+      findMany: vi
         .fn()
         .mockResolvedValue([{ id: "apt-1", deletedAt: null, occurrences: [] }]),
     },
-    consultation: { findUnique: jest.fn().mockResolvedValue({ status }) },
+    consultation: { findUnique: vi.fn().mockResolvedValue({ status }) },
   } as unknown as PrismaLike;
 }
 

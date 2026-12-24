@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const mockAudit = {
+const mockAudit = vi.hoisted(() => ({
   signatoryName: "",
   signatoryDesignation: "",
   signedOn: "",
@@ -11,15 +12,15 @@ const mockAudit = {
   periodTo: "",
   nextDueOn: "",
   outcomeSummary: "",
-};
+}));
 
-jest.mock("@/lib/company", () => ({
-  ...jest.requireActual("@/lib/company"),
+vi.mock("@/lib/company", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/company")>("@/lib/company")),
   get DARK_PATTERN_AUDIT() {
     return mockAudit;
   },
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },

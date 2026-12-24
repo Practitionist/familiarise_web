@@ -85,7 +85,7 @@ flowchart TB
     end
 
     subgraph PROMO["PROMOTIONAL — NOT CONNECTED"]
-        PROMO_MD["emails/promotional/\n14 markdown templates\n7 consultant + 7 consultee\ninitial / followup /\nspecialized / reengagement\nFor: Lemlist, Apollo, Instantly"]
+        PROMO_MD["emails/promotional/\n14 markdown templates\n7 expert + 7 learner\ninitial / followup /\nspecialized / reengagement\nFor: Lemlist, Apollo, Instantly"]
     end
 
     subgraph CLIENT["CLIENT-SIDE — LIVE"]
@@ -99,8 +99,8 @@ flowchart TB
         direction TB
         D_ADMIN["Admin Settings\nHas NotificationPreferencesPanel"]
         D_STAFF["Staff Settings\nHas NotificationPreferencesPanel"]
-        D_CONSULTANT["Consultant Settings\nHas NotificationPreferencesPanel"]
-        D_CONSULTEE["Consultee Settings\nHas NotificationPreferencesPanel"]
+        D_EXPERT["Expert Settings\nHas NotificationPreferencesPanel"]
+        D_LEARNER["Learner Settings\nHas NotificationPreferencesPanel"]
         D_ANNOUNCE["Admin: POST /api/announcements\nCreates announcement record\n+ opt-in postToInbox:\nstagePages() per 100 eligible users"]
         D_NL_SEND["Admin: Newsletter Send UI\nPOST /api/admin/newsletter/broadcast"]
     end
@@ -120,7 +120,7 @@ flowchart TB
     %% Trigger → Pipeline 2 (Novu)
     T_BOOK -->|"notifyAppointmentBooked\nnotifyPaymentSuccess/Failed\nnotifyAppointmentCancelled"| P2_SVC
     T_SUPPORT -->|"notifySupportTicketCreated\nnotifyNewReview"| P2_SVC
-    T_TRIAL -->|"notifyTrialScheduled\nnotifyVerificationStatusChanged\nnotifyNewConsultantApplication"| P2_SVC
+    T_TRIAL -->|"notifyTrialScheduled\nnotifyVerificationStatusChanged\nnotifyNewExpertApplication"| P2_SVC
     T_ADMIN -->|"announcement postToInbox → stagePages"| P2_OUTBOX
     T_CRON -->|"notifyAppointmentReminder\nnotifyAppointmentCompleted"| P2_SVC
     T_STREAM -->|"notifyRecordingAvailable"| P2_SVC
@@ -166,8 +166,8 @@ flowchart TB
     %% Dashboard → Components
     CL_PREFS --> D_ADMIN
     CL_PREFS --> D_STAFF
-    CL_PREFS --> D_CONSULTANT
-    CL_PREFS --> D_CONSULTEE
+    CL_PREFS --> D_EXPERT
+    CL_PREFS --> D_LEARNER
     D_ANNOUNCE --> P2_OUTBOX
     D_NL_SEND --> P3_SEND
 ```
@@ -207,12 +207,12 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 **How it works:**
 
 1. Business logic awaits a trigger function (e.g., `notifyAppointmentBooked(userIds, payload)`). A caller inside a transaction stages with `stageBell(tx, ...)` and passes the returned row to `flushNotificationsAfter` after commit.
-2. `stageTrigger()` (`lib/novu/outbox.ts`) upserts a `NotificationOutbox` row keyed on a `transactionId` derived from the event, the sorted recipients and the payload. Bell policy (`lib/novu/policy.ts`) has already dropped opted-out recipients.
+2. `stageTrigger()` (`lib/novu/outbox.ts`) upserts a `NotificationOutbox` row keyed on a `transactionId` derived from the event, the sorted recipients and the payload, or a `dedupeKey` in place of the payload. A notice whose payload does not name what caused it must pass one, because two equal payloads are one notice: a refund's is its own row (`refund:<Refund.id>`, required by `notifyRefundProcessed` and `notifyRefundFailed`), a wallet top-up's its order, a failed payment's the payment, a reopened dispute's the write it follows and a low-balance reminder's the day's claim. A payout notice names its payout in the payload. Emails have no such rule: each staged email is its own `EmailOutbox` row. Bell policy (`lib/novu/policy.ts`) has already dropped opted-out recipients.
 3. If `isNovuConfigured()` is false the row waits for the drain and the function returns `{success: false}`. Otherwise `attemptTrigger()` makes one `novu.triggerBulk()` call (one event per recipient, at most 100) under the client's five-second timeout and settles the row with a conditional update on `PENDING`/`RETRY`.
 4. Novu Cloud deduplicates a resend on the `Idempotency-Key` header (derived from the row's `transactionId`, `firstAttemptAt`, recipients and payload) and runs the family's single in-app step, which pushes to the subscriber's WebSocket and appears in the bell.
 5. The app filters recipients by bell policy in Postgres when it stages the row and once more before the first attempt of each generation.
 
-**Events and families:** all 109 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
+**Events and families:** all 110 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
 
 **Delivery audit trail:** the `NotificationOutbox` row is the record of what was staged, sent, retried or dead-lettered, with its `lastError` reason. The Novu activity feed keeps days of history at most ([Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md)), so it is not the audit trail.
 
@@ -226,13 +226,13 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 | `app/api/cleanup/appointment-reminders/route.ts`            | appointmentReminder (cron)                       |
 | `scripts/appointments/auto-complete-appointments.ts`        | appointmentCompleted (cron)                      |
 | `app/api/scheduling/request-for-approval/route.ts`          | newBookingRequest                                |
-| `app/api/bookings/subscriptions/`                           | subscriptionStarted, subscriptionCancelled       |
+| `app/api/bookings/mentorships/`                             | mentorshipStarted, mentorshipCancelled           |
 | `app/api/trials/route.ts` + `[trialId]/route.ts`            | trial\* (4)                                      |
 | `app/api/user/support-tickets/route.ts`                     | supportTicketCreated                             |
 | `app/api/staff/support-tickets/[id]/responses/route.ts`     | supportTicketResponse                            |
 | `app/api/user/reviews/route.ts`                             | newReview                                        |
 | `app/api/admin/verification/` + `app/api/staff/moderation/` | verificationStatusChanged                        |
-| `app/api/verification/submit/route.ts`                      | newConsultantApplication                         |
+| `app/api/verification/submit/route.ts`                      | newExpertApplication                             |
 | `lib/payments/payouts/payout-service.ts`                    | payoutProcessed, payoutFailed                    |
 | `lib/collaborators/notifications.ts`                        | collaborator-\* (8), plan-cohost-\* (2)          |
 | `app/api/stream/webhooks/route.ts`                          | recordingAvailable                               |
@@ -257,7 +257,7 @@ Subscribe (double opt-in, see lib/newsletter/service.ts):
 
 Confirm:
   User clicks link → GET /api/newsletter/confirm?email=...&token=...&issued=...
-    → confirmLinkState(): reads only, shows a "Confirm subscription" button
+    → confirmLinkState(): reads only, shows a "Confirm mentorship" button
   User presses it → POST /api/newsletter/confirm (the same link)
     → verifyConfirmToken() (signature + TTL)
     → one transaction: status PENDING → SUBSCRIBED, confirmedAt = now(), the
@@ -281,7 +281,7 @@ Send:
 
   drain-email-outbox (every 15 minutes, after the relay, same lock)
     → runCampaignTick(): claims QUEUED recipients of due SENDING campaigns,
-      rechecks subscription, consent, suppression and the hold (SKIPPED with
+      rechecks mentorship, consent, suppression and the hold (SKIPPED with
       a reason), then per recipient one transaction: QUEUED → STAGED and an
       EmailOutbox row whose id is the recipient's; attempt() sends it with
       Reply-To support, the footer and the RFC 8058 headers
@@ -348,7 +348,7 @@ sequenceDiagram
 flowchart LR
     subgraph STREAM["Stream.io Platform"]
         S1["Video Calls\n4 service types"]
-        S2["Chat Channels\nConsultant-Consultee\nCollaborator channels"]
+        S2["Chat Channels\nConsultant-Learner\nCollaborator channels"]
         S3["Webhook Events"]
     end
 
@@ -369,7 +369,7 @@ flowchart LR
 ```
 
 **Data path for recording notification:**
-`Stream.io call.recording_ready` → `route.ts` → `prisma.meeting.findFirst({where: {streamCallId}})` → `include: appointmentOccurrence → appointment → consultation/subscription/webinar/class` → extract consultant name + participant user IDs from slot's M2M `user` relation → `notifyRecordingAvailable(userIds, {dashboardUrl, ...})` (no media URL; the link opens the in-app recordings page)
+`Stream.io call.recording_ready` → `route.ts` → `prisma.meeting.findFirst({where: {streamCallId}})` → `include: appointmentOccurrence → appointment → consultation/mentorship/webinar/class` → extract expert name + participant user IDs from slot's M2M `user` relation → `notifyRecordingAvailable(userIds, {dashboardUrl, ...})` (no media URL; the link opens the in-app recordings page)
 
 ---
 
@@ -377,21 +377,21 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant Consultant
+    participant Expert
     participant API as /api/verification/submit
     participant DB as Prisma DB
     participant Novu as Novu
     participant Admin as Admin/Staff
 
-    Consultant->>API: POST {linkedinUrl, notes, documentIds}
-    API->>DB: Create/Update ConsultantProfileVerification (PENDING)
+    Expert->>API: POST {linkedinUrl, notes, documentIds}
+    API->>DB: Create/Update ExpertProfileVerification (PENDING)
     API->>DB: Set verificationStatus = UNDER_REVIEW
-    API->>Novu: notifyNewConsultantApplication(adminIds, {name, email})
+    API->>Novu: notifyNewExpertApplication(adminIds, {name, email})
     Novu-->>Admin: In-app bell
 
     Admin->>DB: Review → APPROVED or REJECTED
-    DB->>Novu: notifyVerificationStatusChanged(consultantUserId, {status, reason})
-    Novu-->>Consultant: In-app bell: "Your status: APPROVED/REJECTED"
+    DB->>Novu: notifyVerificationStatusChanged(expertUserId, {status, reason})
+    Novu-->>Expert: In-app bell: "Your status: APPROVED/REJECTED"
 ```
 
 ---
@@ -431,14 +431,14 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ## Dashboard & Admin Features
 
-| Feature                      | Route                                | Who                                 | What It Does                                                      |
-| ---------------------------- | ------------------------------------ | ----------------------------------- | ----------------------------------------------------------------- |
-| **Notification Preferences** | Settings page                        | Admin, Staff, Consultant, Consultee | Channel and category switches + email quiet hours                 |
-| **Bell Icon / Inbox**        | All dashboards                       | All roles                           | Novu in-app notifications, unread count, click-to-redirect        |
-| **Announcements**            | POST /api/announcements              | Admin                               | Create announcement; optional confirmed inbox fan-out             |
-| **Newsletter Send**          | POST /api/admin/newsletter/broadcast | Admin only                          | Record a campaign for a filtered audience; the email job sends it |
-| **Newsletter Stats**         | (not built)                          | —                                   | Would show subscriber count, open rates                           |
-| **Verification Review**      | /dashboard/admin/verification        | Admin, Staff                        | Review applications → triggers verificationStatusChanged          |
+| Feature                      | Route                                | Who                           | What It Does                                                      |
+| ---------------------------- | ------------------------------------ | ----------------------------- | ----------------------------------------------------------------- |
+| **Notification Preferences** | Settings page                        | Admin, Staff, Expert, Learner | Channel and category switches + email quiet hours                 |
+| **Bell Icon / Inbox**        | All dashboards                       | All roles                     | Novu in-app notifications, unread count, click-to-redirect        |
+| **Announcements**            | POST /api/announcements              | Admin                         | Create announcement; optional confirmed inbox fan-out             |
+| **Newsletter Send**          | POST /api/admin/newsletter/broadcast | Admin only                    | Record a campaign for a filtered audience; the email job sends it |
+| **Newsletter Stats**         | (not built)                          | —                             | Would show subscriber count, open rates                           |
+| **Verification Review**      | /dashboard/admin/verification        | Admin, Staff                  | Review applications → triggers verificationStatusChanged          |
 
 ---
 
@@ -513,9 +513,9 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ## Deprecated & Superseded Approaches
 
-- **Novu as a multi-channel orchestrator.** Earlier versions of this map showed a Novu email step, push channel and digest steps, a hand-built dashboard workflow per event, and a "Tier 1/2/3" list of 40 workflow ids. Novu is now in-app only, workflows are 16 families written from `lib/novu/templates/`, and there are 109 events. Delete any residual reference to a Novu email step or a per-event workflow.
+- **Novu as a multi-channel orchestrator.** Earlier versions of this map showed a Novu email step, push channel and digest steps, a hand-built dashboard workflow per event, and a "Tier 1/2/3" list of 40 workflow ids. Novu is now in-app only, workflows are 16 families written from `lib/novu/templates/`, and there are 110 events. Delete any residual reference to a Novu email step or a per-event workflow.
 - **Maintenance notifications.** The `maintenance-*` events were removed; see [the decision record](../decisions/2026-11-06-notification-single-preference-owner.md).
 - **Novu as the delivery audit trail.** The Novu activity feed (24 hours on Free) was once treated as the delivery log. `NotificationOutbox` is the audit trail now.
 - **Cron by GitHub Actions.** Earlier notes scheduled reminders, auto-complete and the relays from GitHub Actions or as an unbounded backstop. They run on the ticker, and no Actions workflow schedules a registry job.
-- **Preferences panel gaps.** The consultant and consultee settings pages once lacked the panel; both have it now.
+- **Preferences panel gaps.** The expert and learner settings pages once lacked the panel; both have it now.
 - **Workspace routing section.** `NotificationRoutingSection.tsx` set `OrgWorkspaceProfile.notificationRoutingMode`, which duplicated the operator's own channel switches. It was deleted on 2026-11-07; the operator's page shows only the personal panel.

@@ -20,12 +20,12 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 
 1. As H2, sign in and land on Home. Without typing URLs, find how to create a webinar. Count the clicks and write down each label you clicked.
 2. From the same Home, find where an existing webinar's time is changed (scheduled, unsold) and where a sold one is moved.
-3. Visit, and record what each offers for webinars: `/dashboard/consultant/[H2 cid]/sell/programs` (title "Group programs", tabs Webinars / Classes), the Offerings card for a webinar, `/dashboard/consultant/[H2 cid]/appointments` (row menu), the webinar's appointment detail page.
+3. Visit, and record what each offers for webinars: `/dashboard/expert/[H2 cid]/sell/programs` (title "Group programs", tabs Webinars / Classes), the Offerings card for a webinar, `/dashboard/expert/[H2 cid]/appointments` (row menu), the webinar's appointment detail page.
 
 **Expect:**
 
-- A path from Home to the editor at `/dashboard/consultant/[cid]/offerings/webinar/new` exists through Sell → Group programs (record the exact entry labels).
-- An unscheduled webinar's Offerings card reads "Not scheduled yet · **Set times**", linking to `/dashboard/consultant/[cid]/appointments/unscheduled-webinar-<id>/timings`. In Appointments its primary action is **Set times**.
+- A path from Home to the editor at `/dashboard/expert/[cid]/offerings/webinar/new` exists through Sell → Group programs (record the exact entry labels).
+- An unscheduled webinar's Offerings card reads "Not scheduled yet · **Set times**", linking to `/dashboard/expert/[cid]/appointments/unscheduled-webinar-<id>/timings`. In Appointments its primary action is **Set times**.
 - A scheduled unsold webinar offers **Set times** in its Appointments row menu; a sold one offers **Move** instead (WE-29).
 
 **Probe further (report anything odd):**
@@ -101,7 +101,7 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 **Expect:**
 
 - API: `POST /api/bookings/webinars/crud-with-plan` → 2xx.
-- DB: `WebinarPlan.durationInHours = 1.5`, `maxParticipants = 5`; `Webinar.status = SCHEDULED`; one `Appointment` (`appointmentType = WEBINAR`) with one occurrence: `startsAt` = 12:30Z (a :00/:30 UTC instant), `endsAt − startsAt = 90 min`, `consultantProfileId` = H2, `isTentative = false`; an H2 `CONSULTANT` participant row. R-05 for H2 → zero rows.
+- DB: `WebinarPlan.durationInHours = 1.5`, `maxParticipants = 5`; `Webinar.status = SCHEDULED`; one `Appointment` (`appointmentType = WEBINAR`) with one occurrence: `startsAt` = 12:30Z (a :00/:30 UTC instant), `endsAt − startsAt = 90 min`, `expertProfileId` = H2, `isTentative = false`; an H2 `EXPERT` participant row. R-05 for H2 → zero rows.
 - B2 sees Wednesday 12:30–14:00; B3 sees Wednesday 04:30–06:00 (record whether a zone label is shown).
 
 **Cross-check:** H2's Appointments lists it; the Offerings card shows the start in H2's zone; `sell/programs` → Webinars tab lists it with seats 0/5.
@@ -209,7 +209,7 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 
 **Why it matters:** one host can't be in two sessions at once (R-05).
 
-**Setup:** an H2 1:1 session (B2's `qa-SU-14` subscription session, Monday 18:00–20:30 IST).
+**Setup:** an H2 1:1 session (B2's `qa-SU-14` mentorship session, Monday 18:00–20:30 IST).
 
 **Steps:**
 
@@ -244,8 +244,8 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 **Steps:**
 
 1. As H2, POST a webinar with H3's `expertProfileId`.
-2. If a QA consultant without verification exists (check `ConsultantProfile` verification fields with SQL), POST as them.
+2. If a QA expert without verification exists (check `ExpertProfile` verification fields with SQL), POST as them.
 
-**Expect:** 1 → 403 "You do not have permission to create webinars for this consultant profile". 2 → 403 `{ error: "Verification required", message, verificationStatus }`.
+**Expect:** 1 → 403 "You do not have permission to create webinars for this expert profile". 2 → 403 `{ error: "Verification required", message, verificationStatus }`.
 
 **Probe further:** does the editor tell an unverified host up front, or only after they fill everything in?

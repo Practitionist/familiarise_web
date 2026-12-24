@@ -28,6 +28,7 @@ import {
   readListBody,
   type OrgPayoutListItem,
 } from "@/lib/backoffice/money-list-schemas";
+import { payoutApprovalWarning } from "@/lib/dashboard/hold-copy";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
 import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout-requirements";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -81,7 +82,7 @@ const COPY: Record<
     label: "Approve",
     title: "Co-approve this payout",
     description:
-      "The organisation has approved it, and your approval lets the next payout run send it. You cannot approve it here if you approved it for the organisation, or created it as one of its members. A payout you started from the back office is yours to approve.",
+      "The organisation has approved it, and it cannot be sent without your approval. You cannot approve it here if you approved it for the organisation, or created it as one of its members. A payout you started from the back office is yours to approve.",
     done: "Payout approved",
   },
   hold: {
@@ -94,7 +95,7 @@ const COPY: Record<
   release: {
     label: "Release",
     title: "Release this payout",
-    description: "The next payout run may send it once it is approved.",
+    description: "It can be sent once it is approved.",
     done: "Payout released",
   },
 };
@@ -204,10 +205,16 @@ const columns: ResponsiveColumn<OrgPayoutRow>[] = [
 type Acting = { row: OrgPayoutRow; action: Action };
 
 /** What a co-approval lets happen; hold and release move no money. */
-function approvalWarning({ row, action }: Acting): string | undefined {
+function approvalWarning(
+  { row, action }: Acting,
+  livePayoutsEnabled: boolean,
+): string | undefined {
   if (action !== "approve") return undefined;
-  const amount = formatCurrencyAmount(row.amountPaise, row.currency);
-  return `The next payout run sends ${amount} to ${row.organization.name}'s bank account. Once sent, it cannot be taken back from here.`;
+  return payoutApprovalWarning(
+    livePayoutsEnabled,
+    formatCurrencyAmount(row.amountPaise, row.currency),
+    row.organization.name,
+  );
 }
 
 /** Row actions built outside render, so the table never remounts them. */
@@ -232,7 +239,9 @@ function payoutActions(onAct: (acting: Acting) => void) {
 }
 
 /** Organisation payouts: co-approve the large or recently re-routed ones, and hold or release any not yet sent. */
-export function OrgPayoutsTab() {
+export function OrgPayoutsTab({
+  livePayoutsEnabled,
+}: Readonly<{ livePayoutsEnabled: boolean }>) {
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const [acting, setActing] = useState<Acting | null>(null);
   const rowActions = useMemo(() => payoutActions(setActing), []);
@@ -326,7 +335,9 @@ export function OrgPayoutsTab() {
         confirmLabel={acting ? COPY[acting.action].label : ""}
         pending={run.isPending}
         requireTyped={typed}
-        warning={acting ? approvalWarning(acting) : undefined}
+        warning={
+          acting ? approvalWarning(acting, livePayoutsEnabled) : undefined
+        }
         onConfirm={(reason, confirm) =>
           acting &&
           run.mutate({

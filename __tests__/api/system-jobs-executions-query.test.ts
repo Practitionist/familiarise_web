@@ -1,25 +1,26 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The executions list parses its query at the edge: an unknown status is a
  * 400 with a code (never a Prisma validation 500), and page and limit are bounded.
  */
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     systemJobExecution: {
       findMany: (...a: unknown[]) => mockFindMany(...a),
       count: (...a: unknown[]) => mockCount(...a),
     },
-    user: { findMany: jest.fn().mockResolvedValue([]) },
+    user: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn().mockResolvedValue({ session: {} }),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn().mockResolvedValue({ session: {} }),
 }));
-const mockCapture = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCapture(...a),
 }));
 
@@ -34,7 +35,7 @@ const get = (query: string) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValue([]);
   mockCount.mockResolvedValue(0);
 });

@@ -16,20 +16,20 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
 
 ### What I Like
 
-- **Polymorphic Appointment model is clever.** The `Appointment` model with nullable FK columns (`consultationId`, `subscriptionId`, `webinarId`, `classId`) and an `AppointmentsType` enum is a pragmatic choice. It avoids the complexity of table-per-type inheritance while keeping queries simple. The `AppointmentOccurrence` many-to-many with `User` is the right call for group events.
+- **Polymorphic Appointment model is clever.** The `Appointment` model with nullable FK columns (`consultationId`, `mentorshipId`, `webinarId`, `classId`) and an `AppointmentsType` enum is a pragmatic choice. It avoids the complexity of table-per-type inheritance while keeping queries simple. The `AppointmentOccurrence` many-to-many with `User` is the right call for group events.
 
-- **Cancellation tracking is thorough.** Both `Consultation` and `Subscription` have `cancellationReason`, `cancellationNotes`, `cancelledAt`, `cancelledBy`. This is production-grade audit trail thinking.
+- **Cancellation tracking is thorough.** Both `Consultation` and `Mentorship` have `cancellationReason`, `cancellationNotes`, `cancelledAt`, `cancelledBy`. This is production-grade audit trail thinking.
 
 - **Index strategy is generally solid.** Composite indexes like `@@index([requestedById, requestStatus])`, `@@index([status, holdUntil])`, and `@@index([isTentative, startsAt, endsAt])` show someone who understands query patterns.
 
-- **The payout system is surprisingly mature** — `ConsultantEarnings`, `Payout`, `PayoutAccount`, `Invoice` with proper status enums, idempotency keys, and batch processing. This is ahead of most startups at this stage.
+- **The payout system is surprisingly mature** — `ExpertEarnings`, `Payout`, `PayoutAccount`, `Invoice` with proper status enums, idempotency keys, and batch processing. This is ahead of most startups at this stage.
 
 ### What I Don't Like
 
 1. **The `User` model is a god object (84 lines, 30+ fields, 20+ relations).**
 
    ```
-   User → consultantProfile, learnerProfile, staffProfile, adminProfile,
+   User → expertProfile, learnerProfile, staffProfile, adminProfile,
           appointmentOccurrences, payments, feedbacks, supportTickets, accounts,
           sessions, members, referralCode, referral, referralCredits,
           reportsSubmitted, reportsReceived, moderationActions,
@@ -37,7 +37,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
           notificationPreferences, waitlist
    ```
 
-   Every query that touches `User` risks pulling in this entire relation graph. At 10K+ users with eager loading mistakes, this becomes a performance cliff. The `consultantProfileId` and `learnerProfileId` stored directly on `User` (with `@unique`) means a user can only ever be ONE consultant and ONE consultee. That's fine semantically but creates tight coupling.
+   Every query that touches `User` risks pulling in this entire relation graph. At 10K+ users with eager loading mistakes, this becomes a performance cliff. The `expertProfileId` and `learnerProfileId` stored directly on `User` (with `@unique`) means a user can only ever be ONE expert and ONE learner. That's fine semantically but creates tight coupling.
 
 2. **The `AvailabilityWindowWeekly` time representation is a nightmare waiting to happen.**
 
@@ -54,7 +54,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
    - The "date" part is meaningless but stored in the DB
    - Timezone math requires extracting just the time portion and mapping to the day-of-week enum
    - Anyone querying this table without understanding the 1970 convention will write bugs
-   - DST transitions are invisible — a consultant in IST who sets "Monday 9:30 AM" will have their UTC offset change twice a year, but the stored `1970-01-05 04:00:00+00` won't
+   - DST transitions are invisible — an expert in IST who sets "Monday 9:30 AM" will have their UTC offset change twice a year, but the stored `1970-01-05 04:00:00+00` won't
 
    This should be time columns (just HH:MM) + day-of-week, or at minimum a `@db.Time` type. The current approach is the #1 source of bugs in your validation code (the `validateMatchesSchedule` function has 170+ lines of workaround logic for this).
 
@@ -74,7 +74,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
    }
    ```
 
-   The appointment's "status" is derived from its parent entity (`Consultation.requestStatus`, `Subscription.requestStatus`, `Webinar.status`, `Class.status`). This means:
+   The appointment's "status" is derived from its parent entity (`Consultation.requestStatus`, `Mentorship.requestStatus`, `Webinar.status`, `Class.status`). This means:
    - You can't query "all cancelled appointments" without joining 4 tables
    - The cleanup jobs have to check each parent type separately
    - The auto-complete-appointments job has 5 separate query blocks for 5 entity types
@@ -86,7 +86,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
    ```prisma
    model PlanMaterial {
      consultationPlanId String?
-     subscriptionPlanId String?
+     mentorshipPlanId String?
      webinarPlanId      String?
      classPlanId        String?
    }
@@ -98,7 +98,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
 
 ### What Could Cause Production Nightmares
 
-- **The `onDelete: Cascade` on `Consultation → ConsultationPlan`** means deleting a plan deletes ALL consultations. If an admin accidentally deletes a consultation plan, every consultation, appointment, slot, payment reference, and chat channel linked to it vanishes. There's no soft-delete mechanism. Same applies to `Subscription → SubscriptionPlan`, `Webinar → WebinarPlan`, `Class → ClassPlan`.
+- **The `onDelete: Cascade` on `Consultation → ConsultationPlan`** means deleting a plan deletes ALL consultations. If an admin accidentally deletes a consultation plan, every consultation, appointment, slot, payment reference, and chat channel linked to it vanishes. There's no soft-delete mechanism. Same applies to `Mentorship → MentorshipPlan`, `Webinar → WebinarPlan`, `Class → ClassPlan`.
 
 - **No row-level security (RLS) at the database level.** All access control is application-level. A single misconfigured API route (or a Prisma Studio session) can expose or modify any user's data. With Supabase, you have RLS available — not using it is a conscious risk.
 
@@ -133,12 +133,12 @@ The 5-layer validation architecture is excellent:
    Race condition scenario with 2 concurrent requests:
 
    ```
-   Consultant A: auto-allocate subscription (finds Mon 10:00 available)
-   Consultant B: auto-allocate subscription (finds Mon 10:00 available) ← same slot!
+   Expert A: auto-allocate mentorship (finds Mon 10:00 available)
+   Expert B: auto-allocate mentorship (finds Mon 10:00 available) ← same slot!
    Both transactions commit → DOUBLE BOOKING
    ```
 
-   Prisma transactions use READ COMMITTED isolation by default, NOT SERIALIZABLE. Two concurrent transactions can both read the same slot as "available" and both write to it. The `reconcile-occurrence-availability` cron job will DETECT this, but by then both consultees have confirmed appointments.
+   Prisma transactions use READ COMMITTED isolation by default, NOT SERIALIZABLE. Two concurrent transactions can both read the same slot as "available" and both write to it. The `reconcile-occurrence-availability` cron job will DETECT this, but by then both learners have confirmed appointments.
 
 2. **The weekly schedule matching has a hardcoded timezone cutoff.**
 
@@ -148,15 +148,15 @@ The 5-layer validation architecture is excellent:
    if (nextDayFromSlot === availDay && slotHours >= 18) {
    ```
 
-   This assumes any slot at 18:00+ UTC might be "next day" in the consultant's timezone. This works for IST (UTC+5:30) but breaks for:
+   This assumes any slot at 18:00+ UTC might be "next day" in the expert's timezone. This works for IST (UTC+5:30) but breaks for:
    - Pacific time (UTC-8): 18:00 UTC = 10:00 AM (same day, not next)
    - Japan (UTC+9): 03:00 UTC = 12:00 PM (should check previous day, not next)
 
-3. **Subscription auto-allocation uses Sunday-based weeks**, which misaligns with most global calendars. ISO 8601 defines Monday as the first day of the week. Indian and European calendars typically start on Monday. This means "2 calls per week" could span Friday-Saturday-Sunday differently than the user expects.
+3. **Mentorship auto-allocation uses Sunday-based weeks**, which misaligns with most global calendars. ISO 8601 defines Monday as the first day of the week. Indian and European calendars typically start on Monday. This means "2 calls per week" could span Friday-Saturday-Sunday differently than the user expects.
 
 ### What Could Cause Production Nightmares
 
-- **The 120-second transaction timeout** for slot allocation is necessary because the algorithm does multiple DB queries inside the transaction. But on a loaded PostgreSQL instance with many concurrent allocations, this creates lock contention. 10 concurrent subscription allocations (each taking 5-10 seconds) would queue up, and later ones would timeout. At scale, you need to move to an optimistic concurrency model (version fields + retry) instead of long-lived transactions.
+- **The 120-second transaction timeout** for slot allocation is necessary because the algorithm does multiple DB queries inside the transaction. But on a loaded PostgreSQL instance with many concurrent allocations, this creates lock contention. 10 concurrent mentorship allocations (each taking 5-10 seconds) would queue up, and later ones would timeout. At scale, you need to move to an optimistic concurrency model (version fields + retry) instead of long-lived transactions.
 
 - **No circuit breaker on Redis lock acquisition.** If Upstash Redis goes down, every slot booking attempt hangs for the full retry duration (10 attempts × exponential backoff ≈ 30+ seconds), then fails. There's no fallback to database-level locking. At 1000 concurrent users, a Redis outage becomes a full platform outage.
 
@@ -220,9 +220,9 @@ The 5-step checkout flow is well-engineered:
 
 ### What I Like
 
-- **Type confusion attack prevention.** The reschedule endpoint derives the appointment type from the DB, not the query parameter. This prevents a malicious user from passing `?type=WEBINAR` for a consultation appointment to bypass consultant-only restrictions.
+- **Type confusion attack prevention.** The reschedule endpoint derives the appointment type from the DB, not the query parameter. This prevents a malicious user from passing `?type=WEBINAR` for a consultation appointment to bypass expert-only restrictions.
 
-- **Partial subscription reschedule is sophisticated** — you can reschedule individual sessions within a subscription without affecting others. The `slotIds` array approach is flexible.
+- **Partial mentorship reschedule is sophisticated** — you can reschedule individual sessions within a mentorship without affecting others. The `slotIds` array approach is flexible.
 
 - **The 24-hour minimum restriction is enforced server-side** for all slots in the request. No client-side bypass possible.
 
@@ -240,13 +240,13 @@ The 5-step checkout flow is well-engineered:
 
    A user could cancel a consultation that already happened 3 days ago, deleting the appointment record and losing the audit trail. The cleanup job would need to handle refund eligibility for completed sessions differently.
 
-2. **No notifications sent on reschedule.** The consultee gets no email/push when the consultant reschedules their appointment. They'd only see the change if they check their dashboard. For a session that was tomorrow and is now next week, this is terrible UX.
+2. **No notifications sent on reschedule.** The learner gets no email/push when the expert reschedules their appointment. They'd only see the change if they check their dashboard. For a session that was tomorrow and is now next week, this is terrible UX.
 
-3. **Reschedule doesn't validate remaining subscription sessions meet plan requirements.** If a subscription has 6 sessions (2/week for 3 weeks) and you reschedule 4 of them, there's no check that the remaining 2 still satisfy the weekly cadence. You could end up with all 6 sessions in week 1 and nothing in weeks 2-3.
+3. **Reschedule doesn't validate remaining mentorship sessions meet plan requirements.** If a mentorship has 6 sessions (2/week for 3 weeks) and you reschedule 4 of them, there's no check that the remaining 2 still satisfy the weekly cadence. You could end up with all 6 sessions in week 1 and nothing in weeks 2-3.
 
 ### What Could Cause Production Nightmares
 
-- **Concurrent reschedules on the same subscription have no locking.** Two requests to reschedule different sessions of the same subscription can run simultaneously. Both read the current state, both mark different slots as tentative, and the resulting state is unpredictable. The Prisma transaction prevents partial updates but NOT concurrent modifications to the same subscription.
+- **Concurrent reschedules on the same mentorship have no locking.** Two requests to reschedule different sessions of the same mentorship can run simultaneously. Both read the current state, both mark different slots as tentative, and the resulting state is unpredictable. The Prisma transaction prevents partial updates but NOT concurrent modifications to the same mentorship.
 
 ---
 
@@ -273,9 +273,9 @@ The 5-step checkout flow is well-engineered:
    - Mark meetings as "ended" to disrupt active sessions
    - Inject fake call metadata
 
-2. **Recording URLs expire in 14 days with no automated transfer.** The `getExpiringRecordings()` method exists, but the actual transfer-to-Supabase job is marked as "TODO." After 14 days, recordings become inaccessible. For paid webinar recordings that consultees expect permanent access to, this is a broken promise.
+2. **Recording URLs expire in 14 days with no automated transfer.** The `getExpiringRecordings()` method exists, but the actual transfer-to-Supabase job is marked as "TODO." After 14 days, recordings become inaccessible. For paid webinar recordings that learners expect permanent access to, this is a broken promise.
 
-3. **No virus/malware scanning on document uploads.** The document review system accepts PDF, Word, and image files up to 10MB. Without scanning, a malicious consultee could upload a weaponized PDF that exploits the consultant's PDF reader. The MIME type whitelist helps but isn't sufficient (MIME types can be spoofed).
+3. **No virus/malware scanning on document uploads.** The document review system accepts PDF, Word, and image files up to 10MB. Without scanning, a malicious learner could upload a weaponized PDF that exploits the expert's PDF reader. The MIME type whitelist helps but isn't sufficient (MIME types can be spoofed).
 
 4. **The in-memory caching is per-process, not shared.** In a Vercel serverless environment, each function invocation gets its own memory. The `userSyncCache`, `channelExistsCache`, and `membershipCache` are effectively useless in production because every cold start wipes them. You need Redis-backed caching (which you already have for locks) or accept the redundant Stream API calls.
 
@@ -314,7 +314,7 @@ The 5-step checkout flow is well-engineered:
 
    "Within 30 seconds" is arbitrary. A slow network could cause legitimate duplicates 60 seconds apart, which this misses. A fast bot could create malicious duplicates 1 second apart, which this catches but then deletes potentially legitimate bookings.
 
-3. **No cleanup for activity logs.** `ActivityLog` has no TTL, no archival. At 1000 consultants generating 10 events/day, that's 3.6M rows/year with no pruning. The `@@index([consultantProfileId, createdAt(sort: Desc)])` index helps query performance but the table size will still impact backup times and migrations.
+3. **No cleanup for activity logs.** `ActivityLog` has no TTL, no archival. At 1000 experts generating 10 events/day, that's 3.6M rows/year with no pruning. The `@@index([expertProfileId, createdAt(sort: Desc)])` index helps query performance but the table size will still impact backup times and migrations.
 
 4. **Double-booking detection doesn't auto-fix.** The `reconcile-occurrence-availability` job detects double bookings and returns HTTP 207, but leaves them in place for manual resolution. At 3 AM with 10 double bookings, someone needs to wake up and decide which booking to cancel. There should be an automated policy (e.g., cancel the later-created booking and issue a refund).
 
@@ -327,12 +327,12 @@ The 5-step checkout flow is well-engineered:
 No rate limiting on any API endpoint. A malicious user could:
 
 - Spam the checkout endpoint to create hundreds of payment intents
-- Flood the validate endpoint to map out a consultant's entire availability
+- Flood the validate endpoint to map out an expert's entire availability
 - DDoS the slot booking endpoint to lock out all slots via Redis locks
 
 #### Missing: Audit Log
 
-Beyond `ActivityLog` (consultant-facing), there's no system-wide audit trail. When an admin changes a payment status, deletes a consultation, or modifies a user role, there's no immutable record. For a financial platform, this is a compliance gap.
+Beyond `ActivityLog` (expert-facing), there's no system-wide audit trail. When an admin changes a payment status, deletes a consultation, or modifies a user role, there's no immutable record. For a financial platform, this is a compliance gap.
 
 #### Missing: Data Retention Policy
 

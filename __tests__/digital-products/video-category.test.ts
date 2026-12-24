@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * MP4 fits no other category, and its caps are 2 GiB a file and 10 GiB and
  * 20 files a product while every other category keeps 250 MB, 1 GB and 20.
  */
+import { expect, it } from "vitest";
 import {
   createDigitalProductSchema,
   updateDigitalProductSchema,

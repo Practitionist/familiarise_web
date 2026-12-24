@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * learner seats only: the host's row and a staff row never fill the room.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import { createAppointmentFromWebhook } from "@/lib/payments/webhooks/legacy-appointment-creation";
@@ -87,7 +88,7 @@ const payment = {
   organizationId: null,
   paymentMethod: "CARD",
   originalAmountPaise: 0,
-  user: { id: BUYER, learnerProfile: { id: "consultee-profile-1" } },
+  user: { id: BUYER, learnerProfile: { id: "learner-profile-1" } },
 } as unknown as Parameters<typeof createAppointmentFromWebhook>[2];
 
 describe("a recovery capture counts learner seats only", () => {

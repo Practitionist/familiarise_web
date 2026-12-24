@@ -4,18 +4,27 @@
  * the top-up stays uncredited and the sweep keeps trying, so a refund that
  * fails, or a crash at any step, leaves it owed and never sends it twice.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-const createRefund = jest.fn();
-const listRefunds = jest.fn();
-const readCapture = jest.fn();
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
+const createRefund = vi.hoisted(() => vi.fn());
+const listRefunds = vi.hoisted(() => vi.fn());
+const readCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
   createRazorpayRefund: (...a: unknown[]) => createRefund(...a),
   listRazorpayRefunds: (...a: unknown[]) => listRefunds(...a),
   readRazorpayPaymentCapture: (...a: unknown[]) => readCapture(...a),
@@ -42,13 +51,15 @@ beforeEach(() => {
   createRefund.mockReset();
   listRefunds.mockReset().mockImplementation(async () => [...gateway]);
   // Razorpay reports a payment refunded in full as `refunded`, which the sweep still books.
-  readCapture.mockReset().mockImplementation(async () => ({
-    status: gateway.some((r) => r.status === "SUCCEEDED")
-      ? "refunded"
-      : "captured",
-    amountPaise: PAISE,
-    orderId: paymentOrderId,
-  }));
+  readCapture.mockReset().mockImplementation(async function () {
+    return {
+      status: gateway.some((r) => r.status === "SUCCEEDED")
+        ? "refunded"
+        : "captured",
+      amountPaise: PAISE,
+      orderId: paymentOrderId,
+    };
+  });
 });
 
 const gatewayRefund = (
