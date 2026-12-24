@@ -725,23 +725,46 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
       ...pageWhere(ctx),
       kind: "BOOKING",
       paymentId: { not: null },
-      ...(ctx.opts.organizationId
-        ? { payment: { organizationId: ctx.opts.organizationId } }
-        : {}),
     },
     select: { id: true, paymentId: true },
   });
   recordPage(ctx, bookingTxns);
-  if (bookingTxns.length === 0) return;
 
-  const txnIds = bookingTxns.map((t) => t.id);
-  const paymentIds = Array.from(
+  let paymentIds = Array.from(
     new Set(
       bookingTxns.map((t) => t.paymentId).filter((p): p is string => !!p),
     ),
   );
+  if (ctx.opts.organizationId) {
+    // A journal holds only the payment's id, so the organisation is read from the payment.
+    const ofOrganization = await ctx.db.payment.findMany({
+      where: {
+        id: { in: paymentIds },
+        organizationId: ctx.opts.organizationId,
+      },
+      select: { id: true },
+    });
+    paymentIds = ofOrganization.map((payment) => payment.id);
+  }
+  if (paymentIds.length === 0) return;
 
-  const journalByTxnId = new Map<string, number>();
+  // A wallet overage charged later posts its own BOOKING journal, which can sit on another page.
+  const paymentIdByTxnId = new Map<string, string>();
+  for (let i = 0; i < paymentIds.length; i += CHUNK) {
+    const txns = await ctx.db.ledgerTransaction.findMany({
+      where: {
+        kind: "BOOKING",
+        paymentId: { in: paymentIds.slice(i, i + CHUNK) },
+      },
+      select: { id: true, paymentId: true },
+    });
+    for (const txn of txns) {
+      if (txn.paymentId) paymentIdByTxnId.set(txn.id, txn.paymentId);
+    }
+  }
+  const txnIds = [...paymentIdByTxnId.keys()];
+
+  const journalByPaymentId = new Map<string, number>();
   for (let i = 0; i < txnIds.length; i += CHUNK) {
     const creditSums = await ctx.db.ledgerEntry.groupBy({
       by: ["transactionId"],
@@ -755,7 +778,12 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
       _sum: { amountPaise: true },
     });
     for (const row of creditSums) {
-      journalByTxnId.set(row.transactionId, sumPaise(row._sum.amountPaise));
+      const pid = paymentIdByTxnId.get(row.transactionId);
+      if (!pid) continue;
+      journalByPaymentId.set(
+        pid,
+        (journalByPaymentId.get(pid) ?? 0) + sumPaise(row._sum.amountPaise),
+      );
     }
   }
 
@@ -777,11 +805,13 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         where: {
           overageBehavior: "CHARGE_ORG",
           surchargePaise: { gt: 0 },
-          chargeStatus: { notIn: ["REVERSED", "FAILED"] },
+          // A refund reverses the event but leaves the booking journal as posted.
+          chargeStatus: { not: "FAILED" },
           bookingUtilization: { paymentId: { in: slice } },
         },
         select: {
           surchargePaise: true,
+          paymentId: true,
           bookingUtilization: { select: { paymentId: true } },
         },
       }),
@@ -805,6 +835,8 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
     }
     for (const ov of overageRows) {
       const pid = ov.bookingUtilization.paymentId;
+      // An overage accrued on a child payment has its own journal, outside the booking's.
+      if (ov.paymentId && ov.paymentId !== pid) continue;
       cacheByPaymentId.set(
         pid,
         (cacheByPaymentId.get(pid) ?? 0) + sumPaise(ov.surchargePaise),
@@ -812,20 +844,19 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
     }
   }
 
-  for (const txn of bookingTxns) {
-    if (!txn.paymentId) continue;
-    const journalEarnings = journalByTxnId.get(txn.id) ?? 0;
-    const cacheEarnings = cacheByPaymentId.get(txn.paymentId) ?? 0;
+  for (const paymentId of paymentIds) {
+    const journalEarnings = journalByPaymentId.get(paymentId) ?? 0;
+    const cacheEarnings = cacheByPaymentId.get(paymentId) ?? 0;
     if (journalEarnings !== cacheEarnings) {
       ctx.findings.push({
         kind: "EARNINGS_LEDGER_DRIFT",
-        paymentId: txn.paymentId,
+        paymentId,
         expectedPaise: journalEarnings,
         actualPaise: cacheEarnings,
         deltaPaise: cacheEarnings - journalEarnings,
         details: {
           unit: "paise",
-          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
+          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journals' PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
         },
       });
     }
