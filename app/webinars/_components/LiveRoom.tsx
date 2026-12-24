@@ -18,8 +18,9 @@ export function LiveRoom() {
     const mine = voted.includes(question.text);
     return { ...question, mine, votes: question.votes + (mine ? 1 : 0) };
   });
-  const onScreen = questions.reduce((top, question) =>
-    question.votes > top.votes ? question : top,
+  const onScreen = questions.reduce(
+    (top, question) => (question.votes > top.votes ? question : top),
+    questions[0],
   );
 
   const vote = (text: string) =>
