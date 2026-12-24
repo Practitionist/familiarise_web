@@ -29,7 +29,7 @@ stateDiagram-v2
   TERMINATED --> [*]
 ```
 
-Every move is a conditional update on the current status (`transitionContract()`, or a claim in the job or route), so a stale move matches nothing. An empty `effectiveTo` means open-ended: it never expires. A billing account has **one `ACTIVE` contract at a time** (`contract_one_active_per_billing_account_idx`), and `effectiveTo` must be after `effectiveFrom` (`contract_effective_order`).
+Every move is a conditional update on the current status (`transitionContract()`, or a claim in the job or route), so a stale move matches nothing, and each writes a `CONTRACT` audit row. Signing sends a `contract.signed` webhook. An empty `effectiveTo` means open-ended: it never expires. A billing account has **one `ACTIVE` contract at a time** (`contract_one_active_per_billing_account_idx`), and `effectiveTo` must be after `effectiveFrom` (`contract_effective_order`).
 
 ## Creating and signing
 
@@ -109,7 +109,7 @@ Checkout stops sponsoring at `effectiveTo` itself, whatever the jobs do. The org
 
 **Expiry** (`expire-contracts`, hourly from 03:35 to 19:35 UTC, 10 contracts a run) takes `ACTIVE` contracts that ended by 03:00 UTC that day. A contract with `autoRenew` on that no renewal has claimed gets one day's grace. In one Serializable transaction it sets `EXPIRED`, sets the programmes `EXPIRED`, closes `ACTIVE` and `PAUSED` seats (one still running ends now) and frees their billed seats, and writes one audit row per seat. Owners and maintainers are told.
 
-**Renewal** (`auto-renew-contracts`, at :20) is meant to copy the contract into a successor of the same length, starting at the old end, move the programmes and subscription to it, and expire the old one.
+**Renewal** (`auto-renew-contracts`, at :20) is meant to copy the contract into a successor of the same length, starting at the old end, move the programmes and subscription to it, and expire the old one. It claims a contract by stamping `autoRenewedAt`, so a second run skips it.
 
 **Auto-renewal does not work today.** The job inserts the successor as `ACTIVE` while the old contract is still `ACTIVE`, the one-active-contract index refuses it, and the job counts the refusal as skipped. It tries again every run until expiry ends the contract and closes its seats. It also runs after the cycle job, which has by then closed any seat ending with the term. **To renew, an `OWNER` supersedes by hand before the term ends:** Contracts, **Amend / Renew**, **Term renewal**, then set **Effective from** to today and keep the offered end date. The dialog fills in the old end date as the start, but the old contract expires at once, so leaving it would leave members unfunded until then. On a licence contract, read the next section first.
 

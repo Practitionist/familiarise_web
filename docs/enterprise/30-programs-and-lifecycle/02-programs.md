@@ -49,7 +49,7 @@ erDiagram
 | 409 `ASSIGNMENT_OVERLAP`    | The member already has an active seat on these dates   |
 | 409 `ASSIGNMENT_NOT_ACTIVE` | A seat from the same start date has ended or is paused |
 
-A new seat locks the programme's money settings, adds one to the billed count (`BillingSubscription.activeSeatCount`, which a per-seat licence invoices), tells the member and sends a `program.assigned` webhook. Assigning an active seat again from the same start date makes no new seat, so a retry is never billed twice. A cancelled seat [comes back](08-cycle-engine-and-rollover.md#cancelling-changing-and-bringing-back-a-seat).
+A new seat locks the programme's money settings, adds one to the billed count (`BillingSubscription.activeSeatCount`, which a per-seat licence invoices and `reconcile-ledgers` checks), tells the member and sends a `program.assigned` webhook. Assigning an active seat again from the same start date makes no new seat, so a retry is never billed twice. A cancelled seat [comes back](08-cycle-engine-and-rollover.md#cancelling-changing-and-bringing-back-a-seat).
 
 **The Programs page cannot assign a learner today.** Its checklist filters on a `LEARNER` role that no membership has, so members with the role `MEMBER` are never listed and are assigned through the API. The dialog's own dates run from today to a month ahead, at 00:00 UTC.
 
@@ -111,7 +111,9 @@ Checkout draws the allowance when it creates the order, before anyone has paid, 
 - A full refund returns everything. A partial refund returns the refunded share of the sessions, **rounded up and at least one**, and the same share of the money, **rounded down**. A credit pool can therefore still return money after all its sessions are back.
 - Both are clamped to the payment's **current sale**, meaning the log rows since it was last fully reversed. A re-bought seat on an event reuses its payment id, so this stops a new refund from returning an old sale.
 - The units return to the seat that was drawn, even if it has since rolled.
+- A part refund of a pool mentorship returns that share of what has been metered so far. Sessions scheduled later join the same sale.
 - `BookingUtilization` is never deleted. `reversedAt` is stamped when the whole sale is back, and only then are uncollected overage charges marked `REVERSED`. A collected one is handled by the refund itself.
+- A reversed `CHARGE_ORG` overage that was billed as its own child payment (an invoiced parent, a licence or a card) is voided while it is not yet invoiced. Once invoiced it stays there for a credit note, and one `OVERAGE_ACCRUAL_INVOICED` system event names it.
 - If a counter is smaller than the reversal, nothing is written and the refund fails (`ProgramAssignmentUnderflowError`). Fix the drift first.
 
 **Example.** Olivia Anderson's seat at Wipro has used 3 of 12, as the seed leaves it. She enrols in an eight-session class listed at ₹8,000.00, ₹9,440.00 (944,000 paise) with GST.
@@ -126,7 +128,7 @@ The second refund would round up to six sessions, but only five are left in the 
 
 ## Changing and retiring a programme
 
-A programme's money settings and `coveredPlanTypes` lock when its first seat is created (409 `PROGRAM_CONFIG_LOCKED`). The name, status and archive flag stay editable. The lock and the reason for it are on [funding and programmes](../00-foundations/03-funding-and-programs.md#changing-a-programmes-terms). The status moves are on [organisation lifecycle](../00-foundations/05-organization-lifecycle.md#programme-status).
+A programme's money settings and `coveredPlanTypes` lock when its first seat is created (409 `PROGRAM_CONFIG_LOCKED`). The name, status and archive flag stay editable. A single programme's `GET` returns `locked`. The lock and the reason for it are on [funding and programmes](../00-foundations/03-funding-and-programs.md#changing-a-programmes-terms). The status moves are on [organisation lifecycle](../00-foundations/05-organization-lifecycle.md#programme-status).
 
 - **Archive** hides the programme and stops the cycle job from rolling its seats, so it is refused while an active seat has not ended (409 `PROGRAM_HAS_ACTIVE_ASSIGNMENTS`).
 - **Delete** works only for a programme with no seat and no recorded booking (409 otherwise).

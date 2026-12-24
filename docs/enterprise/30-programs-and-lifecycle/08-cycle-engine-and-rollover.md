@@ -62,7 +62,7 @@ An archived programme is left alone too. Two consequences are easy to miss:
 - **`autoRenew` off closes every seat at its own period end, even in the middle of the term.** The contracts API turns it on by default, the dashboard's create dialog leaves it off, and the seeded IIT Madras contract has it off.
 - **The whole next period must fit in the term.** An annual seat that ends on 1 January, under a contract that ends on 30 June, is closed on 1 January although the contract still runs. A contract with no `effectiveTo` never clamps.
 
-**A roll** writes a row that starts at the old `periodEnd`, lasts one cycle and has every counter at zero. The old row points to it through `rolledToAssignmentId`. The cycle is the programme's `MONTHLY`, `QUARTERLY` or `ANNUAL` setting, added in UTC calendar months (`nextPeriodEnd()`). A day that does not exist becomes the month's last day and stays there: a period ending 31 January rolls to 28 February, then to 28 March.
+**A roll** writes a row that starts at the old `periodEnd`, lasts one cycle and has every counter at zero, so the 80 % warning and the overage ceiling start afresh. It moves no money. The old row points to it through `rolledToAssignmentId`. The cycle is the programme's `MONTHLY`, `QUARTERLY` or `ANNUAL` setting, added in UTC calendar months (`nextPeriodEnd()`). A day that does not exist becomes the month's last day and stays there: a period ending 31 January rolls to 28 February, then to 28 March.
 
 **A close** frees the billed seat on a licensed programme and tells the member by bell and email. A roll tells nobody. Both write `PROGRAM_ASSIGNMENT_ROLLED` to the organisation's audit log, and a close adds `closed: true` and the reason.
 
@@ -70,7 +70,7 @@ A refund of a booking made before the roll returns its units to the old row, so 
 
 ### When the job runs
 
-The job runs hourly from 03:15 to 19:15 UTC and takes only periods that ended by 03:00 UTC that day. One run claims at most 25 seats, oldest end first ([scheduled jobs](../../finance/70-operations/01-scheduled-jobs.md)). It runs under a Postgres lease, rereads the programme, contract and organisation inside a Serializable transaction, and claims the row with a conditional update, so two runs cannot roll one seat twice. It comes before the renewal job (:20) and the expiry job (:35).
+The job runs hourly from 03:15 to 19:15 UTC and takes only periods that ended by 03:00 UTC that day. One run reads up to 500 due seats and claims at most 25, oldest end first ([scheduled jobs](../../finance/70-operations/01-scheduled-jobs.md)). It runs under a Postgres lease, rereads the programme, contract and organisation inside a Serializable transaction, and claims the row with a conditional update, so two runs cannot roll one seat twice. It comes before the renewal job (:20) and the expiry job (:35).
 
 **Between the period end and the run, the member has no covering seat**, and a sponsored booking is refused (409, `PROGRAM_ASSIGNMENT_INACTIVE`). A period that ends at 00:00 UTC (05:30 IST) is rolled at 03:15 UTC (08:45 IST). One that ends after 03:00 UTC waits for the next day's window. A run from the job console repeats the latest window, so it takes nothing newer. Only a call to the job's route without `windowStart` takes every period already ended ([running a job by hand](../../finance/70-operations/01-scheduled-jobs.md#running-a-job-by-hand)).
 
