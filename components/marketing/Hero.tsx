@@ -98,9 +98,9 @@ export function Screen({
       width={width}
       height={height}
       priority={priority}
-      sizes="(min-width: 1500px) 1400px, 94vw"
+      sizes="(min-width: 1024px) 980px, 92vw"
       className={cn(
-        "h-auto w-full max-w-[1400px] rounded-[18px] shadow-[0_30px_80px_rgba(0,0,0,0.45)]",
+        "h-auto w-full max-w-[980px] rounded-[18px] shadow-[0_30px_80px_rgba(0,0,0,0.45)]",
         className,
       )}
     />

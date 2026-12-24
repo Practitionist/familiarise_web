@@ -58,7 +58,7 @@ export function PriceSplit({
   const fee = prorate(list, marketplaceBps, 10_000);
   const feeWidth = `${marketplaceBps / 100}%`;
   return (
-    <div className="w-full rounded-[28px] bg-white p-[clamp(1.25rem,4vw,3rem)] text-zinc-950">
+    <div className="w-full max-w-[980px] rounded-[28px] bg-white p-[clamp(1.25rem,4vw,3rem)] text-zinc-950">
       <h2 className="font-headline text-[clamp(1.75rem,3vw,2.75rem)] font-extrabold leading-[1.05] tracking-[-0.04em]">
         Where your money goes
       </h2>

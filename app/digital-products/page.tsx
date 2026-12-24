@@ -40,7 +40,7 @@ export default function DigitalProductsPage() {
       </div>
       <div className="bg-[linear-gradient(var(--page-soft)_50%,#fff_50%)] pb-4 pt-16">
         <div className={cn(WRAP, "grid place-items-center")}>
-          <div className="relative w-full rounded-[6px_24px_24px_24px] bg-white p-[clamp(1.375rem,3vw,2.75rem)] shadow-[0_24px_70px_rgba(0,0,0,0.2)]">
+          <div className="relative w-full max-w-[980px] rounded-[6px_24px_24px_24px] bg-white p-[clamp(1.375rem,3vw,2.75rem)] shadow-[0_24px_70px_rgba(0,0,0,0.2)]">
             <p className="absolute bottom-full left-0 rounded-t-[14px] bg-white px-6 py-3 font-bold">
               What’s inside
             </p>

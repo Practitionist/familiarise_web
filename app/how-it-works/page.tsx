@@ -121,7 +121,7 @@ export default function HowItWorksPage() {
           width={1000}
           height={1200}
           priority
-          className="max-w-[560px]"
+          className="max-w-[460px]"
         />
       </Stage>
       <Section title="From “who do I even ask?” to a face on your screen">

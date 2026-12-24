@@ -55,7 +55,7 @@ export function FundingBuilder() {
   else if (paid === 3) allowance = "the allowance";
 
   return (
-    <div className="w-full min-w-0 rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
+    <div className="w-full min-w-0 max-w-[980px] rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
       <div className="grid gap-6">
         {groups.map((group) => (
           <div key={group.label}>

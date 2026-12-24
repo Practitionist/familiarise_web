@@ -93,7 +93,7 @@ export function WhoSees() {
     picked.by === "role" ? ROLES[picked.index] : ITEMS[picked.index].name;
 
   return (
-    <div className="w-full min-w-0 rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
+    <div className="w-full min-w-0 max-w-[980px] rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
       <h2 className="text-2xl font-extrabold">Who can see what</h2>
       <p className="mt-5 font-bold">Pick a person</p>
       <PickerTabs
