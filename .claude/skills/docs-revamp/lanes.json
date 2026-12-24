@@ -44,23 +44,16 @@
         "docs/pricing/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/08-gapless-invoice-counters.md",
         "docs/enterprise/70-design-decisions/12-pending-trust-earnings-parking.md",
-        "docs/enterprise/70-design-decisions/26-gst-principal-model.md",
         "docs/decisions/2026-09-25-class-series-money-rules.md",
         "docs/decisions/2026-10-26-launch-sweep-observability-and-money-holds.md",
-        "docs/decisions/2026-11-01-dunning-atomic-notices.md",
         "docs/decisions/2026-11-09-tax-compliance-and-pricing-levers.md",
         "docs/decisions/2026-11-11-cfo-csmo-levers.md",
         "docs/decisions/2026-11-12-bug-hunt-money-doors.md",
-        "docs/decisions/2026-11-20-invoice-dates-in-india-time.md",
-        "docs/decisions/2026-12-05-discount-codes-seller-and-platform-funded.md",
         "docs/decisions/2026-12-11-launch-in-india-in-rupees.md",
         "docs/decisions/2026-12-11-payout-bank-details-wait-48-hours.md",
         "docs/decisions/2026-12-12-hand-refunded-capture-ends-refunded.md",
-        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md",
-        "docs/decisions/2026-12-12-mismatched-topup-capture-never-credited.md",
-        "docs/decisions/2026-12-12-refunded-mismatched-topup-closes.md"
+        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md"
       ]
     },
     {
