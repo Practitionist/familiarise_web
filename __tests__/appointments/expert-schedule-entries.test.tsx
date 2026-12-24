@@ -73,9 +73,14 @@ describe("a webinar its host missed", () => {
 
   it("moves like any other webinar once the new date is set", () => {
     const after = [missed(1, { completionStatus: "CANCELLED" })];
-    expect(labels([...after, row(72, "SCHEDULED")])).toContain(
-      "Move to a new date",
-    );
+    const again = vm("WEBINAR", [...after, row(72, "SCHEDULED")], {
+      status: "SCHEDULED",
+      bucket: "upcoming",
+    });
+    again.raw.liveSeats = 2;
+    const shown = overflow(again).map((item) => item.label);
+    expect(shown).toContain("Move");
+    expect(shown).not.toContain("Set a new date");
   });
 });
 
