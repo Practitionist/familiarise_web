@@ -39,6 +39,7 @@ import {
   withAppointmentLock,
 } from "@/utils/appointmentlock";
 import { TRIAL_ALLOWED_FROM, transitionTrial } from "@/lib/booking/transitions";
+import { stageNoticesForAppointmentHolds } from "@/lib/booking/backup-interest";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import {
   cancelGatewayOrders,
@@ -930,6 +931,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           await declineOpenReschedules(tx, cancelled.appointmentId, {
             actorUserId: session.user.id,
             reason: "trial cancelled",
+          });
+          await stageNoticesForAppointmentHolds(tx, cancelled.appointmentId, {
+            includeConfirmed: true,
           });
           await softCancelTrialAppointmentInTx(tx, cancelled.appointmentId);
         }
