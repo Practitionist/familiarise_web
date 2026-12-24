@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-15). Built on the branch `feat/conduct-removal`.
 - **Date**: 2026-11-15
 - **Author**: Platform engineering
-- **Related**: [Event membership follows seats](2026-11-14-event-membership-follows-seats.md), [Cancellation flow](../booking/08-cancellation-flow.md), [SLA sweep](../support/07-sla-sweep.md), [Video implementation](../stream/05-video-implementation.md)
+- **Related**: [channels and membership](../stream/10-chat/01-channels-and-membership.md), [Cancellation flow](../booking/08-cancellation-flow.md), [SLA sweep](../support/07-sla-sweep.md), [rooms and calls](../stream/20-video/01-rooms-and-calls.md)
 
 ## Context
 

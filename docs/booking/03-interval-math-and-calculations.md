@@ -75,7 +75,7 @@ A booking stores one `AppointmentOccurrence` per session, with `startsAt`, `ends
 Because a session is one row, everything about a session hangs off that row:
 
 - **Room.** The Stream call id is `occurrence-<occurrenceId>` (`lib/stream/call-cid.ts`). A rebuilt room adds a suffix.
-- **Join.** The button opens 15 minutes before the start and stays usable until 30 minutes after the end. A tentative or dead row can never be joined, and a host who closes the room ends it early. The surface also needs the booking to be `APPROVED` or `SCHEDULED`: an unpaid or closed booking has no Join, and a surface that cannot join shows a label, never a dead button. The server's own check is on [video](../stream/05-video-implementation.md).
+- **Join.** The button opens 15 minutes before the start and stays usable until 30 minutes after the end. A tentative or dead row can never be joined, and a host who closes the room ends it early. The surface also needs the booking to be `APPROVED` or `SCHEDULED`: an unpaid or closed booking has no Join, and a surface that cannot join shows a label, never a dead button. The server's own check is on [rooms and calls](../stream/20-video/01-rooms-and-calls.md).
 
 `NEXT_PUBLIC_ENABLE_DEV_TOOLS` adds a separate "Join (Dev)" button for local work. It is off unless set, and it never changes the real Join.
 
