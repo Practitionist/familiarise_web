@@ -1,0 +1,212 @@
+# TEMPORARY: measures `next build` memory under an 8 GB cgroup. Removed before the PR is ready.
+# Same placeholder environment as ci.yaml's Build job; reads no secret, uploads nothing.
+name: tmp build memory
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [claude/build-memory-maps]
+
+jobs:
+  measure:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - { name: det-on-1, context: production, heap: 6144, limit: 14G, extra: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=YnVpbGQtcGxhY2Vob2xkZXIta2V5LW5vdC1hLXNlY3I= MIMALLOC_PURGE_DELAY=0", patch: "s/^const nextConfig = {$/const nextConfig = { generateBuildId: async () => 'fixed-build',/; s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
+          - { name: det-on-2, context: production, heap: 6144, limit: 14G, extra: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=YnVpbGQtcGxhY2Vob2xkZXIta2V5LW5vdC1hLXNlY3I= MIMALLOC_PURGE_DELAY=0", patch: "s/^const nextConfig = {$/const nextConfig = { generateBuildId: async () => 'fixed-build',/; s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
+          - { name: det-off, context: production, heap: 6144, limit: 14G, extra: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=YnVpbGQtcGxhY2Vob2xkZXIta2V5LW5vdC1hLXNlY3I= MIMALLOC_PURGE_DELAY=0 CI_LEAN_BUILD=true", patch: "s/^const nextConfig = {$/const nextConfig = { generateBuildId: async () => 'fixed-build',/; s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
+          - { name: det-free-1, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
+          - { name: det-free-2, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
+          - { name: next16-maps, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", next: "16" }
+          - { name: next16-nomaps, context: production, heap: 6144, limit: 14G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0", next: "16" }
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+      NEXT_PUBLIC_SUPABASE_URL: https://supabase.build-placeholder.invalid
+      UPSTASH_REDIS_REST_URL: https://redis.build-placeholder.invalid
+      UPSTASH_REDIS_REST_TOKEN: build-placeholder-not-a-token
+      BETTER_AUTH_SECRET: build-placeholder-not-a-secret-never-deploy
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/postgres-17
+        with:
+          phase: start
+
+      - uses: ./.github/actions/setup-app
+
+      - uses: ./.github/actions/postgres-17
+        with:
+          phase: wait
+
+      - name: Build the database from the migration history
+        run: |
+          node_modules/.bin/prisma migrate deploy
+          docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
+
+      - name: Try the next major Next.js
+        if: matrix.next == '16'
+        run: npm install --no-save --ignore-scripts next@16 && node_modules/.bin/next --version
+
+      - name: Measure the build
+        env:
+          NAME: ${{ matrix.name }}
+          CTX: ${{ matrix.context }}
+          HEAP: ${{ matrix.heap }}
+          LIMIT: ${{ matrix.limit || '8G' }}
+          PREFIX: ${{ matrix.prefix }}
+          EXTRA: ${{ matrix.extra }}
+          PATCH: ${{ matrix.patch }}
+          ARGS: ${{ matrix.args }}
+          ANALYSE: ${{ matrix.analyse }}
+        run: |
+          echo "127.0.0.1 sentry.io us.sentry.io o1.ingest.sentry.io" | sudo tee -a /etc/hosts > /dev/null
+          [ -z "$PATCH" ] || sed -i "$PATCH" next.config.mjs
+          nproc; free -m; cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
+          cat > /tmp/inner.sh <<'EOF'
+          cg="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
+          echo "$cg" > /tmp/cg
+          echo "cpus=$(nproc)"
+          env NETLIFY=true CONTEXT="$CTX" NODE_OPTIONS="--max-old-space-size=$HEAP" $EXTRA \
+            $PREFIX npm run build $ARGS 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date +%s)" "$line"; done | tee /tmp/build.log
+          echo "${PIPESTATUS[0]}" > /tmp/rc
+          cat "$cg/memory.peak" > /tmp/peak
+          cat "$cg/memory.events" > /tmp/events
+          EOF
+          sampler() {
+            : > /tmp/samples
+            while sleep 1; do
+              cg="$(cat /tmp/cg 2>/dev/null)" || continue
+              [ -r "$cg/memory.stat" ] || continue
+              held=$(awk '$1=="anon"||$1=="shmem"||$1=="kernel"{s+=$2} END{printf "%d", s/1048576}' "$cg/memory.stat")
+              pids=$(cat "$cg/cgroup.procs" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+              rss=0
+              [ -z "$pids" ] || rss=$(ps -o rss= -p "$pids" | awk '{s+=$1} END{printf "%d", s/1024}')
+              maps=$(find .next -name '*.map' 2>/dev/null | wc -l)
+              echo "$(date +%s) $held $rss $maps" >> /tmp/samples
+              if [ "$held" -gt "$(cat /tmp/max 2>/dev/null || echo 0)" ]; then
+                echo "$held" > /tmp/max
+                ps -o rss=,comm=,args= -p "$pids" 2>/dev/null | sort -rn | head -8 | cut -c1-160 > /tmp/top
+              fi
+            done
+          }
+          sampler & spid=$!
+          start=$(date +%s)
+          cg=/sys/fs/cgroup/bm
+          sudo mkdir -p "$cg"
+          echo "$LIMIT" | sudo tee "$cg/memory.max" > /dev/null
+          echo 0 | sudo tee "$cg/memory.swap.max" > /dev/null
+          bash -c 'echo "$$" | sudo tee /sys/fs/cgroup/bm/cgroup.procs > /dev/null && exec bash /tmp/inner.sh' || true
+          secs=$(( $(date +%s) - start ))
+          kill "$spid"
+          rc=$(cat /tmp/rc 2>/dev/null || echo "none")
+          oom=$(awk '$1=="oom_kill"{print $2}' /tmp/events 2>/dev/null)
+          read -r at held < <(awk '$2>m{m=$2;t=$1} END{print t, m}' /tmp/samples)
+          rss=$(awk '$3>m{m=$3} END{print m}' /tmp/samples)
+          maps=$(awk '$4>m{m=$4} END{print m+0}' /tmp/samples)
+          phase=$(awk -v t="$at" '$1<=t && /Creating an optimized|Running next.config.js|runAfterProductionCompile|After Production Compile|Compiled successfully|Collecting page data|Generating static pages|Finalizing page|Collecting build traces|prisma generate|cron:coverage/ {l=$0} END{print l}' /tmp/build.log | cut -c12-90)
+          result=pass; [ "$rc" = 0 ] || result=fail
+          gib() { awk -v m="$1" 'BEGIN{printf "%.2f", m/1024}'; }
+          line="$NAME result=$result rc=$rc oom_kill=${oom:-?} held=$(gib "$held")GiB rss_sum=$(gib "$rss")GiB cgroup_peak=$(gib $(( $(cat /tmp/peak 2>/dev/null || echo 0) / 1048576 )))GiB secs=$secs maps=$maps phase=[$phase]"
+          echo "::notice title=$NAME::$line"
+          echo "::notice title=$NAME top::$(awk '{printf "%s%%0A", $0}' /tmp/top)"
+          echo "::notice title=$NAME times::$(grep -E 'Compiled successfully|After Production Compile|Generating static pages \([0-9]+/[0-9]+\)$|✓ Generating|Sentry|sentry|Killed|SIGKILL|heap' /tmp/build.log | cut -c1-200 | awk -v s="$start" '{t=$1-s; $1=""; printf "%ds%s%%0A", t, $0}' | head -c 3000)"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" = 0 ]; then
+            total=$(find .next/static/chunks .next/server -name '*.js' | wc -l)
+            ids=$(grep -rl "_sentryDebugIds\|//# debugId=" .next/static/chunks .next/server --include='*.js' | wc -l)
+            failed=$(grep -c 'maxBuffer' /tmp/build.log || true)
+            echo "::notice title=$NAME ids::js=$total with_debug_id=$ids maxBuffer_errors=$failed"
+            mkdir -p /tmp/hashes
+            for f in $(cd .next && find static/chunks server -name '*.js' | sort); do
+              printf '%s %s %s\n' "$f" "$(sha1sum < ".next/$f" | cut -c1-16)" "$(sed '/^\/\/# sourceMappingURL=/d;/^\/\*# sourceMappingURL=/d' ".next/$f" | sed -z 's/\n*$//' | sha1sum | cut -c1-16)"
+            done > "/tmp/hashes/$NAME.txt"
+          fi
+          if [ "$rc" = 0 ]; then
+            nft=$(find .next -name '*.nft.json' -print0 | xargs -0 node -e '
+              const fs=require("fs");let n=0,t=0,top=[],seen=new Map();
+              for(const f of process.argv.slice(1)){const l=JSON.parse(fs.readFileSync(f)).files||[];n++;t+=l.length;top.push([l.length,f]);
+                for(const x of l){const k=x.replace(/^(\.\.\/)+/,"").split("/").slice(0,2).join("/");seen.set(k,(seen.get(k)||0)+1)}}
+              top.sort((a,b)=>b[0]-a[0]);
+              console.log("traces="+n+" entries="+t+" distinct-roots="+seen.size);
+              for(const [c,f] of top.slice(0,4))console.log(c+" "+f);
+              for(const [k,c] of [...seen].sort((a,b)=>b[1]-a[1]).slice(0,25))console.log(c+" "+k);' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=$NAME nft::$nft"
+            if [ -n "$ANALYSE" ]; then
+              cat > /tmp/an.js <<'EOF'
+          const fs=require("fs"),path=require("path");
+          for(const side of ["server","static"]){
+            const by=new Map(),files=new Map();let total=0,mapBytes=0;
+            const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);
+              if(e.isDirectory())walk(p);else if(p.endsWith(".map"))one(p)}};
+            const one=p=>{const t=fs.readFileSync(p,"utf8");mapBytes+=t.length;const m=JSON.parse(t);
+              for(const s of m.sections?m.sections.map(x=>x.map):[m])(s.sources||[]).forEach((src,i)=>{
+                const len=((s.sourcesContent||[])[i]||"").length;total+=len;
+                const i2=src.lastIndexOf("node_modules/");let k;
+                if(i2>=0){const a=src.slice(i2+13).split("/");k="npm "+(a[0].startsWith("@")?a[0]+"/"+a[1]:a[0])}
+                else k="app "+src.replace(/^.*\[project\]\//,"").split("/").slice(0,2).join("/");
+                by.set(k,(by.get(k)||0)+len);const f=files.get(src)||[0,len];f[0]++;files.set(src,f)})};
+            walk(".next/"+side);
+            console.log(side+": mapsMB="+(mapBytes/1e6|0)+" sourceMB="+(total/1e6|0)+" distinct="+files.size);
+            for(const [k,v] of [...by].sort((a,b)=>b[1]-a[1]).slice(0,30))console.log((v/1e6).toFixed(1)+" "+k);
+            console.log("-- most repeated");
+            for(const [k,[c,l]] of [...files].sort((a,b)=>b[1][0]*b[1][1]-a[1][0]*a[1][1]).slice(0,12))console.log(c+"x "+(l/1e3|0)+"k "+k.slice(-90));
+          }
+          EOF
+              node /tmp/an.js > /tmp/an.txt
+              echo "::notice title=$NAME server-maps::$(sed -n '1,/^static:/p' /tmp/an.txt | awk '{printf "%s%%0A", $0}')"
+              echo "::notice title=$NAME static-maps::$(sed -n '/^static:/,$p' /tmp/an.txt | awk '{printf "%s%%0A", $0}')"
+            fi
+            echo "::notice title=$NAME size::$(du -sm .next .next/server .next/static | awk '{printf "%s=%sMB ", $2, $1}')"
+          fi
+          tail -40 /tmp/build.log
+          cat /tmp/samples
+          true
+
+      - uses: actions/upload-artifact@v7
+        if: startsWith(matrix.name, 'det-')
+        with:
+          name: hashes-${{ matrix.name }}
+          path: /tmp/hashes/
+          retention-days: 3
+
+  compare:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: hashes-*
+          merge-multiple: true
+          path: h
+      - name: Compare the built JavaScript
+        run: |
+          cat > c.py <<'EOF'
+          def load(n):
+              return {f: (raw, stripped) for f, raw, stripped in (l.split() for l in open(f"h/{n}.txt"))}
+          for a, b in [("det-on-1","det-on-2"),("det-on-1","det-off"),("det-free-1","det-free-2")]:
+              x, y = load(a), load(b)
+              out = [f"{a} vs {b}:"]
+              for side in ("static/", "server/"):
+                  fx = {f for f in x if f.startswith(side)}
+                  fy = {f for f in y if f.startswith(side)}
+                  both = fx & fy
+                  raw = sum(x[f][0] == y[f][0] for f in both)
+                  stripped = sum(x[f][1] == y[f][1] for f in both)
+                  out.append(f"{side} files={len(fx)}/{len(fy)} same_name={len(both)} same_bytes={raw} same_without_map_comment={stripped}")
+                  out += [f"  differs e.g. {f}" for f in sorted(f for f in both if x[f][1] != y[f][1])[:3]]
+              print("::notice title=compare::" + "%0A".join(out))
+          EOF
+          python3 -I c.py
