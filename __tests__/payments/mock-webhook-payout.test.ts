@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,11 @@
  * webhook handler COMPLETED or FAILED, and answers the sentence of its event.
  */
 
-const mockFindFirst = jest.fn();
-const mockUpdate = jest.fn();
-const mockHandlePayoutWebhook = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindFirst = vi.hoisted(() => vi.fn());
+const mockUpdate = vi.hoisted(() => vi.fn());
+const mockHandlePayoutWebhook = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: {
@@ -20,10 +21,10 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-jest.mock("@/lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
+vi.mock("@/lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
 }));
-jest.mock("@/lib/payments/payouts/payout-service", () => ({
+vi.mock("@/lib/payments/payouts/payout-service", () => ({
   handlePayoutWebhook: (...a: unknown[]) => mockHandlePayoutWebhook(...a),
 }));
 
@@ -35,7 +36,7 @@ const setNodeEnv = (value: string) => {
 };
 const originalNodeEnv = process.env.NODE_ENV;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   setNodeEnv("development");
 });
 afterAll(() => setNodeEnv(originalNodeEnv ?? "test"));

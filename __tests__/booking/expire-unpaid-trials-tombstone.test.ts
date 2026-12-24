@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,54 +10,76 @@
  */
 
 /** What ran, in order: the cancel's CAS, each staging call, the commit and the steps after it. */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 const order: string[] = [];
 
-const softCancelTrialAppointment = jest.fn();
-jest.mock("../../lib/trials/cancellation", () => ({
+const softCancelTrialAppointment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/trials/cancellation", () => ({
   softCancelTrialAppointment: (...a: unknown[]) =>
     softCancelTrialAppointment(...a),
 }));
-const notifyTrialCancelled = jest.fn();
-jest.mock("../../lib/novu/service", () => ({
+const notifyTrialCancelled = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/service", () => ({
   notifyTrialCancelled: (...a: unknown[]) => notifyTrialCancelled(...a),
 }));
-const stageTrialLifecycleEmail = jest.fn();
-const prepareTrialLifecycleEmail = jest.fn();
-jest.mock("../../lib/email/senders/booking", () => ({
+const stageTrialLifecycleEmail = vi.hoisted(() => vi.fn());
+const prepareTrialLifecycleEmail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email/senders/booking", () => ({
   stageTrialLifecycleEmail: (...a: unknown[]) => stageTrialLifecycleEmail(...a),
   prepareTrialLifecycleEmail: (...a: unknown[]) =>
     prepareTrialLifecycleEmail(...a),
 }));
-const flushNotificationsAfter = jest.fn();
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+const flushNotificationsAfter = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...a: unknown[]) => flushNotificationsAfter(...a),
 }));
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
-    trial: { findUnique: jest.fn(), updateMany: jest.fn() },
-    bookingStatusHistory: { create: jest.fn() },
-    payment: { findMany: jest.fn(async () => []) },
+    trial: { findUnique: vi.fn(), updateMany: vi.fn() },
+    bookingStatusHistory: { create: vi.fn() },
+    payment: { findMany: vi.fn(async () => []) },
   };
   return {
     __esModule: true,
     default: {
-      trial: { findMany: jest.fn(), updateMany: jest.fn(async () => ({})) },
+      trial: {
+        findMany: vi.fn(),
+        updateMany: vi.fn(async function () {
+          return {};
+        }),
+      },
       // #1775 C-12 — the retry cohort for a refund that failed after the CAS.
-      bookingStatusHistory: { findMany: jest.fn(async () => []) },
-      refund: { findMany: jest.fn(async () => []) },
-      $transaction: jest.fn(async (fn: (t: unknown) => unknown) => {
+      bookingStatusHistory: { findMany: vi.fn(async () => []) },
+      refund: { findMany: vi.fn(async () => []) },
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => {
         const result = await fn(tx);
-        jest.requireMock("../../lib/prisma").default.__committed();
+        (
+          (await import("../../lib/prisma")).default as unknown as {
+            __committed: () => void;
+          }
+        ).__committed();
         return result;
       }),
-      __committed: jest.fn(),
+      __committed: vi.fn(),
       __tx: tx,
     },
   };
@@ -67,11 +89,11 @@ import prisma from "../../lib/prisma";
 import { expireUnpaidTrials } from "../../scripts/trials/expire-unpaid-trials";
 
 const db = prisma as unknown as {
-  trial: { findMany: jest.Mock; updateMany: jest.Mock };
-  __committed: jest.Mock;
+  trial: { findMany: Mock; updateMany: Mock };
+  __committed: Mock;
   __tx: {
-    trial: { findUnique: jest.Mock; updateMany: jest.Mock };
-    bookingStatusHistory: { create: jest.Mock };
+    trial: { findUnique: Mock; updateMany: Mock };
+    bookingStatusHistory: { create: Mock };
   };
 };
 
@@ -90,10 +112,10 @@ const stagedBell = { id: "bell-1" };
 const stagedEmail = { id: "email-1" };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   order.length = 0;
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   db.trial.findMany.mockResolvedValueOnce([lapsed]).mockResolvedValue([]);
   db.__tx.trial.findUnique.mockResolvedValue({
     status: "AWAITING_PAYMENT",
@@ -121,7 +143,7 @@ beforeEach(() => {
     order.push("flush");
   });
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("expire-unpaid-trials tombstones the held call", () => {
   it("soft-cancels the appointment and notifies after the CAS win", async () => {

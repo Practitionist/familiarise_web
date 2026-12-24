@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,49 +8,50 @@
  * tab's parts fail one at a time.
  */
 
-const mockDb = {
-  user: { findUnique: jest.fn() },
-  appointmentParticipant: { findMany: jest.fn() },
-  payment: { findMany: jest.fn() },
-  supportCase: { findMany: jest.fn() },
-  moderationReport: { findMany: jest.fn() },
-  expertTaxInfo: { findUnique: jest.fn() },
-  expertEarnings: { groupBy: jest.fn() },
-  expertPayout: { findMany: jest.fn() },
-  expertProfileVerification: { findMany: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockDb = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
+  appointmentParticipant: { findMany: vi.fn() },
+  payment: { findMany: vi.fn() },
+  supportCase: { findMany: vi.fn() },
+  moderationReport: { findMany: vi.fn() },
+  expertTaxInfo: { findUnique: vi.fn() },
+  expertEarnings: { groupBy: vi.fn() },
+  expertPayout: { findMany: vi.fn() },
+  expertProfileVerification: { findMany: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("../../lib/appointments/occurrences", () => ({
+vi.mock("../../lib/appointments/occurrences", () => ({
   liveOccurrenceWhere: { deletedAt: null },
 }));
-jest.mock("../../lib/booking/participants", () => ({
+vi.mock("../../lib/booking/participants", () => ({
   liveParticipant: () => ({
     status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
   }),
 }));
-const mockStrikes = jest.fn();
-jest.mock("../../lib/booking/expert-reliability", () => ({
+const mockStrikes = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/expert-reliability", () => ({
   readOwnStrikes: (...args: unknown[]) => mockStrikes(...args),
 }));
-const mockCollaborations = jest.fn();
-jest.mock("../../lib/backoffice/collaborations-read", () => ({
+const mockCollaborations = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/collaborations-read", () => ({
   readExpertCollaborations: (...args: unknown[]) => mockCollaborations(...args),
 }));
-jest.mock("../../lib/payments/tax/pan-verification", () => ({
+vi.mock("../../lib/payments/tax/pan-verification", () => ({
   personNamesMatch: () => true,
   verifiedPayoutHolderName: async () => "Ravi Kumar",
 }));
-const mockIssues = jest.fn();
-jest.mock("../../lib/observability/sentry-issues", () => ({
+const mockIssues = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/sentry-issues", () => ({
   findUserIssues: (...args: unknown[]) => mockIssues(...args),
 }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
 
@@ -94,7 +95,7 @@ const profileRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("readUser360", () => {
   it("reads the header and the Overview in one joined statement", async () => {

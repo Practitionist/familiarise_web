@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,33 +11,44 @@
  * balance, never from the hold, then asks for the hold to be released.
  */
 
-const mockRecordSystemEvent = jest.fn(async () => undefined);
-const mockPlaceEarningsHolds = jest.fn(async () => ["placed"]);
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn(async () => undefined));
+const mockPlaceHolds = vi.hoisted(() => vi.fn(async () => ["placed"]));
 
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
   // Several events in one insert on the transaction: each reaches the same recorder, strict on `tx`.
   recordSystemEventsTx: async (tx: unknown, events: object[]) => {
     for (const e of events) {
-      await (mockRecordSystemEvent as jest.Mock)({
+      await (mockRecordSystemEvent as Mock)({
         db: tx,
         strict: true,
         ...e,
       });
     }
   },
-  recordSystemError: jest.fn(async () => undefined),
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+  recordSystemError: vi.fn(async () => undefined),
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/payouts/earnings-holds", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/earnings-holds"),
-  placeEarningsHolds: (...a: unknown[]) => mockPlaceEarningsHolds(...(a as [])),
+vi.mock("../../lib/payments/payouts/earnings-holds", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/earnings-holds")
+  >("../../lib/payments/payouts/earnings-holds")),
+  placeHoldPerEarning: (...a: unknown[]) => mockPlaceHolds(...(a as [])),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  findDedupedRefund: jest.fn(async () => null),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  findDedupedRefund: vi.fn(async () => null),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
@@ -57,15 +68,17 @@ type Refund = {
   status: string;
   metadata?: unknown;
 };
-const store = {
+const store = vi.hoisted(() => ({
   events: [] as Event[],
   holds: [] as { sourceRef: string; releasedAt: Date | null }[],
   refunds: [] as Refund[],
   amount: 100_000,
   /** The holding marker as it stands on the payment now (null once cleared). */
   marker: null as { key: string; paise: number } | null,
-};
-const mockEventRead = jest.fn();
+  /** The class the payment's seat is on, if any. */
+  classId: null as string | null,
+}));
+const mockEventRead = vi.hoisted(() => vi.fn());
 type EventQuery = {
   where: {
     correlationId?: { startsWith?: string; in?: string[] };
@@ -103,7 +116,7 @@ function queryEvents(args: EventQuery): Event[] {
   }
   return args.take === undefined ? rows : rows.slice(0, args.take);
 }
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemEvent: {
@@ -137,6 +150,7 @@ jest.mock("../../lib/prisma", () => ({
                 amountPaise: store.amount,
                 refundOwedKey: store.marker?.key ?? null,
                 refundOwedPaise: store.marker?.paise ?? null,
+                appointment: { classId: store.classId },
                 refunds: store.refunds,
                 disputes: [],
               },
@@ -182,40 +196,48 @@ function txWith(opts: {
 }) {
   return {
     refund: {
-      findFirst: jest.fn(async () =>
-        opts.heldSent ? { id: "rf-held" } : null,
-      ),
+      findFirst: vi.fn(async () => (opts.heldSent ? { id: "rf-held" } : null)),
     },
     payment: {
-      updateMany: jest.fn(async () => ({ count: opts.heldKey ? 0 : 1 })),
-      findUnique: jest.fn(async () => ({
-        id: "pay-1",
-        refundOwedKey: opts.heldKey,
-        refundOwedPaise: opts.heldPaise === undefined ? 1_000 : opts.heldPaise,
-        amountPaise: opts.amount ?? 100_000,
-        refunds: opts.refunds ?? [],
-        disputes: [],
-      })),
+      updateMany: vi.fn(async function () {
+        return { count: opts.heldKey ? 0 : 1 };
+      }),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "pay-1",
+          refundOwedKey: opts.heldKey,
+          refundOwedPaise:
+            opts.heldPaise === undefined ? 1_000 : opts.heldPaise,
+          amountPaise: opts.amount ?? 100_000,
+          refunds: opts.refunds ?? [],
+          disputes: [],
+        };
+      }),
     },
     systemEvent: {
-      findFirst: jest.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
+      findFirst: vi.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
     },
-    expertEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
-    organizationEarnings: { findMany: jest.fn(async () => [{ id: "oe-1" }]) },
+    expertEarnings: {
+      findMany: vi.fn(async () => [{ id: "ce-1", paymentId: "pay-1" }]),
+    },
+    organizationEarnings: {
+      findMany: vi.fn(async () => [{ id: "oe-1", paymentId: "pay-1" }]),
+    },
   } as unknown as Tx;
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   store.events = [];
   store.holds = [];
   store.refunds = [];
   store.amount = 100_000;
   store.marker = null;
+  store.classId = null;
 });
 
 describe("stampOwedOrHeld when another door's marker holds the payment", () => {
-  it("records one strict event and holds the consultant and organisation earnings under OPERATOR, keyed on it", async () => {
+  it("records one strict event and holds the expert and organisation earnings under OPERATOR, keyed on it", async () => {
     const held = await stampOwedOrHeld(txWith({ heldKey: HELD_KEY }), MARKER);
     expect(held).toMatchObject({ heldKey: HELD_KEY, heldPaise: 1_000 });
     expect(mockRecordSystemEvent).toHaveBeenCalledWith(
@@ -226,21 +248,20 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
       }),
     );
     const hold = {
-      reason: "OPERATOR",
       sourceRef: CORRELATION,
       note: "Another refund is still owed on this payment; refund the remaining ₹250.00 by hand, then release the hold.",
     };
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledWith(
+    expect(mockPlaceHolds).toHaveBeenCalledWith(
       expect.anything(),
-      "consultant",
-      ["ce-1"],
-      hold,
+      "expert",
+      new Map([["ce-1", hold]]),
+      "OPERATOR",
     );
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledWith(
+    expect(mockPlaceHolds).toHaveBeenCalledWith(
       expect.anything(),
       "org",
-      ["oe-1"],
-      hold,
+      new Map([["oe-1", hold]]),
+      "OPERATOR",
     );
   });
 
@@ -250,12 +271,12 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
       MARKER,
     );
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledTimes(2);
+    expect(mockPlaceHolds).toHaveBeenCalledTimes(2);
   });
 
   it("an earning that keeps moving rolls the door back with a plain retryable 409", async () => {
-    mockPlaceEarningsHolds.mockRejectedValueOnce(
-      new EarningsHoldRaceError("consultant", ["ce-1"]),
+    mockPlaceHolds.mockRejectedValueOnce(
+      new EarningsHoldRaceError("expert", ["ce-1"]),
     );
     await expect(
       stampOwedOrHeld(txWith({ heldKey: HELD_KEY }), MARKER),
@@ -274,7 +295,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
     );
     expect(held).toMatchObject({ heldKey: HELD_KEY, heldPaise: null });
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+    expect(mockPlaceHolds).not.toHaveBeenCalled();
   });
 
   it("a full-balance losing door owes what the holding marker leaves", async () => {
@@ -296,10 +317,10 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
         context: expect.objectContaining({ owedPaise: 500 }),
       }),
     );
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     await stampOwedOrHeld(txWith({ heldKey: HELD_KEY, amount: 1_000 }), MARKER);
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+    expect(mockPlaceHolds).not.toHaveBeenCalled();
   });
 
   it("a holding refund already in flight is not subtracted twice: the door still records and holds", async () => {
@@ -317,7 +338,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
         context: expect.objectContaining({ owedPaise: 20_000 }),
       }),
     );
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledTimes(2);
+    expect(mockPlaceHolds).toHaveBeenCalledTimes(2);
   });
 
   it("a full-balance door with the holding refund in flight owes the whole remaining balance", async () => {
@@ -340,7 +361,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
   it("a door that owns the marker records nothing and holds nothing", async () => {
     expect(await stampOwedOrHeld(txWith({ heldKey: null }), MARKER)).toBeNull();
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+    expect(mockPlaceHolds).not.toHaveBeenCalled();
   });
 });
 
@@ -590,6 +611,50 @@ describe("the needs-human list of held top-ups", () => {
     ]);
   });
 
+  it("a part settled inside a seat's share leaves the rest offered", async () => {
+    store.events = [
+      event(at, 20_000),
+      {
+        ...event(later(90_000)),
+        id: "evt-settled",
+        context: {
+          paymentId: "pay-1",
+          ref: CORRELATION,
+          settledPaise: 15_000,
+          leftPaise: 5_000,
+        },
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${CORRELATION}`,
+      },
+    ];
+    expect(await read()).toEqual([
+      expect.objectContaining({ amountPaise: 5_000 }),
+    ]);
+  });
+
+  it("on a class seat a refund that names another obligation pays nothing toward the top-up, and one that names none does", async () => {
+    store.classId = "cls-1";
+    store.events = [event(at)];
+    store.refunds = [
+      refund("event-cancel:cls-1:pay:pay-1", 40_000, 1),
+      {
+        ...refund("ops:hand", 12_000, 2),
+        metadata: {
+          settledOwed: {
+            key: "event-cancel:cls-1:pay:pay-1",
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 2_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
+      },
+    ];
+    expect(await read()).toEqual([
+      expect.objectContaining({ amountPaise: 15_000 }),
+    ]);
+  });
+
   it("closes when the payment has nothing left to refund", async () => {
     store.events = [event(at)];
     store.amount = 0;
@@ -602,7 +667,7 @@ describe("the needs-human list of held top-ups", () => {
   });
 });
 
-describe("settling held top-ups inside a released seat's share", () => {
+describe("settling held top-ups inside a released seat's share", async () => {
   const at = new Date("2026-11-04T10:00:00Z");
   const SESSION_REF = "owed-already-held:pay-1:occ:occ-9:pay:pay-1";
   const ABSENT_REF = "owed-already-held:pay-1:expert-absent:occ-8:pay:pay-1";
@@ -613,7 +678,7 @@ describe("settling held top-ups inside a released seat's share", () => {
     createdAt: at,
     correlationId: ref,
   });
-  const prismaMock = jest.requireMock("../../lib/prisma").default;
+  const prismaMock = (await import("../../lib/prisma")).default;
   const tx = {
     ...prismaMock,
     payment: {
@@ -624,11 +689,18 @@ describe("settling held top-ups inside a released seat's share", () => {
     organizationEarnings: { findMany: async () => [] },
   } as unknown as Tx;
   const settle = () =>
-    settleTopUpsIntoSeatSharesTx(
-      tx,
-      [{ paymentId: "pay-1", cause: "payment dispute lost" }],
-      (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-    );
+    settleTopUpsIntoSeatSharesTx(tx, [
+      {
+        paymentId: "pay-1",
+        cause: "payment dispute lost",
+        includes: (held) =>
+          held.map((t) =>
+            returnsUndeliveredSessionsOf(t.doorKey, "pay-1")
+              ? t.unpaidPaise
+              : 0,
+          ),
+      },
+    ]);
 
   beforeEach(() => {
     store.events = [

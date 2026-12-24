@@ -1,19 +1,19 @@
-// Resolves who an allocation is for: the owning consultant, the single
-// consultee, and the event-type enum and relation names.
+// Resolves who an allocation is for: the owning expert, the single
+// learner, and the event-type enum and relation names.
 
 import prisma from "@/lib/prisma";
 import { AppointmentsType } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
 
 /**
- * Lightweight pre-fetch to get consultantProfileId for lock acquisition.
+ * Lightweight pre-fetch to get expertProfileId for lock acquisition.
  * Runs OUTSIDE the transaction, before the distributed lock is acquired.
  *
  * FIX Issue #1 from Architecture Review (#446):
  * autoAllocate() needs a consultant-level lock to prevent concurrent
  * auto-allocations from double-booking the same slots.
  */
-export async function getConsultantProfileId(
+export async function getExpertProfileId(
   eventType: EventType,
   eventId: string,
 ): Promise<string | null> {
@@ -27,7 +27,7 @@ export async function getConsultantProfileId(
       });
       return event?.consultationPlan?.expertProfileId ?? null;
     }
-    case "subscription": {
+    case "mentorship": {
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
@@ -58,12 +58,12 @@ export async function getConsultantProfileId(
 }
 
 /**
- * #898 follow-up — resolve the single consultee's user id for the
+ * #898 follow-up — resolve the single learner's user id for the
  * learner-booking lock key. Only CONSULTATION/MENTORSHIP have one booker;
- * WEBINAR/CLASS are group events (many attendees) with no single consultee to
+ * WEBINAR/CLASS are group events (many attendees) with no single learner to
  * serialize on, so they return null and skip the lock.
  */
-export async function getConsulteeUserId(
+export async function getLearnerUserId(
   eventType: EventType,
   eventId: string,
 ): Promise<string | null> {
@@ -77,7 +77,7 @@ export async function getConsulteeUserId(
       });
       return event?.requestedBy?.user?.id ?? null;
     }
-    case "subscription": {
+    case "mentorship": {
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
@@ -97,16 +97,9 @@ export async function getConsulteeUserId(
 export function getAppointmentType(eventType: EventType): AppointmentsType {
   const map: Record<EventType, AppointmentsType> = {
     consultation: AppointmentsType.CONSULTATION,
-    subscription: AppointmentsType.MENTORSHIP,
+    mentorship: AppointmentsType.MENTORSHIP,
     webinar: AppointmentsType.WEBINAR,
     class: AppointmentsType.CLASS,
   };
   return map[eventType];
-}
-
-/**
- * Get event relation field name for Prisma; `${field}Id` is its foreign key.
- */
-export function getEventRelationField(eventType: EventType): string {
-  return eventType === "subscription" ? "mentorship" : eventType;
 }

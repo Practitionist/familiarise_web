@@ -4,6 +4,7 @@
  * (collaborator_plan_caps) and one live row per expert per plan. Real Postgres,
  * disposable CI database only.
  */
+import { describe, expect, it } from "vitest";
 import {
   Prisma,
   type CollaboratorRole,
@@ -19,13 +20,13 @@ const lockPlanRow = (planId: string) =>
 
 async function invite(
   planId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   terms: { role?: CollaboratorRole; revenueShareBps?: number } = {},
 ) {
   const role = terms.role ?? "GUEST_SPEAKER";
   return prisma.collaborator.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role,

@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; H3 (America/New_York) for the DST series; H4 (Asia/Kathmandu); B2 (Europe/London) and B3 (America/Los_Angeles) to read the public page; OH for the org catalog door.
 **Docs under test:** decision 4 and 7 of `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/class-pattern.ts` (`seriesStartsFrom`, `projectPattern`); `app/api/bookings/classes/crud-with-plan/route.ts`; `schemas/plans.ts` (`ClassPlanSchema`); `docs/booking/16-recurring-events-journey.md` §2b and §3b-i.
 
-The class editor is `/dashboard/consultant/[cid]/offerings/class/new` (or `…/class/[planId]/edit`), reached from Sell → Group programs → Classes. "Pricing & cadence" holds Price, Duration (months), Sessions per week, Session duration (hours) ("Hours per session, in 30-minute steps, up to 4."), Max participants and the waitlist. "Sessions" ("You set the session times after saving, on the next screen. Learners can enrol once every session has a time.") has no calendar; it holds **Let learners join until session N** and **Share past recordings with members who join late**. An organisation's form (Catalog → New class) differs: it starts with a required **First session**, and its class is created with every session dated.
+The class editor is `/dashboard/expert/[cid]/offerings/class/new` (or `…/class/[planId]/edit`), reached from Sell → Group programs → Classes. "Pricing & cadence" holds Price, Duration (months), Sessions per week, Session duration (hours) ("Hours per session, in 30-minute steps, up to 4."), Max participants and the waitlist. "Sessions" ("You set the session times after saving, on the next screen. Learners can enrol once every session has a time.") has no calendar; it holds **Let learners join until session N** and **Share past recordings with members who join late**. An organisation's form (Catalog → New class) differs: it starts with a required **First session**, and its class is created with every session dated.
 
 **Series rule (code):** total sessions N = sessions a week × months × 4. The editor asks for no date: a save opens Manage timings, where the weekly pattern sets the times (CL-13 on). The class POST still takes a `startDate` from other callers: from its weekday and time, read in the host's profile zone, `seriesStartsFrom` lays out a weekly pattern: 2 a week → day 0 and day 0 + 3; 3 a week → every other day; then N starts on the host's wall clock. A start that isn't on the UTC half hour is **skipped**, not moved.
 
@@ -138,7 +138,7 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 - DB: `Class.status = DRAFT`, no occurrences.
 - B2: not listed; the URL is hidden.
-- H2: Offerings card "Not scheduled yet · **Set times**" → `/dashboard/consultant/[cid]/appointments/unscheduled-class-<id>/timings`; Appointments primary action **Set times**.
+- H2: Offerings card "Not scheduled yet · **Set times**" → `/dashboard/expert/[cid]/appointments/unscheduled-class-<id>/timings`; Appointments primary action **Set times**.
 
 **Probe further:** Home shows nothing for an unscheduled class (the ADR lists that item as planned). Report **MISSED-OPPORTUNITY** if a draft sits unnoticed.
 

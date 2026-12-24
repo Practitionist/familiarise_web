@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #812 — property-based invariants for the money core. These are the safety net
  * that makes the blocking-ledger change safe and would have caught the bugs this
@@ -7,6 +7,7 @@
  * handful of cases; fast-check covers the combinatorial space.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { deriveGstBreakdown } from "@/lib/compliance/gst";
 import {
@@ -51,10 +52,10 @@ describe("#812 invariant — GST breakdown always nets", () => {
 describe("#812 invariant — every ledger transaction balances", () => {
   // A db stub that posts every balanced journal, so only the in-function balance assertion is exercised.
   const db = {
-    ledgerAccount: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    ledgerAccount: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "posted" }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "posted" }),
     },
   } as never;
 
@@ -116,7 +117,7 @@ describe("#812 invariant — refund credit note fully reverses proportional GST"
     return {
       _created: created,
       payment: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "p",
           amountPaise: subtotal + tax,
           taxAmountPaise: tax,
@@ -127,20 +128,20 @@ describe("#812 invariant — refund credit note fully reverses proportional GST"
         }),
       },
       creditNote: {
-        findUnique: jest.fn().mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(null),
         // #1582 C-P0-01 — the cumulative cap reads prior notes; none here.
-        aggregate: jest.fn().mockResolvedValue({ _sum: { totalPaise: null } }),
-        create: jest
+        aggregate: vi.fn().mockResolvedValue({ _sum: { totalPaise: null } }),
+        create: vi
           .fn()
           .mockImplementation(async (a: { data: Record<string, unknown> }) => {
             created.push(a.data);
             return { id: "cn", ...a.data };
           }),
       },
-      invoiceLineItem: { findFirst: jest.fn().mockResolvedValue(null) },
+      invoiceLineItem: { findFirst: vi.fn().mockResolvedValue(null) },
       organizationInvoice: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUnique: jest.fn().mockResolvedValue({
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({
           id: "inv",
           status: "ISSUED",
           issuedAt: new Date("2026-05-01T00:00:00Z"),
@@ -152,16 +153,16 @@ describe("#812 invariant — refund credit note fully reverses proportional GST"
         }),
       },
       organization: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "org",
           slug: "acme",
           invoiceNumberPrefix: "ACM",
         }),
       },
       orgCreditNoteCounter: {
-        upsert: jest.fn().mockResolvedValue({ nextSeq: 2 }),
+        upsert: vi.fn().mockResolvedValue({ nextSeq: 2 }),
       },
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $executeRaw: vi.fn().mockResolvedValue(1),
     };
   }
 

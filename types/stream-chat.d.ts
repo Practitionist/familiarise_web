@@ -73,4 +73,4 @@ export type StreamChannelType =
  * Event channel types for linking to app entities.
  */
 export type EventChannelType =
-  "webinar" | "class" | "consultation" | "subscription";
+  "webinar" | "class" | "consultation" | "mentorship";

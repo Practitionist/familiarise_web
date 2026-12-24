@@ -12,12 +12,14 @@ const paidConsultations = () =>
   db.consultation.count({
     where: { consultationPlan: { title: PAID_PLAN.title } },
   });
+const payments = () => db.payment.count({ where: byLearner });
 
 test.afterAll(() => db.$disconnect());
 
 test("a visitor finds an expert and reaches the checkout summary, which holds nothing", async ({
   page,
 }) => {
+  const paymentsBefore = await payments();
   const directory = exploreExpertsScreen(page);
   await directory.open();
   await directory.openExpert(EXPERT.name);
@@ -37,5 +39,5 @@ test("a visitor finds an expert and reaches the checkout summary, which holds no
   await expect(checkout.payButton).toBeEnabled();
 
   expect(await paidConsultations()).toBe(0);
-  expect(await db.payment.count({ where: byLearner })).toBe(0);
+  expect(await payments()).toBe(paymentsBefore);
 });

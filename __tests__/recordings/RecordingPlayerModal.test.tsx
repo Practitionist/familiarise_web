@@ -1,7 +1,16 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,7 +25,7 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
   let root: Root;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -39,7 +48,7 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
       resolveRefresh = resolve;
     });
 
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockImplementationOnce(() => refreshPromise) as unknown as typeof fetch;
 
@@ -47,7 +56,7 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
       root.render(
         <RecordingPlayerModal
           open={true}
-          onOpenChange={jest.fn()}
+          onOpenChange={vi.fn()}
           recording={{
             id: "rec-long-session",
             title: "120-Minute Architecture Deep Dive",
@@ -117,7 +126,7 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
         },
       }),
     });
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockImplementationOnce(() => brokenRefresh) as unknown as typeof fetch;
 
@@ -138,7 +147,7 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
   });
 
   it("preserves savedTimeRef when parent re-renders with a refreshed playbackUrl prop for the same recording", async () => {
-    const onOpenChange = jest.fn();
+    const onOpenChange = vi.fn();
 
     await act(async () => {
       root.render(

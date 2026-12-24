@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,13 +8,14 @@
  * types. Run under TZ=UTC and TZ=America/Los_Angeles.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
 
 type Door = {
   run: (
@@ -22,18 +23,18 @@ type Door = {
     ctx: { body: unknown; actor: unknown },
   ) => Promise<unknown>;
 };
-jest.mock("../../lib/backoffice/ops-action-log", () => {
+vi.mock("../../lib/backoffice/ops-action-log", () => {
   const doors: unknown[] = [];
   return {
     doors,
     withOpsAction: (...args: unknown[]) => {
       doors.push(args[3]);
-      return jest.fn();
+      return vi.fn();
     },
   };
 });
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { POST as tdsPost } from "../../app/api/admin/tds/route";
 import { getCurrentFY } from "../../lib/backoffice/tds-schemas";
@@ -41,13 +42,15 @@ import { incidentWindowBody } from "../../components/dashboard/backoffice/system
 import { istDateKey, istFilingDate } from "../../lib/compliance/ist-period";
 
 void tdsPost;
-const mockDoors = jest.requireMock<{ doors: Door[] }>(
-  "../../lib/backoffice/ops-action-log",
+const mockDoors = (
+  (await import("../../lib/backoffice/ops-action-log")) as unknown as {
+    doors: Door[];
+  }
 ).doors;
 /** 00:30 IST on 1 April 2026, which is still 31 March in UTC and Los Angeles. */
 const EARLY_APRIL_FIRST = new Date("2026-03-31T19:00:00.000Z");
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("TDS", () => {
   it.each([
@@ -55,7 +58,7 @@ describe("TDS", () => {
     ["2026-03-31T18:30:00.000Z", "2026-27"],
     ["2026-04-01T00:00:00.000Z", "2026-27"],
   ])("at %s the default financial year is %s", (at, fy) => {
-    jest.useFakeTimers().setSystemTime(new Date(at));
+    vi.useFakeTimers().setSystemTime(new Date(at));
     expect(getCurrentFY()).toBe(fy);
   });
 
@@ -64,8 +67,10 @@ describe("TDS", () => {
   });
 
   it("records a filing dated today in India as that calendar day, in its first 5.5 hours", async () => {
-    jest.useFakeTimers().setSystemTime(EARLY_APRIL_FIRST);
-    const updateMany = jest.fn(async (_args: unknown) => ({ count: 3 }));
+    vi.useFakeTimers().setSystemTime(EARLY_APRIL_FIRST);
+    const updateMany = vi.fn(async function (_args: unknown) {
+      return { count: 3 };
+    });
     const tx = { tDSRecord: { count: async () => 3, updateMany } };
     await mockDoors[0].run(tx, {
       body: {

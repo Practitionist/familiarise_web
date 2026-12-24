@@ -4,22 +4,33 @@
  * 2 unplaced sessions in the completing commit, holds its earnings behind the
  * marker, and a re-run never stamps or refunds twice.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep")),
+  alertStaleNeedsHuman: vi.fn(async () => undefined),
 }));
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";

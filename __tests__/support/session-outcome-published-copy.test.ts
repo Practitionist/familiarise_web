@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The published answers about a missed session say what the code does for each
  * kind of booking: which remedy, and what its 14 days count from.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

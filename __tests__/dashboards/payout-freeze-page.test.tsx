@@ -2,22 +2,23 @@
  * The freeze link POSTs only to the account it names: no `?org=` freezes the
  * personal account, a valid one the organization's, and a damaged one nothing.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
 
 import FreezePayoutsPage from "@/app/dashboard/payouts/freeze/page";
 
-const PERSONAL = "/api/consultant/payout-accounts/freeze";
+const PERSONAL = "/api/expert/payout-accounts/freeze";
 const ORG_FREEZE = "/api/organizations/org_1/payout-account/freeze";
 
 type Reply = { status: number; body: unknown };
 let replies: Record<string, Reply> = {};
-const mockFetch = jest.fn(async (input: RequestInfo | URL) => {
+const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input);
   const reply = replies[url] ?? { status: 404, body: {} };
   return {

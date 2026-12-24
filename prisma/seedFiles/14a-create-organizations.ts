@@ -16,10 +16,10 @@
  *                      → BillingAccount(WALLET) with WalletEntry ledger
  *                        + Program(CREDIT_POOL)
  *                        + OrganizationPayoutAccount + RateCard
- *                        + 3 internal consultants (payoutRecipient=ORGANIZATION)
- *                        + 2 external consultants (payoutRecipient=SELF)
+ *                        + 3 internal experts (payoutRecipient=ORGANIZATION)
+ *                        + 2 external experts (payoutRecipient=SELF)
  *
- *   4. Rahul           canSponsor=false, canHost=true   (solo consultant)
+ *   4. Rahul           canSponsor=false, canHost=true   (solo expert)
  *                      → personal org, depth=0, no contracts
  *
  * Plus ancillary rows:
@@ -195,11 +195,11 @@ export async function createOrganizations(
     );
   }
 
-  // Partition users: first 6 learners, next 5 consultants, etc.
-  const consultees = users
+  // Partition users: first 6 learners, next 5 experts, etc.
+  const learners = users
     .filter((u) => u.learnerProfile)
     .slice(0, Math.min(users.length, 15));
-  const consultants = users
+  const experts = users
     .filter((u) => u.expertProfile)
     .slice(0, Math.min(users.length, 12)); // 12 = 5 LearnPro + 5 IIT + 1 solo + 1 IIT owner
 
@@ -209,37 +209,34 @@ export async function createOrganizations(
   // the enterprise org count guard so partial seeds still get consent rows).
   await seedConsentArtifacts(users);
 
-  if (consultees.length < 8 || consultants.length < 5) {
+  if (learners.length < 8 || experts.length < 5) {
     console.warn(
-      "[15a] Skipping enterprise seed — need ≥8 consultees + ≥5 consultants; got",
-      consultees.length,
-      consultants.length,
+      "[15a] Skipping enterprise seed — need ≥8 learners + ≥5 experts; got",
+      learners.length,
+      experts.length,
     );
     return;
   }
 
   // --------------------------------------------------------------------- WIPRO
-  // consultees[7] is the dedicated org owner; consultees[0..2] are learners
-  await seedWipro(consultees.slice(0, 3), consultees[7]);
+  // learners[7] is the dedicated org owner; learners[0..2] are learners
+  await seedWipro(learners.slice(0, 3), learners[7]);
 
   // ------------------------------------------------------------------ LEARNPRO
-  // consultants[11] is the dedicated LearnPro owner; fallback to consultants[5]
-  await seedLearnPro(
-    consultants[11] ?? consultants[5],
-    consultants.slice(0, 5),
-  );
+  // experts[11] is the dedicated LearnPro owner; fallback to experts[5]
+  await seedLearnPro(experts[11] ?? experts[5], experts.slice(0, 5));
 
   // --------------------------------------------------------------------- IIT
   await seedIit({
-    owner: consultants[10] ?? consultants[5], // dedicated org owner; fallback to first professor
-    internalProfessors: consultants.slice(5, 7),
-    externalConsultants: consultants.slice(7, 10),
-    students: consultees.slice(3, 7),
+    owner: experts[10] ?? experts[5], // dedicated org owner; fallback to first professor
+    internalProfessors: experts.slice(5, 7),
+    externalExperts: experts.slice(7, 10),
+    students: learners.slice(3, 7),
   });
 
   // ---------------------------------------------------------------- RAHUL SOLO
-  if (consultants.length >= 8) {
-    await seedSoloConsultant(consultants[7]);
+  if (experts.length >= 8) {
+    await seedSoloExpert(experts[7]);
   }
 
   // ---------------------------------------------------- TOUR OWNER (#723)
@@ -250,9 +247,9 @@ export async function createOrganizations(
   await seedTourOwner();
 
   // ---------------------------------------------- DERIVED FLAG RECONCILE
-  // ConsultantProfile.isIndependent is derived ("true iff zero ACTIVE EXPERT
+  // ExpertProfile.isIndependent is derived ("true iff zero ACTIVE EXPERT
   // memberships at canHost orgs") and is normally maintained by
-  // recomputeConsultantIsIndependent() on every membership mutation. This seed
+  // recomputeExpertIsIndependent() on every membership mutation. This seed
   // writes memberships straight through prisma.orgMembership.create(), which
   // bypasses that — leaving every hosted expert flagged independent and
   // invisible on their org's public page. Reconcile once at the end.
@@ -480,7 +477,7 @@ async function seedWipro(
 
 async function seedLearnPro(
   owner: UserWithProfiles,
-  agencyConsultants: UserWithProfiles[],
+  agencyExperts: UserWithProfiles[],
 ) {
   const org = await createRootOrg({
     name: "LearnPro Academy",
@@ -536,8 +533,8 @@ async function seedLearnPro(
     },
   });
 
-  for (let idx = 0; idx < agencyConsultants.length; idx++) {
-    const user = agencyConsultants[idx];
+  for (let idx = 0; idx < agencyExperts.length; idx++) {
+    const user = agencyExperts[idx];
     if (!user.expertProfile) continue;
     await prisma.expertProfile.update({
       where: { id: user.expertProfile.id },
@@ -569,12 +566,12 @@ async function seedLearnPro(
       // roles, not just learners.
       category: "MEMBER",
       action: "MEMBER_ADDED",
-      description: `${agencyConsultants.length} consultants added to LearnPro panel`,
+      description: `${agencyExperts.length} experts added to LearnPro panel`,
     },
   });
 
   console.log(
-    `[15a]   ✓ LearnPro (HOST): ${agencyConsultants.length} consultants, RateCard 10/10/80`,
+    `[15a]   ✓ LearnPro (HOST): ${agencyExperts.length} experts, RateCard 10/10/80`,
   );
 }
 
@@ -585,7 +582,7 @@ async function seedLearnPro(
 async function seedIit(params: {
   owner: UserWithProfiles;
   internalProfessors: UserWithProfiles[];
-  externalConsultants: UserWithProfiles[];
+  externalExperts: UserWithProfiles[];
   students: UserWithProfiles[];
 }) {
   const org = await createRootOrg({
@@ -752,8 +749,8 @@ async function seedIit(params: {
     });
   }
 
-  // External consultants (payoutRecipient=SELF)
-  for (const ext of params.externalConsultants) {
+  // External experts (payoutRecipient=SELF)
+  for (const ext of params.externalExperts) {
     if (!ext.expertProfile) continue;
     await prisma.orgMembership.create({
       data: {
@@ -813,10 +810,10 @@ async function seedIit(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Shape 4: Rahul (solo consultant) — personal org, canHost=true only
+// Shape 4: Rahul (solo expert) — personal org, canHost=true only
 // ---------------------------------------------------------------------------
 
-async function seedSoloConsultant(user: UserWithProfiles) {
+async function seedSoloExpert(user: UserWithProfiles) {
   if (!user.expertProfile) return;
 
   const org = await createRootOrg({
@@ -844,7 +841,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     },
   });
 
-  console.log(`[15a]   ✓ Solo consultant org: ${org.name}`);
+  console.log(`[15a]   ✓ Solo expert org: ${org.name}`);
 }
 
 // ---------------------------------------------------------------------------

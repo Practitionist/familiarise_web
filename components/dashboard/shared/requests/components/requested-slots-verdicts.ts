@@ -47,7 +47,7 @@ export function verdictFor(
       with: withWhom,
       appointmentId,
     } = conflict.existingAppointment;
-    // A time, never a party: the event's consultant gets a link to their own
+    // A time, never a party: the event's expert gets a link to their own
     // booking, or hears that their client is busy; anyone else hears only
     // that the time is booked.
     if (appointmentId) {

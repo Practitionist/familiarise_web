@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** What managers see of an invitation's email (never its error, body or row) and how they send it again. */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 type Inv = {
@@ -25,53 +26,57 @@ type Row = {
   createdAt: Date;
 };
 
-const store: { invitations: Inv[]; outbox: Row[] } = {
+const store: { invitations: Inv[]; outbox: Row[] } = vi.hoisted(() => ({
   invitations: [],
   outbox: [],
-};
-const mockRequireOrgAccess = jest.fn();
-const mockAttemptOne = jest.fn();
-const mockStageEmail = jest.fn();
-const mockStageNotSent = jest.fn();
-const mockStop = jest.fn();
-const mockUse = jest.fn();
+}));
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockAttemptOne = vi.hoisted(() => vi.fn());
+const mockStageEmail = vi.hoisted(() => vi.fn());
+const mockStageNotSent = vi.hoisted(() => vi.fn());
+const mockStop = vi.hoisted(() => vi.fn());
+const mockUse = vi.hoisted(() => vi.fn());
 
 type Where = { [K in keyof Inv]?: Inv[K] | { in: Inv[K][] } };
-const byWhere = (where: Where) =>
-  store.invitations.find((i) =>
-    Object.entries(where).every(([k, v]) => {
-      const value = i[k as keyof Inv];
-      return typeof v === "object" && v !== null && "in" in v
-        ? (v.in as unknown[]).includes(value)
-        : value === v;
-    }),
-  ) ?? null;
-
-/** The one write that keeps a link: refused by the clock, as Postgres does, once the time has run out. */
-const mockRefresh = jest.fn(
-  async (
-    _sql: TemplateStringsArray,
-    expiresAt: Date,
-    role: string,
-    persona: string | null,
-    id: string,
-  ) => {
-    const inv = byWhere({ id, status: "PENDING" });
-    if (!inv || inv.expiresAt <= new Date()) return 0;
-    Object.assign(inv, { expiresAt, role, persona });
-    return 1;
-  },
+const byWhere = vi.hoisted(
+  () => (where: Where) =>
+    store.invitations.find((i) =>
+      Object.entries(where).every(([k, v]) => {
+        const value = i[k as keyof Inv];
+        return typeof v === "object" && v !== null && "in" in v
+          ? (v.in as unknown[]).includes(value)
+          : value === v;
+      }),
+    ) ?? null,
 );
 
-const mockTx = {
-  orgMembership: { findFirst: jest.fn(async () => null) },
-  user: { findUnique: jest.fn(async () => null) },
+/** The one write that keeps a link: refused by the clock, as Postgres does, once the time has run out. */
+const mockRefresh = vi.hoisted(() =>
+  vi.fn(
+    async (
+      _sql: TemplateStringsArray,
+      expiresAt: Date,
+      role: string,
+      persona: string | null,
+      id: string,
+    ) => {
+      const inv = byWhere({ id, status: "PENDING" });
+      if (!inv || inv.expiresAt <= new Date()) return 0;
+      Object.assign(inv, { expiresAt, role, persona });
+      return 1;
+    },
+  ),
+);
+
+const mockTx = vi.hoisted(() => ({
+  orgMembership: { findFirst: vi.fn(async () => null) },
+  user: { findUnique: vi.fn(async () => null) },
   invitation: {
-    findFirst: jest.fn(async ({ where }: { where: Where }) => {
+    findFirst: vi.fn(async ({ where }: { where: Where }) => {
       const found = byWhere(where);
       return found && { ...found };
     }),
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({
         where,
         select,
@@ -88,32 +93,34 @@ const mockTx = {
             ),
           ),
     ),
-    findUniqueOrThrow: jest.fn(async ({ where }: { where: Where }) => ({
-      ...byWhere(where),
-    })),
-    updateMany: jest.fn(
+    findUniqueOrThrow: vi.fn(async function ({ where }: { where: Where }) {
+      return {
+        ...byWhere(where),
+      };
+    }),
+    updateMany: vi.fn(
       async ({ where, data }: { where: Where; data: Partial<Inv> }) => {
         const inv = byWhere(where);
         if (inv) Object.assign(inv, data);
         return { count: inv ? 1 : 0 };
       },
     ),
-    create: jest.fn(),
-    count: jest.fn(async () => 0),
+    create: vi.fn(),
+    count: vi.fn(async () => 0),
   },
-  orgAuditLog: { create: jest.fn() },
+  orgAuditLog: { create: vi.fn() },
   emailOutbox: {
-    findMany: jest.fn(async () =>
+    findMany: vi.fn(async () =>
       [...store.outbox].sort((a, b) => +b.createdAt - +a.createdAt),
     ),
   },
   emailSendingStop: { findUnique: () => mockStop() },
   $queryRaw: () => mockUse(),
   $executeRaw: mockRefresh,
-};
+}));
 
 // Read when a handler runs: imports are hoisted above `mockTx`.
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return {
@@ -122,27 +129,29 @@ jest.mock("@/lib/prisma", () => ({
     };
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn().mockResolvedValue(null),
   orgInviteLimiter: {},
 }));
-jest.mock("@/lib/enterprise/governance", () => ({
-  ...jest.requireActual("@/lib/enterprise/governance"),
-  hasVerifiedDomain: jest.fn(async () => true),
+vi.mock("@/lib/enterprise/governance", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/enterprise/governance")>(
+    "@/lib/enterprise/governance",
+  )),
+  hasVerifiedDomain: vi.fn(async () => true),
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({
-  notifyOrgInviteSent: jest.fn(async () => []),
+vi.mock("@/lib/novu/org-workflows", () => ({
+  notifyOrgInviteSent: vi.fn(async () => []),
 }));
-jest.mock("@/lib/novu", () => ({ attemptTrigger: jest.fn() }));
-jest.mock("@/lib/email/send-to-recipients", () => ({
+vi.mock("@/lib/novu", () => ({ attemptTrigger: vi.fn() }));
+vi.mock("@/lib/email/send-to-recipients", () => ({
   attemptOne: (...a: unknown[]) => mockAttemptOne(...a),
 }));
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/email", () => ({
   EMAIL_BUDGET_MS: { AUTH: 8_000, REQUEST: 5_000 },
-  attemptStagedEmail: jest.fn(),
+  attemptStagedEmail: vi.fn(),
   stageOrgInvitationEmail: (...a: unknown[]) => mockStageEmail(...a),
   stageOrgInvitationNotSent: (...a: unknown[]) => mockStageNotSent(...a),
 }));
@@ -209,26 +218,32 @@ const callSendUnsent = () =>
   sendUnsent(req("POST"), { params: Promise.resolve({ orgId: "org-1" }) });
 
 const createsInvitation = () =>
-  mockTx.invitation.create.mockImplementation(
-    async ({ data }: { data: Partial<Inv> }) => ({ ...inv("new"), ...data }),
-  );
+  mockTx.invitation.create.mockImplementation(async function ({
+    data,
+  }: {
+    data: Partial<Inv>;
+  }) {
+    return { ...inv("new"), ...data };
+  });
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: NOW });
-  jest.clearAllMocks();
+  vi.useFakeTimers({ now: NOW });
+  vi.clearAllMocks();
   store.invitations = [];
   store.outbox = [];
   mockRequireOrgAccess.mockResolvedValue(access("OWNER"));
   mockStop.mockResolvedValue(null);
   mockUse.mockResolvedValue([{ used: 0, oldest: null }]);
-  mockStageEmail.mockImplementation(async (args: { email: string }) => ({
-    emailType: "ORG_INVITATION",
-    staged: { id: `row-${args.email}`, idempotencyKey: "k" },
-    message: { from: "f", to: args.email, subject: "s", html: "h" },
-  }));
+  mockStageEmail.mockImplementation(async function (args: { email: string }) {
+    return {
+      emailType: "ORG_INVITATION",
+      staged: { id: `row-${args.email}`, idempotencyKey: "k" },
+      message: { from: "f", to: args.email, subject: "s", html: "h" },
+    };
+  });
   mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("GET: each invitation's email delivery", () => {
   it("maps the newest outbox row to a state and returns nothing else about the email", async () => {
@@ -479,7 +494,7 @@ describe("POST send-unsent: Send all unsent", () => {
       inv(`i${i}`, { createdAt: new Date(+NOW - (40 - i) * 60_000) }),
     );
     mockAttemptOne.mockImplementation(async () => {
-      jest.setSystemTime(Date.now() + 2_000);
+      vi.setSystemTime(Date.now() + 2_000);
       return { sent: true, stoppedBy: null };
     });
 
@@ -569,7 +584,7 @@ describe("POST send-unsent: emails that keep failing", () => {
       inv(`i${i}`, { createdAt: new Date(+NOW - (40 - i) * 60_000) }),
     );
     mockAttemptOne.mockImplementation(async () => {
-      jest.setSystemTime(Date.now() + 2_000);
+      vi.setSystemTime(Date.now() + 2_000);
       const { email } = mockStageEmail.mock.calls.at(-1)![0];
       store.outbox.push({
         ...row(email.split("@")[0], "DEAD_LETTER", "suppressed:BOUNCE"),

@@ -4,8 +4,8 @@
  * Prisma renders an empty `in` as `WHERE id IN (NULL)` and still round-trips —
  * a guaranteed-empty result bought at the price of a real query, plus one
  * follow-up SELECT per nested relation in the include graph. Sentry
- * FAMILIARISE_WEB-G caught the consultant Home paying 4,624ms for nine of them
- * because a consultant had nothing upcoming.
+ * FAMILIARISE_WEB-G caught the expert Home paying 4,624ms for nine of them
+ * because an expert had nothing upcoming.
  *
  * Note where that time goes, because it is not the SQL: the selects run in
  * 63-68ms once a connection is warm, and the bulk is pg-pool.connect plus the

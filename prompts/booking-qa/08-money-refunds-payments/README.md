@@ -1,16 +1,16 @@
 # 08-money-refunds-payments (MO-)
 
-Money from the buyer's click to the expert's payout: what each checkout front door writes, holds and their expiry, cancel quotes against actual refunds on every rail, refund rows and their keys, credit notes and org documents, earnings and holds, the org-hosted split, refunds owed and their retries, gateway failures and webhook disorder, and whether the consultee Payments page and the consultant Earnings page agree with the database.
+Money from the buyer's click to the expert's payout: what each checkout front door writes, holds and their expiry, cancel quotes against actual refunds on every rail, refund rows and their keys, credit notes and org documents, earnings and holds, the org-hosted split, refunds owed and their retries, gateway failures and webhook disorder, and whether the learner Payments page and the expert Earnings page agree with the database.
 
 Journeys that create the money are owned by 03–07 (for example CO-01 books, CO-71 cancels at 100 %). Cases here reuse those bookings and assert the **money**; they don't re-run the journey.
 
 | File | Cases | What |
 | --- | --- | --- |
-| [01-checkout-front-doors.md](01-checkout-front-doors.md) | MO-01 – MO-14 | Full money graph of a mock charge, mock flag off-local, subscription/webinar/class charges, approval and trial pay-link rows, zero-amount and credits, discount code and welcome discount as refund basis, tax split, lapsed hold, seat re-mint, totals vs charge |
+| [01-checkout-front-doors.md](01-checkout-front-doors.md) | MO-01 – MO-14 | Full money graph of a mock charge, mock flag off-local, mentorship/webinar/class charges, approval and trial pay-link rows, zero-amount and credits, discount code and welcome discount as refund basis, tax split, lapsed hold, seat re-mint, totals vs charge |
 | [02-cancel-quotes-and-rails.md](02-cancel-quotes-and-rails.md) | MO-15 – MO-28 | Preview contract and authz, exact 24 h / 2 h edges, missing-figure and credit-bound quotes, capture after an unpaid quote, prorated maths, seat and class-seat leave quotes, whole-event quote, rails (GATEWAY / INTERNAL / CREDITS), Wipro ledger reversal, IIT wallet and credit pool, frozen org ladder, expert full refund of a partly refunded booking, the refund across surfaces |
-| [03-refund-rows-and-reconciliation.md](03-refund-rows-and-reconciliation.md) | MO-29 – MO-42 | Key per door, money invariants, cascade to earnings, admin refund door (partial, replay, over-refund), clamp after partial, no rows for free/credits, consumer credit notes, Wipro invoice rail, consultee Payments vs DB, failed-refund surfaces, Earnings vs DB, back-office views, class seat multi-door, overseas currency |
+| [03-refund-rows-and-reconciliation.md](03-refund-rows-and-reconciliation.md) | MO-29 – MO-42 | Key per door, money invariants, cascade to earnings, admin refund door (partial, replay, over-refund), clamp after partial, no rows for free/credits, consumer credit notes, Wipro invoice rail, learner Payments vs DB, failed-refund surfaces, Earnings vs DB, back-office views, class seat multi-door, overseas currency |
 | [04-earnings-holds-org-split.md](04-earnings-holds-org-split.md) | MO-43 – MO-54 | LearnPro 10/10/80 split and its refund, Wipro booking earnings, release follows a reschedule, new-expert hold, trial earnings hold, holds while money moves, operator hold, co-host split, both sides' refund wording, free and credits earnings, totals after refunds |
-| [05-refund-owed-gateway-webhooks.md](05-refund-owed-gateway-webhooks.md) | MO-55 – MO-73 | Marker lifecycle, dropped drive re-driven once, grace and backoff, definitive refusal ×3 and escalation, ambiguous PENDING owned by reconcile, ops visibility, gateway refusal on cancel, dispute block, duplicate and reordered webhooks, unknown-order adoption, capture after lapse, orphan healing, stuck auto-refund, checkout gateway failure, gateway-captured subscription and paid trial, a real test-mode purchase through the browser, ledger and cleanup |
+| [05-refund-owed-gateway-webhooks.md](05-refund-owed-gateway-webhooks.md) | MO-55 – MO-73 | Marker lifecycle, dropped drive re-driven once, grace and backoff, definitive refusal ×3 and escalation, ambiguous PENDING owned by reconcile, ops visibility, gateway refusal on cancel, dispute block, duplicate and reordered webhooks, unknown-order adoption, capture after lapse, orphan healing, stuck auto-refund, checkout gateway failure, gateway-captured mentorship and paid trial, a real test-mode purchase through the browser, ledger and cleanup |
 
 **Count:** 73 cases.
 
@@ -61,9 +61,9 @@ If a column in MQ-1 (`LedgerTransaction.kind`, `PaymentLeg.amountPaise`) doesn't
 
 For every case that moves money, check and record each surface:
 
-1. consultee Payments `/dashboard/consultee/[consulteeId]/payments` and the row's detail page;
-2. consultee appointment detail (refund line) and bell; outgoing mail subject in `NotificationOutbox`;
-3. consultant Earnings `/dashboard/consultant/[cid]/earnings` (Summary and Activity);
+1. learner Payments `/dashboard/learner/[learnerId]/payments` and the row's detail page;
+2. learner appointment detail (refund line) and bell; outgoing mail subject in `NotificationOutbox`;
+3. expert Earnings `/dashboard/expert/[cid]/earnings` (Summary and Activity);
 4. org surfaces when org-funded or org-hosted (OS billing/spend, OH compensation, IIT billing);
 5. staff `/dashboard/staff/payments/[paymentId]` and Money → Refunds;
 6. DB: R-04, the invariants in `_shared/sql-recipes.md`, MQ as needed.

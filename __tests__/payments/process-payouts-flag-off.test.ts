@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,21 +9,22 @@
  * notice; flag on + waiting rows + nothing processed is still the lock/Redis
  * failure the guard was written for.
  */
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { expertPayout: { count: jest.fn() } },
+  default: { expertPayout: { count: vi.fn() } },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(),
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/payout-service", () => ({
-  createPayoutBatchSlice: jest.fn(),
-  processApprovedPayouts: jest.fn(),
+vi.mock("../../lib/payments/payouts/payout-service", () => ({
+  createPayoutBatchSlice: vi.fn(),
+  processApprovedPayouts: vi.fn(),
   REQUEST_PAYOUT_RUN_BOUNDS: {},
 }));
-jest.mock("../../lib/payments/payouts/org-payout-service", () => ({
-  createOrgPayoutBatches: jest.fn(),
-  processPendingOrgPayouts: jest.fn(),
+vi.mock("../../lib/payments/payouts/org-payout-service", () => ({
+  createOrgPayoutBatches: vi.fn(),
+  processPendingOrgPayouts: vi.fn(),
 }));
 
 import { classifyEmptyRun } from "../../lib/payments/payouts/scheduled-runs";

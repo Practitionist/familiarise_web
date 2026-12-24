@@ -4,6 +4,7 @@
  * foreign bookings.
  */
 
+import { describe, expect, it } from "vitest";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import { buildRescheduleSubject } from "@/lib/scheduling/time-picker-subject";
 
@@ -18,7 +19,7 @@ function consultationDetail(
 ): TAppointmentDetail {
   const consultationId =
     overrides.consultationId ?? "329c0b89-0648-4f8e-82e4-25811cdea440";
-  const consultantProfileId = overrides.expertProfileId ?? "cp-uuid-1";
+  const expertProfileId = overrides.expertProfileId ?? "cp-uuid-1";
   return {
     appointment: {
       id: "appt-uuid-1",
@@ -46,7 +47,7 @@ function consultationDetail(
           title: "Career chat",
           durationInHours: 2,
           expertProfile: {
-            id: consultantProfileId,
+            id: expertProfileId,
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },
           },
@@ -61,7 +62,7 @@ function consultationDetail(
   } as unknown as TAppointmentDetail;
 }
 
-function subscriptionDetail(): TAppointmentDetail {
+function mentorshipDetail(): TAppointmentDetail {
   return {
     appointment: {
       id: "appt-sub-1",
@@ -116,17 +117,17 @@ describe("buildRescheduleSubject event context", () => {
     expect(subject!.subject.durationInHours).toBe(1);
   });
 
-  it("passes subscription eventId + eventType and hasReleasedSlots when tentative", () => {
-    const subject = buildRescheduleSubject(subscriptionDetail());
+  it("passes mentorship eventId + eventType and hasReleasedSlots when tentative", () => {
+    const subject = buildRescheduleSubject(mentorshipDetail());
     expect(subject).not.toBeNull();
-    expect(subject!.subject.eventType).toBe("subscription");
+    expect(subject!.subject.eventType).toBe("mentorship");
     expect(subject!.subject.eventId).toBe("clxxxxxxxxxxxxxxxxxxxxxxx");
     expect(subject!.subject.hasReleasedSlots).toBe(true);
   });
 
-  it("returns null when there is no consultant to draw a grid for", () => {
+  it("returns null when there is no expert to draw a grid for", () => {
     const detail = consultationDetail({ expertProfileId: "" });
-    // Empty consultant id → falsy → null
+    // Empty expert id → falsy → null
     (
       detail.appointment.consultation!.consultationPlan!.expertProfile as {
         id: string;

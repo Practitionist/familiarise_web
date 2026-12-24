@@ -6,6 +6,7 @@
 
 // slotTimeUtils loads @prisma/client for the DayOfWeek enum; jsdom lacks
 // TextEncoder, which the client's runtime touches at import.
+import { describe, expect, it } from "vitest";
 import "../booking-algorithm/setup";
 import {
   MAX_WINDOW_MINUTES,

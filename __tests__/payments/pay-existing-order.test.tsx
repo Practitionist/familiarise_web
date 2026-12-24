@@ -5,27 +5,28 @@
  * order in the Razorpay sheet without minting a new one through checkout.
  */
 
+import { describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("../../app/checkout/plans/utils", () => ({
-  loadScript: jest.fn(async () => true),
-  busyRetryToast: jest.fn(),
-  checkoutNeedsGateway: jest.fn(),
-  fetchCheckoutWithBusyRetry: jest.fn(),
+vi.mock("../../app/checkout/plans/utils", () => ({
+  loadScript: vi.fn(async () => true),
+  busyRetryToast: vi.fn(),
+  checkoutNeedsGateway: vi.fn(),
+  fetchCheckoutWithBusyRetry: vi.fn(),
   useCheckoutAttemptKey: () => () => "key",
-  reportPaymentsError: jest.fn(),
+  reportPaymentsError: vi.fn(),
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
@@ -63,10 +64,12 @@ describe("payLinkHref", () => {
 describe("RazorpayCheckout existing-order mode", () => {
   it("opens the order it was given and never calls /api/checkout", async () => {
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-    const open = jest.fn();
-    const Razorpay = jest.fn(() => ({ on: jest.fn(), open }));
+    const open = vi.fn();
+    const Razorpay = vi.fn(function () {
+      return { on: vi.fn(), open };
+    });
     Object.assign(window, { Razorpay });
-    const fetchSpy = jest.fn();
+    const fetchSpy = vi.fn();
     Object.assign(globalThis, { fetch: fetchSpy });
 
     const container = document.createElement("div");
@@ -81,8 +84,8 @@ describe("RazorpayCheckout existing-order mode", () => {
             amount: 118000,
             currency: "INR",
           }}
-          onPaymentSuccess={jest.fn()}
-          onPaymentError={jest.fn()}
+          onPaymentSuccess={vi.fn()}
+          onPaymentError={vi.fn()}
         />,
       );
     });
@@ -102,11 +105,15 @@ describe("RazorpayCheckout existing-order mode", () => {
 describe("PayExistingOrder buyer state", () => {
   it("blocks the sheet until a state is chosen, then records it before opening", async () => {
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-    const open = jest.fn();
+    const open = vi.fn();
     Object.assign(window, {
-      Razorpay: jest.fn(() => ({ on: jest.fn(), open })),
+      Razorpay: vi.fn(function () {
+        return { on: vi.fn(), open };
+      }),
     });
-    const fetchSpy = jest.fn(async () => ({ ok: true }));
+    const fetchSpy = vi.fn(async function () {
+      return { ok: true };
+    });
     Object.assign(globalThis, { fetch: fetchSpy });
     const order = {
       orderId: "order_Nx1",
@@ -159,12 +166,16 @@ describe("PayExistingOrder return", () => {
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
     let handler: ((r: Record<string, string>) => Promise<void>) | undefined;
     Object.assign(window, {
-      Razorpay: jest.fn((options: { handler: typeof handler }) => {
+      Razorpay: vi.fn(function (options: { handler: typeof handler }) {
         handler = options.handler;
-        return { on: jest.fn(), open: jest.fn() };
+        return { on: vi.fn(), open: vi.fn() };
       }),
     });
-    Object.assign(globalThis, { fetch: jest.fn(async () => ({ ok: true })) });
+    Object.assign(globalThis, {
+      fetch: vi.fn(async function () {
+        return { ok: true };
+      }),
+    });
     mockPush.mockClear();
 
     const container = document.createElement("div");
@@ -211,17 +222,19 @@ describe("PayExistingOrder after a captured payment", () => {
       process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
       let handler: ((r: Record<string, string>) => Promise<void>) | undefined;
       Object.assign(window, {
-        Razorpay: jest.fn((options: { handler: typeof handler }) => {
+        Razorpay: vi.fn(function (options: { handler: typeof handler }) {
           handler = options.handler;
-          return { on: jest.fn(), open: jest.fn() };
+          return { on: vi.fn(), open: vi.fn() };
         }),
       });
       Object.assign(globalThis, {
-        fetch: jest.fn(async () => ({
-          ok: false,
-          status,
-          json: async () => ({ error: "refused" }),
-        })),
+        fetch: vi.fn(async function () {
+          return {
+            ok: false,
+            status,
+            json: async () => ({ error: "refused" }),
+          };
+        }),
       });
       mockPush.mockClear();
       mockToast.mockClear();

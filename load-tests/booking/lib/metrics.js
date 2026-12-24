@@ -47,7 +47,7 @@ export const readDuration = new Trend("path_read_duration", true);
 /** The structured errorType strings the write routes emit under contention. */
 const BUSY_CODES = [
   "EVENT_CHECKOUT_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   "APPOINTMENT_BUSY",
   "BOOKING_BUSY",
 ];

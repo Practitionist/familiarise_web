@@ -486,7 +486,7 @@ export const sendAccountBannedEmail =
 
 export interface NewReviewEmailArgs {
   reviewId: string;
-  consultantUserId: string;
+  expertUserId: string;
   reviewerName: string;
   rating: number;
   comment?: string | null;
@@ -498,7 +498,7 @@ function buildNewReviewEmail(args: NewReviewEmailArgs): {
   spec: RecipientEmailSpec;
 } {
   return {
-    userIds: [args.consultantUserId],
+    userIds: [args.expertUserId],
     spec: {
       emailType: "NEW_REVIEW_RECEIVED",
       category: "FEEDBACK",
@@ -507,7 +507,7 @@ function buildNewReviewEmail(args: NewReviewEmailArgs): {
       subject: () => newReviewSubject(args),
       render: (r) =>
         React.createElement(NewReviewEmail, {
-          consultantName: greet(r),
+          expertName: greet(r),
           reviewerName: args.reviewerName,
           rating: args.rating,
           excerpt: excerptOf(args.comment),

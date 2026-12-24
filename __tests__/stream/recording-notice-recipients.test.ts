@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * may play the recording: a learner refunded out of the booking in full is left out.
  */
 
-const mockSeats = jest.fn();
-const mockPayments = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockSeats = vi.hoisted(() => vi.fn());
+const mockPayments = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentParticipant: {

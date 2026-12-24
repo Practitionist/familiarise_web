@@ -339,14 +339,14 @@ export type ScoringTx = {
  * Call it inside a Serializable transaction with retry: it reads rows a
  * concurrent review also changes, and a weaker level loses one of the two.
  */
-export async function recomputeConsultantRating(
+export async function recomputeExpertRating(
   tx: ScoringTx,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date = new Date(),
 ): Promise<void> {
   const rows = await tx.expertReview.findMany({
     relationLoadStrategy: "join",
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
     select: scorableReviewSelect,
   });
   const counted = rows.filter(countedLive);
@@ -370,7 +370,7 @@ export async function recomputeConsultantRating(
   const scored = planScores(plans, planRows);
 
   await tx.expertProfile.update({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     data: {
       publishedRating: person.published,
       ratedReviewerCount: person.count,
@@ -383,13 +383,13 @@ export async function recomputeConsultantRating(
   await writePlanScores(tx, "class", scored);
 }
 
-/** One session a consultee is entitled to review. */
+/** One session a learner is entitled to review. */
 export interface ReviewableSession {
   appointmentId: string;
   expertProfileId: string;
   /** Whose profile this review lands on — the card says the name, because that
    *  is who the user thinks they are reviewing. */
-  consultantName: string | null;
+  expertName: string | null;
   /** GROUP for a webinar or class session, otherwise ONE_TO_ONE. */
   track: ReviewTrack;
   /** The group run this review is about, one review per attendee per run; NULL on a 1:1 session. */
@@ -400,7 +400,7 @@ export interface ReviewableSession {
   reviewed: boolean;
   /** Whether the expert's public profile is served, so the form promises only what is true. */
   profileIsPublic: boolean;
-  /** This consultee's own review of this session, if they have written one. */
+  /** This learner's own review of this session, if they have written one. */
   existingReview: {
     id: string;
     rating: number;
@@ -418,7 +418,7 @@ function loadReviewableAppointments(
   learnerProfileId: string,
   userId: string,
   appointmentId?: string,
-  consultantProfileId?: string,
+  expertProfileId?: string,
   unreviewedOnly?: boolean,
 ) {
   return prisma.appointment.findMany({
@@ -438,8 +438,8 @@ function loadReviewableAppointments(
         {
           consultation: {
             requestedById: learnerProfileId,
-            ...(consultantProfileId
-              ? { consultationPlan: { expertProfileId: consultantProfileId } }
+            ...(expertProfileId
+              ? { consultationPlan: { expertProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
@@ -447,9 +447,7 @@ function loadReviewableAppointments(
         {
           mentorship: {
             requestedById: learnerProfileId,
-            ...(consultantProfileId
-              ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
-              : {}),
+            ...(expertProfileId ? { mentorshipPlan: { expertProfileId } } : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
@@ -457,9 +455,7 @@ function loadReviewableAppointments(
           trial: {
             learnerProfileId,
             status: { in: ["COMPLETED", "CONVERTED"] },
-            ...(consultantProfileId
-              ? { expertProfileId: consultantProfileId }
-              : {}),
+            ...(expertProfileId ? { expertProfileId } : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
@@ -467,13 +463,13 @@ function loadReviewableAppointments(
         // the event's one wrapper (#1554). A paid seat is required as well, so
         // a cancelled or comped registration cannot buy a review.
         // #1580 C-P0-2 — an ACCEPTED collaborator on the plan is a consultant-
-        // side party and cannot review the host as a consultee of their own event.
+        // side party and cannot review the host as a learner of their own event.
         {
           webinarId: { not: null },
-          ...(consultantProfileId
+          ...(expertProfileId
             ? {
                 webinar: {
-                  webinarPlan: { expertProfileId: consultantProfileId },
+                  webinarPlan: { expertProfileId },
                 },
               }
             : {}),
@@ -492,8 +488,8 @@ function loadReviewableAppointments(
         },
         {
           classId: { not: null },
-          ...(consultantProfileId
-            ? { class: { classPlan: { expertProfileId: consultantProfileId } } }
+          ...(expertProfileId
+            ? { class: { classPlan: { expertProfileId } } }
             : {}),
           NOT: {
             class: {
@@ -601,11 +597,11 @@ function loadReviewableAppointments(
 }
 
 /**
- * Derive the consultant and the rating unit for one appointment.
+ * Derive the expert and the rating unit for one appointment.
  *
  * The unit is NOT a session-type discriminator: a WEBINAR shares one
  * Appointment across every attendee, but a CLASS mints one per enrolment, so
- * grouping by type alone would collapse every class a consultant ever ran into
+ * grouping by type alone would collapse every class an expert ever ran into
  * a single data point — worse than the imbalance being fixed.
  */
 type ExistingReview = {
@@ -616,7 +612,7 @@ type ExistingReview = {
   isAnonymous: boolean;
 };
 
-/** The columns that key a review inside one (consultant, consultee) pair. */
+/** The columns that key a review inside one (expert, learner) pair. */
 type ReviewKey = { track: ReviewTrack; ratingUnitId: string | null };
 
 function ratingUnitForAppointment(row: {
@@ -630,17 +626,17 @@ function ratingUnitForAppointment(row: {
 
 function describe(
   row: AppointmentRow,
-  reviewByConsultant: Map<string, (ExistingReview & ReviewKey)[]>,
+  reviewByExpert: Map<string, (ExistingReview & ReviewKey)[]>,
 ): ReviewableSession | null {
-  const consultantProfileId =
+  const expertProfileId =
     row.consultation?.consultationPlan?.expertProfileId ??
     row.mentorship?.mentorshipPlan?.expertProfileId ??
     row.trial?.expertProfileId ??
     row.webinar?.webinarPlan?.expertProfileId ??
     row.class?.classPlan?.expertProfileId ??
     null;
-  // Group plans may carry no consultant at all; there is nobody to review.
-  if (!consultantProfileId) return null;
+  // Group plans may carry no expert at all; there is nobody to review.
+  if (!expertProfileId) return null;
 
   const profile =
     row.consultation?.consultationPlan?.expertProfile ??
@@ -656,15 +652,15 @@ function describe(
   const ratingUnitId = ratingUnitForAppointment(row);
 
   const existingReview = pickExistingReview(
-    reviewByConsultant.get(consultantProfileId) ?? [],
+    reviewByExpert.get(expertProfileId) ?? [],
     track,
     ratingUnitId,
   );
 
   return {
     appointmentId: row.id,
-    expertProfileId: consultantProfileId,
-    consultantName: profile?.user?.name ?? null,
+    expertProfileId,
+    expertName: profile?.user?.name ?? null,
     track,
     ratingUnitId,
     appointmentType: row.appointmentType,
@@ -682,7 +678,7 @@ function describe(
 }
 
 /**
- * Which of a consultee's reviews of one consultant is "their review" of this
+ * Which of a learner's reviews of one expert is "their review" of this
  * session: the row keyed exactly on (track, event). The POST route applies the
  * same rule, so the composer never shows a review the write would not update.
  */
@@ -695,17 +691,17 @@ export function pickExistingReview<
   );
 }
 
-/** This consultee's live reviews of each of the given consultants, all tracks and events. */
-async function reviewsByConsultant(
+/** This learner's live reviews of each of the given experts, all tracks and events. */
+async function reviewsByExpert(
   learnerProfileId: string,
-  consultantProfileIds: string[],
+  expertProfileIds: string[],
 ): Promise<Map<string, (ExistingReview & ReviewKey)[]>> {
-  if (consultantProfileIds.length === 0) return new Map();
+  if (expertProfileIds.length === 0) return new Map();
   const rows = await prisma.expertReview.findMany({
     where: {
       learnerProfileId,
       deletedAt: null,
-      expertProfileId: { in: consultantProfileIds },
+      expertProfileId: { in: expertProfileIds },
     },
     select: {
       id: true,
@@ -719,10 +715,10 @@ async function reviewsByConsultant(
     },
   });
   const out = new Map<string, (ExistingReview & ReviewKey)[]>();
-  for (const { expertProfileId: consultantProfileId, ...r } of rows) {
-    const acc = out.get(consultantProfileId);
+  for (const { expertProfileId, ...r } of rows) {
+    const acc = out.get(expertProfileId);
     if (acc) acc.push(r);
-    else out.set(consultantProfileId, [r]);
+    else out.set(expertProfileId, [r]);
   }
   return out;
 }
@@ -755,7 +751,7 @@ async function orgHostedAppointmentIds(
     },
     select: { organizationId: true, expertProfileId: true },
   });
-  const key = (org: string, consultant: string) => `${org}:${consultant}`;
+  const key = (org: string, expert: string) => `${org}:${expert}`;
   const hostedKeys = new Set(
     hosted.map((m) => key(m.organizationId, m.expertProfileId!)),
   );
@@ -785,23 +781,20 @@ async function describeAll(
     })),
   );
   const eligible = described.filter(({ row }) => !hostedIds.has(row.id));
-  const consultantIds = [
+  const expertIds = [
     ...new Set(eligible.map(({ session }) => session.expertProfileId)),
   ];
-  const byConsultant = await reviewsByConsultant(
-    learnerProfileId,
-    consultantIds,
-  );
+  const byExpert = await reviewsByExpert(learnerProfileId, expertIds);
   return eligible
-    .map(({ row }) => describe(row, byConsultant))
+    .map(({ row }) => describe(row, byExpert))
     .filter((s): s is ReviewableSession => s !== null);
 }
 
-/** Every session this consultee may review, newest first. */
+/** Every session this learner may review, newest first. */
 export async function listReviewableSessions(
   learnerProfileId: string,
   userId: string,
-  consultantProfileId?: string,
+  expertProfileId?: string,
   options?: { unreviewedOnly?: boolean },
 ): Promise<ReviewableSession[]> {
   await settleRecentAttendance(userId);
@@ -809,7 +802,7 @@ export async function listReviewableSessions(
     learnerProfileId,
     userId,
     undefined,
-    consultantProfileId,
+    expertProfileId,
     options?.unreviewedOnly,
   );
   const sessions = await describeAll(rows, learnerProfileId);

@@ -20,7 +20,7 @@ import {
   getPayoutById,
   approvePayout,
   rejectPayout,
-  resolveParkedConsultantPayout,
+  resolveParkedExpertPayout,
   GatewayPayoutAlreadyBoundError,
   ParkedPayoutGatewayCheckError,
   PayoutNotParkedError,
@@ -107,7 +107,7 @@ export const POST = withOpsAction(
         body.action === "resolve-paid"
       ) {
         const resolved = await resolveParked(() =>
-          resolveParkedConsultantPayout(params.id, parkedResolution(body)),
+          resolveParkedExpertPayout(params.id, parkedResolution(body)),
         );
         return {
           target: { kind: "ExpertPayout", id: params.id },

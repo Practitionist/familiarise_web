@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,35 +8,36 @@
  * written under the plan row lock with the rules in the update's own `where`.
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
+  captureException: vi.fn(),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: async () => ({ session: await getSession() }),
   isPrivileged: (role: string | null | undefined) =>
     role === "ADMIN" || role === "STAFF",
 }));
 
-const mockTx = {
-  $executeRaw: jest.fn(async () => 1),
-  class: { findFirst: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
-  webinar: { findFirst: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+const mockTx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(async () => 1),
+  class: { findFirst: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
+  webinar: { findFirst: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (run: (tx: typeof mockTx) => unknown) =>
+    $transaction: vi.fn(async (run: (tx: typeof mockTx) => unknown) =>
       run(mockTx),
     ),
-    class: { findFirst: jest.fn(), findMany: jest.fn() },
-    webinar: { findFirst: jest.fn(), findMany: jest.fn() },
+    class: { findFirst: vi.fn(), findMany: vi.fn() },
+    webinar: { findFirst: vi.fn(), findMany: vi.fn() },
   },
 }));
 
@@ -83,7 +84,7 @@ async function answer(res: Response) {
 }
 
 beforeEach(() => {
-  (getSession as jest.Mock).mockResolvedValue({ user: OWNER });
+  (getSession as Mock).mockResolvedValue({ user: OWNER });
   mockTx.class.findFirst.mockResolvedValue({ classPlanId: "plan-1" });
   mockTx.class.updateMany.mockResolvedValue({ count: 1 });
   mockTx.class.count.mockResolvedValue(0);
@@ -175,7 +176,7 @@ describe("PATCH recording-source", () => {
   });
 
   it("answers not found to a caller who does not own the plan", async () => {
-    (getSession as jest.Mock).mockResolvedValue({
+    (getSession as Mock).mockResolvedValue({
       user: { id: "u-other", role: "USER", expertProfileId: "someone" },
     });
     mockTx.class.findFirst.mockResolvedValue(null);
@@ -193,7 +194,7 @@ describe("PATCH recording-source", () => {
   });
 
   it("lets staff manage any plan, as the batch update route does", async () => {
-    (getSession as jest.Mock).mockResolvedValue({
+    (getSession as Mock).mockResolvedValue({
       user: { id: "u-staff", role: "STAFF", expertProfileId: null },
     });
     await patch({ sourceId: "inst-A" });
@@ -238,7 +239,7 @@ describe("PATCH recording-source", () => {
 
 describe("GET recording-source", () => {
   it("lists the plan's other started batches by start date with their recorded sessions", async () => {
-    (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.class.findFirst as Mock).mockResolvedValue({
       classPlanId: "plan-1",
       sharedRecordingsFromId: "inst-A",
     });
@@ -247,7 +248,7 @@ describe("GET recording-source", () => {
       startsAt: new Date("2026-10-03T04:30:00Z"),
       meeting: { recordings: has ? [{ id: `r${ordinal}` }] : [] },
     });
-    (prisma.class.findMany as jest.Mock).mockResolvedValue([
+    (prisma.class.findMany as Mock).mockResolvedValue([
       {
         id: "inst-A",
         createdAt: new Date("2026-09-01T00:00:00Z"),
@@ -289,7 +290,7 @@ describe("GET recording-source", () => {
         },
       ],
     });
-    const { where } = (prisma.class.findMany as jest.Mock).mock.calls[0][0];
+    const { where } = (prisma.class.findMany as Mock).mock.calls[0][0];
     expect(where).toMatchObject({
       classPlanId: "plan-1",
       id: { not: "inst-B" },
@@ -305,11 +306,11 @@ describe("GET recording-source", () => {
   });
 
   it("tells apart two batches that started on the same day at different times", async () => {
-    (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.class.findFirst as Mock).mockResolvedValue({
       classPlanId: "plan-1",
       sharedRecordingsFromId: null,
     });
-    (prisma.class.findMany as jest.Mock).mockResolvedValue([
+    (prisma.class.findMany as Mock).mockResolvedValue([
       {
         id: "inst-morning",
         createdAt: new Date("2026-09-01T00:00:00Z"),
@@ -342,11 +343,11 @@ describe("GET recording-source", () => {
   });
 
   it("names a webinar's option a run, with its year and start time", async () => {
-    (prisma.webinar.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.webinar.findFirst as Mock).mockResolvedValue({
       webinarPlanId: "wplan-1",
       sharedRecordingsFromId: null,
     });
-    (prisma.webinar.findMany as jest.Mock).mockResolvedValue([
+    (prisma.webinar.findMany as Mock).mockResolvedValue([
       {
         id: "run-A",
         createdAt: new Date("2025-09-01T00:00:00Z"),
@@ -366,7 +367,7 @@ describe("GET recording-source", () => {
   });
 
   it("keeps runs that started at the same minute in creation order, then by id", async () => {
-    (prisma.webinar.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.webinar.findFirst as Mock).mockResolvedValue({
       webinarPlanId: "wplan-1",
       sharedRecordingsFromId: null,
     });
@@ -380,7 +381,7 @@ describe("GET recording-source", () => {
       appointment: startedAt("2026-10-03T04:30:00Z"),
     }));
     const ids = async (found: typeof rows) => {
-      (prisma.webinar.findMany as jest.Mock).mockResolvedValue(found);
+      (prisma.webinar.findMany as Mock).mockResolvedValue(found);
       const res = await getWebinarSource(new Request("http://localhost/x"), {
         params: Promise.resolve({ webinarId: "run-B" }),
       });
@@ -427,11 +428,11 @@ describe("GET recording-source", () => {
     });
 
     async function texts(rows: ReturnType<typeof row>[]) {
-      (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+      (prisma.class.findFirst as Mock).mockResolvedValue({
         classPlanId: "plan-1",
         sharedRecordingsFromId: null,
       });
-      (prisma.class.findMany as jest.Mock).mockResolvedValue(rows);
+      (prisma.class.findMany as Mock).mockResolvedValue(rows);
       const res = await getClassSource(new Request("http://localhost/x"), {
         params: Promise.resolve({ classId: "inst-B" }),
       });
@@ -576,7 +577,7 @@ describe("GET recording-source", () => {
         row("p", { start: SAME, learners: 1, created: "2026-09-01T00:00:00Z" }),
       ]);
       expect(prisma.class.findMany).toHaveBeenCalledTimes(1);
-      const { select } = (prisma.class.findMany as jest.Mock).mock.calls[0][0];
+      const { select } = (prisma.class.findMany as Mock).mock.calls[0][0];
       expect(select.createdAt).toBe(true);
       expect(select.appointment.select._count).toEqual({
         select: { participants: { where: liveLearnerSeat() } },
@@ -585,7 +586,7 @@ describe("GET recording-source", () => {
   });
 
   it("answers not found to a caller who does not own the plan", async () => {
-    (prisma.class.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.class.findFirst as Mock).mockResolvedValue(null);
     const res = await getClassSource(new Request("http://localhost/x"), {
       params: Promise.resolve({ classId: "inst-B" }),
     });

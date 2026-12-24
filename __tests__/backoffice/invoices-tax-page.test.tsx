@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,15 @@
  * waiting to be filed.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -22,20 +31,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { z } from "zod";
 
 const PAGE = "/dashboard/admin/invoices";
-let mockSurfaces: "all" | string[] = "all";
-let mockBasePath = "/dashboard/admin";
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
+let mockBasePath = vi.hoisted(() => "/dashboard/admin");
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useRouter: () => ({
-    push: jest.fn(),
-    replace: jest.fn(),
-    refresh: jest.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
   }),
   usePathname: () => "/dashboard/admin/invoices",
   // The page reads the address the test set, as the App Router would hand it over.
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -48,11 +57,15 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/ui/select", () =>
-  jest.requireActual("../fixtures/native-select"),
+vi.mock(
+  "../../components/ui/select",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/native-select")>(
+      "../fixtures/native-select",
+    ),
 );
 
 import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
@@ -131,7 +144,7 @@ const tdsRow = {
 const quarterTwo = {
   financialYear: "2026-27",
   quarter: 2,
-  totalConsultants: 1,
+  totalExperts: 1,
   totalAmountCredited: 4_000_000,
   totalTDSDeducted: 35_000,
   totalRecords: 3,
@@ -209,19 +222,17 @@ function bodyFor(url: string, served: Served, init?: RequestInit): unknown {
 
 function serve(served: Served = {}) {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      return {
-        ok: true,
-        status: 200,
-        json: async () => bodyFor(url, served, init),
-        headers: { get: () => null },
-        blob: async () => new Blob(["csv"]),
-      };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => bodyFor(url, served, init),
+      headers: { get: () => null },
+      blob: async () => new Blob(["csv"]),
+    };
+  }) as unknown as typeof fetch;
 }
 
 const withQuery = (ui: React.ReactElement) => (
@@ -692,7 +703,7 @@ describe("TDS tab", () => {
     expect(pageText()).not.toMatch(/Showing the first/);
   });
 
-  it("names no statute section in a heading, shows no tile, and never says Consultant", async () => {
+  it("names no statute section in a heading, shows no tile, and never says Expert", async () => {
     serve();
     renderPage(TDS);
     await screen.findByRole("table");

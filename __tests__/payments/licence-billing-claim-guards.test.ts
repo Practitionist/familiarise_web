@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,10 @@
  * and claimed, goes only to a contract the job still bills.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
   withCronLock: (
     _name: string,
@@ -18,21 +19,21 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
     fn: (ctx: { signal: AbortSignal }) => unknown,
   ) => fn({ signal: new AbortController().signal }),
 }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemEventSafe: jest.fn(),
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemEventSafe: vi.fn(),
 }));
-const notifyRenewal = jest.fn();
-jest.mock("@/lib/novu/org-workflows", () => ({
+const notifyRenewal = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgLicenseRenewalUpcoming: (...a: unknown[]) => notifyRenewal(...a),
 }));
-jest.mock("@/lib/email/senders/money", () => ({
-  sendOrgOperationalEmail: jest.fn(),
+vi.mock("@/lib/email/senders/money", () => ({
+  sendOrgOperationalEmail: vi.fn(),
 }));
 
-const findMany = jest.fn();
-const reminderClaim = jest.fn();
-const invoiceClaim = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const findMany = vi.hoisted(() => vi.fn());
+const reminderClaim = vi.hoisted(() => vi.fn());
+const invoiceClaim = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     billingSubscription: {
@@ -40,7 +41,7 @@ jest.mock("@/lib/prisma", () => ({
       updateMany: (...a: unknown[]) => reminderClaim(...a),
     },
     $transaction: (
-      fn: (t: { billingSubscription: { updateMany: jest.Mock } }) => unknown,
+      fn: (t: { billingSubscription: { updateMany: Mock } }) => unknown,
     ) => fn({ billingSubscription: { updateMany: invoiceClaim } }),
   },
 }));
@@ -74,7 +75,7 @@ const BILLABLE_CONTRACT = {
   OR: [{ effectiveTo: null }, { effectiveTo: { gt: expect.any(Date) } }],
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 const TERMS_READ = {
   contractId: "ct-1",

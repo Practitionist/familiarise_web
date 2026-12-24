@@ -4,6 +4,7 @@
  * categories.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -22,12 +23,12 @@ type SessionUser = {
   organizationMemberships?: { organizationName: string }[];
 };
 
-let mockUser: SessionUser = { id: "u1", role: "LEARNER" };
-const mockToast = jest.fn();
-jest.mock("@/lib/auth-client", () => ({
+let mockUser: SessionUser = vi.hoisted(() => ({ id: "u1", role: "LEARNER" }));
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockUser } }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -40,7 +41,7 @@ beforeEach(() => {
   mockUser = { id: "u1", role: "LEARNER" };
   stored = {};
   putResponse = async () => ({ ok: true, json: async () => stored });
-  global.fetch = jest.fn((_url: string, init?: RequestInit) =>
+  global.fetch = vi.fn((_url: string, init?: RequestInit) =>
     init?.method === "PUT"
       ? putResponse()
       : Promise.resolve({ ok: true, json: async () => stored }),
@@ -98,13 +99,13 @@ it("saves optimistically, locks only the pending switch, and rolls back on a 500
 
 it.each([
   [
-    "consultee",
+    "learner",
     { role: "LEARNER" },
     ["Bookings & sessions"],
     ["Hold planning reminders", "Billing & payouts"],
   ],
   [
-    "consultant",
+    "expert",
     { role: "USER", expertProfileId: "cp1" },
     ["Bookings & sessions", "Hold planning reminders"],
     ["Billing & payouts"],
@@ -141,7 +142,7 @@ it("has no marketing switch and points marketing to the consent section", async 
     screen.getByRole("link", { name: "Data consent & privacy rights" }),
   ).toHaveAttribute(
     "href",
-    "/dashboard/consultee/ce1/settings/account#data-consent",
+    "/dashboard/learner/ce1/settings/account#data-consent",
   );
 });
 

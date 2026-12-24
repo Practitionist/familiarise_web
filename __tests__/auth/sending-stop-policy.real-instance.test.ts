@@ -1,14 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Credential mail while sending is stopped, on a real BetterAuth instance
  * (memory adapter): sign-up, a new code, a reset link and an unverified
  * sign-in answer with one honest refusal, the same for every address.
- * What the screens make of it: `sending-stop-screens.vt.test.ts`.
+ * What the screens make of it: `sending-stop-screens.test.ts`.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
@@ -18,10 +27,14 @@ import {
 } from "../../lib/auth/sending-stop-policy";
 import type { SendingStop } from "../../lib/email/sending-stop";
 
-const mockStop: { current: SendingStop | null } = { current: null };
-const mockStopReads = jest.fn();
-jest.mock("../../lib/email/sending-stop", () => ({
-  ...jest.requireActual("../../lib/email/sending-stop"),
+const mockStop: { current: SendingStop | null } = vi.hoisted(() => ({
+  current: null,
+}));
+const mockStopReads = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email/sending-stop", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/sending-stop")>(
+    "../../lib/email/sending-stop",
+  )),
   readSendingStop: async () => {
     mockStopReads();
     return mockStop.current;

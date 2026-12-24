@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: an event PUT never writes status CANCELLED; cancellation goes through the cancel route (409 USE_CANCEL_ROUTE).
 
-const webinarFindUnique = jest.fn();
-const webinarUpdate = jest.fn();
-const classFindUnique = jest.fn();
-const classUpdate = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const webinarFindUnique = vi.hoisted(() => vi.fn());
+const webinarUpdate = vi.hoisted(() => vi.fn());
+const classFindUnique = vi.hoisted(() => vi.fn());
+const classUpdate = vi.hoisted(() => vi.fn());
 
-jest.mock("../../../lib/prisma", () => ({
+vi.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
     webinar: {
@@ -22,11 +23,11 @@ jest.mock("../../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../../lib/auth-helpers", () => ({
+vi.mock("../../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-owner", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "u-owner", role: "EXPERT", expertProfileId: "cp-1" },
     },
   }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
@@ -45,7 +46,7 @@ const put = (body: unknown) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   webinarFindUnique.mockResolvedValue({ status: "SCHEDULED" });
   classFindUnique.mockResolvedValue({ status: "SCHEDULED" });
   webinarUpdate.mockResolvedValue({ id: "w1", status: "CANCELLED" });

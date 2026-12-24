@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import {
   CANCEL_FREEZE_BEFORE_START_MS,
   cancelWindowRefusal,

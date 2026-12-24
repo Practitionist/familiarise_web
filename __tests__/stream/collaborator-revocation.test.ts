@@ -1,20 +1,38 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockCallUpdate = jest.fn();
-const mockCallMute = jest.fn();
-const mockCallKick = jest.fn();
-const mockReport = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
+const mockCallUpdate = vi.hoisted(() => vi.fn());
+const mockCallMute = vi.hoisted(() => vi.fn());
+const mockCallKick = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockConsent = vi.hoisted(() => vi.fn());
+/** An accepted presenter's row, as `teamCallRole` selects it. */
+const acceptedCoHost = {
+  role: "CO_HOST",
+  expertProfileId: "ep-1",
+  webinarPlan: { organizationId: null, expertProfileId: "ep-host" },
+  classPlan: null,
+};
 
 type Intent = { nextRetryAt: Date; status: string };
 /** The open `COLLAB_REVOKE` row as Postgres would hold it. */
-let intent: Intent | null = null;
+let intent: Intent | null = vi.hoisted(() => null);
 
-const mockDb = {
-  collaborator: { findFirst: jest.fn() },
+const mockDb = vi.hoisted(() => ({
+  collaborator: { findFirst: vi.fn() },
   streamRevocationOutbox: {
-    updateMany: jest.fn(async (args: unknown) => {
+    updateMany: vi.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { nextRetryAt?: Date };
         data: { status: string };
@@ -26,22 +44,26 @@ const mockDb = {
       intent.status = "SENT";
       return { count: 1 };
     }),
-    createMany: jest.fn(async (args: unknown) => {
+    createMany: vi.fn(async (args: unknown) => {
       const { data } = args as { data: { nextRetryAt: Date }[] };
       intent = { nextRetryAt: data[0].nextRetryAt, status: "PENDING" };
       return { count: 1 };
     }),
   },
-  webinar: { findMany: jest.fn() },
+  webinar: { findMany: vi.fn() },
   appointmentParticipant: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    findMany: jest.fn(),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+    findMany: vi.fn(),
   },
-  appointmentOccurrence: { findMany: jest.fn() },
-};
+  appointmentOccurrence: { findMany: vi.fn() },
+  // No recording runs, so nobody's answer to one decides their voice.
+  meeting: { findUnique: async () => ({ isRecording: false }) },
+}));
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
+vi.mock("../../lib/stream-client", () => ({
   getStreamVideoClient: () => ({
     video: {
       call: (_type: string, id: string) => ({
@@ -52,10 +74,14 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
   isStreamConfigured: () => true,
+  withStreamCircuitBreaker: (op: () => unknown) => op(),
   isExpectedStreamError: () => false,
 }));
-jest.mock("../../lib/stream/dm-eligibility", () => ({}));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/stream/dm-eligibility", () => ({}));
+vi.mock("../../lib/compliance/dpdp", () => ({
+  checkConsent: (...args: unknown[]) => mockConsent(...args),
+}));
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
 
@@ -79,7 +105,7 @@ const collabIntent = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetThrottledCaptureForTesting();
   intent = null;
   mockDb.collaborator.findFirst.mockResolvedValue(null);
@@ -89,6 +115,7 @@ beforeEach(() => {
   ]);
   mockDb.appointmentParticipant.findMany.mockResolvedValue([]);
   mockDb.appointmentOccurrence.findMany.mockResolvedValue([]);
+  mockConsent.mockResolvedValue(true);
   mockCallUpdate.mockResolvedValue({});
   mockCallMute.mockResolvedValue({});
   mockCallKick.mockResolvedValue({});
@@ -98,8 +125,12 @@ describe("a collaborator's revocation intent", () => {
   it("is written through the ending transaction at a generation it returns", async () => {
     const tx = {
       streamRevocationOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        createMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        createMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
     };
 
@@ -125,7 +156,7 @@ describe("a collaborator's revocation intent", () => {
 
     const written = mockDb.streamRevocationOutbox.createMany.mock;
     expect(written.calls[0][0]).toMatchObject({ data: [collabIntent] });
-    const firstOf = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
+    const firstOf = (mock: Mock) => mock.mock.invocationCallOrder[0];
     expect(written.invocationCallOrder[0]).toBeLessThan(
       firstOf(mockDb.collaborator.findFirst),
     );
@@ -152,21 +183,53 @@ describe("a collaborator's revocation intent", () => {
 });
 
 describe("a collaboration accepted again", () => {
-  it("is left alone by a revocation written before it", async () => {
-    mockDb.collaborator.findFirst.mockResolvedValue({ id: "c-2" });
+  it("keeps or gets back its room place from a revocation written before it", async () => {
+    mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
+    mockDb.appointmentOccurrence.findMany.mockResolvedValue([
+      liveRoom("a-1", "occurrence-1"),
+    ]);
 
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
 
-    expect(mockDb.collaborator.findFirst).toHaveBeenCalledWith({
-      where: {
-        webinarPlanId: "plan-1",
-        status: "ACCEPTED",
-        expertProfile: { userId: "u-1", deletedAt: null },
-      },
-      select: { id: true },
-    });
-    expect(mockDb.appointmentOccurrence.findMany).not.toHaveBeenCalled();
-    expect(mockDb.appointmentParticipant.updateMany).not.toHaveBeenCalled();
+    expect(mockDb.collaborator.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          webinarPlanId: "plan-1",
+          status: "ACCEPTED",
+          expertProfile: { userId: "u-1", deletedAt: null },
+        },
+      }),
+    );
+    expect(mockCallUpdate.mock.calls).toEqual([
+      [
+        "occurrence-1",
+        { update_members: [{ user_id: "u-1", role: "co_presenter" }] },
+      ],
+    ]);
+    expect(mockCallMute.mock.calls).toEqual([
+      [
+        "occurrence-1",
+        {
+          user_id: "u-1",
+          grant_permissions: ["send-audio", "send-video", "screenshare"],
+        },
+      ],
+    ]);
+    expect(mockCallKick).not.toHaveBeenCalled();
+    expect(intent?.status).toBe("SENT");
+  });
+
+  it("is not put in a room without the person's consent, which the join route asks for", async () => {
+    mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
+    mockConsent.mockResolvedValue(false);
+    mockDb.appointmentOccurrence.findMany.mockResolvedValue([
+      liveRoom("a-1", "occurrence-1"),
+    ]);
+
+    await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
+
+    expect(mockCallUpdate).not.toHaveBeenCalled();
+    expect(mockCallMute).not.toHaveBeenCalled();
     expect(intent?.status).toBe("SENT");
   });
 });
@@ -187,7 +250,7 @@ describe("the drive", () => {
       ["occurrence-1", { remove_members: ["u-1"] }],
       [
         "occurrence-2",
-        { update_members: [{ user_id: "u-1", role: "call_member" }] },
+        { update_members: [{ user_id: "u-1", role: "viewer" }] },
       ],
     ]);
     const mute = {
@@ -200,6 +263,21 @@ describe("the drive", () => {
     ]);
     expect(mockDb.appointmentParticipant.updateMany).not.toHaveBeenCalled();
   });
+
+  it("leaves a seat holder's old role in place when their publish could not be taken, so the join route and the sweep still see it", async () => {
+    mockDb.appointmentOccurrence.findMany.mockResolvedValue([
+      liveRoom("a-1", "occurrence-1"),
+    ]);
+    mockDb.appointmentParticipant.findMany.mockResolvedValue([
+      { appointmentId: "a-1" },
+    ]);
+    mockCallMute.mockRejectedValueOnce(new Error("timeout"));
+
+    await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
+
+    expect(mockCallUpdate).not.toHaveBeenCalled();
+    expect(intent?.status).toBe("PENDING");
+  });
 });
 
 describe("the drive's time budget", () => {
@@ -208,11 +286,11 @@ describe("the drive's time budget", () => {
       await import("../../lib/stream/collaborator-access")
     ).driveCollaboratorRevocation(ref, "u-1", deadlineMs);
   let now: number;
-  let clock: jest.SpiedFunction<typeof Date.now>;
+  let clock: MockInstance<typeof Date.now>;
 
   beforeEach(() => {
     now = 1_000;
-    clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
       liveRoom("a-1", "occurrence-1"),
       liveRoom("a-2", "occurrence-2"),
@@ -246,14 +324,14 @@ describe("the drive's time budget", () => {
     });
 
     await expect(drive(2_000)).resolves.toBe(
-      "1 of 2 calls not left; 1 of 2 calls not finished within the time budget",
+      "1 of 2 calls not updated; 1 of 2 calls not finished within the time budget",
     );
   });
 });
 
 describe("the grant fence", () => {
   it("leaves a grant whose collaboration is still accepted", async () => {
-    mockDb.collaborator.findFirst.mockResolvedValue({ id: "c-1" });
+    mockDb.collaborator.findFirst.mockResolvedValue(acceptedCoHost);
 
     await expect(
       (await revocation()).fenceCollaboratorGrant(ref, "u-1"),
@@ -295,6 +373,56 @@ describe("the grant fence", () => {
     expect(mockCallUpdate).not.toHaveBeenCalled();
     expect(intent?.status).toBe("PENDING");
     expect(mockReport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the re-check after the writes", () => {
+  beforeEach(() => {
+    mockDb.appointmentOccurrence.findMany.mockResolvedValue([
+      liveRoom("a-1", "occurrence-1"),
+    ]);
+  });
+
+  it("that cannot be read leaves the place owed at a fresh generation", async () => {
+    mockDb.collaborator.findFirst
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("db timeout"));
+
+    await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
+
+    expect(mockDb.streamRevocationOutbox.createMany).toHaveBeenCalledTimes(2);
+    expect(intent?.status).toBe("PENDING");
+  });
+
+  it("stops after a bounded number of passes and leaves a place that keeps changing owed", async () => {
+    let held = false;
+    mockDb.collaborator.findFirst.mockImplementation(async () => {
+      held = !held;
+      return held ? null : acceptedCoHost;
+    });
+
+    await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
+
+    expect(mockCallUpdate).toHaveBeenCalledTimes(3);
+    expect(intent?.status).toBe("PENDING");
+  });
+
+  it("of seat holders made viewers persists every place it cannot read, in one write", async () => {
+    const findMany = vi.fn().mockRejectedValue(new Error("db timeout"));
+    Object.assign(mockDb.collaborator, { findMany });
+
+    await (await revocation()).restoreTeamPlaces(ref, ["u-1", "u-2"]);
+
+    expect(mockDb.streamRevocationOutbox.createMany).toHaveBeenCalledTimes(1);
+    expect(mockDb.streamRevocationOutbox.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [
+          expect.objectContaining(collabIntent),
+          expect.objectContaining({ ...collabIntent, userId: "u-2" }),
+        ],
+      }),
+    );
+    expect(mockCallUpdate).not.toHaveBeenCalled();
   });
 });
 

@@ -9,6 +9,7 @@
  * order, the share first and then the incident, is pinned in
  * incident-released-seat.db.test.ts.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";

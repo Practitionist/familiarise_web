@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,18 +14,19 @@
  * carried `trial` columns for the same never-populated case.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 
-const mockRequireOrgAccess = jest.fn();
-const mockGetOrgAppointments = jest.fn();
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockGetOrgAppointments = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
 
-jest.mock("../../lib/data/org-appointments", () => ({
+vi.mock("../../lib/data/org-appointments", () => ({
   __esModule: true,
   getOrgAppointments: (...a: unknown[]) => mockGetOrgAppointments(...a),
 }));
@@ -44,7 +45,7 @@ function get(query: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireOrgAccess.mockResolvedValue({
     session: { user: { id: "user-1" } },
     member: { id: "member-1", role: "MANAGER" },

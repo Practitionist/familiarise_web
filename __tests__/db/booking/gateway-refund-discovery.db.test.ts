@@ -3,6 +3,7 @@
  * row for is imported by the refund webhook's own handler, so discovery and the
  * webhook end as one row whichever comes first. The gateway list is mocked.
  */
+import { beforeEach, expect, it } from "vitest";
 import { never, seedCapturedConsultation } from "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,52 +11,57 @@
  * give a reason; any reason that is sent must still be a real one.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = vi.hoisted(() => ({
   role: "ADMIN",
-};
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: BackofficeSurface) => {
     mockGate(surface);
-    return jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockViewer.role, surface)
+    return (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockViewer.role, surface)
       ? { session: { user: { id: "op-1", role: mockViewer.role } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         };
   },
 }));
 
-const mockLimit = jest.fn();
-jest.mock("../../lib/rate-limit", () => ({
+const mockLimit = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   applyRateLimit: (...args: unknown[]) => mockLimit(...args),
-  adminMutationLimiter: { limit: jest.fn() },
+  adminMutationLimiter: { limit: vi.fn() },
 }));
 
-const mockLead = {
-  findMany: jest.fn(),
-  groupBy: jest.fn(),
-  findUnique: jest.fn(),
-  updateMany: jest.fn(),
-  findUniqueOrThrow: jest.fn(),
-};
-const mockOpsLog = { create: jest.fn(async () => ({ id: "ops-row" })) };
-jest.mock("../../lib/prisma", () => ({
+const mockLead = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  groupBy: vi.fn(),
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+  findUniqueOrThrow: vi.fn(),
+}));
+const mockOpsLog = vi.hoisted(() => ({
+  create: vi.fn(async function () {
+    return { id: "ops-row" };
+  }),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get lead() {
@@ -91,7 +96,7 @@ function drive(body: Record<string, unknown>) {
 const reason = "Called the buyer back";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockViewer.role = "ADMIN";
   mockLimit.mockResolvedValue(null);
   mockLead.findMany.mockResolvedValue([]);

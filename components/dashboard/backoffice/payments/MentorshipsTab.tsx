@@ -24,7 +24,7 @@ import {
 
 import { MentorshipRowActions, mentorshipColumns } from "./mentorship-columns";
 
-const MENTORSHIPS_ENDPOINT = "/api/admin/subscriptions";
+const MENTORSHIPS_ENDPOINT = "/api/admin/mentorships";
 const MENTORSHIPS_QUERY_KEY = "operator-mentorships";
 const CANCEL_INVALIDATE = [[MENTORSHIPS_QUERY_KEY], ["booking-ops"]];
 const ALL = "all";
@@ -124,7 +124,7 @@ export function MentorshipsTab() {
     failure: "Failed to fetch mentorships",
     toRequest: mentorshipRequest,
     toPaging: offsetPaging,
-    rowsOf: (page) => page.subscriptions,
+    rowsOf: (page) => page.mentorships,
     totalOf: (page) => page.pagination.total,
     rowHref: (mentorship) => `${basePath}/payments/${mentorship.paymentId}`,
   });

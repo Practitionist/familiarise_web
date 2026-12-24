@@ -12,7 +12,7 @@ import type {
  *
  * The walk stops at the first candidate outside availability, but adjacent rows
  * make `isWithinAvailability` keep answering true past this row's own end, so a
- * consultant with contiguous cover would otherwise walk the whole week. 50 steps
+ * expert with contiguous cover would otherwise walk the whole week. 50 steps
  * is a 25-hour fall-back day; a custom day slice is ≤ 25 h in every inhabited
  * zone, so the cap bounds the scan without truncating a real row.
  */
@@ -32,7 +32,7 @@ export const ALLOCATOR_SEARCH_TIME_BUDGET_MS = 10_000;
 
 /**
  * #1194 — who is being scheduled, carried down the row walk so a truncated
- * availability row names a consultant and an event instead of appearing as an
+ * availability row names an expert and an event instead of appearing as an
  * anonymous "no slots available".
  */
 export interface AllocationWalkContext {
@@ -48,7 +48,7 @@ export interface AllocationWalkContext {
   reportedTruncations?: Set<string>;
   /**
    * The merged custom-availability index, built on first use. Keyed by object
-   * identity because `fetchEventData` mints a fresh consultant per allocation:
+   * identity because `fetchEventData` mints a fresh expert per allocation:
    * the index can never outlive the rows it was built from, and the scan it
    * replaces ran once per candidate.
    */

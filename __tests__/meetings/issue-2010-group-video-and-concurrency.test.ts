@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,18 +7,19 @@
  * 1. WEBINAR and CLASS Stream Video call provisioning (complete VideoSettingsRequest
  *    and AudioSettingsRequest required by Stream's Go backend, contract guard against
  *    partial settings_override.video/audio that caused HTTP 400 code 4).
- * 2. Single-active-session consultant concurrency across all 5 offering types
- *    (Consultation, Subscription, Webinar, Class, Trial) and roles (Host,
- *    Accepted Co-Presenter/Collaborator, Consultee).
+ * 2. Single-active-session expert concurrency across all 5 offering types
+ *    (Consultation, Mentorship, Webinar, Class, Trial) and roles (Host,
+ *    Accepted Co-Presenter/Collaborator, Learner).
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { buildCallSettingsOverride } from "@/lib/meetings/room-ready";
 import { DEFAULT_VIDEO_CONFIG } from "@/lib/stream/video-quality";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import {
   assertCollaboratorsAvailable,
-  assertConsultantAvailableForWindows,
-  ConsultantScheduleConflictError,
+  assertExpertAvailableForWindows,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import {
   scheduleClassMakeUp,
@@ -160,12 +161,12 @@ describe("Issue #2010 Part 1 — Webinar & Class Stream Video Settings Contract"
   });
 });
 
-describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", () => {
-  it("includes TrialSession and direct occurrence.consultantProfileId in collaborator commitmentClauses", async () => {
-    const findFirst = jest.fn().mockResolvedValue(null);
+describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () => {
+  it("includes TrialSession and direct occurrence.expertProfileId in collaborator commitmentClauses", async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
     const db = {
       collaborator: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             expertProfileId: "cp-collab-1",
             expertProfile: {
@@ -211,17 +212,17 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
     );
   });
 
-  it("assertConsultantAvailableForWindows throws ConsultantScheduleConflictError when an overlapping session exists", async () => {
+  it("assertExpertAvailableForWindows throws ExpertScheduleConflictError when an overlapping session exists", async () => {
     const db = {
       appointmentOccurrence: {
-        findFirst: jest.fn().mockResolvedValue({ id: "occ-conflict-1" }),
+        findFirst: vi.fn().mockResolvedValue({ id: "occ-conflict-1" }),
       },
     };
 
     await expect(
-      assertConsultantAvailableForWindows(db as never, {
+      assertExpertAvailableForWindows(db as never, {
         expertProfileId: "cp-host-1",
-        consultantUserId: "user-host-1",
+        expertUserId: "user-host-1",
         windows: [
           {
             startsAt: new Date("2026-10-06T12:00:00.000Z"),
@@ -230,10 +231,10 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
         ],
         excludeAppointmentIds: ["appt-self"],
       }),
-    ).rejects.toBeInstanceOf(ConsultantScheduleConflictError);
+    ).rejects.toBeInstanceOf(ExpertScheduleConflictError);
   });
 
-  it("scheduleClassMakeUp falls back to classPlan.consultantProfileId and maps 23P01 overlap to 409 BookingRuleError", async () => {
+  it("scheduleClassMakeUp falls back to classPlan.expertProfileId and maps 23P01 overlap to 409 BookingRuleError", async () => {
     const now = new Date();
     const missedStart = new Date(now.getTime() - 3_600_000);
     const missedEnd = new Date(missedStart.getTime() + 3_600_000);
@@ -242,7 +243,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
       Math.ceil((now.getTime() + 86_400_000) / 1_800_000) * 1_800_000,
     );
 
-    const createSpy = jest
+    const createSpy = vi
       .fn()
       .mockRejectedValue(
         new Error(
@@ -252,7 +253,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
 
     const mockTx = {
       appointmentOccurrence: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           ordinal: 1,
           startsAt: missedStart,
           endsAt: missedEnd,
@@ -264,39 +265,39 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
         }),
         create: createSpy,
         // The daily cap's read: the class meets on no other day.
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       class: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValue({ schedulingTimezone: "Asia/Kolkata" }),
       },
       collaborator: {
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([]),
       },
       // The host-time try-locks: no atom is held.
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $queryRaw: vi.fn().mockResolvedValue([]),
       // The plan row, written before the team is read.
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $executeRaw: vi.fn().mockResolvedValue(1),
     };
 
-    const txSpy = jest
+    const txSpy = vi
       .spyOn(prisma, "$transaction")
       .mockImplementation(async (fn: unknown) =>
         (fn as (tx: unknown) => Promise<unknown>)(mockTx),
       );
     // The slot batch's pre-reads (the source's span, the accepted co-hosts)
     // and the host check run beside the transaction.
-    const spanSpy = jest
+    const spanSpy = vi
       .spyOn(prisma.appointmentOccurrence, "findFirst")
       .mockResolvedValue({
         startsAt: missedStart,
         endsAt: missedEnd,
       } as never);
-    const cohostSpy = jest
+    const cohostSpy = vi
       .spyOn(prisma.collaborator, "findMany")
       .mockResolvedValue([]);
-    const hostCheckSpy = jest
+    const hostCheckSpy = vi
       .spyOn(ScheduleValidationService.prototype, "revalidateConflicts")
       .mockResolvedValue({ isValid: true, errors: [], warnings: [] });
 

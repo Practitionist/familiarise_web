@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,53 +15,66 @@
  * is the real matrix, and a mocked one would pass whatever it was told.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 type ActionCreateArgs = {
   data: { reportId: string; actionType: string; takenById: string };
 };
 
-const tx = {
+const tx = vi.hoisted(() => ({
   user: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findMany: vi.fn(async () => []),
   },
   moderationAction: {
-    create: jest.fn(async ({ data }: ActionCreateArgs) => ({
-      id: "action-1",
-      ...data,
-    })),
+    create: vi.fn(async function ({ data }: ActionCreateArgs) {
+      return {
+        id: "action-1",
+        ...data,
+      };
+    }),
   },
   notificationOutbox: {
-    upsert: jest.fn(async () => null),
+    upsert: vi.fn(async () => null),
   },
-};
-
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     moderationReport: {
-      findUnique: jest.fn(async () => ({ id: "r1", targetUserId: "u1" })),
+      findUnique: vi.fn(async function () {
+        return { id: "r1", targetUserId: "u1" };
+      }),
     },
-    opsActionLog: { create: jest.fn(async () => ({ id: "ops-1" })) },
-    $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) =>
+    opsActionLog: {
+      create: vi.fn(async function () {
+        return { id: "ops-1" };
+      }),
+    },
+    $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) =>
       fn(tx),
     ),
   },
 }));
 
-const mockRole: { current: "ADMIN" | "STAFF" } = { current: "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRole: { current: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+  current: "ADMIN",
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(async (surface: string) => {
-    const { hasBackofficePermission } = jest.requireActual<
+  requireBackofficeSurface: vi.fn(async (surface: string) => {
+    const { hasBackofficePermission } = await vi.importActual<
       typeof import("../../lib/auth/backoffice-permissions")
     >("../../lib/auth/backoffice-permissions");
     const { NextResponse } =
-      jest.requireActual<typeof import("next/server")>("next/server");
+      await vi.importActual<typeof import("next/server")>("next/server");
     return hasBackofficePermission(mockRole.current, surface as never)
       ? {
           session: {
@@ -75,10 +88,10 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-jest.mock("../../lib/moderation/side-effects", () => ({
+vi.mock("../../lib/moderation/side-effects", () => ({
   __esModule: true,
-  restoreStreamAccess: jest.fn(async () => undefined),
-  persistActionSideEffects: jest.fn(async () => undefined),
+  restoreStreamAccess: vi.fn(async () => undefined),
+  persistActionSideEffects: vi.fn(async () => undefined),
 }));
 
 import { POST } from "../../app/api/staff/moderation/reports/[reportId]/unban/route";
@@ -89,9 +102,9 @@ import {
   restoreStreamAccess,
 } from "../../lib/moderation/side-effects";
 
-const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedRestore = restoreStreamAccess as jest.Mock;
-const mockedPersist = persistActionSideEffects as jest.Mock;
+const mockedAuth = requireBackofficeSurface as Mock;
+const mockedRestore = restoreStreamAccess as Mock;
+const mockedPersist = persistActionSideEffects as Mock;
 
 const call = (notes = "wrongful ban") =>
   POST(
@@ -104,7 +117,7 @@ const call = (notes = "wrongful ban") =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole.current = "ADMIN";
   mockedRestore.mockResolvedValue(undefined);
 });
@@ -161,9 +174,7 @@ describe("POST /api/staff/moderation/reports/[reportId]/unban", () => {
   });
 
   it("404s on an unknown report before touching anything", async () => {
-    (prisma.moderationReport.findUnique as jest.Mock).mockResolvedValueOnce(
-      null,
-    );
+    (prisma.moderationReport.findUnique as Mock).mockResolvedValueOnce(null);
 
     const res = await call();
 

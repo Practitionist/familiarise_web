@@ -1,78 +1,91 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * D8/D9 — returning one subscription session to the plan (24 h boundary, the
+ * D8/D9 — returning one mentorship session to the plan (24 h boundary, the
  * cap of 2 with a racing loser, the 7-day extension once, the allowance, the
  * consultee-only door) and D10 — the strike writer and the completion rate.
  */
 
-const NOW = new Date("2026-11-02T10:00:00.000Z");
-const HOUR = 3_600_000;
-const END = new Date("2026-11-30T00:00:00.000Z");
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const NOW = vi.hoisted(() => new Date("2026-11-02T10:00:00.000Z"));
+const HOUR = vi.hoisted(() => 3_600_000);
+const END = vi.hoisted(() => new Date("2026-11-30T00:00:00.000Z"));
 
-const state = {
+const state = vi.hoisted(() => ({
   startsAt: new Date(NOW.getTime() + 25 * HOUR),
   sessionsReturned: 0,
   spentCount: 1,
-};
-const tx = {
+}));
+const tx = vi.hoisted(() => ({
   // The clock read, then the release's re-check on the clock as its write lands.
-  $queryRaw: jest.fn(async (q: { sql: string }) =>
+  $queryRaw: vi.fn(async (q: { sql: string }) =>
     q.sql.includes("AS clear") ? [{ clear: true }] : [{ now: NOW }],
   ),
   appointmentOccurrence: {
-    findUnique: jest.fn(async () => ({
-      id: "occ-1",
-      appointmentId: "appt-1",
-      startsAt: state.startsAt,
-      completionStatus: "SCHEDULED",
-      isTentative: false,
-      deletedAt: null,
-      appointment: {
-        organizationId: null,
-        mentorship: {
-          id: "sub-1",
-          status: "APPROVED",
-          requestedById: "cee-1",
-          sessionsReturned: state.sessionsReturned,
-          planEndsAt: END,
-          schedulingPeriodStartsAt: new Date("2026-10-30T00:00:00.000Z"),
-          schedulingTimezone: "UTC",
-          requestedBy: { user: { name: "Asha" } },
-          mentorshipPlan: {
-            title: "Weekly",
-            durationInMonths: 1,
-            expertProfile: { user: { id: "u-expert", name: "Ravi" } },
+    findUnique: vi.fn(async function () {
+      return {
+        id: "occ-1",
+        appointmentId: "appt-1",
+        startsAt: state.startsAt,
+        completionStatus: "SCHEDULED",
+        isTentative: false,
+        deletedAt: null,
+        appointment: {
+          organizationId: null,
+          mentorship: {
+            id: "sub-1",
+            status: "APPROVED",
+            requestedById: "cee-1",
+            sessionsReturned: state.sessionsReturned,
+            planEndsAt: END,
+            schedulingPeriodStartsAt: new Date("2026-10-30T00:00:00.000Z"),
+            schedulingTimezone: "UTC",
+            requestedBy: { user: { name: "Asha" } },
+            mentorshipPlan: {
+              title: "Weekly",
+              durationInMonths: 1,
+              expertProfile: { user: { id: "u-expert", name: "Ravi" } },
+            },
           },
         },
-      },
-    })),
-    findMany: jest.fn(async () => [
+      };
+    }),
+    findMany: vi.fn(async () => [
       { id: "occ-1", completionStatus: "SCHEDULED" },
     ]),
-    updateManyAndReturn: jest.fn(async () => [
+    updateManyAndReturn: vi.fn(async () => [
       { id: "occ-1", appointmentId: "appt-1" },
     ]),
   },
-  rescheduleRequest: { findFirst: jest.fn(async () => null) },
-  dispute: { findFirst: jest.fn(async () => null) },
+  rescheduleRequest: { findFirst: vi.fn(async () => null) },
+  dispute: { findFirst: vi.fn(async () => null) },
   mentorship: {
-    updateMany: jest.fn(async () => ({ count: state.spentCount })),
+    updateMany: vi.fn(async function () {
+      return { count: state.spentCount };
+    }),
   },
-  bookingStatusHistory: { create: jest.fn(async () => ({})) },
-  user: { findMany: jest.fn(async () => []) },
-};
+  bookingStatusHistory: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+  user: { findMany: vi.fn(async () => []) },
+}));
 type IdemRow = Record<string, unknown> & { completedAt: Date | null };
-const idem = new Map<string, IdemRow>();
-const idemKey = (w: { scope_key_userId: Record<string, string> }) =>
-  JSON.stringify(w.scope_key_userId);
+const idem = vi.hoisted(() => new Map<string, IdemRow>());
+const idemKey = vi.hoisted(
+  () => (w: { scope_key_userId: Record<string, string> }) =>
+    JSON.stringify(w.scope_key_userId),
+);
 /** The same key from the flat identity a compare-and-set write carries. */
-const claimKey = (w: Record<string, unknown>) =>
-  JSON.stringify({ scope: w.scope, key: w.key, userId: w.userId });
-const idempotencyRecord = {
-  create: jest.fn(async ({ data }: { data: Record<string, string> }) => {
+const claimKey = vi.hoisted(
+  () => (w: Record<string, unknown>) =>
+    JSON.stringify({ scope: w.scope, key: w.key, userId: w.userId }),
+);
+const idempotencyRecord = vi.hoisted(() => ({
+  create: vi.fn(async ({ data }: { data: Record<string, string> }) => {
     const k = JSON.stringify({
       scope: data.scope,
       key: data.key,
@@ -82,10 +95,10 @@ const idempotencyRecord = {
     idem.set(k, { ...data, completedAt: null });
     return {};
   }),
-  findUnique: jest.fn(async ({ where }: { where: never }) =>
+  findUnique: vi.fn(async ({ where }: { where: never }) =>
     idem.get(idemKey(where)),
   ),
-  updateMany: jest.fn(
+  updateMany: vi.fn(
     async ({
       where,
       data,
@@ -98,13 +111,17 @@ const idempotencyRecord = {
       return { count: row ? 1 : 0 };
     },
   ),
-  deleteMany: jest.fn(
-    async ({ where }: { where: Record<string, unknown> }) => ({
+  deleteMany: vi.fn(async function ({
+    where,
+  }: {
+    where: Record<string, unknown>;
+  }) {
+    return {
       count: idem.delete(claimKey(where)) ? 1 : 0,
-    }),
-  ),
-};
-jest.mock("../../lib/prisma", () => ({
+    };
+  }),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (t: unknown) => unknown) => fn(tx),
@@ -113,31 +130,35 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u-cee", learnerProfileId: "cee-1" } },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
-const stageBell = jest.fn(async () => ({ id: "bell-1" }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+const stageBell = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "bell-1" };
+  }),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...a: unknown[]) => stageBell(...(a as [])),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentCancelledEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentCancelledEmail: vi.fn(async () => []),
 }));
 
 import { returnSessionToPlan } from "@/lib/booking/session-return";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 import {
   readOwnStrikes,
   recordExpertStrike,
@@ -155,13 +176,13 @@ const run = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   state.startsAt = new Date(NOW.getTime() + 25 * HOUR);
   state.sessionsReturned = 0;
   state.spentCount = 1;
 });
 
-describe("returning a subscription session to the plan", () => {
+describe("returning a mentorship session to the plan", () => {
   it("releases it by CAS, spends one return and extends the plan by exactly 7 days", async () => {
     const out = await run();
     const cas = tx.appointmentOccurrence.updateManyAndReturn.mock
@@ -205,7 +226,7 @@ describe("returning a subscription session to the plan", () => {
     expect(stageBell).not.toHaveBeenCalled();
   });
 
-  it("answers 403 to anyone but the plan's consultee", async () => {
+  it("answers 403 to anyone but the plan's learner", async () => {
     await expect(
       returnSessionToPlan({
         appointmentId: "appt-1",
@@ -231,11 +252,11 @@ describe("returning a subscription session to the plan", () => {
       schedulingTimezone: "Asia/Kolkata",
       now: NOW,
     };
-    const before = subscriptionEntitlement({
+    const before = mentorshipEntitlement({
       ...base,
       occurrences: [occ("SCHEDULED")],
     });
-    const after = subscriptionEntitlement({
+    const after = mentorshipEntitlement({
       ...base,
       occurrences: [occ("CANCELLED")],
     });
@@ -283,7 +304,9 @@ describe("expert reliability strikes", () => {
   });
 
   it("writes one strike on the expert's correlation, and none for a platform void", async () => {
-    const create = jest.fn(async () => ({}));
+    const create = vi.fn(async function () {
+      return {};
+    });
     const db = { systemEvent: { create } } as never;
     await expect(
       recordExpertStrike(db, {
@@ -325,12 +348,12 @@ describe("expert reliability strikes", () => {
         trial: null,
       },
     });
-    const occurrences = jest.fn(async () => [
+    const occurrences = vi.fn(async () => [
       titled("occ-1", "2026-10-21T04:30:00Z", "Career chat"),
     ]);
     const db = {
       systemEvent: {
-        findMany: jest.fn(async () => [
+        findMany: vi.fn(async () => [
           strike("EXPERT_NO_SHOW", "2026-10-30T10:00:00Z", {
             appointmentId: "appt-1",
             occurrenceIds: ["occ-1"],
@@ -340,7 +363,7 @@ describe("expert reliability strikes", () => {
           }),
         ]),
       },
-      platformIncident: { findMany: jest.fn(async () => []) },
+      platformIncident: { findMany: vi.fn(async () => []) },
       appointmentOccurrence: { findMany: occurrences },
     } as never;
     await expect(readOwnStrikes("cp-1", { now: NOW, db })).resolves.toEqual({
@@ -369,7 +392,9 @@ describe("expert reliability strikes", () => {
   });
 
   it("records the judged occurrence on a no-show strike", async () => {
-    const create = jest.fn(async () => ({}));
+    const create = vi.fn(async function () {
+      return {};
+    });
     await recordExpertStrike({ systemEvent: { create } } as never, {
       expertProfileId: "cp-1",
       cause: "EXPERT_NO_SHOW",

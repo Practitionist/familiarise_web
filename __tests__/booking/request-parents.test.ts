@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * the lead is decided: accounts, the learner's profile, the tagged
  * organisation when there is one, then the plan.
  */
+import { expect, it, vi } from "vitest";
 import { lockRequestParentsInTx } from "../../lib/booking/request-parents";
 
 type Tx = Parameters<typeof lockRequestParentsInTx>[0];
@@ -14,7 +15,7 @@ type Tx = Parameters<typeof lockRequestParentsInTx>[0];
 /** A transaction that records each statement's SQL text and values, in order. */
 function recordingTx() {
   const statements: { sql: string; values: unknown[] }[] = [];
-  const $executeRaw = jest.fn(
+  const $executeRaw = vi.fn(
     async (pieces: TemplateStringsArray, ...values: unknown[]) => {
       statements.push({ sql: pieces.join("?"), values });
       return 0;

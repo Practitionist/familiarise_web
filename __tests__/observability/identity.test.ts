@@ -9,13 +9,24 @@
  * therefore reads the current user off the isolation scope and merges.
  */
 
-const setUser = jest.fn();
-const setTag = jest.fn();
-const getIsolationScope = jest.fn();
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+const setUser = vi.hoisted(() => vi.fn());
+const setTag = vi.hoisted(() => vi.fn());
+const getIsolationScope = vi.hoisted(() => vi.fn());
 
 let currentUser: Record<string, unknown> | undefined;
 
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
+  setAttributes: undefined,
   setUser: (u: Record<string, unknown> | null) => {
     // Mirrors the SDK: assignment, not merge. The real isolation scope holds
     // exactly one user object, so replacing it drops everything not re-stated.
@@ -49,9 +60,11 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   currentUser = undefined;
-  getIsolationScope.mockImplementation(() => ({ getUser: () => currentUser }));
+  getIsolationScope.mockImplementation(function () {
+    return { getUser: () => currentUser };
+  });
   setUser.mockImplementation((u: Record<string, unknown> | null) => {
     currentUser = u ?? undefined;
   });
@@ -60,8 +73,8 @@ beforeEach(() => {
 
 describe("setSentryIdentity", () => {
   it("stamps the id and uses the role as the display label", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTANT" });
-    expect(currentUser).toEqual({ id: "usr_123", username: "CONSULTANT" });
+    setSentryIdentity({ userId: "usr_123", role: "EXPERT" });
+    expect(currentUser).toEqual({ id: "usr_123", username: "EXPERT" });
   });
 
   it("omits the label rather than sending an empty one when role is unknown", () => {
@@ -169,7 +182,7 @@ describe("setSentryOrgContext", () => {
   });
 
   it("drops a stale role label when the new role is absent", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTANT" });
+    setSentryIdentity({ userId: "usr_123", role: "EXPERT" });
     setSentryIdentity({ userId: "usr_123" });
     expect(currentUser).toEqual({ id: "usr_123" });
   });
@@ -362,7 +375,7 @@ describe("the disclosure switch, which is DEFAULT OFF", () => {
   });
 
   it.each(["true", "1", "yes", "ON", "On", "enabled", ""])(
-    "treats %p as OFF, so a typo cannot switch a disclosure on",
+    "treats %j as OFF, so a typo cannot switch a disclosure on",
     (value) => {
       process.env.SENTRY_IDENTITY_ENABLED = value;
       expect(isSentryIdentityEnabled()).toBe(false);

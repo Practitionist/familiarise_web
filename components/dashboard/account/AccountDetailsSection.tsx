@@ -382,12 +382,12 @@ export function AccountDetailsSection({
 
   // Weekly rows keep their own zone, so a profile-zone change asks once.
   const offerWeeklyZoneConversion = async (
-    consultantProfileId: string,
+    expertProfileId: string,
     to: string,
   ) => {
     try {
       const res = await fetch(
-        `/api/scheduling/availability/weekly?expertProfileId=${encodeURIComponent(consultantProfileId)}&limit=100`,
+        `/api/scheduling/availability/weekly?expertProfileId=${encodeURIComponent(expertProfileId)}&limit=100`,
       );
       const { data } = await parseJsonResponse(res, weeklyRowZonesSchema);
       const from = data.find(

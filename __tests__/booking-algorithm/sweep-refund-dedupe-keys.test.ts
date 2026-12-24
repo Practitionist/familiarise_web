@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Refund is unique only on dedupeKey, and a sweep's cron lock can expire
 // mid-run, so every sweep refund must carry a key or two overlapping runs both
 // refund. Source-level because the sweeps' unit suites mock the refund door.
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 
@@ -45,8 +46,8 @@ describe("every sweep refund carries a dedupeKey", () => {
   });
 
   // A no-show refund is an owed marker; the marker's key is the dedupeKey.
-  it("lib/booking/consultant-no-show.ts", () => {
-    const src = read("lib/booking/consultant-no-show.ts");
+  it("lib/booking/expert-no-show.ts", () => {
+    const src = read("lib/booking/expert-no-show.ts");
     expect(refundCallSites(src)).toEqual([]);
     expect(src).toContain("key: `expert-no-show:${paymentId}`");
     expect(src).toContain(

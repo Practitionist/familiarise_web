@@ -1,7 +1,13 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaLike } from "../../lib/prisma";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
+  __esModule: true,
+  default: {},
+}));
 
 type Probe = (
   db: PrismaLike,
@@ -9,14 +15,14 @@ type Probe = (
   outOfTime: () => boolean,
 ) => Promise<boolean>;
 
-jest.mock("../../lib/cron/cleanup-registry", () => {
-  const real = (path: string, name: string): Probe =>
-    jest.requireActual<Record<string, Probe>>(path)[name];
+vi.mock("../../lib/cron/cleanup-registry", async () => {
+  const real = async (path: string, name: string): Promise<Probe> =>
+    (await vi.importActual<Record<string, Probe>>(path))[name];
   return {
     CLEANUP_JOB_BUILDERS: {
       "release-earnings": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../scripts/earnings/release-earnings",
             "hasReleasableEarningsWork",
           ),
@@ -24,7 +30,7 @@ jest.mock("../../lib/cron/cleanup-registry", () => {
       },
       "auto-complete-appointments": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../scripts/appointments/auto-complete-appointments",
             "hasAutoCompleteWork",
           ),
@@ -32,7 +38,7 @@ jest.mock("../../lib/cron/cleanup-registry", () => {
       },
       "support-sla-sweep": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../lib/support/sla-sweep",
             "hasSupportSlaSweepWork",
           ),
@@ -110,11 +116,11 @@ beforeEach(() => {
   txOptions = undefined;
   gaugeRows = () => [];
   gaugeReads = 0;
-  jest.spyOn(Date, "now").mockImplementation(() => clock);
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const earnings = new Set(["expertEarnings", "organizationEarnings"]);
 

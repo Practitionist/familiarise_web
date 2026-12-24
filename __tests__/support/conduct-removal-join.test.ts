@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,19 +7,24 @@
  * case is joined and keeps its status; a decided one is closed by compare-and-set
  * and a fresh case opens for the new removal.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/support/reference", () => ({
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/support/reference", () => ({
   allocateTicketReference: async () => "FAM-2026-000020",
 }));
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", () => ({
   stageSupportCaseIntakeTx: async () => undefined,
 }));
-const mockStageBell = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("../../lib/novu/stage-bell", () => ({
+const mockStageBell = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...args: unknown[]) => mockStageBell(...args),
 }));
-const mockRelease = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("../../lib/support/system-case-close", () => ({
+const mockRelease = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("../../lib/support/system-case-close", () => ({
   releaseSystemClosedCaseTx: (...args: unknown[]) => mockRelease(...args),
   // Nothing holds the old case's payouts in these cases.
   systemCloseHoldRefusalTx: async () => null,
@@ -32,14 +37,20 @@ import { openOrJoinConductRemovalCaseTx } from "@/lib/support/conduct-removal-ca
 const NOW = new Date("2026-11-19T10:00:00.000Z");
 
 function txFor(opts: { status: string; decided: boolean; closes?: number }) {
-  const statusCas = jest.fn(async (_args: unknown) => ({
-    count: opts.closes ?? 1,
-  }));
-  const created = jest.fn(async (_args: unknown) => ({
-    id: "case-2",
-    referenceNumber: "FAM-2026-000020",
-  }));
-  const deadline = jest.fn(async (_args: unknown) => ({ messageSeq: 4 }));
+  const statusCas = vi.fn(async function (_args: unknown) {
+    return {
+      count: opts.closes ?? 1,
+    };
+  });
+  const created = vi.fn(async function (_args: unknown) {
+    return {
+      id: "case-2",
+      referenceNumber: "FAM-2026-000020",
+    };
+  });
+  const deadline = vi.fn(async function (_args: unknown) {
+    return { messageSeq: 4 };
+  });
   const events: unknown[] = [];
   const tx = {
     supportCase: {

@@ -2,16 +2,19 @@
  * The reviews policy states the score thresholds and the page size the code
  * uses, read from the code's constants rather than typed into the copy.
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("@/lib/reviews-display", () => ({
-  ...jest.requireActual("@/lib/reviews-display"),
+vi.mock("@/lib/reviews-display", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/reviews-display")>(
+    "@/lib/reviews-display",
+  )),
   MIN_DISTINCT_REVIEWERS: 7,
 }));
-jest.mock("@/lib/data/expert-reviews", () => ({
+vi.mock("@/lib/data/expert-reviews", () => ({
   PUBLIC_REVIEWS_PAGE_SIZE: 17,
 }));
-jest.mock("@/lib/data/digital-product-reviews", () => ({
+vi.mock("@/lib/data/digital-product-reviews", () => ({
   PRODUCT_REVIEWS_SHOWN: 13,
 }));
 

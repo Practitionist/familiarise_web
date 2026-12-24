@@ -1,10 +1,15 @@
-/** @jest-environment node */
-const get = jest.fn();
-const set = jest.fn();
-const del = jest.fn();
-const findMany = jest.fn();
-const updateMany = jest.fn(async (..._args: unknown[]) => ({ count: 1 }));
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const get = vi.hoisted(() => vi.fn());
+const set = vi.hoisted(() => vi.fn());
+const del = vi.hoisted(() => vi.fn());
+const findMany = vi.hoisted(() => vi.fn());
+const updateMany = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { count: 1 };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     discountCode: {
@@ -13,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {
     get: (...args: unknown[]) => get(...args),
@@ -29,7 +34,7 @@ import {
 // Maintenance state is production state; other deploys skip the write.
 process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 it("preserves the first snapshot through concurrent repeated pauses", async () => {
   let snapshot: string | null = null;
   set.mockImplementation(

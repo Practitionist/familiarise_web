@@ -7,6 +7,7 @@
  * the later of the hold's end and the webinar's start, then decide late. Every other case is decided from the
  * start as before.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   atTheDoors,
   charged,
@@ -196,7 +197,7 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
   // 09:49. The webinar starts at 10:00, the later of the two, so the evidence wait runs until 10:15.
   const heldAndCaptured = () =>
     heldOnTheClock({ heldUntil: -7, started: -20, now: 2 });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("holds the seat with no refund at 10:02, then the delayed signed event confirms it once and replays and reruns change nothing", async () => {
     const seat = await heldAndCaptured();
@@ -222,7 +223,7 @@ describe("a capture inside the hold whose signed event reaches the inbox after t
   it("still holds the seat at 10:14:59 and releases it with one full refund at 10:15; a rerun and the late in-time event change nothing", async () => {
     const seat = await heldAndCaptured();
 
-    jest.setSystemTime(new Date(at(15).getTime() - 1_000));
+    vi.setSystemTime(new Date(at(15).getTime() - 1_000));
     await reconcileEveryStaleOrder();
     expect(await seatOutcome(seat)).toEqual(UNDECIDED);
 
@@ -253,7 +254,7 @@ describe("a payment started after the webinar's start inside a hold that ends af
   // gateway captured it at 10:02, inside the hold. The wait for its signed event runs from 10:10 to 10:25.
   const paidInsideHold = () =>
     heldOnTheClock({ heldUntil: 10, started: 1, now: 11 });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("reconcile at 10:11 holds the seat with no refund, the signed 10:02 event confirms it once, and replays and a rerun change nothing", async () => {
     const seat = await paidInsideHold();
@@ -279,7 +280,7 @@ describe("a payment started after the webinar's start inside a hold that ends af
   it("reconcile with no signed event still holds the seat at 10:24:59 and releases it with one full refund at 10:25; a rerun changes nothing", async () => {
     const seat = await paidInsideHold();
 
-    jest.setSystemTime(new Date(at(25).getTime() - 1_000));
+    vi.setSystemTime(new Date(at(25).getTime() - 1_000));
     await reconcileEveryStaleOrder();
     expect(await seatOutcome(seat)).toEqual(UNDECIDED);
 
@@ -317,7 +318,7 @@ describe("a payment started after the webinar's start inside a hold that ends af
     const seat = await unlinkedCapture(await paidInsideHold());
 
     const first = await recoverSeat(seat);
-    jest.setSystemTime(new Date(at(25).getTime() - 1_000));
+    vi.setSystemTime(new Date(at(25).getTime() - 1_000));
     const beforeEnd = await recoverSeat(seat);
     expect([first.body.code, beforeEnd.body.code]).toEqual([
       "CAPTURE_IN_PROGRESS",
@@ -341,7 +342,7 @@ describe("a payment started after the webinar's start inside a hold that ends af
 
 describe("a payment started after both the webinar's start and the hold's end", () => {
   // The hold ended at 10:10 and the payment started at 10:11: late on every door at once, at 10:12.
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it.each([
     ["verify-signature", returnThroughVerifySignature],
@@ -447,7 +448,7 @@ describe("a payment that started inside a hold that lapsed before a capture afte
 });
 
 describe("the recover door on an unlinked capture after the start with no signed event", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("asks to retry in a few minutes until 15 minutes after the webinar started, though the order is older", async () => {
     const seat = await unlinkedCapture(await hold());

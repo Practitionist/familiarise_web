@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,17 @@
  * nothing goes back, the tranches it left unheld start their hold, and the
  * queue row retires. A plan still running is refused.
  */
-const stampTranchesOnCancel = jest.fn(async (..._a: unknown[]) => 2);
-jest.mock("../../lib/booking/subscription-cycle", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const stampTranchesOnCancel = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 2),
+);
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
-const recordSystemEvent = jest.fn(async (..._a: unknown[]) => {});
-jest.mock("../../lib/enterprise/system-events", () => ({
+const recordSystemEvent = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => recordSystemEvent(...a),
 }));
 
@@ -32,7 +37,7 @@ const txFor = (over: { status?: string; paymentIntent?: string } = {}) => ({
   },
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each(["CANCELLED", "COMPLETED"])(
   "an ended (%s) plan holds its tranches and records the answer in the same commit",

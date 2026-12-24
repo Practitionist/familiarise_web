@@ -139,6 +139,7 @@ export const TranscriptMessageSchema = z.object({
   attachments: z.array(z.object({ type: z.string(), name: z.string() })),
   createdAt: z.string(),
   deletedBySender: z.boolean(),
+  editedAt: z.string().nullable(),
 });
 
 export const TranscriptPageSchema = z.object({

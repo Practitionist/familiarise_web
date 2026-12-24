@@ -16,6 +16,15 @@
  * alignment and assert that the earliest-fit objective is untouched.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -27,15 +36,19 @@ import {
 } from "../fixtures/allocator-world";
 import { allocationTx } from "../fixtures/allocation-tx";
 
-jest.mock("@sentry/nextjs", () =>
-  jest.requireActual("../fixtures/allocator-world").allocatorSentryModule(),
+vi.mock("@sentry/nextjs", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/allocator-world")>(
+      "../fixtures/allocator-world",
+    )
+  ).allocatorSentryModule(),
 );
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { ScheduleType } from "@prisma/client";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 const THIRTY_MIN_MS = 30 * 60 * 1000;
 
 /** A CUSTOM row starting at `iso` and running for `hours`. */
@@ -98,12 +111,12 @@ function placedOccurrences(): { startsAt: Date; endsAt: Date }[] {
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.clearAllMocks();
 
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
@@ -119,10 +132,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
-describe("a consultant's published grid is the allocator's grid", () => {
+describe("an expert's published grid is the allocator's grid", () => {
   async function allocateWithCustomRow(iso: string, hours: number) {
     mockTx.consultation.findUnique.mockResolvedValue(
       consultationWithRow(customRow(iso, hours)),

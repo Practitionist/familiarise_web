@@ -4,20 +4,24 @@
  * that ever had one (returned, cancelled, tombstoned or released) is a
  * mid-plan straggler and waits for plan-end settlement.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import {
-  HOUR_MS,
-  seedConsultee,
-  seedHost,
-  seedPaidSubscription,
-} from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedPaidMentorship } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { expireStaleRequests } from "../../../scripts/appointments/expire-stale-requests";
@@ -29,8 +33,8 @@ const DAY_MS = 24 * HOUR_MS;
 /** A paid plan approved 31 days ago with nothing live on it. */
 async function seedStaleApproved() {
   const host = await seedHost();
-  const subscriber = await seedConsultee();
-  const sub = await seedPaidSubscription(
+  const subscriber = await seedLearner();
+  const sub = await seedPaidMentorship(
     host,
     subscriber,
     new Date(Date.now() - 31 * DAY_MS),
@@ -48,7 +52,7 @@ async function seedStaleApproved() {
 
 async function addRow(
   appointmentId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   data: {
     isTentative: boolean;
     completionStatus: "CANCELLED" | "RESCHEDULED";
@@ -62,22 +66,22 @@ async function addRow(
       ordinal: 1,
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...data,
     },
   });
 }
 
 /** Re-ages the plan after a seed write bumped its row. */
-async function age(subscriptionId: string) {
+async function age(mentorshipId: string) {
   const at = new Date(Date.now() - 31 * DAY_MS);
-  await prisma.$executeRaw`UPDATE "Mentorship" SET "updatedAt" = ${at} WHERE id = ${subscriptionId}`;
+  await prisma.$executeRaw`UPDATE "Mentorship" SET "updatedAt" = ${at} WHERE id = ${mentorshipId}`;
 }
 
-async function statusOf(subscriptionId: string) {
+async function statusOf(mentorshipId: string) {
   return (
     await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: { status: true },
     })
   ).status;

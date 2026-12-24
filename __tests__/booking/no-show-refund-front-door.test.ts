@@ -1,27 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * The consultant no-show detector proposes and moves no money: it parks each
+ * The expert no-show detector proposes and moves no money: it parks each
  * judged session UNVERIFIED with its verdict. The claim that runs once the
  * HOST_ABSENT verdict is confirmed refunds through the booking front door,
  * never the raw gateway path, and does not skip a credit-funded booking.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../booking-algorithm/setup";
 
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
   refundBookingPayment: (...a: unknown[]) =>
     refundBookingPayment(...(a as [never])),
 }));
 
 // The raw gateway-only refund must never be reached from this job again.
-const refundPayment = jest.fn();
-const mockFindDeduped = jest.fn(async (): Promise<unknown> => null);
-jest.mock("../../lib/payments/operations/refund", () => ({
+const refundPayment = vi.hoisted(() => vi.fn());
+const mockFindDeduped = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown> => null),
+);
+vi.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
   refundPayment: (...a: unknown[]) => refundPayment(...(a as [never])),
   findDedupedRefund: () => mockFindDeduped(),
@@ -32,8 +35,8 @@ jest.mock("../../lib/payments/operations/refund", () => ({
 // `clearMocks: true` wipes implementations before every test, so the
 // resolved value is re-armed in beforeEach — the job does
 // `recordSystemError(...).catch(...)` and needs a real promise back.
-const recordSystemError = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => {
+const recordSystemError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     __esModule: true,
     recordSystemError: (...a: unknown[]) =>
@@ -43,26 +46,26 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   __esModule: true,
-  notifyAppointmentCancelled: jest.fn(async () => undefined),
-  notifyRefundProcessed: jest.fn(async () => undefined),
+  notifyAppointmentCancelled: vi.fn(async () => undefined),
+  notifyRefundProcessed: vi.fn(async () => undefined),
 }));
 
-// #1493 — claimConsultantNoShow now runs the cancel through
+// claimExpertNoShow now runs the cancel through
 // transitionConsultationRequest inside prisma.$transaction, so the mock needs
 // $transaction (running its callback against this same client),
 // consultation.findUnique (the helper's pre-read of the from-status), and
 // bookingStatusHistory.create (the audit row the helper appends).
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     consultation: {
-      findMany: jest.fn(),
-      findFirst: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn().mockResolvedValue({
+      findMany: vi.fn(),
+      findFirst: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({
         status: "APPROVED",
         appointment: { id: "appt-1" },
       }),
@@ -70,118 +73,143 @@ jest.mock("../../lib/prisma", () => {
     // #1583 A-P0-05 — the occurrence release goes through
     // transitionOccurrenceCompletion: a pre-read plus updateManyAndReturn.
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest
+      findMany: vi.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi
         .fn()
         .mockResolvedValue([{ id: "occ-1", appointmentId: "appt-1" }]),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
     },
-    maintenanceWindow: { findMany: jest.fn().mockResolvedValue([]) },
-    platformIncident: { findMany: jest.fn().mockResolvedValue([]) },
+    maintenanceWindow: { findMany: vi.fn().mockResolvedValue([]) },
+    platformIncident: { findMany: vi.fn().mockResolvedValue([]) },
     // The claim owes the cancelled booking's room access with its own rows.
     streamRevocationOutbox: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     // The claim writes the expert's reliability strike.
-    systemEvent: { create: jest.fn().mockResolvedValue({}) },
+    systemEvent: { create: vi.fn().mockResolvedValue({}) },
     // The claim stamps the owed refund; the drive clears it by CAS.
     payment: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
     },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
     expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   };
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
 
 // The detector moves money only on Stream's settled record; the fixture's
 // meeting carries what that record holds.
-const mockSettle = jest.fn(
-  async (target: {
+const mockSettle = vi.hoisted(() =>
+  vi.fn(async function (target: {
     occurrenceId: string;
     meeting: { stays: { userId: string; joinedAt: Date; leftAt: Date }[] };
-  }) => ({ kind: "settled" as const, intervals: target.meeting.stays }),
+  }) {
+    return { kind: "settled" as const, intervals: target.meeting.stays };
+  }),
 );
-jest.mock("../../lib/meetings/settle-attendance", () => ({
+vi.mock("../../lib/meetings/settle-attendance", () => ({
+  SETTLE_MEETING_SELECT: undefined,
   settleOccurrenceAttendance: (...a: unknown[]) =>
     mockSettle(...(a as [never])),
 }));
 
-const mockSendCancelledEmail = jest.fn(async (..._args: unknown[]) => ({
-  sent: 1,
-}));
-jest.mock("../../lib/email", () => ({
+const mockSendCancelledEmail = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      sent: 1,
+    };
+  }),
+);
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { JOB: 1_000 },
   refundOnItsWay: (paise: number, currency: string) =>
     `${currency} ${paise} on its way`,
   sendAppointmentCancelledEmail: (...a: unknown[]) =>
     mockSendCancelledEmail(...(a as [never])),
-  sendRefundProcessedEmail: jest.fn(async () => ({ sent: 1 })),
+  sendRefundProcessedEmail: vi.fn(async function () {
+    return { sent: 1 };
+  }),
 }));
 
-jest.mock("../../lib/support/create-ticket", () => ({
-  createSupportTicket: jest.fn(async () => ({ id: "ticket-1" })),
+vi.mock("../../lib/support/create-ticket", () => ({
+  createSupportTicket: vi.fn(async function () {
+    return { id: "ticket-1" };
+  }),
 }));
 
 // The proposed-verdict notices: rendered before the proposal's transaction, staged inside it.
-const mockPrepareNotices = jest.fn(
-  async (session: { occurrenceId: string }) => ({
-    entityRef: `appointment:${session.occurrenceId}`,
-    bells: [],
-    emails: null,
+const mockPrepareNotices = vi.hoisted(() =>
+  vi.fn(async function (session: { occurrenceId: string }) {
+    return {
+      entityRef: `appointment:${session.occurrenceId}`,
+      bells: [],
+      emails: null,
+    };
   }),
 );
-const mockStageNotices = jest.fn(async (..._a: unknown[]) => ({
-  bells: [{ id: "bell-1" }],
-  emails: [{ id: "email-1" }],
-}));
-jest.mock("../../lib/booking/outcome-notices", () => ({
+const mockStageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [{ id: "bell-1" }],
+      emails: [{ id: "email-1" }],
+    };
+  }),
+);
+vi.mock("../../lib/booking/outcome-notices", () => ({
   prepareProposedOutcomeNotices: (session: { occurrenceId: string }) =>
     mockPrepareNotices(session),
   stageOutcomeNotices: (...a: unknown[]) => mockStageNotices(...a),
 }));
-const mockFlushNotices = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+const mockFlushNotices = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...a: unknown[]) => mockFlushNotices(...a),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import prisma from "../../lib/prisma";
-import { detectConsultantNoShows } from "../../scripts/appointments/detect-expert-no-shows";
+import { sendRefundProcessedEmail } from "../../lib/email";
+import { notifyRefundProcessed } from "../../lib/novu/service";
+import { detectExpertNoShows } from "../../scripts/appointments/detect-expert-no-shows";
 import {
-  confirmConsultantNoShow,
+  confirmExpertNoShow,
   noShowRefundOwed,
   oweSessionNoShowRefundTx,
   readNoShowClaim,
   readOperatorNoShowClaim,
   readSessionNoShow,
   settleSessionNoShowRefund,
-} from "../../lib/booking/consultant-no-show";
+} from "../../lib/booking/expert-no-show";
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 import { SWEEP_START_DEADLINE_MS } from "../../lib/cron/run-deadline";
 import {
-  CONSULTANT_USER,
-  CONSULTEE_USER,
+  EXPERT_USER,
+  LEARNER_USER,
   noShowOccurrence,
   rebookedOccurrences,
 } from "../fixtures/no-show-occurrence";
 
 /**
- * A candidate the job will classify as a real no-show: the consultee
- * attended, the consultant did not.
+ * A candidate the job will classify as a real no-show: the learner
+ * attended, the expert did not.
  */
 function noShowCandidate(payment: {
   id: string;
@@ -194,11 +222,11 @@ function noShowCandidate(payment: {
       title: "Career strategy",
       expertProfileId: "cp-1",
       expertProfile: {
-        userId: CONSULTANT_USER,
-        user: { name: "Consultant" },
+        userId: EXPERT_USER,
+        user: { name: "Expert" },
       },
     },
-    requestedBy: { userId: CONSULTEE_USER, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER_USER, user: { name: "Learner" } },
     appointment: {
       id: "apt-1",
       payments: [
@@ -213,10 +241,10 @@ function noShowCandidate(payment: {
   };
 }
 
-type NoShowRun = Awaited<ReturnType<typeof detectConsultantNoShows>>;
+type NoShowRun = Awaited<ReturnType<typeof detectExpertNoShows>>;
 
 function mockIncident(startsAt: string, endsAt: string) {
-  (prisma.platformIncident.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.platformIncident.findMany as Mock).mockResolvedValueOnce([
     { startsAt: new Date(startsAt), endsAt: new Date(endsAt) },
   ]);
 }
@@ -233,9 +261,9 @@ function expectNoShowSkipped(result: NoShowRun) {
 
 /** The proposal's write for one session: SCHEDULED -> UNVERIFIED with its verdict, unconfirmed. */
 const proposalWrites = () =>
-  (
-    prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
-  ).mock.calls.map(([args]) => args);
+  (prisma.appointmentOccurrence.updateManyAndReturn as Mock).mock.calls.map(
+    ([args]) => args,
+  );
 
 /** The claim read's row for a proposed no-show on `occ-1`, in CLAIM_SELECT's shape. */
 function proposedClaimRow(payment: { id: string }) {
@@ -246,11 +274,11 @@ function proposedClaimRow(payment: { id: string }) {
       title: "Career strategy",
       expertProfileId: "cp-1",
       expertProfile: {
-        userId: CONSULTANT_USER,
-        user: { name: "Consultant" },
+        userId: EXPERT_USER,
+        user: { name: "Expert" },
       },
     },
-    requestedBy: { userId: CONSULTEE_USER, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER_USER, user: { name: "Learner" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -266,7 +294,7 @@ function proposedClaimRow(payment: { id: string }) {
           outcome: "HOST_ABSENT",
           outcomeConfirmedAt: null,
           seatsSettledAt: null,
-          meeting: { presences: [{ userId: CONSULTEE_USER }] },
+          meeting: { presences: [{ userId: LEARNER_USER }] },
         },
       ],
     },
@@ -277,7 +305,7 @@ const confirmOcc1 = (
   errors: string[] = [],
   siblingGuard: (id: string) => { id: string } | null = () => null,
 ) =>
-  confirmConsultantNoShow("occ-1", {
+  confirmExpertNoShow("occ-1", {
     now: new Date("2026-09-04T12:00:00Z"),
     guard: { id: "the-pass-guard" },
     siblingGuard,
@@ -295,14 +323,14 @@ function twoProposedSessions() {
   return row;
 }
 
-describe("consultant no-show refunds", () => {
+describe("expert no-show refunds", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.consultation.updateMany as jest.Mock).mockResolvedValue({
+    vi.clearAllMocks();
+    (prisma.consultation.findMany as Mock).mockResolvedValue([]);
+    (prisma.consultation.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
-    (prisma.payment.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma.payment.updateMany as Mock).mockResolvedValue({ count: 1 });
     recordSystemError.mockResolvedValue(undefined);
     refundBookingPayment.mockResolvedValue({
       amountRefundedPaise: 150000,
@@ -315,26 +343,26 @@ describe("consultant no-show refunds", () => {
       ...noShowCandidate({ id: `pay-${i}`, amountPaise: 150000 }),
       id: `cons-${i}`,
     }));
-    (prisma.consultation.findMany as jest.Mock).mockImplementation(
+    (prisma.consultation.findMany as Mock).mockImplementation(
       async (args: { take: number; where: { id?: { notIn: string[] } } }) =>
         backlog
           .filter((c) => !args.where.id?.notIn.includes(c.id))
           .slice(0, args.take),
     );
 
-    const result = await detectConsultantNoShows({ maxCandidates: 10 });
+    const result = await detectExpertNoShows({ maxCandidates: 10 });
 
     expect(result.detected).toBe(30);
     expect(proposalWrites()).toHaveLength(30);
   });
 
   it("bounds each candidate's Stream reads by the run's start budget", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
+    (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
     const startedAt = Date.now();
 
-    await detectConsultantNoShows({ startedAt });
+    await detectExpertNoShows({ startedAt });
 
     expect(mockSettle).toHaveBeenCalledWith(expect.anything(), {
       failures: expect.anything(),
@@ -343,11 +371,11 @@ describe("consultant no-show refunds", () => {
   });
 
   it("proposes the no-show and writes no refund, owed marker, cancel or strike", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
+    (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(1);
     expect(proposalWrites()).toEqual([
@@ -371,9 +399,9 @@ describe("consultant no-show refunds", () => {
 
   it("tells both sides of the proposal with the write that makes it: prepared before, staged in its transaction, sent after", async () => {
     const candidate = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([candidate]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-    await detectConsultantNoShows();
+    await detectExpertNoShows();
 
     const [session] = candidate.appointment.occurrences;
     expect(mockPrepareNotices).toHaveBeenCalledTimes(1);
@@ -407,18 +435,18 @@ describe("consultant no-show refunds", () => {
   });
 
   it("proposes nothing when the notices cannot be prepared, so no report window starts unannounced; the next run proposes with them", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
+    (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
     mockPrepareNotices.mockRejectedValueOnce(new Error("renderer down"));
 
-    const first = await detectConsultantNoShows();
+    const first = await detectExpertNoShows();
 
     expect(first.detected).toBe(0);
     expect(proposalWrites()).toEqual([]);
     expect(mockStageNotices).not.toHaveBeenCalled();
 
-    const next = await detectConsultantNoShows();
+    const next = await detectExpertNoShows();
 
     expect(next.detected).toBe(1);
     expect(proposalWrites()).toHaveLength(1);
@@ -426,14 +454,14 @@ describe("consultant no-show refunds", () => {
   });
 
   it("stages no notice for a proposal another writer beat to the session", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
+    (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
     (
-      prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
+      prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mockResolvedValueOnce([]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expect(mockStageNotices).not.toHaveBeenCalled();
@@ -441,7 +469,7 @@ describe("consultant no-show refunds", () => {
   });
 
   it("the confirmed claim refunds through the front door, never the raw gateway path", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       proposedClaimRow({ id: "pay-1" }),
     );
 
@@ -460,7 +488,7 @@ describe("consultant no-show refunds", () => {
     expect(result).toEqual({ kind: "claimed", refunded: true, held: null });
     // The strike session's CAS carries the caller's guard, and stamps the confirmation with the cancel.
     const [strikeMove] = (
-      prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
+      prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mock.calls[0];
     expect(strikeMove.where.AND[0]).toEqual({ id: "the-pass-guard" });
     expect(strikeMove.data).toMatchObject({
@@ -476,7 +504,7 @@ describe("consultant no-show refunds", () => {
   });
 
   it("claims a fully credit-funded booking (amount 0) instead of skipping it", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       proposedClaimRow({ id: "pay-free" }),
     );
     refundBookingPayment.mockResolvedValue({
@@ -500,10 +528,10 @@ describe("consultant no-show refunds", () => {
 
   // The cohort reads live slots; the proposal's CAS judges only undecided SCHEDULED ones.
   it("scopes the cohort to live slots and the proposal's CAS to undecided SCHEDULED occurrences", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
+    (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
-    await detectConsultantNoShows();
+    await detectExpertNoShows();
 
     const slot = {
       deletedAt: null,
@@ -524,7 +552,7 @@ describe("consultant no-show refunds", () => {
         seatsSettledAt: { not: null },
       },
     };
-    const [query] = (prisma.consultation.findMany as jest.Mock).mock.calls[0];
+    const [query] = (prisma.consultation.findMany as Mock).mock.calls[0];
     expect(query.where.appointment.occurrences.some).toMatchObject(slot);
     expect(query.where.appointment.occurrences.none).toEqual(decidedOrParked);
     expect(query.include.appointment.include.occurrences.orderBy).toEqual({
@@ -549,9 +577,9 @@ describe("consultant no-show refunds", () => {
   ])("does not judge an occurrence that is %s", async (_label, patch) => {
     const candidate = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     Object.assign(candidate.appointment.occurrences[0], patch);
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([candidate]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
   });
@@ -559,12 +587,12 @@ describe("consultant no-show refunds", () => {
   it("judges the live rebooked occurrence after an incident voided the original", async () => {
     const candidate = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     candidate.appointment.occurrences = rebookedOccurrences();
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([candidate]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
     (
-      prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
+      prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mockResolvedValue([{ id: "occ-new", appointmentId: "apt-1" }]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(1);
     // Only the live rebooked session is judged, so only its record is settled and proposed.
@@ -576,10 +604,10 @@ describe("consultant no-show refunds", () => {
   it("does not judge a rebooked occurrence that itself overlaps a declared incident", async () => {
     const candidate = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     candidate.appointment.occurrences = rebookedOccurrences();
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([candidate]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
     mockIncident("2026-09-08T10:30:00Z", "2026-09-08T12:00:00Z");
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
@@ -596,11 +624,9 @@ describe("consultant no-show refunds", () => {
         noShowOccurrence({ id: "occ-sibling", ...sibling }),
         noShowOccurrence(),
       ];
-      (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
-        candidate,
-      ]);
+      (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-      const result = await detectConsultantNoShows();
+      const result = await detectExpertNoShows();
 
       expect(result.detected).toBe(0);
       expectNoShowSkipped(result);
@@ -622,9 +648,9 @@ describe("consultant no-show refunds", () => {
         },
       }),
     ];
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([candidate]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
@@ -640,7 +666,7 @@ describe("consultant no-show refunds", () => {
         outcome,
         meeting: { presences: [] },
       });
-      (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(row);
+      (prisma.consultation.findFirst as Mock).mockResolvedValue(row);
 
       expect(await confirmOcc1()).toEqual({ kind: "declined" });
       expect(prisma.consultation.updateMany).not.toHaveBeenCalled();
@@ -650,7 +676,7 @@ describe("consultant no-show refunds", () => {
   );
 
   it("declines a proposal whose other proposed session the pass has not judged strong and undisputed, writing nothing", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       twoProposedSessions(),
     );
 
@@ -661,7 +687,7 @@ describe("consultant no-show refunds", () => {
   });
 
   it("hands each other proposed session's own guard to that session's compare-and-set", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       twoProposedSessions(),
     );
 
@@ -669,7 +695,7 @@ describe("consultant no-show refunds", () => {
 
     expect(result).toMatchObject({ kind: "claimed" });
     const [, [siblingMove]] = (
-      prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock
+      prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mock.calls;
     expect(siblingMove.where).toMatchObject({
       id: { in: ["occ-2"] },
@@ -678,11 +704,11 @@ describe("consultant no-show refunds", () => {
   });
 
   it("is lost when another proposed session's compare-and-set moves no row: no owed refund, strike or refund follows", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       twoProposedSessions(),
     );
     // The strike session moves; the other session's guard no longer matches.
-    (prisma.appointmentOccurrence.updateManyAndReturn as jest.Mock)
+    (prisma.appointmentOccurrence.updateManyAndReturn as Mock)
       .mockResolvedValueOnce([{ id: "occ-1", appointmentId: "appt-1" }])
       .mockResolvedValueOnce([]);
 
@@ -695,9 +721,9 @@ describe("consultant no-show refunds", () => {
   });
 
   it("does not filter the candidate query on a positive amount", async () => {
-    await detectConsultantNoShows();
+    await detectExpertNoShows();
 
-    const [args] = (prisma.consultation.findMany as jest.Mock).mock.calls[0];
+    const [args] = (prisma.consultation.findMany as Mock).mock.calls[0];
     const paymentFilter = args.where.appointment.payments.some;
     expect(paymentFilter).toEqual({
       paymentStatus: "SUCCEEDED",
@@ -708,16 +734,8 @@ describe("consultant no-show refunds", () => {
 
   describe("the learner's refund-processed notice", () => {
     const processedNotices = () => ({
-      bells: (
-        jest.requireMock("../../lib/novu/service") as {
-          notifyRefundProcessed: jest.Mock;
-        }
-      ).notifyRefundProcessed.mock.calls.length,
-      emails: (
-        jest.requireMock("../../lib/email") as {
-          sendRefundProcessedEmail: jest.Mock;
-        }
-      ).sendRefundProcessedEmail.mock.calls.length,
+      bells: vi.mocked(notifyRefundProcessed).mock.calls.length,
+      emails: vi.mocked(sendRefundProcessedEmail).mock.calls.length,
     });
 
     const started =
@@ -737,7 +755,7 @@ describe("consultant no-show refunds", () => {
     ] as const)(
       "a refund %s: the claim's own processed notices and its cancellation line say what is true",
       async (_case, status, ownNotices, refundText, rail) => {
-        (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+        (prisma.consultation.findFirst as Mock).mockResolvedValue(
           proposedClaimRow({ id: "pay-1" }),
         );
         refundBookingPayment.mockResolvedValue({
@@ -762,7 +780,7 @@ describe("consultant no-show refunds", () => {
   });
 
   it("a replayed organisation-funded refund still names the sponsor, by the payment's own intent", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       proposedClaimRow({ id: "pay-1" }),
     );
     // An earlier drive made the refund, so the answer carries no rail.
@@ -771,7 +789,7 @@ describe("consultant no-show refunds", () => {
       amountRefundedPaise: 150_000,
       status: "SUCCEEDED",
     });
-    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.payment.findUnique as Mock).mockResolvedValue({
       paymentIntent: "org_wallet_1_a",
     });
 
@@ -788,7 +806,7 @@ describe("consultant no-show refunds", () => {
   });
 
   it("records a durable system event when the confirmed claim's refund fails", async () => {
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(
       proposedClaimRow({ id: "pay-boom" }),
     );
     refundBookingPayment.mockRejectedValue(new Error("gateway refused"));
@@ -815,7 +833,7 @@ describe("consultant no-show refunds", () => {
       completionStatus: "COMPLETED",
       outcome: null as unknown as string,
     });
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(row);
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(row);
 
     expect(await confirmOcc1()).toEqual({ kind: "declined" });
     expect(prisma.consultation.updateMany).not.toHaveBeenCalled();
@@ -830,7 +848,7 @@ describe("consultant no-show refunds", () => {
       completionStatus: "COMPLETED",
       outcome: "HELD",
     });
-    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(row);
+    (prisma.consultation.findFirst as Mock).mockResolvedValue(row);
 
     expect(await confirmOcc1()).toEqual({ kind: "declined" });
     expect(prisma.consultation.updateMany).not.toHaveBeenCalled();
@@ -840,7 +858,7 @@ describe("consultant no-show refunds", () => {
 
   describe("an operator's own expert-absent verdict", () => {
     const judge = (row: ReturnType<typeof proposedClaimRow>) => {
-      (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(row);
+      (prisma.consultation.findFirst as Mock).mockResolvedValue(row);
       return readOperatorNoShowClaim(prisma, "occ-1");
     };
 
@@ -848,7 +866,7 @@ describe("consultant no-show refunds", () => {
       const row = proposedClaimRow({ id: "pay-1" });
       Object.assign(row.appointment.occurrences[0], {
         outcome: "INCONCLUSIVE",
-        meeting: { presences: [{ userId: CONSULTANT_USER }] },
+        meeting: { presences: [{ userId: EXPERT_USER }] },
       });
 
       expect(await judge(row)).toMatchObject({
@@ -902,7 +920,7 @@ describe("consultant no-show refunds", () => {
         completionStatus: "COMPLETED",
         outcome: "HELD",
       });
-      (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(row);
+      (prisma.consultation.findFirst as Mock).mockResolvedValue(row);
       return row;
     };
 
@@ -959,43 +977,43 @@ describe("consultant no-show refunds", () => {
   });
 
   it("neither claims nor strikes a session inside a declared incident", async () => {
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([
+    (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
     mockIncident("2026-09-01T10:30:00Z", "2026-09-01T12:00:00Z");
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
   });
 
-  it("leaves a session the consultant actually attended alone", async () => {
+  it("leaves a session the expert actually attended alone", async () => {
     const attended = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     attended.appointment.occurrences[0].meeting.stays.push({
-      userId: CONSULTANT_USER,
+      userId: EXPERT_USER,
       joinedAt: new Date("2026-09-01T10:00:00Z"),
       leftAt: new Date("2026-09-01T11:00:00Z"),
     });
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([attended]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([attended]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
   });
 
-  it("is not a no-show when the consultant joined only after the booked end, during the rejoin grace", async () => {
-    // The learner waited the whole hour; the consultant arrived at 11:05, inside the rejoin grace.
+  it("is not a no-show when the expert joined only after the booked end, during the rejoin grace", async () => {
+    // The learner waited the whole hour; the expert arrived at 11:05, inside the rejoin grace.
     const late = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     late.appointment.occurrences[0].meeting.stays.push({
-      userId: CONSULTANT_USER,
+      userId: EXPERT_USER,
       joinedAt: new Date("2026-09-01T11:05:00Z"),
       leftAt: new Date("2026-09-01T11:20:00Z"),
     });
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([late]);
+    (prisma.consultation.findMany as Mock).mockResolvedValue([late]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);

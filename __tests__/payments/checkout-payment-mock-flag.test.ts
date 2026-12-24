@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The checkout's Payment row carries isMockPayment only for a development mock order; a
 // wallet, invoice, licence or ₹0 sale is real and stores its rail as paymentMethod NONE.
 
+import { expect, it } from "vitest";
 import "../booking-algorithm/setup";
 import "../booking/repro/checkout-harness/mocks/setup";
 

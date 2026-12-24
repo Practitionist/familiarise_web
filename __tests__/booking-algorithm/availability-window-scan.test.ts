@@ -14,21 +14,22 @@
  *      rejected with [WEEKLY_LIMIT].
  */
 
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { appointment: { findMany: jest.fn() } },
+  default: { appointment: { findMany: vi.fn() } },
   ALLOCATION_TX_MAX_WAIT_MS: 8000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
 
 // The allocator imports appointmentlock, which pulls @upstash/redis (ESM) in.
-jest.mock("../../utils/appointmentlock", () => ({
-  lockAutoAllocate: jest.fn(),
-  unlockAutoAllocate: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
+vi.mock("../../utils/appointmentlock", () => ({
+  lockAutoAllocate: vi.fn(),
+  unlockAutoAllocate: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
 }));
 
 import { findAvailableSlots as searchSlots } from "../../lib/booking/allocation/search/find-available-slots";
@@ -36,7 +37,7 @@ import type { AppointmentWithSlots } from "../../lib/booking/allocation/types";
 import type { PrismaLike } from "../../lib/prisma";
 import { ScheduleCalculationService } from "../../utils/scheduling-engine/ScheduleCalculationService";
 import type {
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
   EventType,
 } from "../../utils/scheduling-engine/types";
@@ -49,31 +50,31 @@ const IST_OFFSET = 330;
 /** The search is the unit under test; this keeps the positional call in one place. */
 const findAvailableSlots = (
   db: unknown,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   totalSlotsNeeded: number,
   slotsPerCall: number,
   eventType: EventType,
   config: EventConfig,
   excludeAppointmentIds: string[] = [],
   eventOwnAppointments: unknown[] = [],
-  consulteeUserId?: string,
+  learnerUserId?: string,
 ): Promise<Date[]> =>
   searchSlots(
     db as unknown as PrismaLike,
-    consultant,
+    expert,
     totalSlotsNeeded,
     slotsPerCall,
     eventType,
     config,
     excludeAppointmentIds,
     eventOwnAppointments as unknown as AppointmentWithSlots[],
-    consulteeUserId,
+    learnerUserId,
   );
 
-/** A consultant offering one weekly window, expressed in UTC minutes. */
-function weeklyConsultant(
+/** An expert offering one weekly window, expressed in UTC minutes. */
+function weeklyExpert(
   rows: Array<{ day: DayOfWeek; startUtc: number; endUtc: number }>,
-): ConsultantAllocationData {
+): ExpertAllocationData {
   return {
     userId: "consultant-user",
     scheduleType: "WEEKLY",
@@ -96,7 +97,7 @@ function weeklyConsultant(
 function dbOccupying(instants: Date[]) {
   return {
     appointment: {
-      findMany: jest.fn().mockResolvedValue(
+      findMany: vi.fn().mockResolvedValue(
         instants.length === 0
           ? []
           : [
@@ -136,11 +137,11 @@ const UTC_MONDAY = 1;
 // the suite would fail purely on when CI happened to run. Wednesday keeps every
 // case away from that boundary.
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-08-05T12:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-08-05T12:00:00Z"));
 });
 afterAll(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("findAvailableSlots — scanning within an availability row", () => {
@@ -148,7 +149,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
   const MON_0900_UTC = 9 * 60;
   const MON_1700_UTC = 17 * 60;
 
-  const consultant = weeklyConsultant([
+  const expert = weeklyExpert([
     { day: "MONDAY", startUtc: MON_0900_UTC, endUtc: MON_1700_UTC },
   ]);
 
@@ -162,7 +163,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
 
     const slots = await findAvailableSlots(
       dbOccupying([]),
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -180,7 +181,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
     // 09:00 and 09:30 taken — a 1h call must land at 10:00, not next week.
     const slots = await findAvailableSlots(
       dbOccupying([rowStart, nineThirty]),
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -198,7 +199,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
     // Block 09:30 only: 09:00 can't host a 1h call, 10:00 can.
     const slots = await findAvailableSlots(
       dbOccupying([new Date(rowStart.getTime() + 30 * 60 * 1000)]),
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -228,7 +229,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
     await expect(
       findAvailableSlots(
         dbOccupying(eightWeeks),
-        consultant,
+        expert,
         2,
         2,
         "consultation",
@@ -247,7 +248,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
 
     const slots = await findAvailableSlots(
       dbOccupying(allButLast),
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -265,7 +266,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
 
   it("scans within a CUSTOM availability row too", async () => {
     const start = nextUtcDayAt(UTC_MONDAY, MON_0900_UTC);
-    const custom: ConsultantAllocationData = {
+    const custom: ExpertAllocationData = {
       userId: "consultant-user",
       scheduleType: "CUSTOM",
       availabilityWindowsWeekly: [],
@@ -296,7 +297,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
 describe("findAvailableSlots — an overnight row's post-midnight tail", () => {
   it("places a session at 00:30 when the evening half is booked", async () => {
     // IST Monday 22:00 → Tuesday 02:00 is UTC Monday 16:30 → 20:30.
-    const overnight: ConsultantAllocationData = {
+    const overnight: ExpertAllocationData = {
       userId: "consultant-user",
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [
@@ -319,7 +320,7 @@ describe("findAvailableSlots — an overnight row's post-midnight tail", () => {
       overnight,
       1,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 1,
         sessionDurationInHours: 0.5,
@@ -341,7 +342,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
   const SAT_0900_UTC = 9 * 60;
   const SAT_1300_UTC = 13 * 60;
 
-  const consultant = weeklyConsultant([
+  const expert = weeklyExpert([
     { day: "SATURDAY", startUtc: SAT_0900_UTC, endUtc: SAT_1300_UTC },
   ]);
 
@@ -353,10 +354,10 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
 
     const slots = await findAvailableSlots(
       dbOccupying([]),
-      consultant,
+      expert,
       4,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 1,
         sessionDurationInHours: 0.5,
@@ -386,13 +387,13 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
 
     const slots = await findAvailableSlots(
       dbOccupying([]),
-      weeklyConsultant([
+      weeklyExpert([
         { day: "SATURDAY", startUtc: SAT_0900_UTC, endUtc: SAT_1300_UTC },
         { day: "SUNDAY", startUtc: SAT_0900_UTC, endUtc: SAT_1300_UTC },
       ]),
       6,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 2,
         sessionDurationInHours: 0.5,
@@ -418,7 +419,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
       schedulingPeriodEndsAt: periodEnd,
       schedulingTimezone: IST,
     };
-    const twoDayConsultant = weeklyConsultant([
+    const twoDayExpert = weeklyExpert([
       { day: "SATURDAY", startUtc: SAT_0900_UTC, endUtc: SAT_1300_UTC },
       { day: "SUNDAY", startUtc: SAT_0900_UTC, endUtc: SAT_1300_UTC },
     ]);
@@ -429,20 +430,20 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
     const survivor = (
       await findAvailableSlots(
         dbOccupying([]),
-        twoDayConsultant,
+        twoDayExpert,
         1,
         1,
-        "subscription",
+        "mentorship",
         config,
       )
     )[0];
 
     const slots = await findAvailableSlots(
       dbOccupying([]),
-      twoDayConsultant,
+      twoDayExpert,
       2,
       1,
-      "subscription",
+      "mentorship",
       config,
       [],
       [
@@ -464,22 +465,13 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
     // 30 minutes fall inside it: testing the START alone would emit a block
     // running past the period end, which the validator then rejects outright.
     const probe = (
-      await findAvailableSlots(
-        dbOccupying([]),
-        consultant,
-        1,
-        1,
-        "subscription",
-        {
-          sessionsPerWeek: 1,
-          sessionDurationInHours: 0.5,
-          schedulingPeriodStartsAt: new Date(Date.now() + 60 * 60 * 1000),
-          schedulingPeriodEndsAt: new Date(
-            Date.now() + 60 * 24 * 60 * 60 * 1000,
-          ),
-          schedulingTimezone: IST,
-        },
-      )
+      await findAvailableSlots(dbOccupying([]), expert, 1, 1, "mentorship", {
+        sessionsPerWeek: 1,
+        sessionDurationInHours: 0.5,
+        schedulingPeriodStartsAt: new Date(Date.now() + 60 * 60 * 1000),
+        schedulingPeriodEndsAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+        schedulingTimezone: IST,
+      })
     )[0];
 
     // The period now ends 30 minutes into the earliest bookable row, so a
@@ -487,7 +479,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
     // answer; before the fix the search accepted the row start and emitted a
     // block running 30 minutes past the period end.
     await expect(
-      findAvailableSlots(dbOccupying([]), consultant, 2, 2, "subscription", {
+      findAvailableSlots(dbOccupying([]), expert, 2, 2, "mentorship", {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         schedulingPeriodStartsAt: new Date(Date.now() + 60 * 60 * 1000),
@@ -506,28 +498,21 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
     // One confirmed session already sits in the first IST week that the search
     // would otherwise fill; it must be skipped rather than doubled up.
     const firstSaturday = (
-      await findAvailableSlots(
-        dbOccupying([]),
-        consultant,
-        1,
-        1,
-        "subscription",
-        {
-          sessionsPerWeek: 1,
-          sessionDurationInHours: 0.5,
-          schedulingPeriodStartsAt: periodStart,
-          schedulingPeriodEndsAt: periodEnd,
-          schedulingTimezone: IST,
-        },
-      )
+      await findAvailableSlots(dbOccupying([]), expert, 1, 1, "mentorship", {
+        sessionsPerWeek: 1,
+        sessionDurationInHours: 0.5,
+        schedulingPeriodStartsAt: periodStart,
+        schedulingPeriodEndsAt: periodEnd,
+        schedulingTimezone: IST,
+      })
     )[0];
 
     const slots = await findAvailableSlots(
       dbOccupying([]),
-      consultant,
+      expert,
       2,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 1,
         sessionDurationInHours: 0.5,

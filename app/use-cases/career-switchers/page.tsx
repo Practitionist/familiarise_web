@@ -311,7 +311,7 @@ const data: UseCasePageData = {
       {
         question: "Do I have to commit to months of mentoring?",
         answer:
-          "No. A consultation is a single booking. Some experts also offer monthly subscription plans if you decide you want ongoing help, but nothing on this platform requires a minimum term or an income-share agreement.",
+          "No. A consultation is a single booking. Some experts also offer monthly mentorship plans if you decide you want ongoing help, but nothing on this platform requires a minimum term or an income-share agreement.",
       },
       {
         question: "Can I share my current company's work?",

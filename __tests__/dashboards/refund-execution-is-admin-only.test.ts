@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,8 +11,9 @@
  */
 
 // Only the pure matrix module is imported. `lib/auth-helpers` drags the
-// BetterAuth ESM chain through jest; the guard it exports is asserted at the
+// BetterAuth chain in; the guard it exports is asserted at the
 // source level below instead.
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

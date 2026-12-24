@@ -4,16 +4,21 @@
  * (`sessionUser`), a no-op public cache purge and the one-shot hook before the
  * routes' transactions (`nextTransactionHook`) before any of those modules load.
  */
-jest.mock("../../../lib/auth-server", () => ({
+import { vi } from "vitest";
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({
-    user: jest.requireActual("./harness-edges").sessionUser.current,
+    user: (
+      await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+    ).sessionUser.current,
   }),
 }));
-jest.mock("../../../lib/data/public-cache", () => ({
+vi.mock("../../../lib/data/public-cache", () => ({
   purgeExpertSurfaces: () => undefined,
 }));
-jest.mock("../../../lib/db/serializable-retry", () =>
-  jest.requireActual("./harness-edges").serializableRetryWithHookMock(),
+vi.mock("../../../lib/db/serializable-retry", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).serializableRetryWithHookMock(),
 );
 
 export {};

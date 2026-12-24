@@ -1,34 +1,44 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "staff", name: "Operator" } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "staff", name: "Operator" } },
+    };
+  }),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  createOrReuseSupportCase: jest.fn(async () => ({
-    supportCase: { id: "case" },
-    reused: false,
-  })),
+vi.mock("../../lib/support/case-service", () => ({
+  createOrReuseSupportCase: vi.fn(async function () {
+    return {
+      supportCase: { id: "case" },
+      reused: false,
+    };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
-      findFirst: jest.fn(async () => ({ id: "customer" })),
-      findUnique: jest.fn(async () => ({ id: "customer" })),
+      findFirst: vi.fn(async function () {
+        return { id: "customer" };
+      }),
+      findUnique: vi.fn(async function () {
+        return { id: "customer" };
+      }),
     },
   },
 }));
-jest.mock("../../lib/novu", () => ({
-  notifySupportTicketCreated: jest.fn(),
-  notifySupportTicketActivity: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifySupportTicketCreated: vi.fn(),
+  notifySupportTicketActivity: vi.fn(),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
-  sendSupportTicketReceivedEmail: jest.fn(),
+vi.mock("../../lib/email/senders/people", () => ({
+  sendSupportTicketReceivedEmail: vi.fn(),
 }));
 import { NextRequest } from "next/server";
 import {
@@ -38,7 +48,7 @@ import {
 import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import { fieldErrorsOf } from "../../lib/support/error-copy";
 import { POST } from "../../app/api/support/tickets/route";
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 it("marks customer intake for a transactional receipt", async () => {
   await createSupportTicket({
     userId: "customer",

@@ -2,13 +2,14 @@
  * Each row of the expert's own reliability record names the plan and the
  * session it is about, from what the strikes reader returns.
  */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { ReliabilityCard } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/booking/ReliabilityCard";
+import { ReliabilityCard } from "@/app/dashboard/expert/[expertId]/(features)/settings/booking/ReliabilityCard";
 import { readOwnStrikes } from "@/lib/booking/expert-reliability";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
@@ -16,7 +17,7 @@ const NOW = new Date("2026-11-19T00:00:00Z");
 
 const db = {
   systemEvent: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       {
         createdAt: new Date("2026-11-14T09:00:00Z"),
         context: {
@@ -38,9 +39,9 @@ const db = {
       },
     ]),
   },
-  platformIncident: { findMany: jest.fn(async () => []) },
+  platformIncident: { findMany: vi.fn(async () => []) },
   appointmentOccurrence: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       {
         id: "occ-1",
         startsAt: new Date("2026-11-20T10:30:00Z"),
@@ -60,17 +61,19 @@ const db = {
 
 it("names the plan and the session date on a row whose strike carries them", async () => {
   const body = { data: await readOwnStrikes("cp-1", { now: NOW, db }) };
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 200,
-    headers: { get: () => "application/json" },
-    json: async () => JSON.parse(JSON.stringify(body)),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => JSON.parse(JSON.stringify(body)),
+    };
+  }) as unknown as typeof fetch;
 
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DisplayZoneProvider zone="Asia/Kolkata">
-        <ReliabilityCard consultantId="cp-1" />
+        <ReliabilityCard expertId="cp-1" />
       </DisplayZoneProvider>
     </QueryClientProvider>,
   );

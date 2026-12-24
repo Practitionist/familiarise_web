@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const OLD = "2020-01-01T00:00:00Z";
-const bucketFiles: Record<string, string[]> = {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const OLD = vi.hoisted(() => "2020-01-01T00:00:00Z");
+const bucketFiles: Record<string, string[]> = vi.hoisted(() => ({
   documents: [
     "appointments/a1/learner-c1/kept.pdf",
     "plans/class-plans/p1/material.pdf",
@@ -16,15 +17,19 @@ const bucketFiles: Record<string, string[]> = {
     "support-tickets/t1/kept.png",
     "support-tickets/t1/orphan.png",
   ],
-};
-const listFailures = new Set<string>();
-const remove = jest.fn(async (bucket: string, paths: string[]) => ({
-  // Support-attachment removals are dropped, as an unconfirmed delete would be.
-  data: bucket === "documents" ? paths.map((name) => ({ name })) : [],
-  error: null,
 }));
+const listFailures = vi.hoisted(() => new Set<string>());
+const remove = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, paths: string[]) {
+    return {
+      // Support-attachment removals are dropped, as an unconfirmed delete would be.
+      data: bucket === "documents" ? paths.map((name) => ({ name })) : [],
+      error: null,
+    };
+  }),
+);
 
-jest.mock("@supabase/supabase-js", () => ({
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
       from: (bucket: string) => ({
@@ -47,40 +52,44 @@ jest.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
   LONG_JOB_TTL_MS: 1,
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/supabase-storage-core", () => ({
-  deleteAppointmentDocument: jest.fn(),
+vi.mock("../../lib/supabase-storage-core", () => ({
+  deleteAppointmentDocument: vi.fn(),
 }));
 
 const rows = (paths: string[]) => paths.map((storagePath) => ({ storagePath }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client = {
-    $executeRaw: jest.fn(async () => 1),
-    $transaction: jest.fn(),
+    $executeRaw: vi.fn(async () => 1),
+    $transaction: vi.fn(),
     appointment: {
-      findMany: jest.fn(async () => []),
-      findUnique: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async () => null),
     },
     appointmentDocument: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
-      updateMany: jest.fn(async () => ({ count: 0 })),
-      deleteMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      deleteMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    planMaterial: { findMany: jest.fn() },
-    profileVerificationDocument: { findMany: jest.fn() },
-    blogSubmissionFile: { findMany: jest.fn(async () => []) },
-    supportCaseAttachment: { findMany: jest.fn(async () => []) },
-    certification: { findMany: jest.fn(async () => []) },
-    expertProfile: { findMany: jest.fn(async () => []) },
+    planMaterial: { findMany: vi.fn() },
+    profileVerificationDocument: { findMany: vi.fn() },
+    blogSubmissionFile: { findMany: vi.fn(async () => []) },
+    supportCaseAttachment: { findMany: vi.fn(async () => []) },
+    certification: { findMany: vi.fn(async () => []) },
+    expertProfile: { findMany: vi.fn(async () => []) },
   };
   client.$transaction.mockImplementation(
     async (fn: (tx: typeof client) => Promise<unknown>) => fn(client),
@@ -95,30 +104,30 @@ import { reconcileDocumentStorage } from "../../scripts/cleanup/reconcile-docume
 import { purgeDeletedDocuments } from "../../lib/documents/document-purge";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   listFailures.clear();
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 describe("reconcile-document-storage orphan sweep", () => {
   it("keeps plan materials, verification documents and certificate files, sweeps support attachments, and reports a shortfall once", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue(
+    (prisma.appointmentDocument.findMany as Mock).mockResolvedValue(
       rows(["appointments/a1/learner-c1/kept.pdf"]),
     );
-    (prisma.planMaterial.findMany as jest.Mock).mockResolvedValue(
+    (prisma.planMaterial.findMany as Mock).mockResolvedValue(
       rows(["plans/class-plans/p1/material.pdf"]),
     );
-    (
-      prisma.profileVerificationDocument.findMany as jest.Mock
-    ).mockResolvedValue(rows(["verification/u1/id.pdf"]));
-    (prisma.certification.findMany as jest.Mock).mockResolvedValue([
+    (prisma.profileVerificationDocument.findMany as Mock).mockResolvedValue(
+      rows(["verification/u1/id.pdf"]),
+    );
+    (prisma.certification.findMany as Mock).mockResolvedValue([
       {
         fileStoragePath:
           "certifications/u1/11111111-2222-4333-8444-555555555555.pdf",
       },
     ]);
-    (prisma.supportCaseAttachment.findMany as jest.Mock).mockImplementation(
+    (prisma.supportCaseAttachment.findMany as Mock).mockImplementation(
       async ({ where }) =>
         where.storagePath ? [] : rows(["support-tickets/t1/kept.png"]),
     );
@@ -150,7 +159,7 @@ describe("reconcile-document-storage support attachment references", () => {
   it("lets a deleted attachment row's object be swept as an orphan", async () => {
     await reconcileDocumentStorage();
 
-    const where = (prisma.supportCaseAttachment.findMany as jest.Mock).mock
+    const where = (prisma.supportCaseAttachment.findMany as Mock).mock
       .calls[0][0].where;
     expect(where.OR).toContainEqual({
       completedAt: { not: null },
@@ -210,15 +219,15 @@ describe("purge-deleted-documents", () => {
   });
 
   it("tombstones only bookings past their retention date, with the reason", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointmentDocument.findMany as Mock).mockResolvedValue([]);
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([booking(91), booking(89)])
       .mockResolvedValueOnce([]);
-    (prisma.appointment.findUnique as jest.Mock).mockImplementation(
+    (prisma.appointment.findUnique as Mock).mockImplementation(
       async ({ where }: { where: { id: string } }) =>
         where.id === "apt-91" ? booking(91) : null,
     );
-    (prisma.appointmentDocument.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.appointmentDocument.updateMany as Mock).mockResolvedValue({
       count: 2,
     });
 
@@ -233,8 +242,8 @@ describe("purge-deleted-documents", () => {
   });
 
   it("matches retention history only on booking entities, never a seat row", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.appointmentDocument.findMany as Mock).mockResolvedValue([]);
+    (prisma.appointment.findMany as Mock).mockResolvedValue([]);
 
     await purgeDeletedDocuments(now);
 
@@ -249,7 +258,7 @@ describe("purge-deleted-documents", () => {
         "OCCURRENCE",
       ],
     };
-    const { where, select } = (prisma.appointment.findMany as jest.Mock).mock
+    const { where, select } = (prisma.appointment.findMany as Mock).mock
       .calls[0][0];
     expect(where.OR[0].statusHistory.some.entity).toEqual(booking);
     // The date rule reads the terminal date through the same select.
@@ -257,18 +266,16 @@ describe("purge-deleted-documents", () => {
   });
 
   it("continues with the remaining bookings when one tombstone transaction fails", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointmentDocument.findMany as Mock).mockResolvedValue([]);
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([booking(91), booking(92)])
       .mockResolvedValueOnce([]);
-    (prisma.appointment.findUnique as jest.Mock).mockImplementation(
+    (prisma.appointment.findUnique as Mock).mockImplementation(
       async ({ where }: { where: { id: string } }) =>
         where.id === "apt-91" ? booking(91) : booking(92),
     );
-    (prisma.$transaction as jest.Mock).mockRejectedValueOnce(
-      new Error("deadlock"),
-    );
-    (prisma.appointmentDocument.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.$transaction as Mock).mockRejectedValueOnce(new Error("deadlock"));
+    (prisma.appointmentDocument.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
 
@@ -282,15 +289,15 @@ describe("purge-deleted-documents", () => {
   });
 
   it("bounds the tombstone pass by the run limit", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointmentDocument.findMany as Mock).mockResolvedValue([]);
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([booking(91), booking(92)])
       .mockResolvedValueOnce([]);
-    (prisma.appointment.findUnique as jest.Mock).mockImplementation(
+    (prisma.appointment.findUnique as Mock).mockImplementation(
       async ({ where }: { where: { id: string } }) =>
         where.id === "apt-91" ? booking(91) : booking(92),
     );
-    (prisma.appointmentDocument.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.appointmentDocument.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
 
@@ -301,7 +308,7 @@ describe("purge-deleted-documents", () => {
   });
 
   it("purges versions before roots, retries surviving bytes and reports once", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock)
+    (prisma.appointmentDocument.findMany as Mock)
       .mockResolvedValueOnce([
         {
           id: "v2",
@@ -317,14 +324,14 @@ describe("purge-deleted-documents", () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    (deleteAppointmentDocument as jest.Mock).mockImplementation(
+    (deleteAppointmentDocument as Mock).mockImplementation(
       async (path: string) => path === "a/2.pdf",
     );
 
     const result = await purgeDeletedDocuments(now);
 
-    const where = (prisma.appointmentDocument.findMany as jest.Mock).mock
-      .calls[0][0].where;
+    const where = (prisma.appointmentDocument.findMany as Mock).mock.calls[0][0]
+      .where;
     const nested = (where.AND as Array<{ AND?: unknown[] }>).find((part) =>
       Array.isArray(part.AND),
     );
@@ -341,7 +348,7 @@ describe("purge-deleted-documents", () => {
   });
 
   it("caps on attempts and keeps an object another row still references", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock)
+    (prisma.appointmentDocument.findMany as Mock)
       .mockReset()
       .mockResolvedValue([])
       .mockResolvedValueOnce([
@@ -349,11 +356,11 @@ describe("purge-deleted-documents", () => {
         { id: "d2", storagePath: "a/down.pdf", isStorageMissing: false },
         { id: "d3", storagePath: "a/never.pdf", isStorageMissing: false },
       ]);
-    (prisma.appointmentDocument.count as jest.Mock).mockImplementation(
+    (prisma.appointmentDocument.count as Mock).mockImplementation(
       async ({ where }: { where: { storagePath?: string } }) =>
         where.storagePath === "a/shared.pdf" ? 1 : 0,
     );
-    (deleteAppointmentDocument as jest.Mock).mockResolvedValue(false);
+    (deleteAppointmentDocument as Mock).mockResolvedValue(false);
 
     const result = await purgeDeletedDocuments(now, { limit: 2 });
 
@@ -366,18 +373,18 @@ describe("purge-deleted-documents", () => {
   });
 
   it("deletes a shared object when a concurrent purge removed its sibling", async () => {
-    (prisma.appointmentDocument.findMany as jest.Mock)
+    (prisma.appointmentDocument.findMany as Mock)
       .mockReset()
       .mockResolvedValue([])
       .mockResolvedValueOnce([
         { id: "d1", storagePath: "a/shared.pdf", isStorageMissing: false },
       ]);
     // The sibling exists when d1 is checked, and is gone once d1's row is deleted.
-    (prisma.appointmentDocument.count as jest.Mock)
+    (prisma.appointmentDocument.count as Mock)
       .mockReset()
       .mockResolvedValue(0)
       .mockResolvedValueOnce(1);
-    (deleteAppointmentDocument as jest.Mock).mockResolvedValue(true);
+    (deleteAppointmentDocument as Mock).mockResolvedValue(true);
 
     const result = await purgeDeletedDocuments(now, { limit: 10 });
 

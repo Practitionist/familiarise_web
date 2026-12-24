@@ -123,7 +123,7 @@ export default async function ExploreExperts() {
 
   return (
     <main className="min-h-screen bg-background">
-      <HeroSection stats={buildExpertHeroStats(metadata.consultantMetadata)} />
+      <HeroSection stats={buildExpertHeroStats(metadata.expertMetadata)} />
 
       <FeaturedExperts experts={featuredExperts} isLoading={false} />
 

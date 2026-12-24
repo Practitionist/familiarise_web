@@ -34,7 +34,7 @@ export const DELETE = withOpsAction(
         after: { removedBy: "MODERATION" },
         response: {
           success: true,
-          message: "Review removed and consultant rating recalculated",
+          message: "Review removed and expert rating recalculated",
         },
         afterCommit: () => {
           purgeReviewSurfaces(taken.expertProfileId);

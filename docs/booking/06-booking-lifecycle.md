@@ -12,7 +12,7 @@
 4. [Which Checkout Handler Runs?](#4-which-checkout-handler-runs)
 5. [Per-Event-Type Flows](#5-per-event-type-flows)
    - [Consultation](#5a-consultation)
-   - [Subscription](#5b-subscription)
+   - [Mentorship](#5b-mentorship)
    - [Webinar](#5c-webinar)
    - [Class](#5d-class)
    - [Trial](#5e-trial)
@@ -29,7 +29,7 @@
 
 ## 1. Overview
 
-The booking system connects **consultees** (learners or clients) with **consultants** (service providers) through five distinct event types. Each event type has its own checkout handler, database record structure, and lifecycle -- but they all share a common pattern of tentative-first booking, payment confirmation via webhook, and automated completion via cron.
+The booking system connects **learners** (learners or clients) with **experts** (service providers) through five distinct event types. Each event type has its own checkout handler, database record structure, and lifecycle -- but they all share a common pattern of tentative-first booking, payment confirmation via webhook, and automated completion via cron.
 
 The reason the system is organized this way is to solve a fundamental distributed systems problem: you cannot atomically charge a user's credit card AND reserve a database slot in the same transaction. The two operations happen in different systems (payment gateway vs your database), so the system uses a "tentative slot" pattern to bridge them safely.
 
@@ -37,20 +37,20 @@ The reason the system is organized this way is to solve a fundamental distribute
 
 | Actor               | Role                                                                         | Where They Interact                          |
 | ------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
-| **Consultee**       | Browses plans, submits requests, pays, attends sessions                      | Frontend checkout pages, dashboard           |
-| **Consultant**      | Creates plans, approves/rejects requests, allocates slots, conducts sessions | Requests tab, slot allocation UI             |
+| **Learner**         | Browses plans, submits requests, pays, attends sessions                      | Frontend checkout pages, dashboard           |
+| **Expert**          | Creates plans, approves/rejects requests, allocates slots, conducts sessions | Requests tab, slot allocation UI             |
 | **Payment Gateway** | Processes charges, sends webhook confirmations                               | Razorpay / Stripe APIs                       |
 | **System (cron)**   | Auto-completes sessions, cleans up stale data, expires old requests          | GitHub Actions scheduled jobs, API endpoints |
 
 ### Event Types at a Glance
 
-| Type             | Model             | Who Attends                 | Sessions   | Appointment Structure                                                            | Payment Required |
-| ---------------- | ----------------- | --------------------------- | ---------- | -------------------------------------------------------------------------------- | ---------------- |
-| **Consultation** | 1:1, one-time     | 1 consultee + 1 consultant  | 1          | 1 Appointment with 1 AppointmentOccurrence                                       | Yes              |
-| **Subscription** | 1:1, recurring    | 1 consultee + 1 consultant  | M sessions | 1 placeholder Appointment, occurrences added by allocation                       | Yes              |
-| **Webinar**      | 1:many, one-time  | N consultees + 1 consultant | 1          | 1 shared Appointment with 1 AppointmentOccurrence                                | Yes              |
-| **Class**        | 1:many, recurring | N consultees + 1 consultant | M sessions | 1 shared Appointment wrapper with M AppointmentOccurrence rows (one per session) | Yes              |
-| **Trial**        | 1:1, one-time     | 1 consultee + 1 consultant  | 1          | 1 Appointment with 1 AppointmentOccurrence                                       | No (free)        |
+| Type             | Model             | Who Attends           | Sessions   | Appointment Structure                                                            | Payment Required |
+| ---------------- | ----------------- | --------------------- | ---------- | -------------------------------------------------------------------------------- | ---------------- |
+| **Consultation** | 1:1, one-time     | 1 learner + 1 expert  | 1          | 1 Appointment with 1 AppointmentOccurrence                                       | Yes              |
+| **Mentorship**   | 1:1, recurring    | 1 learner + 1 expert  | M sessions | 1 placeholder Appointment, occurrences added by allocation                       | Yes              |
+| **Webinar**      | 1:many, one-time  | N learners + 1 expert | 1          | 1 shared Appointment with 1 AppointmentOccurrence                                | Yes              |
+| **Class**        | 1:many, recurring | N learners + 1 expert | M sessions | 1 shared Appointment wrapper with M AppointmentOccurrence rows (one per session) | Yes              |
+| **Trial**        | 1:1, one-time     | 1 learner + 1 expert  | 1          | 1 Appointment with 1 AppointmentOccurrence                                       | No (free)        |
 
 A common mistake is thinking that "Appointment" means "a single meeting." In this system, an Appointment is a database record that acts as a container for held calls. Each AppointmentOccurrence is one row per held call -- there are no 30-minute atom rows to stitch together. Webinars and classes share a single Appointment wrapper across every enrollee; the occurrence rows are the sessions, not per-user copies. Who is seated on an Appointment is answered by AppointmentParticipant alone: it is the only participant list, and it lives on the Appointment, not on the occurrence. This matters because it determines how the webhook handler knows which participant's payment to confirm.
 
@@ -58,13 +58,13 @@ A common mistake is thinking that "Appointment" means "a single meeting." In thi
 
 ## 2. Booking Lifecycle Stages
 
-Every booking, regardless of event type, follows this universal lifecycle. The specifics vary (consultations create slots at checkout; subscriptions create a placeholder), but the high-level stages remain the same.
+Every booking, regardless of event type, follows this universal lifecycle. The specifics vary (consultations create slots at checkout; mentorships create a placeholder), but the high-level stages remain the same.
 
 ```mermaid
 flowchart LR
     A[Browse Plans] --> B[Select / Request]
     B --> C{Approval\nNeeded?}
-    C -->|Yes| D[Consultant\nApproves]
+    C -->|Yes| D[Expert\nApproves]
     C -->|No| E[Checkout]
     D --> E
     E --> F[Payment\nProcessing]
@@ -81,16 +81,16 @@ flowchart LR
 
 ### What Happens at Each Stage
 
-| Stage                    | What Happens                                                                                                                                                                                                                 | Database Changes                                                                                                                   | Key Source File                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| **Browse**               | Consultee views consultant profiles and available plans. No database writes occur.                                                                                                                                           | None                                                                                                                               | Frontend routes                                      |
-| **Select/Request**       | Consultee clicks "Book" or "Enroll." The checkout handler creates the event-specific record (Consultation, Subscription, etc.) and a tentative Appointment.                                                                  | Creates: event record (PENDING status), Appointment, tentative AppointmentOccurrence(s)                                            | `lib/payments/checkout/`                             |
-| **Approval** (if needed) | Consultant reviews and approves. For consultations: sets APPROVED_PENDING_PAYMENT. For subscriptions (always paid at checkout): places the first cycle. Trials have no approval step: the learner picks the time at request. | Updates: event record status                                                                                                       | Requests tab API routes                              |
-| **Checkout**             | System validates slot availability, acquires a distributed lock to prevent double-booking, creates a payment intent with the gateway, and returns a client secret for the frontend.                                          | Creates: Payment record (PENDING)                                                                                                  | `lib/payments/checkout/`                             |
-| **Payment**              | Consultee completes payment in the gateway's UI (Razorpay modal or Stripe form). This happens entirely on the client side.                                                                                                   | None (gateway-side only)                                                                                                           | Payment gateway client-side SDK                      |
-| **Webhook Confirms**     | Gateway sends a webhook. The handler runs in two phases: Phase 1 (transaction) marks payment SUCCEEDED and confirms slots; Phase 2 (post-transaction) creates earnings, invoice, and sends notifications.                    | Updates: Payment status to SUCCEEDED, AppointmentOccurrence.isTentative to false, event record status. Creates: Earnings, Invoice. | `lib/payments/webhooks/handlers.ts`                  |
-| **Session**              | Consultant and consultee meet for the scheduled session(s).                                                                                                                                                                  | None (managed by video/meeting integration)                                                                                        | External integrations                                |
-| **Auto-Complete**        | Runs every 30 minutes on the ticker. Marks sessions as COMPLETED one hour after their end time. For trials, also sets completedAt.                                                                                           | Updates: event record status to COMPLETED                                                                                          | `scripts/appointments/auto-complete-appointments.ts` |
+| Stage                    | What Happens                                                                                                                                                                                                           | Database Changes                                                                                                                   | Key Source File                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **Browse**               | Learner views expert profiles and available plans. No database writes occur.                                                                                                                                           | None                                                                                                                               | Frontend routes                                      |
+| **Select/Request**       | Learner clicks "Book" or "Enroll." The checkout handler creates the event-specific record (Consultation, Mentorship, etc.) and a tentative Appointment.                                                                | Creates: event record (PENDING status), Appointment, tentative AppointmentOccurrence(s)                                            | `lib/payments/checkout/`                             |
+| **Approval** (if needed) | Expert reviews and approves. For consultations: sets APPROVED_PENDING_PAYMENT. For mentorships (always paid at checkout): places the first cycle. Trials have no approval step: the learner picks the time at request. | Updates: event record status                                                                                                       | Requests tab API routes                              |
+| **Checkout**             | System validates slot availability, acquires a distributed lock to prevent double-booking, creates a payment intent with the gateway, and returns a client secret for the frontend.                                    | Creates: Payment record (PENDING)                                                                                                  | `lib/payments/checkout/`                             |
+| **Payment**              | Learner completes payment in the gateway's UI (Razorpay modal or Stripe form). This happens entirely on the client side.                                                                                               | None (gateway-side only)                                                                                                           | Payment gateway client-side SDK                      |
+| **Webhook Confirms**     | Gateway sends a webhook. The handler runs in two phases: Phase 1 (transaction) marks payment SUCCEEDED and confirms slots; Phase 2 (post-transaction) creates earnings, invoice, and sends notifications.              | Updates: Payment status to SUCCEEDED, AppointmentOccurrence.isTentative to false, event record status. Creates: Earnings, Invoice. | `lib/payments/webhooks/handlers.ts`                  |
+| **Session**              | Expert and learner meet for the scheduled session(s).                                                                                                                                                                  | None (managed by video/meeting integration)                                                                                        | External integrations                                |
+| **Auto-Complete**        | Runs every 30 minutes on the ticker. Marks sessions as COMPLETED one hour after their end time. For trials, also sets completedAt.                                                                                     | Updates: event record status to COMPLETED                                                                                          | `scripts/appointments/auto-complete-appointments.ts` |
 
 ---
 
@@ -101,13 +101,13 @@ Understanding how the database records relate to each other is essential before 
 ```mermaid
 erDiagram
     ConsultationPlan ||--o{ Consultation : "has many"
-    SubscriptionPlan ||--o{ Subscription : "has many"
-    SubscriptionPlan ||--o{ Trial : "has many"
+    MentorshipPlan ||--o{ Mentorship : "has many"
+    MentorshipPlan ||--o{ Trial : "has many"
     WebinarPlan ||--|| Webinar : "has one"
     ClassPlan ||--o{ ClassBatch : "has many"
 
     Consultation ||--o| Appointment : "has one"
-    Subscription ||--o{ Appointment : "has many (1 placeholder + M sessions)"
+    Mentorship ||--o{ Appointment : "has many (1 placeholder + M sessions)"
     Webinar ||--o| Appointment : "has one (shared)"
     ClassBatch ||--o| Appointment : "has one (shared)"
     Trial ||--o| Appointment : "has one"
@@ -120,9 +120,9 @@ erDiagram
     Payment }o--|| User : "belongs to"
 
     Consultation }o--|| LearnerProfile : "requested by"
-    Subscription }o--|| LearnerProfile : "requested by"
+    Mentorship }o--|| LearnerProfile : "requested by"
     Trial }o--|| LearnerProfile : "requested by"
-    Trial }o--o| Subscription : "converts to"
+    Trial }o--o| Mentorship : "converts to"
 
 
     Appointment ||--o{ Earnings : "generates"
@@ -131,38 +131,38 @@ erDiagram
 
 ### Key Relationships to Understand
 
-**Consultation and Subscription** use a 1:1 model. Each has its own dedicated Appointment(s) with the consultee as the sole participant. The reason for this is straightforward: these are private sessions.
+**Consultation and Mentorship** use a 1:1 model. Each has its own dedicated Appointment(s) with the learner as the sole participant. The reason for this is straightforward: these are private sessions.
 
 **Webinar** uses a shared-appointment model. There is ONE Appointment record for the entire webinar, and it holds exactly ONE AppointmentOccurrence, the call itself. Enrolling does not create a new occurrence; it seats the enrollee as an AppointmentParticipant row on the shared Appointment. This matters because when the webhook confirms a payment, it must only flip THAT user's participant row to CONFIRMED, not seat or unseat anyone else.
 
 **Class** extends the webinar pattern across multiple sessions. There is still ONE Appointment wrapper for the whole class, but it holds M AppointmentOccurrence rows, one per session. When a user enrolls, checkout adds a single AppointmentParticipant row on the wrapper; that one row covers every session, because the roster lives on the Appointment, not per occurrence. When the webhook confirms, it flips that one participant row, which is why the class's sessions all become bookable for that user at once rather than needing a per-session confirmation.
 
-**Subscription placeholder**: When a consultee checks out a subscription, the system creates a placeholder Appointment with NO slots. The reason is that the consultant has not allocated session times yet. The consultant does this later via the Requests tab. This placeholder exists so the webhook handler can use the "new flow" (confirm existing appointment) rather than falling back to the legacy flow.
+**Mentorship placeholder**: When a learner checks out a mentorship, the system creates a placeholder Appointment with NO slots. The reason is that the expert has not allocated session times yet. The expert does this later via the Requests tab. This placeholder exists so the webhook handler can use the "new flow" (confirm existing appointment) rather than falling back to the legacy flow.
 
-**Trial-to-Subscription conversion**: A Trial has an optional `convertedToMentorshipId` field. When a consultee who previously completed a trial purchases a subscription from the same consultant, the system automatically links them by setting the trial's status to CONVERTED.
+**Trial-to-Mentorship conversion**: A Trial has an optional `convertedToMentorshipId` field. When a learner who previously completed a trial purchases a mentorship from the same expert, the system automatically links them by setting the trial's status to CONVERTED.
 
 ---
 
 ## 4. Which Checkout Handler Runs?
 
-When a consultee initiates a checkout, the system must determine which handler to invoke based on the `appointmentType` field in the checkout input. This decision tree shows the routing logic.
+When a learner initiates a checkout, the system must determine which handler to invoke based on the `appointmentType` field in the checkout input. This decision tree shows the routing logic.
 
 ```mermaid
 flowchart TD
     START[Checkout Request Arrives] --> CHECK_TYPE{appointmentType?}
 
     CHECK_TYPE -->|CONSULTATION| CONSULT[handleConsultationCheckout]
-    CHECK_TYPE -->|MENTORSHIP| SUB[handleSubscriptionCheckout]
+    CHECK_TYPE -->|MENTORSHIP| SUB[handleMentorshipCheckout]
     CHECK_TYPE -->|WEBINAR| WEB[handleWebinarCheckout]
     CHECK_TYPE -->|CLASS| CLS[handleClassCheckout]
     CHECK_TYPE -->|TRIAL| TRIAL[Trial Flow - No Checkout Handler]
     CHECK_TYPE -->|Other| ERR[Throw: Invalid appointment type]
 
     CONSULT --> CONSULT_DB["Creates:<br/>1 Consultation record<br/>1 Appointment<br/>1 AppointmentOccurrence (tentative)"]
-    SUB --> SUB_DB["Creates:<br/>1 Subscription record<br/>1 placeholder Appointment (no occurrences)<br/>Links trial if exists"]
+    SUB --> SUB_DB["Creates:<br/>1 Mentorship record<br/>1 placeholder Appointment (no occurrences)<br/>Links trial if exists"]
     WEB --> WEB_DB["Seats:<br/>1 AppointmentParticipant row (HELD)<br/>on the shared Appointment's existing occurrence"]
     CLS --> CLS_DB["Seats:<br/>1 AppointmentParticipant row (HELD)<br/>on the class wrapper, covering all its occurrences"]
-    TRIAL --> TRIAL_DB["No checkout handler.<br/>Consultant approves directly.<br/>No payment involved."]
+    TRIAL --> TRIAL_DB["No checkout handler.<br/>Expert approves directly.<br/>No payment involved."]
 
     style START fill:#e8f4fd
     style ERR fill:#ffcccc
@@ -171,7 +171,7 @@ flowchart TD
 
 **Source**: `handleCheckout()` (`lib/payments/checkout/orchestrate.ts`) prices and locks, then `commitCheckout()` (`lib/payments/checkout/commit/index.ts`) routes by appointment type to one handler in `lib/payments/checkout/handlers/`.
 
-A common mistake is thinking that trials go through the same checkout pipeline. They do not. Trials are free, so the consultant approves them directly through the Requests tab, which creates the Appointment and slots without any payment processing.
+A common mistake is thinking that trials go through the same checkout pipeline. They do not. Trials are free, so the expert approves them directly through the Requests tab, which creates the Appointment and slots without any payment processing.
 
 ---
 
@@ -181,32 +181,32 @@ Each event type has unique checkout logic, database record creation, webhook con
 
 ### 5a. Consultation
 
-A consultation is a one-time, 1:1 session between a consultee and consultant. It is the simplest event type and the best one to understand first.
+A consultation is a one-time, 1:1 session between a learner and expert. It is the simplest event type and the best one to understand first.
 
 #### Two Entry Paths
 
 Consultations support two entry paths:
 
-1. **Direct checkout** -- The consultee selects a slot on the consultant's profile and proceeds directly to payment. The consultation record is created with status PENDING, and the slot is marked as tentative.
-2. **Approval flow** -- The consultee submits a request. The consultant reviews it, approves it (setting status to APPROVED_PENDING_PAYMENT), and sends a payment link. The consultee then pays.
+1. **Direct checkout** -- The learner selects a slot on the expert's profile and proceeds directly to payment. The consultation record is created with status PENDING, and the slot is marked as tentative.
+2. **Approval flow** -- The learner submits a request. The expert reviews it, approves it (setting status to APPROVED_PENDING_PAYMENT), and sends a payment link. The learner then pays.
 
-The reason two paths exist is flexibility. Some consultants want to screen clients before accepting bookings; others want frictionless direct booking.
+The reason two paths exist is flexibility. Some experts want to screen clients before accepting bookings; others want frictionless direct booking.
 
 #### Allocation is the approval, and the money decides where it lands (#1775 B-9)
 
-Every approval of a REQUEST-mode consultation or subscription from the UI — "Use requested times" on the Requests page, Approve on the detail page and the allocate page — goes through the allocate handler and `updateEventStatus` (`lib/booking/allocation/event-data.ts`), not through the detail PATCH route with `status: APPROVED`. Until 2026-09-20 that path CASed the request straight to `APPROVED` with no payment predicate and no pay order, so a priced request became "Confirmed · Nothing was charged" and the buyer was never asked to pay; the same from-set also let a re-allocation flip an awaiting-payment row to `APPROVED` while its pay order was still live. The service now makes two CAS attempts with the money predicate in each WHERE (`lib/booking/approve-request.ts`): first to `APPROVED` from `ALLOCATION_APPROVABLE_FROM` when the wrapper carries a SUCCEEDED, non-deleted payment or the request is free at the price frozen when it was made (`SETTLED_*`; a row created before the freeze reads the plan's price), then to `APPROVED_PENDING_PAYMENT` from `PENDING` or from itself when no succeeded payment exists (`UNPAID_*`, the same arm the lapse core uses); both missing rolls the allocation back as before. On the awaiting-payment landing the placed sessions stay tentative (the requested path leaves its request-time holds as they are; the manual and auto paths mark the sessions they created tentative): they are the hold the pay order is for, the capture webhook confirms them, and a lapse or a withdraw releases them by status. The handler reads the outcome and, on `awaiting_payment`, runs `mintApprovalPaymentAfterCommit` before answering: the detail PATCH's post-commit block, now shared, which mints under the mint lock (a live PENDING intent is reused, so a retry or a re-allocation never mints a parallel order and a row that already carries a link mints nothing), CASes the link onto the row, tombstones an orphaned order and mails only a live link. A failed mint leaves the request awaiting payment with no link — the state the PATCH route leaves too — and is recorded as a PAYMENT system error; re-approving reuses the same intent. The response carries `awaitingPayment: true`, so the consultant's toast says the client has 24 hours to pay rather than "Confirmed".
+Every approval of a REQUEST-mode consultation or mentorship from the UI — "Use requested times" on the Requests page, Approve on the detail page and the allocate page — goes through the allocate handler and `updateEventStatus` (`lib/booking/allocation/event-data.ts`), not through the detail PATCH route with `status: APPROVED`. Until 2026-09-20 that path CASed the request straight to `APPROVED` with no payment predicate and no pay order, so a priced request became "Confirmed · Nothing was charged" and the buyer was never asked to pay; the same from-set also let a re-allocation flip an awaiting-payment row to `APPROVED` while its pay order was still live. The service now makes two CAS attempts with the money predicate in each WHERE (`lib/booking/approve-request.ts`): first to `APPROVED` from `ALLOCATION_APPROVABLE_FROM` when the wrapper carries a SUCCEEDED, non-deleted payment or the request is free at the price frozen when it was made (`SETTLED_*`; a row created before the freeze reads the plan's price), then to `APPROVED_PENDING_PAYMENT` from `PENDING` or from itself when no succeeded payment exists (`UNPAID_*`, the same arm the lapse core uses); both missing rolls the allocation back as before. On the awaiting-payment landing the placed sessions stay tentative (the requested path leaves its request-time holds as they are; the manual and auto paths mark the sessions they created tentative): they are the hold the pay order is for, the capture webhook confirms them, and a lapse or a withdraw releases them by status. The handler reads the outcome and, on `awaiting_payment`, runs `mintApprovalPaymentAfterCommit` before answering: the detail PATCH's post-commit block, now shared, which mints under the mint lock (a live PENDING intent is reused, so a retry or a re-allocation never mints a parallel order and a row that already carries a link mints nothing), CASes the link onto the row, tombstones an orphaned order and mails only a live link. A failed mint leaves the request awaiting payment with no link — the state the PATCH route leaves too — and is recorded as a PAYMENT system error; re-approving reuses the same intent. The response carries `awaitingPayment: true`, so the expert's toast says the client has 24 hours to pay rather than "Confirmed".
 
 #### While the approval waits for payment (#1775)
 
-An approved request that nobody has paid for gives the consultant two actions on its detail page. **Remind** re-sends the approval's own pay-link email with the existing `pendingPaymentUrl` and the open order's amount and expiry; nothing is minted, and the route (`POST /api/bookings/consultations/[id]/remind`; only a 1:1 awaits payment after approval) is limited to one call per 24 hours per appointment, measured from the last manual reminder's own outbox row (the Upstash window reports its reset on the UTC day bucket, so it is only the same-second burst guard underneath), answering `429 REMIND_RATE_LIMITED` with `nextAllowedAt` = the last send plus 24 hours when the window has not passed and `409 NOT_AWAITING_PAYMENT` ("There is no open payment link to remind about. It may have expired or already been paid.") when the request fails the inbox's reminder predicate, `liveReminderPayment`: no link, no appointment, no consultee email, or no newest PENDING order whose `expiresAt` is still ahead. The remind read and the detail page count only live rows: a soft-deleted appointment or Payment has nothing to remind about, as the abandoned-payment sweep reads it. The detail page applies the same predicate before it offers Remind: `readAppointmentDetail` (`lib/data/appointment-detail.ts`) ships only the open order's expiry as `reminderExpiresAt` and drops the payer's email before the payload is built, because the consultee reads that payload too. The callout shows Remind only until that instant and re-renders there, so an expired link, a missing link or a missing email hides the button; Withdraw approval stays in every case. The manual reminder's outbox row carries its own email type (`PAYMENT_LINK_MANUAL_REMINDER`), so the sweep's automatic half-window reminder (`PAYMENT_LINK_REMINDER`) and a manual one never dedupe each other in either direction. **Withdraw approval** (`POST …/[id]/withdraw-approval`) runs the shared lapse core (`lib/booking/lapse-approved-request.ts`, the same per-row body the 7-day sweep uses) under the appointment lock in one Serializable transaction: the request moves `APPROVED_PENDING_PAYMENT → CANCELLED` by a CAS whose WHERE also carries the money predicate, the open PENDING order is tombstoned to `EXPIRED` by status (a Razorpay order cannot be voided, so the row is the tombstone), the tentative holds are released by status, and the consultee is told after the commit. Both race orders are safe. A capture that wins first has already flipped the request through the single writer, so the withdraw's CAS matches zero rows and the route answers `409 REQUEST_CHANGED_ELSEWHERE` with nothing written. A capture that lands after the withdraw meets the `EXPIRED` Payment row and takes the webhook handler's `captured_after_release` arm, which claims the row as `SUCCEEDED` and refunds through the booking front door, so the late payment refunds itself. Separately, both detail PATCH routes now refuse an approval status from a user who is both the consultant and the consultee of the same request (`403 SELF_APPROVAL`) unless privileged; the participant check alone let a dual-profile user approve their own booking.
+An approved request that nobody has paid for gives the expert two actions on its detail page. **Remind** re-sends the approval's own pay-link email with the existing `pendingPaymentUrl` and the open order's amount and expiry; nothing is minted, and the route (`POST /api/bookings/consultations/[id]/remind`; only a 1:1 awaits payment after approval) is limited to one call per 24 hours per appointment, measured from the last manual reminder's own outbox row (the Upstash window reports its reset on the UTC day bucket, so it is only the same-second burst guard underneath), answering `429 REMIND_RATE_LIMITED` with `nextAllowedAt` = the last send plus 24 hours when the window has not passed and `409 NOT_AWAITING_PAYMENT` ("There is no open payment link to remind about. It may have expired or already been paid.") when the request fails the inbox's reminder predicate, `liveReminderPayment`: no link, no appointment, no learner email, or no newest PENDING order whose `expiresAt` is still ahead. The remind read and the detail page count only live rows: a soft-deleted appointment or Payment has nothing to remind about, as the abandoned-payment sweep reads it. The detail page applies the same predicate before it offers Remind: `readAppointmentDetail` (`lib/data/appointment-detail.ts`) ships only the open order's expiry as `reminderExpiresAt` and drops the payer's email before the payload is built, because the learner reads that payload too. The callout shows Remind only until that instant and re-renders there, so an expired link, a missing link or a missing email hides the button; Withdraw approval stays in every case. The manual reminder's outbox row carries its own email type (`PAYMENT_LINK_MANUAL_REMINDER`), so the sweep's automatic half-window reminder (`PAYMENT_LINK_REMINDER`) and a manual one never dedupe each other in either direction. **Withdraw approval** (`POST …/[id]/withdraw-approval`) runs the shared lapse core (`lib/booking/lapse-approved-request.ts`, the same per-row body the 7-day sweep uses) under the appointment lock in one Serializable transaction: the request moves `APPROVED_PENDING_PAYMENT → CANCELLED` by a CAS whose WHERE also carries the money predicate, the open PENDING order is tombstoned to `EXPIRED` by status (a Razorpay order cannot be voided, so the row is the tombstone), the tentative holds are released by status, and the learner is told after the commit. Both race orders are safe. A capture that wins first has already flipped the request through the single writer, so the withdraw's CAS matches zero rows and the route answers `409 REQUEST_CHANGED_ELSEWHERE` with nothing written. A capture that lands after the withdraw meets the `EXPIRED` Payment row and takes the webhook handler's `captured_after_release` arm, which claims the row as `SUCCEEDED` and refunds through the booking front door, so the late payment refunds itself. Separately, both detail PATCH routes now refuse an approval status from a user who is both the expert and the learner of the same request (`403 SELF_APPROVAL`) unless privileged; the participant check alone let a dual-profile user approve their own booking.
 
 #### When the time someone wants is held (#1778)
 
 Two learners can want the same 1:1 window, and the one who loses the race is refused with `SLOT_TAKEN` or `LOCK_CONTENTION`. That learner can now ask to be told if the time frees ("Notify me if this time opens"), which writes a `WindowBackupInterest` row; a learner may wait on at most three windows at once. This is notify-only on purpose. Nothing is reserved, the lock and CAS machinery is unchanged, and when the window frees every waiting learner is told at once and the first to book gets it. Parallel requests with auto-decline and authorise-then-capture were considered and deferred to #1778.
 
-The notices are staged by the paths that free a held window, each inside its own transaction through `stageNoticesForAppointmentHolds` in `lib/booking/backup-interest.ts`: a consultation or subscription decline, the cancel route, the lapse core behind the 7-day sweep and the consultant's Withdraw, checkout's superseded holds, and the abandoned-payment release of a dead hold. Each waiting row moves `WAITING → NOTIFIED` with the status in the WHERE and stages one `window-opened` bell and email keyed on the row and the 12-hour bucket (`window-opened:<rowId>:<bucket>`). A second release inside the same bucket stages nothing; a release after `INTEREST_RENOTIFY_COOLDOWN_MS` (12 hours) notifies the row again while its window has not started. A capture that confirms a 1:1 booking marks the buyer's own overlapping rows `BOOKED`, and the stale-request sweep marks rows whose window has passed `EXPIRED`.
+The notices are staged by the paths that free a held window, each inside its own transaction through `stageNoticesForAppointmentHolds` in `lib/booking/backup-interest.ts`: a consultation or mentorship decline, the cancel route, the lapse core behind the 7-day sweep and the expert's Withdraw, checkout's superseded holds, and the abandoned-payment release of a dead hold. Each waiting row moves `WAITING → NOTIFIED` with the status in the WHERE and stages one `window-opened` bell and email keyed on the row and the 12-hour bucket (`window-opened:<rowId>:<bucket>`). A second release inside the same bucket stages nothing; a release after `INTEREST_RENOTIFY_COOLDOWN_MS` (12 hours) notifies the row again while its window has not started. A capture that confirms a 1:1 booking marks the buyer's own overlapping rows `BOOKED`, and the stale-request sweep marks rows whose window has passed `EXPIRED`.
 
-The learner sees both notify-only lists in one "My alerts" section (`components/appointments/consultee/MyAlerts.tsx`) on the appointments page and the Home tab. It lists the learner's open appointment-waitlist rows from `GET /api/scheduling/event-waitlist`, with "Seat open — book now" once a row is `NOTIFIED` and `seatAvailable` is true and "Leave" to withdraw, and the open slot backup interest rows from `GET /api/scheduling/backup-interest`, with "Book now" once notified and "Stop notifying me" to withdraw. The section is hidden when both lists are empty. Hosts see only counts: an "N waiting" badge on the webinar and class cards, a hint beside the capacity field that raising capacity notifies them, and a confirmation before turning the waitlist off while anyone is waiting. Both Notify buttons share one presentational base, `components/booking/NotifyToggleButton.tsx`.
+The learner sees both notify-only lists in one "My alerts" section (`components/appointments/learner/MyAlerts.tsx`) on the appointments page and the Home tab. It lists the learner's open appointment-waitlist rows from `GET /api/scheduling/event-waitlist`, with "Seat open — book now" once a row is `NOTIFIED` and `seatAvailable` is true and "Leave" to withdraw, and the open slot backup interest rows from `GET /api/scheduling/backup-interest`, with "Book now" once notified and "Stop notifying me" to withdraw. The section is hidden when both lists are empty. Hosts see only counts: an "N waiting" badge on the webinar and class cards, a hint beside the capacity field that raising capacity notifies them, and a confirmation before turning the waitlist off while anyone is waiting. Both Notify buttons share one presentational base, `components/booking/NotifyToggleButton.tsx`.
 
 #### Paying an approval from any surface (#1775 P-1)
 
@@ -216,21 +216,21 @@ For Razorpay the stored pay link on an approval is the order id, not a URL, so n
 
 ```mermaid
 sequenceDiagram
-    participant CE as Consultee
+    participant CE as Learner
     participant FE as Frontend
     participant API as Checkout API
     participant DB as Database
     participant GW as Payment Gateway
     participant WH as Webhook Handler
-    participant CT as Consultant
+    participant CT as Expert
 
-    CE->>FE: Browse consultant, select time slot
+    CE->>FE: Browse expert, select time slot
     FE->>API: POST /checkout (type=CONSULTATION, planId, slotStart, slotEnd)
 
     rect rgb(255, 249, 220)
         Note over API,DB: handleConsultationCheckout (handlers/consultation.ts)
-        API->>DB: Fetch consultationPlan + consultantProfile
-        API->>DB: validateSlotAvailability(consulteeId, consultantUserId)
+        API->>DB: Fetch consultationPlan + expertProfile
+        API->>DB: validateSlotAvailability(learnerId, expertUserId)
         API->>DB: CREATE Consultation (status=PENDING, bookingSource=DIRECT_CHECKOUT)
         API->>DB: CREATE Appointment (type=CONSULTATION, consultationId)
         API->>DB: CREATE AppointmentOccurrence (startsAt, endsAt, isTentative=true)
@@ -238,7 +238,7 @@ sequenceDiagram
 
     API->>GW: Create payment intent (amount from plan.pricePaise)
     API-->>FE: Return clientSecret + appointmentId
-    FE->>GW: Display payment form, consultee completes payment
+    FE->>GW: Display payment form, learner completes payment
     GW-->>FE: Payment success (client-side)
     GW->>WH: Webhook: payment.captured / payment_intent.succeeded
 
@@ -284,7 +284,7 @@ sequenceDiagram
 #### Status Transitions
 
 ```
-PENDING --> APPROVED_PENDING_PAYMENT  (consultant approves, sends payment link)
+PENDING --> APPROVED_PENDING_PAYMENT  (expert approves, sends payment link)
 PENDING --> APPROVED                  (direct checkout + webhook confirms)
 APPROVED_PENDING_PAYMENT --> APPROVED (webhook confirms payment)
 APPROVED --> COMPLETED                (auto-complete cron, 1hr after session ends)
@@ -292,7 +292,7 @@ APPROVED --> COMPLETED                (auto-complete cron, 1hr after session end
 
 The capture webhook moves a consultation to `APPROVED` only from `PENDING` or `APPROVED_PENDING_PAYMENT`; the allowed-from set rides inside the `updateMany` WHERE clause (#825 CAS doctrine), so a capture that lands after a cancellation matches zero rows and is surfaced for refund instead of resurrecting the booking. There is no catch-all.
 
-**The words people see.** The stored statuses above stay as they are. One function, `bookingStatus` (`lib/appointments/booking-status.ts`), turns a booking into one of eight words for the buyer, expert, organisation and back-office surfaces: Requested, Awaiting payment, Confirmed (Registered for a group seat), Being moved, Waiting on a decision, Completed, Cancelled or Refunded. "Approved" appears only in a timeline when an expert actually approved. A booking reads "Waiting on a decision" while one of its past sessions is parked for ops (`AWAITING_HUMAN` in `lib/booking/misses.ts`), even when it is stored `COMPLETED`; a parked session is not counted as held, and auto-complete's completing writes refuse a booking with one. See [the booking follow-up train](../decisions/2026-11-12-booking-follow-up-train.md) and [parked sessions hold the booking status](../decisions/2026-11-24-parked-sessions-hold-the-booking-status.md).
+**The words people see.** The stored statuses above stay as they are. One function, `bookingStatus` (`lib/appointments/booking-status.ts`), turns a booking into one of ten words for the buyer, expert, organisation and back-office surfaces: Requested, Awaiting payment, Confirmed (Registered for a group seat), Being moved, Waiting on a decision, Completed, Missed, Cancelled, Refunded or Partly refunded. "Partly refunded" means less than the paid amount has come back, as Billing words it. A consultation, trial or webinar whose session was voided reads "Missed" to every viewer, with what voided it on the reason line; its session row says the same (`voidedSessionLabel`). A plan's header counts the sessions that hold a place, so a voided one is not counted beside its replacement, and it names the plan total only once the plan is sold; a class counts by session number, so a voided session and its make-up are one. "Approved" appears only in a timeline when an expert actually approved. A booking reads "Waiting on a decision" while one of its past sessions is parked for ops (`AWAITING_HUMAN` in `lib/booking/misses.ts`), even when it is stored `COMPLETED`; a parked session is not counted as held, and auto-complete's completing writes refuse a booking with one. See [the booking follow-up train](../decisions/2026-11-12-booking-follow-up-train.md) and [parked sessions hold the booking status](../decisions/2026-11-24-parked-sessions-hold-the-booking-status.md).
 
 #### Source References
 
@@ -303,40 +303,40 @@ The capture webhook moves a consultation to `APPROVED` only from `PENDING` or `A
 
 ---
 
-### 5b. Subscription
+### 5b. Mentorship
 
-A subscription is a recurring 1:1 arrangement with multiple sessions over a scheduling period. The critical difference from a consultation is that **the consultant allocates session slots after purchase**, not during checkout. This is the most complex 1:1 flow.
+A mentorship is a recurring 1:1 arrangement with multiple sessions over a scheduling period. The critical difference from a consultation is that **the expert allocates session slots after purchase**, not during checkout. This is the most complex 1:1 flow.
 
 #### Plans are paid at purchase (#1775)
 
-A subscription plan is always paid at checkout; the consultant's booking mode applies to consultations only, and the expert page shows its request badge only on the consultations tab. The consultant must allocate the first cycle within 48 hours of the capture (`Payment.capturedAt`, falling back to `createdAt` for rows written before the column existed), or the buyer is refunded in full. The only request-then-pay leg a plan ever had is closed: the detail PATCH answers `409 SUBSCRIPTION_UNPAID` for a plan with no settled payment, and the allocate path refuses the same plan instead of parking it in `APPROVED_PENDING_PAYMENT`. The expiry sweep's `expireUnallocatedPaidSubscriptions` arm moves a paid `PENDING` plan with no live session and no live proposal to `EXPIRED` with reason `UNALLOCATED_48H`, repeating the whole cohort predicate in the CAS WHERE, refunds it through `refundBookingPayment`, and stages the `subscription-unallocated-refunded` bell to both parties inside the same transaction. Before that deadline the consultant is nudged at 12, 24 and 36 hours after the capture, and the consultant's next action on the booking is "Schedule cycle 1" with the deadline shown. Once a cycle is delivered with entitlement left, the next action becomes "Schedule the next N" without a deadline.
+A mentorship plan is always paid at checkout; the expert's booking mode applies to consultations only, and the expert page shows its request badge only on the consultations tab. The expert must allocate the first cycle within 48 hours of the capture (`Payment.capturedAt`, falling back to `createdAt` for rows written before the column existed), or the buyer is refunded in full. The only request-then-pay leg a plan ever had is closed: the detail PATCH answers `409 MENTORSHIP_UNPAID` for a plan with no settled payment, and the allocate path refuses the same plan instead of parking it in `APPROVED_PENDING_PAYMENT`. The expiry sweep's `expireUnallocatedPaidMentorships` arm moves a paid `PENDING` plan with no live session and no live proposal to `EXPIRED` with reason `UNALLOCATED_48H`, repeating the whole cohort predicate in the CAS WHERE, refunds it through `refundBookingPayment`, and stages the `mentorship-unallocated-refunded` bell to both parties inside the same transaction. Before that deadline the expert is nudged at 12, 24 and 36 hours after the capture, and the expert's next action on the booking is "Schedule cycle 1" with the deadline shown. Once a cycle is delivered with entitlement left, the next action becomes "Schedule the next N" without a deadline.
 
-#### Why the Consultant Allocates Later
+#### Why the Expert Allocates Later
 
-The reason the system does not let the consultee pick all session slots at checkout is practical: a subscription might span months with 12+ sessions. Having the consultee pick every slot upfront would be a terrible user experience. Instead, the consultee picks a scheduling period (e.g., "March to May"), pays, and the consultant then allocates individual session times using the Requests tab -- either manually or via the auto-allocation algorithm.
+The reason the system does not let the learner pick all session slots at checkout is practical: a mentorship might span months with 12+ sessions. Having the learner pick every slot upfront would be a terrible user experience. Instead, the learner picks a scheduling period (e.g., "March to May"), pays, and the expert then allocates individual session times using the Requests tab -- either manually or via the auto-allocation algorithm.
 
 #### Sequence Diagram
 
 ```mermaid
 sequenceDiagram
-    participant CE as Consultee
+    participant CE as Learner
     participant FE as Frontend
     participant API as Checkout API
     participant DB as Database
     participant GW as Payment Gateway
     participant WH as Webhook Handler
-    participant CT as Consultant
+    participant CT as Expert
 
-    CE->>FE: Browse subscription plans, select scheduling period
+    CE->>FE: Browse mentorship plans, select scheduling period
     FE->>API: POST /checkout (type=MENTORSHIP, planId, schedulingPeriodStart, schedulingPeriodEnd)
 
     rect rgb(255, 249, 220)
-        Note over API,DB: handleSubscriptionCheckout (handlers/subscription.ts)
-        API->>DB: Fetch subscriptionPlan + consultantProfile
+        Note over API,DB: handleMentorshipCheckout (handlers/mentorship.ts)
+        API->>DB: Fetch mentorshipPlan + expertProfile
         API->>DB: Determine if scheduling period request (has dates, no slots)
-        API->>DB: Check for duplicate subscriptions (same plan, same consultee, overlapping period)
-        API->>DB: CREATE Subscription (status=PENDING, bookingSource=DIRECT_CHECKOUT)
-        API->>DB: Check for completed trial from same consultee for same consultant
+        API->>DB: Check for duplicate mentorships (same plan, same learner, overlapping period)
+        API->>DB: CREATE Mentorship (status=PENDING, bookingSource=DIRECT_CHECKOUT)
+        API->>DB: Check for completed trial from same learner for same expert
         opt Completed trial found
             API->>DB: UPDATE Trial status=CONVERTED, link convertedToMentorshipId
         end
@@ -345,7 +345,7 @@ sequenceDiagram
 
     API->>GW: Create payment intent (amount from plan.pricePaise)
     API-->>FE: Return clientSecret + appointmentId
-    FE->>GW: Display payment form, consultee completes payment
+    FE->>GW: Display payment form, learner completes payment
     GW->>WH: Webhook: payment.captured
 
     rect rgb(212, 237, 218)
@@ -353,8 +353,8 @@ sequenceDiagram
         WH->>DB: Mark payment SUCCEEDED
         WH->>DB: Find placeholder Appointment
         WH->>DB: confirmExistingAppointment (no slots to update for placeholder)
-        WH->>DB: confirmApprovalStatus for subscription
-        Note over WH,DB: CRITICAL: Subscription stays PENDING! Only APPROVED_PENDING_PAYMENT -> APPROVED is allowed.
+        WH->>DB: confirmApprovalStatus for mentorship
+        Note over WH,DB: CRITICAL: Mentorship stays PENDING! Only APPROVED_PENDING_PAYMENT -> APPROVED is allowed.
     end
 
     rect rgb(230, 230, 255)
@@ -364,78 +364,78 @@ sequenceDiagram
         WH->>CT: Novu: new-booking-request
     end
 
-    Note over CT: Consultant sees new subscription request in Requests tab
+    Note over CT: Expert sees new mentorship request in Requests tab
 
     CT->>API: Allocate session slots (auto or manual)
     API->>DB: CREATE M Appointments with N AppointmentOccurrence each
-    API->>DB: UPDATE Subscription status = APPROVED (via allocate)
+    API->>DB: UPDATE Mentorship status = APPROVED (via allocate)
     API->>CE: Novu: appointment-booked
 
     Note over CE,CT: Recurring sessions take place over weeks/months
 
     rect rgb(240, 230, 255)
         Note over DB: Auto-complete pass (every 30 minutes)
-        DB->>DB: Find APPROVED subscriptions<br/>where ALL appointments' ALL slots ended > 1hr ago<br/>and no session of the entitlement remains
-        DB->>DB: UPDATE Subscription status = COMPLETED
+        DB->>DB: Find APPROVED mentorships<br/>where ALL appointments' ALL slots ended > 1hr ago<br/>and no session of the entitlement remains
+        DB->>DB: UPDATE Mentorship status = COMPLETED
     end
 ```
 
 #### Database Records Created at Checkout
 
-| Record                       | Key Fields                                                                                              | Notes                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Subscription`               | `status=PENDING`, `bookingSource=DIRECT_CHECKOUT`, `schedulingPeriodStartsAt`, `schedulingPeriodEndsAt` | Always PENDING regardless of skipPayment flag. Stays PENDING until consultant allocates.       |
-| `Appointment` (placeholder)  | `appointmentType=MENTORSHIP`, `subscriptionId`, NO `appointmentOccurrences`                             | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
-| `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToMentorshipId=subscription.id`                                           | Only if a completed trial exists for the same consultee+consultant pair.                       |
+| Record                       | Key Fields                                                                                              | Notes                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Mentorship`                 | `status=PENDING`, `bookingSource=DIRECT_CHECKOUT`, `schedulingPeriodStartsAt`, `schedulingPeriodEndsAt` | Always PENDING regardless of skipPayment flag. Stays PENDING until expert allocates.       |
+| `Appointment` (placeholder)  | `appointmentType=MENTORSHIP`, `mentorshipId`, NO `appointmentOccurrences`                               | A placeholder so the webhook can use the NEW flow. Expert creates real appointments later. |
+| `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToMentorshipId=mentorship.id`                                             | Only if a completed trial exists for the same learner+expert pair.                         |
 
-#### Subscription-Specific Status Behavior
+#### Mentorship-Specific Status Behavior
 
-This is a critical subtlety. When the webhook calls `confirmApprovalStatus` for a subscription:
+This is a critical subtlety. When the webhook calls `confirmApprovalStatus` for a mentorship:
 
 - `APPROVED_PENDING_PAYMENT` --> `APPROVED` (this is the approval flow path)
 - `PENDING` --> **stays PENDING** (this is the direct checkout path)
 
-The reason `PENDING` does not transition to `APPROVED` in the webhook is that payment alone does not mean the subscription is ready. The consultant must still allocate session slots. The `allocate()` function (`lib/booking/allocation/allocate.ts`) is what ultimately sets the status to `APPROVED`.
+The reason `PENDING` does not transition to `APPROVED` in the webhook is that payment alone does not mean the mentorship is ready. The expert must still allocate session slots. The `allocate()` function (`lib/booking/allocation/allocate.ts`) is what ultimately sets the status to `APPROVED`.
 
-A common mistake is assuming that after payment, the subscription is "active." It is not. It is paid but awaiting slot allocation. The consultee's dashboard will show "Awaiting scheduling" until the consultant allocates.
+A common mistake is assuming that after payment, the mentorship is "active." It is not. It is paid but awaiting slot allocation. The learner's dashboard will show "Awaiting scheduling" until the expert allocates.
 
 #### Trial Conversion Logic
 
-At checkout, the system looks for a completed trial from the same consultee for the same consultant:
+At checkout, the system looks for a completed trial from the same learner for the same expert:
 
 ```
-WHERE learnerProfileId = current consultee
-  AND expertProfileId = plan's consultant
+WHERE learnerProfileId = current learner
+  AND expertProfileId = plan's expert
   AND status = COMPLETED
-  AND convertedToSubscriptionId IS NULL
+  AND convertedToMentorshipId IS NULL
 ```
 
-If found, it marks that trial as `CONVERTED` and links it to the new subscription. This enables analytics tracking of the trial-to-paid conversion funnel.
+If found, it marks that trial as `CONVERTED` and links it to the new mentorship. This enables analytics tracking of the trial-to-paid conversion funnel.
 
 #### Source References
 
-- `handleSubscriptionCheckout()`: `lib/payments/checkout/handlers/subscription.ts`, which also holds the placeholder appointment creation; the duplicate-subscription refusal is `assertPlanNotHeldWithSessionsLeft` in `lib/payments/checkout/subscription-demand.ts`
-- Trial conversion: `linkCompletedTrialToSubscription()` in `lib/payments/checkout/handlers/subscription.ts`
-- `confirmApprovalStatus()` subscription branch: `lib/payments/webhooks/handlers.ts`
+- `handleMentorshipCheckout()`: `lib/payments/checkout/handlers/mentorship.ts`, which also holds the placeholder appointment creation; the duplicate-subscription refusal is `assertPlanNotHeldWithSessionsLeft` in `lib/payments/checkout/mentorship-demand.ts`
+- Trial conversion: `linkCompletedTrialToMentorship()` in `lib/payments/checkout/handlers/mentorship.ts`
+- `confirmApprovalStatus()` mentorship branch: `lib/payments/webhooks/handlers.ts`
 - Slot allocation: `lib/booking/allocation/`
 
 ---
 
 ### 5c. Webinar
 
-A webinar is a one-time, 1:many event. The consultant creates and schedules it; consultees enroll by paying. The key architectural decision is that all participants share a single Appointment record and a single AppointmentOccurrence, the call itself; enrollment adds a row to the roster, not a new occurrence.
+A webinar is a one-time, 1:many event. The expert creates and schedules it; learners enroll by paying. The key architectural decision is that all participants share a single Appointment record and a single AppointmentOccurrence, the call itself; enrollment adds a row to the roster, not a new occurrence.
 
 #### Why One Shared Appointment and One Occurrence?
 
-The reason webinars use a shared appointment is that all participants attend the same call at the same time, so there is exactly one held call to represent. Creating a separate occurrence per participant would misrepresent a single call as many, and would make counting attendees a matter of counting occurrence rows instead of counting the roster. Instead, "how many people are in this webinar?" is answered by counting live AppointmentParticipant rows on the shared appointment, excluding the consultant.
+The reason webinars use a shared appointment is that all participants attend the same call at the same time, so there is exactly one held call to represent. Creating a separate occurrence per participant would misrepresent a single call as many, and would make counting attendees a matter of counting occurrence rows instead of counting the roster. Instead, "how many people are in this webinar?" is answered by counting live AppointmentParticipant rows on the shared appointment, excluding the expert.
 
 #### Sequence Diagram
 
 ```mermaid
 sequenceDiagram
-    participant CT as Consultant
+    participant CT as Expert
     participant SYS as System
-    participant CE as Consultee
+    participant CE as Learner
     participant DB as Database
     participant GW as Payment Gateway
     participant WH as Webhook Handler
@@ -448,7 +448,7 @@ sequenceDiagram
     rect rgb(255, 249, 220)
         Note over SYS,DB: handleWebinarCheckout (handlers/webinar.ts)
         SYS->>DB: Fetch webinar with plan, appointment occurrence, and live participants
-        SYS->>DB: Count participants excluding consultant (countWebinarParticipants)
+        SYS->>DB: Count participants excluding expert (countWebinarParticipants)
 
         alt Capacity reached (currentParticipants >= maxParticipants)
             alt Mock payment (skipPayment=true)
@@ -504,11 +504,11 @@ The following table describes the single row checkout adds for each enrollee.
 | ------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `AppointmentParticipant` | `appointmentId` (shared), `userId`, `role=LEARNER`, `status=HELD` | One per enrollee. The occurrence itself is never duplicated or copied. |
 
-The webinar itself, its Appointment, and its single AppointmentOccurrence already exist, created by the consultant during scheduling. The checkout handler only adds a new AppointmentParticipant row for the enrolling user; it never creates another occurrence.
+The webinar itself, its Appointment, and its single AppointmentOccurrence already exist, created by the expert during scheduling. The checkout handler only adds a new AppointmentParticipant row for the enrolling user; it never creates another occurrence.
 
 #### Capacity Check Details
 
-The `countWebinarParticipants()` function counts live AppointmentParticipant rows on the webinar's shared appointment, excluding the consultant's user ID. This matters because the consultant is also seated on the appointment but should not count toward the participant cap.
+The `countWebinarParticipants()` function counts live AppointmentParticipant rows on the webinar's shared appointment, excluding the expert's user ID. This matters because the expert is also seated on the appointment but should not count toward the participant cap.
 
 #### Webinar-Specific Confirmation Behavior
 
@@ -531,7 +531,7 @@ This ensures only the paying user's seat is confirmed. Without this filter, conf
 
 ### 5d. Class
 
-A class is a recurring, 1:many event with multiple sessions. It combines the multi-session nature of subscriptions with the multi-participant nature of webinars. It is the most complex event type.
+A class is a recurring, 1:many event with multiple sessions. It combines the multi-session nature of mentorships with the multi-participant nature of webinars. It is the most complex event type.
 
 #### Key Difference from Webinars
 
@@ -547,9 +547,9 @@ A user enrolled in a class with 8 sessions still counts as 1 participant, becaus
 
 ```mermaid
 sequenceDiagram
-    participant CT as Consultant
+    participant CT as Expert
     participant SYS as System
-    participant CE as Consultee
+    participant CE as Learner
     participant DB as Database
     participant GW as Payment Gateway
     participant WH as Webhook Handler
@@ -609,7 +609,7 @@ sequenceDiagram
 
 #### Why Enrollment Only Ever Writes a Participant Row
 
-Class enrollment does not touch the occurrence rows at all. The consultant already created the wrapper's M occurrences when scheduling the sessions, so checkout's only job is to seat the enrollee once:
+Class enrollment does not touch the occurrence rows at all. The expert already created the wrapper's M occurrences when scheduling the sessions, so checkout's only job is to seat the enrollee once:
 
 ```typescript
 await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {
@@ -646,7 +646,7 @@ Every participant status write goes through `transitionParticipant` in `lib/book
 
 ### 5e. Trial
 
-A trial is a 1:1 session tied to a subscription plan, either free or priced by the plan's `trialPricePaise`. The purpose is to let a consultee "try before they buy" -- experience a session with the consultant before committing to a subscription.
+A trial is a 1:1 session tied to a mentorship plan, either free or priced by the plan's `trialPricePaise`. The purpose is to let a learner "try before they buy" -- experience a session with the expert before committing to a mentorship.
 
 #### The learner picks the time; the expert is not asked
 
@@ -656,20 +656,20 @@ The learner picks a start from the expert's open windows when requesting (`POST 
 
 A free trial bypasses the checkout and payment pipeline entirely, and a paid trial is confirmed by its capture. The steps are these:
 
-1. The consultee picks a time and requests the trial (`SCHEDULED` for a free trial, `AWAITING_PAYMENT` for a paid one)
+1. The learner picks a time and requests the trial (`SCHEDULED` for a free trial, `AWAITING_PAYMENT` for a paid one)
 2. A paid trial is paid before its pay window closes (`AWAITING_PAYMENT → SCHEDULED`), or is cancelled unpaid
 3. The session takes place
 4. The auto-complete pass completes it (`SCHEDULED → COMPLETED`, sets `completedAt`)
-5. Optionally, the consultee later purchases a subscription, and the trial is marked CONVERTED
+5. Optionally, the learner later purchases a mentorship, and the trial is marked CONVERTED
 
 #### Sequence Diagram
 
 ```mermaid
 sequenceDiagram
-    participant CE as Consultee
+    participant CE as Learner
     participant SYS as System
     participant DB as Database
-    participant CT as Consultant
+    participant CT as Expert
     participant CRON as Auto-Complete Pass
 
     CE->>SYS: Request a trial at a picked time
@@ -690,11 +690,11 @@ sequenceDiagram
     CRON->>DB: Find SCHEDULED trials where the session ended over 1 hour ago
     CRON->>DB: UPDATE Trial status = COMPLETED, completedAt = now()
 
-    opt Consultee decides to subscribe later
-        CE->>SYS: Purchase subscription from same consultant
-        Note over SYS,DB: Inside handleSubscriptionCheckout
-        SYS->>DB: Find completed trial (same consultee + consultant, not yet converted)
-        SYS->>DB: UPDATE Trial status = CONVERTED, convertedToMentorshipId = new subscription ID
+    opt Learner decides to subscribe later
+        CE->>SYS: Purchase mentorship from same expert
+        Note over SYS,DB: Inside handleMentorshipCheckout
+        SYS->>DB: Find completed trial (same learner + expert, not yet converted)
+        SYS->>DB: UPDATE Trial status = CONVERTED, convertedToMentorshipId = new mentorship ID
     end
 ```
 
@@ -706,12 +706,12 @@ The `completeTrials()` function in the auto-complete cron does more than other e
 2. Updates status to COMPLETED
 3. Sets `completedAt` timestamp (used for analytics -- how long ago did the trial complete?)
 
-Trials get this treatment because the conversion funnel tracking depends on knowing exactly when the trial completed. The `ActivityLog` model and its writers, which once fed a per-consultant activity feed, are removed from the code because nothing read them, and the table is dropped once that release is on production ([retention decision](../decisions/2026-11-01-data-retention-windows.md)); the booking's transitions are recorded in `BookingStatusHistory`.
+Trials get this treatment because the conversion funnel tracking depends on knowing exactly when the trial completed. The `ActivityLog` model and its writers, which once fed a per-expert activity feed, are removed from the code because nothing read them, and the table is dropped once that release is on production ([retention decision](../decisions/2026-11-01-data-retention-windows.md)); the booking's transitions are recorded in `BookingStatusHistory`.
 
 #### Source References
 
 - `completeTrials()`: `scripts/appointments/auto-complete-appointments.ts`
-- Trial conversion in subscription checkout: `linkCompletedTrialToSubscription()` in `lib/payments/checkout/handlers/subscription.ts`
+- Trial conversion in mentorship checkout: `linkCompletedTrialToMentorship()` in `lib/payments/checkout/handlers/mentorship.ts`
 
 ---
 
@@ -721,10 +721,10 @@ This is arguably the most important architectural pattern in the booking system.
 
 ### The Problem
 
-When a consultee clicks "Pay," two things must happen:
+When a learner clicks "Pay," two things must happen:
 
 1. **Reserve the time slot** in the database so no one else books it
-2. **Charge the consultee** via the payment gateway
+2. **Charge the learner** via the payment gateway
 
 These two operations cannot happen atomically because they involve different systems. This creates several dangerous scenarios:
 
@@ -737,7 +737,7 @@ These two operations cannot happen atomically because they involve different sys
 ```mermaid
 flowchart TD
     subgraph "Phase 0: Checkout"
-        A[Consultee clicks Pay] --> B[Create tentative slot<br/>isTentative = true]
+        A[Learner clicks Pay] --> B[Create tentative slot<br/>isTentative = true]
         B --> C[Create payment intent<br/>with appointment metadata]
         C --> D[Return clientSecret to frontend]
     end
@@ -759,7 +759,7 @@ flowchart TD
         Q --> R[Send Novu notifications]
     end
 
-    D -.->|"Consultee pays<br/>(client-side)"| E
+    D -.->|"Learner pays<br/>(client-side)"| E
     N --> O
 
     style B fill:#fff3cd
@@ -832,21 +832,21 @@ There are two distinct paths a booking can take through the system. Understandin
 
 ```mermaid
 flowchart TD
-    subgraph "Direct Checkout (Consultee-Initiated)"
-        DC1[Consultee selects slot] --> DC2[Checkout handler creates<br/>tentative Appointment + event record]
+    subgraph "Direct Checkout (Learner-Initiated)"
+        DC1[Learner selects slot] --> DC2[Checkout handler creates<br/>tentative Appointment + event record]
         DC2 --> DC3[Payment intent created]
-        DC3 --> DC4[Consultee pays]
+        DC3 --> DC4[Learner pays]
         DC4 --> DC5[Webhook confirms]
-        DC5 --> DC6["Status: PENDING -> APPROVED<br/>(consultation)<br/>Status: stays PENDING<br/>(subscription)"]
+        DC5 --> DC6["Status: PENDING -> APPROVED<br/>(consultation)<br/>Status: stays PENDING<br/>(mentorship)"]
     end
 
-    subgraph "Approval Flow (Consultant-Initiated)"
-        AF1[Consultee submits request] --> AF2[Event record created: PENDING]
-        AF2 --> AF3[Consultant reviews in Requests tab]
-        AF3 --> AF4[Consultant approves]
+    subgraph "Approval Flow (Expert-Initiated)"
+        AF1[Learner submits request] --> AF2[Event record created: PENDING]
+        AF2 --> AF3[Expert reviews in Requests tab]
+        AF3 --> AF4[Expert approves]
         AF4 --> AF5["Status: APPROVED_PENDING_PAYMENT"]
-        AF5 --> AF6[Payment link sent to consultee]
-        AF6 --> AF7[Consultee pays via link]
+        AF5 --> AF6[Payment link sent to learner]
+        AF6 --> AF7[Learner pays via link]
         AF7 --> AF8[Webhook confirms]
         AF8 --> AF9["Status: APPROVED_PENDING_PAYMENT -> APPROVED"]
     end
@@ -855,41 +855,41 @@ flowchart TD
     style AF9 fill:#d4edda
 ```
 
-### The consultant's Requests inbox
+### The expert's Requests inbox
 
-The surface where the approval flow is answered is the consultant's Requests inbox, mounted at `/dashboard/consultant/[consultantId]/requests` and, for organisation-funded work, at `/dashboard/organization/[orgId]/requests` (PR-A of the 2026-09-20 booking-money train, #1775). It replaced the older Requests tab, which kept its own status-to-label switch, fetched only `PENDING` rows and showed one flat table. The inbox is one server read, `readRequestsInbox` in `lib/data/requests-inbox.ts`, that the page seeds react-query with on the server and `/api/bookings/inbox` answers on every refetch with `Cache-Control: no-store`, so the first paint and every refresh carry the same rows.
+The surface where the approval flow is answered is the expert's Requests inbox, mounted at `/dashboard/expert/[expertId]/requests` and, for organisation-funded work, at `/dashboard/organization/[orgId]/requests` (PR-A of the 2026-09-20 booking-money train, #1775). It replaced the older Requests tab, which kept its own status-to-label switch, fetched only `PENDING` rows and showed one flat table. The inbox is one server read, `readRequestsInbox` in `lib/data/requests-inbox.ts`, that the page seeds react-query with on the server and `/api/bookings/inbox` answers on every refetch with `Cache-Control: no-store`, so the first paint and every refresh carry the same rows.
 
-The inbox has three type tabs (Consultations, Subscriptions, Trials), a chip row that narrows a tab server-side (Answer today, Awaiting payment, Next cycle, Declined), a sort control (priority, deadline, money, newest, oldest) and, inside a tab, deadline buckets. "Answer today" holds a request whose hold has under a day left or has already run out, "This week" holds one with under seven days, "Later" holds the rest of what the consultant must answer (a subscription hold runs thirty days), and "Waiting on them" holds every row whose next step belongs to the other side: an approved request waiting on its pay link, or an approved subscription whose live cycle has finished and whose entitlement has sessions left. The tabs, chips, sort and page live in the URL, so a link to `?type=subscription&chip=next-cycle` opens the inbox exactly there.
+The inbox has three type tabs (Consultations, Mentorships, Trials), a chip row that narrows a tab server-side (Answer today, Awaiting payment, Next cycle, Declined), a sort control (priority, deadline, money, newest, oldest) and, inside a tab, deadline buckets. "Answer today" holds a request whose hold has under a day left or has already run out, "This week" holds one with under seven days, "Later" holds the rest of what the expert must answer (a mentorship hold runs thirty days), and "Waiting on them" holds every row whose next step belongs to the other side: an approved request waiting on its pay link, or an approved mentorship whose live cycle has finished and whose entitlement has sessions left. The tabs, chips, sort and page live in the URL, so a link to `?type=mentorship&chip=next-cycle` opens the inbox exactly there.
 
-Every word a row shows about a booking comes from `deriveBookingPresentation` in `lib/dashboard/money-state.ts`: the state badge, the money line and the next action are the derivation's, and the inbox carries no status switch of its own. The only label the derivation cannot supply is the badge for a finished cycle with sessions left, which the inbox's label map names "Next cycle open". A subscription row reads its entitlement words ("Schedule the next 2 · 4 of 24 booked"), never a bare slot count.
+Every word a row shows about a booking comes from `deriveBookingPresentation` in `lib/dashboard/money-state.ts`: the state badge, the money line and the next action are the derivation's, and the inbox carries no status switch of its own. The only label the derivation cannot supply is the badge for a finished cycle with sessions left, which the inbox's label map names "Next cycle open". A mentorship row reads its entitlement words ("Schedule the next 2 · 4 of 24 booked"), never a bare slot count.
 
-Each row has one primary action, mirroring the detail page's needs-you callout. A requested row offers Approve, which opens the existing requested-times dialog when the consultee's held times cover what the plan needs (or answers an open consultee proposal through the respond endpoint) and otherwise links to the allocate page; Decline sits in the row's secondary menu behind a confirmation. Rows whose approval needs no dialog can be selected and batch-approved: the bar approves them one after another through the same allocate PATCH a single approval uses, because each call takes its own lock and mints its own pay order, and a 409 is reported and never retried. An awaiting-payment row offers Remind as its primary action only while there is a live pay order to resend, and Withdraw approval as its secondary one in every case. The inbox read and the remind route share one predicate, `liveReminderPayment` (`lib/booking/payment-reminder-eligibility.ts`): the request is `APPROVED_PENDING_PAYMENT`, carries a `pendingPaymentUrl`, has an appointment and a consultee email, and its newest PENDING payment has an `expiresAt` still in the future. An older live order never stands in for an expired newest one. The read ships only that order's expiry (`reminderExpiresAt`), never the link or the email, and the row re-renders at that instant so Remind leaves an inbox that stays open; a reminder attempt refetches the inbox whatever its answer. Both actions call routes that the sibling PR-B ships under a fixed contract (`POST /api/bookings/{consultations|subscriptions}/[id]/remind` answering `200 { nextAllowedAt }` or `429 { code: "REMIND_RATE_LIMITED", nextAllowedAt }`, and `POST …/[id]/withdraw-approval` answering `200 { status: "EXPIRED" }` or `409 { code: "REQUEST_CHANGED_ELSEWHERE" }`), and the row renders "Remind sent · next in N h" from `nextAllowedAt`. A next-cycle row offers Allocate, linking to the allocate page. A 409 from any write keeps the row, shows "This request changed elsewhere — refreshed" and refetches in place.
+Each row has one primary action, mirroring the detail page's needs-you callout. A requested row offers Approve, which opens the existing requested-times dialog when the learner's held times cover what the plan needs (or answers an open learner proposal through the respond endpoint) and otherwise links to the allocate page; Decline sits in the row's secondary menu behind a confirmation. Rows whose approval needs no dialog can be selected and batch-approved: the bar approves them one after another through the same allocate PATCH a single approval uses, because each call takes its own lock and mints its own pay order, and a 409 is reported and never retried. An awaiting-payment row offers Remind as its primary action only while there is a live pay order to resend, and Withdraw approval as its secondary one in every case. The inbox read and the remind route share one predicate, `liveReminderPayment` (`lib/booking/payment-reminder-eligibility.ts`): the request is `APPROVED_PENDING_PAYMENT`, carries a `pendingPaymentUrl`, has an appointment and a learner email, and its newest PENDING payment has an `expiresAt` still in the future. An older live order never stands in for an expired newest one. The read ships only that order's expiry (`reminderExpiresAt`), never the link or the email, and the row re-renders at that instant so Remind leaves an inbox that stays open; a reminder attempt refetches the inbox whatever its answer. Both actions call routes that the sibling PR-B ships under a fixed contract (`POST /api/bookings/{consultations|mentorships}/[id]/remind` answering `200 { nextAllowedAt }` or `429 { code: "REMIND_RATE_LIMITED", nextAllowedAt }`, and `POST …/[id]/withdraw-approval` answering `200 { status: "EXPIRED" }` or `409 { code: "REQUEST_CHANGED_ELSEWHERE" }`), and the row renders "Remind sent · next in N h" from `nextAllowedAt`. A next-cycle row offers Allocate, linking to the allocate page. A 409 from any write keeps the row, shows "This request changed elsewhere — refreshed" and refetches in place.
 
 Trials fold into the inbox as a type tab with one chip, "awaiting payment": a trial never waits on the expert, so the only trial listed is a paid one awaiting payment, and it shows only its countdown, because no reminder route exists for trials yet. Scheduled trials stay on the Appointments page, where the former Trial requests tab now points at the inbox. Home's "Pending requests" card is the first five rows of the same read, and Home's pending, awaiting-payment and next-cycle counts read the same `needs-you.ts` predicates the inbox reads, so the two surfaces cannot disagree about a number.
 
 ### Comparison Table
 
-| Aspect                               | Direct Checkout                                                    | Approval Flow                                  |
-| ------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------------- |
-| **Who initiates?**                   | Consultee                                                          | Consultee submits request, consultant approves |
-| **When is the Appointment created?** | During checkout (tentative)                                        | After consultant approves                      |
-| **Initial status**                   | PENDING                                                            | PENDING, then APPROVED_PENDING_PAYMENT         |
-| **Payment trigger**                  | Immediate (checkout page)                                          | Payment link sent by consultant                |
-| **Webhook status transition**        | PENDING to APPROVED (consultation) or stays PENDING (subscription) | APPROVED_PENDING_PAYMENT to APPROVED           |
-| **`bookingSource` field**            | `DIRECT_CHECKOUT`                                                  | Not set (or set by approval route)             |
-| **Slot created by**                  | Checkout handler                                                   | Consultant during approval                     |
+| Aspect                               | Direct Checkout                                                  | Approval Flow                            |
+| ------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------- |
+| **Who initiates?**                   | Learner                                                          | Learner submits request, expert approves |
+| **When is the Appointment created?** | During checkout (tentative)                                      | After expert approves                    |
+| **Initial status**                   | PENDING                                                          | PENDING, then APPROVED_PENDING_PAYMENT   |
+| **Payment trigger**                  | Immediate (checkout page)                                        | Payment link sent by expert              |
+| **Webhook status transition**        | PENDING to APPROVED (consultation) or stays PENDING (mentorship) | APPROVED_PENDING_PAYMENT to APPROVED     |
+| **`bookingSource` field**            | `DIRECT_CHECKOUT`                                                | Not set (or set by approval route)       |
+| **Slot created by**                  | Checkout handler                                                 | Expert during approval                   |
 
 ### When Does Each Path Apply?
 
-The switch is `ConsultantProfile.bookingMode` (#1703, ADR 34), which the consultant sets under Settings → Booking requests. It has two values, and the explore page's booking dialog (`app/explore/experts/[consultantId]/components/ConsultationPricingToggle.tsx`) reads it from the profile payload it already loads.
+The switch is `ExpertProfile.bookingMode` (#1703, ADR 34), which the expert sets under Settings → Booking requests. It has two values, and the explore page's booking dialog (`app/explore/experts/[expertId]/components/ConsultationPricingToggle.tsx`) reads it from the profile payload it already loads.
 
-- **Consultations under `INSTANT` (the default)**: the dialog sends a consultee to direct checkout when the chosen slot is clean, and to `POST /api/scheduling/request-for-approval` when the slot is contended, which the availability grid reports as `isAllocated` (the 30-minute atom already overlaps another booking's occurrence, tentative or confirmed). A contended slot cannot be sold outright because the consultant has to decide who gets it, so the request holds tentative occurrences and waits in the Requests tab; the 48-hour expiry above is what releases that hold if nobody decides, and the consultee is told when it does.
-- **Consultations under `REQUEST`**: every slot goes through `request-for-approval`, clean or contended, and the button says "Request this time — the expert confirms before you pay". Approval mints a pay-link that stays open for 24 hours (`APPROVAL_PAYMENT_EXPIRATION_HOURS`), with one reminder email when 12 hours are left; an unpaid link moves the request to `EXPIRED` and tells the consultee. The checkout server enforces the mode: `calculateAmountAndValidate` (`lib/payments/checkout/pricing.ts`) refuses a direct consultation checkout for a `REQUEST` expert with `409 REQUEST_APPROVAL_REQUIRED` before any gateway order, on every rail (card, zero-amount and organisation-funded), so a hand-built checkout cannot skip the review. The approved request's own pay link is priced by `createApprovalPaymentIntent` and never passes through checkout pricing.
+- **Consultations under `INSTANT` (the default)**: the dialog sends a learner to direct checkout when the chosen slot is clean, and to `POST /api/scheduling/request-for-approval` when the slot is contended, which the availability grid reports as `isAllocated` (the 30-minute atom already overlaps another booking's occurrence, tentative or confirmed). A contended slot cannot be sold outright because the expert has to decide who gets it, so the request holds tentative occurrences and waits in the Requests tab; the 48-hour expiry above is what releases that hold if nobody decides, and the learner is told when it does.
+- **Consultations under `REQUEST`**: every slot goes through `request-for-approval`, clean or contended, and the button says "Request this time — the expert confirms before you pay". Approval mints a pay-link that stays open for 24 hours (`APPROVAL_PAYMENT_EXPIRATION_HOURS`), with one reminder email when 12 hours are left; an unpaid link moves the request to `EXPIRED` and tells the learner. The checkout server enforces the mode: `calculateAmountAndValidate` (`lib/payments/checkout/pricing.ts`) refuses a direct consultation checkout for a `REQUEST` expert with `409 REQUEST_APPROVAL_REQUIRED` before any gateway order, on every rail (card, zero-amount and organisation-funded), so a hand-built checkout cannot skip the review. The approved request's own pay link is priced by `createApprovalPaymentIntent` and never passes through checkout pricing.
 - **The expert's notices**: the bell and the email for a new request are read and rendered before the request's transaction (`prepareNewRequestNotices` in `lib/booking/request-notices.ts`), staged inside it keyed by the request (`booking-request:<id>` for the bell, `request:<id>` for the email), and sent after the commit; the outbox relay delivers whatever the request did not send. A request that exists therefore always has its notices, and a replayed `Idempotency-Key` stages and sends nothing.
-- **The consultant's gate**: the same route refuses with `409 CONSULTANT_PAUSED` while `isAcceptingRequests` is false, and with `409 CONSULTANT_AT_CAPACITY` when `maxOpenRequests` is set and the consultant already holds that many open `PENDING` requests (consultations and subscriptions together). Both refusals name the consultee's recourse: pick another expert, or try later. The pause is answered early, before any lock, and decided again inside the write transaction: the request and trial doors read `isAcceptingRequests`, the booking mode and `maxOpenRequests` from the expert's row under the share lock (`readExpertStandingForShare` in `lib/booking/expert-standing.ts`) and decide on those, so a pause or a lowered cap committed while a request waited for its locks refuses it. The count itself is serialised twice: by the Redis `request-cap` lease around the whole attempt, and inside the write transaction by a waiting advisory lock on the expert (`lockRequestCapInTx` in `lib/booking/request-caps.ts`), taken right after the host-time try-locks. Example: an expert with a cap of 1 and no open request gets two requests at once while Redis has dropped the lease; the second request's transaction waits for the first to commit, counts 1 and answers 409 `CONSULTANT_AT_CAPACITY`.
-- **Subscriptions**: A plan is always paid at checkout, whatever the consultant's booking mode, and the paid plan stays `PENDING` until the consultant allocates the first cycle within 48 hours of the capture (see "Plans are paid at purchase" above).
+- **The expert's gate**: the same route refuses with `409 EXPERT_PAUSED` while `isAcceptingRequests` is false, and with `409 EXPERT_AT_CAPACITY` when `maxOpenRequests` is set and the expert already holds that many open `PENDING` requests (consultations and mentorships together). Both refusals name the learner's recourse: pick another expert, or try later. The pause is answered early, before any lock, and decided again inside the write transaction: the request and trial doors read `isAcceptingRequests`, the booking mode and `maxOpenRequests` from the expert's row under the share lock (`readExpertStandingForShare` in `lib/booking/expert-standing.ts`) and decide on those, so a pause or a lowered cap committed while a request waited for its locks refuses it. The count itself is serialised twice: by the Redis `request-cap` lease around the whole attempt, and inside the write transaction by a waiting advisory lock on the expert (`lockRequestCapInTx` in `lib/booking/request-caps.ts`), taken right after the host-time try-locks. Example: an expert with a cap of 1 and no open request gets two requests at once while Redis has dropped the lease; the second request's transaction waits for the first to commit, counts 1 and answers 409 `EXPERT_AT_CAPACITY`.
+- **Mentorships**: A plan is always paid at checkout, whatever the expert's booking mode, and the paid plan stays `PENDING` until the expert allocates the first cycle within 48 hours of the capture (see "Plans are paid at purchase" above).
 
-**Requesting validates every arm (2026-09-19, #1583 B-P1-06/E-P1-01/E-P1-03/E-P1-05).** `request-for-approval` now passes both `consulteeUserId` and `consultantProfileId` into `ScheduleValidationService.checkSlotAvailability`, so a consultee's overlap with a different consultant and the co-host arm are checked, not just the target consultant's own calendar. The Zod edge on both the RFA slots schema and the checkout slot-times schema refuses a start that is not on the `:00`/`:30` grid (`400 SLOT_NOT_ON_GRID`, "Times start on the hour or half hour") or that sits inside the checkout lead time (`400 SLOT_TOO_SOON`), or, for a 1:1, that starts more than 90 days ahead (`400 SLOT_TOO_FAR`); `ScheduleValidationService`'s own 5-second `BUFFER_MS` stays as the allocator's re-validation of a server-picked slot, which is a narrower, later check than the Zod edge's lead-time refusal.
+**Requesting validates every arm (2026-09-19, #1583 B-P1-06/E-P1-01/E-P1-03/E-P1-05).** `request-for-approval` now passes both `learnerUserId` and `expertProfileId` into `ScheduleValidationService.checkSlotAvailability`, so a learner's overlap with a different expert and the co-host arm are checked, not just the target expert's own calendar. The Zod edge on both the RFA slots schema and the checkout slot-times schema refuses a start that is not on the `:00`/`:30` grid (`400 SLOT_NOT_ON_GRID`, "Times start on the hour or half hour") or that sits inside the checkout lead time (`400 SLOT_TOO_SOON`), or, for a 1:1, that starts more than 90 days ahead (`400 SLOT_TOO_FAR`); `ScheduleValidationService`'s own 5-second `BUFFER_MS` stays as the allocator's re-validation of a server-picked slot, which is a narrower, later check than the Zod edge's lead-time refusal.
 
 **A request is priced at request, and checked against published hours only at the request door.** Three rules sit on `request-for-approval`, and the approval path reads them back.
 
@@ -897,26 +897,26 @@ The switch is `ConsultantProfile.bookingMode` (#1703, ADR 34), which the consult
 2. _Published hours are checked once._ Inside its transaction the door calls `assertSlotsStillPublished` (`lib/booking/allocation/coverage.ts`) for the requested times. A time outside the expert's published hours is refused with 400 `OUTSIDE_AVAILABILITY`, which is the trial door's code and copy (`TRIAL_WINDOW_REFUSAL_COPY` in `lib/trials/slot-check.ts`).
 3. _A held request keeps its time._ If the expert later shrinks their hours, the request still holds the time it asked for, for every approver. The manual allocator checks only new times against the published hours: `heldIntervalStartsOf` (`lib/booking/allocation/counts.ts`) lists what the booking already holds and `ScheduleValidationService` receives it as `heldSlotStarts`. "Use requested times" (`useRequestedSlots`) treats every requested time as held. So a host-organisation operator gets the same answer as the expert.
 
-The paid approval on the detail PATCH routes (`app/api/bookings/consultations/[consultationId]/route.ts` and the subscription twin) flips only live sessions from tentative to confirmed: the `updateMany` carries `deletedAt: null`, so a tombstoned session is never revived. When the approval lock cannot be taken, both approval routes answer through `approvalLockRefusal` (`lib/booking/request-route-guards.ts`): a lock-service outage answers the typed 503 (`BookingLockUnavailableError`) and only contention with another approval answers 409.
+The paid approval on the detail PATCH routes (`app/api/bookings/consultations/[consultationId]/route.ts` and the mentorship twin) flips only live sessions from tentative to confirmed: the `updateMany` carries `deletedAt: null`, so a tombstoned session is never revived. When the approval lock cannot be taken, both approval routes answer through `approvalLockRefusal` (`lib/booking/request-route-guards.ts`): a lock-service outage answers the typed 503 (`BookingLockUnavailableError`) and only contention with another approval answers 409.
 
-**The pay-link persist is a compare-and-swap, on all three request kinds.** A freshly minted approval pay-link (consultation, subscription, or trial) is written onto the request with a conditional `updateMany` — the request must still be in its payable status (`APPROVED_PENDING_PAYMENT` for consultations/subscriptions, `AWAITING_PAYMENT` for trials) and must not already carry a link. A CAS that matches zero rows means the request moved between the mint and the write (the sweep cancelled it, it was paid, or a concurrent mint won); the freshly minted gateway order cannot be voided, so it is tombstoned instead — its PENDING `Payment` flips to `EXPIRED` with `expiresAt` set to now, through `lib/booking/pay-link-persist.ts`'s `reconcileOrphanedPayLink`. No sweep re-drives an `EXPIRED` payment, no checkout resumes it, and a late capture on it is refunded rather than honoured; the orphan mails nothing, because the request it was minted for is no longer the one the consultee is looking at.
+**The pay-link persist is a compare-and-swap, on all three request kinds.** A freshly minted approval pay-link (consultation, mentorship, or trial) is written onto the request with a conditional `updateMany` — the request must still be in its payable status (`APPROVED_PENDING_PAYMENT` for consultations/mentorships, `AWAITING_PAYMENT` for trials) and must not already carry a link. A CAS that matches zero rows means the request moved between the mint and the write (the sweep cancelled it, it was paid, or a concurrent mint won); the freshly minted gateway order cannot be voided, so it is tombstoned instead — its PENDING `Payment` flips to `EXPIRED` with `expiresAt` set to now, through `lib/booking/pay-link-persist.ts`'s `reconcileOrphanedPayLink`. No sweep re-drives an `EXPIRED` payment, no checkout resumes it, and a late capture on it is refunded rather than honoured; the orphan mails nothing, because the request it was minted for is no longer the one the learner is looking at.
 
-**A lapsed subscription pay-link now expires on the same path as a consultation's (#1732, fixed 2026-09-19).** Before this fix, `cleanupAbandonedPayments` only matched appointments with a tentative occurrence — which a subscription's placeholder appointment has none of before allocation — and `cleanupExpiredApprovalPendingPayments` read consultations only, so a lapsed subscription pay-link was caught only by the 7-day `updatedAt` fallback in `expirePaymentPendingRequests`, with no consultee notice. Both cohorts now route through the shared `expireLapsedPayLink` helper (doctrine rule 5), so a subscription's pay-link lapses on the same 24-hour window a consultation's does, with the same `PAY_LINK_LAPSED_REASON` notice.
+**A lapsed mentorship pay-link now expires on the same path as a consultation's (#1732, fixed 2026-09-19).** Before this fix, `cleanupAbandonedPayments` only matched appointments with a tentative occurrence — which a mentorship's placeholder appointment has none of before allocation — and `cleanupExpiredApprovalPendingPayments` read consultations only, so a lapsed mentorship pay-link was caught only by the 7-day `updatedAt` fallback in `expirePaymentPendingRequests`, with no learner notice. Both cohorts now route through the shared `expireLapsedPayLink` helper (doctrine rule 5), so a mentorship's pay-link lapses on the same 24-hour window a consultation's does, with the same `PAY_LINK_LAPSED_REASON` notice.
 
-- **Webinars and Classes**: Always direct checkout. The consultant creates the event; consultees enroll directly.
+- **Webinars and Classes**: Always direct checkout. The expert creates the event; learners enroll directly.
 - **Trials**: Neither. The learner picks the time at request and the expert is never asked; a paid trial is paid through its own branded trial checkout (see 5e).
 
 ### The `bookingSource` Field
 
-The `bookingSource` field on Consultation and Subscription records is set to `"DIRECT_CHECKOUT"` when created through the checkout pipeline. This is used for analytics to track which bookings came from direct checkout vs the approval flow.
+The `bookingSource` field on Consultation and Mentorship records is set to `"DIRECT_CHECKOUT"` when created through the checkout pipeline. This is used for analytics to track which bookings came from direct checkout vs the approval flow.
 
 ---
 
 ## 8. Status Transitions
 
-### 8a. AppointmentStatus (Consultations and Subscriptions)
+### 8a. AppointmentStatus (Consultations and Mentorships)
 
-Used by `Consultation.status` and `Subscription.status`. This is the most complex status enum because it covers both approval and direct checkout paths. The enforcers are two maps keyed by target state in `lib/booking/transitions.ts`: `REQUEST_ALLOWED_FROM` for a consultation and `SUBSCRIPTION_ALLOWED_FROM` for a plan. The diagram below is the consultation. A plan uses only the subset listed after it.
+Used by `Consultation.status` and `Mentorship.status`. This is the most complex status enum because it covers both approval and direct checkout paths. The enforcers are two maps keyed by target state in `lib/booking/transitions.ts`: `REQUEST_ALLOWED_FROM` for a consultation and `MENTORSHIP_ALLOWED_FROM` for a plan. The diagram below is the consultation. A plan uses only the subset listed after it.
 
 ```mermaid
 stateDiagram-v2
@@ -924,19 +924,19 @@ stateDiagram-v2
 
     PENDING --> APPROVED: Consultation capture, or a plan's first cycle placed
     PENDING --> APPROVED_PENDING_PAYMENT: Consultation request approved, pay link sent
-    PENDING --> REJECTED: Consultant declines the request
+    PENDING --> REJECTED: Expert declines the request
     PENDING --> EXPIRED: 48 hours unanswered (consultation) or a plan unplaced 48 hours after capture
-    PENDING --> CANCELLED: Consultee cancels their request
+    PENDING --> CANCELLED: Learner cancels their request
 
     APPROVED_PENDING_PAYMENT --> APPROVED: Webhook confirms payment (consultation only)
     APPROVED_PENDING_PAYMENT --> PENDING: A reschedule is opened and the request re-enters the queue
-    APPROVED_PENDING_PAYMENT --> REJECTED: Consultant declines before payment
+    APPROVED_PENDING_PAYMENT --> REJECTED: Expert declines before payment
     APPROVED_PENDING_PAYMENT --> EXPIRED: Pay link lapsed
-    APPROVED_PENDING_PAYMENT --> CANCELLED: Consultant withdraws the approval
+    APPROVED_PENDING_PAYMENT --> CANCELLED: Expert withdraws the approval
 
     APPROVED --> APPROVED_PENDING_PAYMENT: Approval of a request that has no settled payment
     APPROVED --> PENDING: A reschedule is opened and the booking re-enters the queue
-    APPROVED --> EXPIRED: A paid plan the consultant never scheduled for 30 days (refunded)
+    APPROVED --> EXPIRED: A paid plan the expert never scheduled for 30 days (refunded)
     APPROVED --> COMPLETED: Auto-complete after every session ended + 1 hour
     APPROVED --> CANCELLED: Either party cancels
 
@@ -950,17 +950,17 @@ stateDiagram-v2
 
 **What the diagram adds to the older picture.** Five edges were missing from earlier versions of this page, and each is legal in the code:
 
-- `APPROVED_PENDING_PAYMENT` to `PENDING` and `APPROVED` to `PENDING`. The reschedule route (`app/api/appointments/[appointmentId]/reschedule/route.ts`) widens the guard with `fromIn` to the booking's current status so a reschedule re-enters the consultant's queue. A restore undoes it back to the recorded origin status (`lib/booking/reschedule-restore.ts`). `REQUEST_ALLOWED_FROM.PENDING` itself lists only `APPROVED_PENDING_PAYMENT`, so the reschedule edge from `APPROVED` is a caller's widening, not a map entry.
+- `APPROVED_PENDING_PAYMENT` to `PENDING` and `APPROVED` to `PENDING`. The reschedule route (`app/api/appointments/[appointmentId]/reschedule/route.ts`) widens the guard with `fromIn` to the booking's current status so a reschedule re-enters the expert's queue. A restore undoes it back to the recorded origin status (`lib/booking/reschedule-restore.ts`). `REQUEST_ALLOWED_FROM.PENDING` itself lists only `APPROVED_PENDING_PAYMENT`, so the reschedule edge from `APPROVED` is a caller's widening, not a map entry.
 - `APPROVED` to `APPROVED_PENDING_PAYMENT`. `REQUEST_ALLOWED_FROM.APPROVED_PENDING_PAYMENT` lists `PENDING` and `APPROVED`. The consultation detail `PATCH` (`app/api/bookings/consultations/[consultationId]/route.ts`) uses that default when an approval finds no payment, so an approved row with no payment can go back to awaiting payment. The allocator's `approveByMoney` (`lib/booking/allocation/event-data.ts`) is narrower and takes the edge only from `PENDING` or `APPROVED_PENDING_PAYMENT`.
 - `APPROVED_PENDING_PAYMENT` to `REJECTED`. The decline door can refuse an approval that is still unpaid.
 - `APPROVED` to `EXPIRED`. Both maps allow it. The writer is the plan sweep: a paid plan that nobody scheduled for 30 days expires with a refund (`PENDING_EXPIRATION_DAYS` in `scripts/appointments/expire-stale-requests.ts`), and the sweep passes `fromIn: [APPROVED]` so it touches only that shape.
 - `COMPLETED` to `APPROVED`, the incident rebook, below.
 
-**A plan (subscription) uses fewer edges.** `SUBSCRIPTION_ALLOWED_FROM` allows `PENDING` to `APPROVED`, `REJECTED`, `CANCELLED` and `EXPIRED`, and `APPROVED` to `COMPLETED`, `CANCELLED` and `EXPIRED`. It allows nothing into `APPROVED_PENDING_PAYMENT`, because a plan is paid at checkout. A whole-plan reschedule re-enters `PENDING` the same way a consultation does, through `fromIn`.
+**A plan (mentorship) uses fewer edges.** `MENTORSHIP_ALLOWED_FROM` allows `PENDING` to `APPROVED`, `REJECTED`, `CANCELLED` and `EXPIRED`, and `APPROVED` to `COMPLETED`, `CANCELLED` and `EXPIRED`. It allows nothing into `APPROVED_PENDING_PAYMENT`, because a plan is paid at checkout. A whole-plan reschedule re-enters `PENDING` the same way a consultation does, through `fromIn`.
 
 **Enum values** (from `prisma/schema.prisma`): `PENDING`, `APPROVED`, `APPROVED_PENDING_PAYMENT`, `COMPLETED`, `REJECTED`, `CANCELLED`, `EXPIRED`. Neither a consultation nor a plan has a `SCHEDULED` status: a confirmed booking is `APPROVED` until it completes.
 
-**Important nuance for subscriptions**: a plan is paid at checkout and stays `PENDING` after the capture; the capture moves no plan status. The move to `APPROVED` happens when the consultant places the first cycle (`allocate()`).
+**Important nuance for mentorships**: a plan is paid at checkout and stays `PENDING` after the capture; the capture moves no plan status. The move to `APPROVED` happens when the expert places the first cycle (`allocate()`).
 
 **The incident rebook.** When a declared platform incident voided the only session of a booking that then auto-completed, `reopenBooking` (`lib/booking/incident-rebook.ts`) moves a `COMPLETED` consultation back to `APPROVED` with `fromIn: ["COMPLETED"]`, so the rebooked session completes and cancels like any other. The shared map does not allow it, which is why the edge is stated in the caller and drawn here.
 
@@ -979,7 +979,7 @@ stateDiagram-v2
     SCHEDULED --> COMPLETED: Auto-complete after the session ended + 1 hour (sets completedAt)
     SCHEDULED --> CANCELLED: Either party cancels before the session
 
-    COMPLETED --> CONVERTED: Consultee purchases subscription from same consultant
+    COMPLETED --> CONVERTED: Learner purchases mentorship from same expert
     COMPLETED --> SCHEDULED: Incident rebook reopens a trial whose only session was voided
 
     CONVERTED --> [*]
@@ -991,7 +991,7 @@ stateDiagram-v2
 
 The map is `TRIAL_ALLOWED_FROM` in `lib/booking/transitions.ts`. The `COMPLETED` to `SCHEDULED` edge is not in it: `reopenBooking` (`lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` and clears `completedAt`, so a trial whose session a declared platform incident voided can be rebooked and complete again. For a paid trial it also clears the earnings hold that the first completion started, so the rebooked session starts it again.
 
-**Important**: `COMPLETED` to `CONVERTED` is not triggered by the cron job. It happens inside `handleSubscriptionCheckout()` when the system finds a completed trial from the same consultee for the same consultant and links it to the new subscription.
+**Important**: `COMPLETED` to `CONVERTED` is not triggered by the cron job. It happens inside `handleMentorshipCheckout()` when the system finds a completed trial from the same learner for the same expert and links it to the new mentorship.
 
 ### 8c. ScheduledEventStatus
 
@@ -999,13 +999,13 @@ Used by `Webinar.status` and `Class.status`: one enum, one transition map.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DRAFT: Consultant saves a draft
-    [*] --> SCHEDULED: Consultant creates and publishes the event
-    DRAFT --> SCHEDULED: Consultant publishes
-    DRAFT --> CANCELLED: Consultant cancels a draft with placed sessions
+    [*] --> DRAFT: Expert saves a draft
+    [*] --> SCHEDULED: Expert creates and publishes the event
+    DRAFT --> SCHEDULED: Expert publishes
+    DRAFT --> CANCELLED: Expert cancels a draft with placed sessions
 
     SCHEDULED --> COMPLETED: Auto-complete after every session ended + 1 hour
-    SCHEDULED --> CANCELLED: Consultant cancels the event
+    SCHEDULED --> CANCELLED: Expert cancels the event
 
     COMPLETED --> [*]
     CANCELLED --> [*]
@@ -1049,12 +1049,12 @@ stateDiagram-v2
 
 ### 8e. AppointmentOccurrence.isTentative
 
-This field only governs consultation, subscription, and trial occurrences, the exclusive event types where one occurrence is one buyer's held call. Webinar and class checkouts never create a tentative occurrence; the consultant's occurrence is confirmed at scheduling time, and a pending seat is instead expressed as an `AppointmentParticipant.status` of `HELD`, promoted to `CONFIRMED` by the webhook. For the exclusive types, `isTentative` is a boolean field, not an enum, but it follows a clear lifecycle:
+This field only governs consultation, mentorship, and trial occurrences, the exclusive event types where one occurrence is one buyer's held call. Webinar and class checkouts never create a tentative occurrence; the expert's occurrence is confirmed at scheduling time, and a pending seat is instead expressed as an `AppointmentParticipant.status` of `HELD`, promoted to `CONFIRMED` by the webhook. For the exclusive types, `isTentative` is a boolean field, not an enum, but it follows a clear lifecycle:
 
 ```mermaid
 stateDiagram-v2
     [*] --> tentative_true: Created during checkout (real payment)
-    [*] --> tentative_false: Created during checkout (mock/free) or by consultant
+    [*] --> tentative_false: Created during checkout (mock/free) or by expert
 
     tentative_true --> tentative_false: Webhook confirms payment inside the hold
     tentative_true --> tentative_false: Capture after the deadline but before release, if no one took the slot
@@ -1079,7 +1079,7 @@ This section covers what happens when things go wrong. Understanding these scena
 
 ### 9a. Payment Fails After Tentative Slot Created
 
-**Scenario**: The checkout handler created a tentative AppointmentOccurrence (consultation, subscription, or trial), but the payment fails (card declined, insufficient funds, etc.). Webinar and class checkouts hold the seat as an `AppointmentParticipant` row instead, so this scenario is specific to the exclusive event types.
+**Scenario**: The checkout handler created a tentative AppointmentOccurrence (consultation, mentorship, or trial), but the payment fails (card declined, insufficient funds, etc.). Webinar and class checkouts hold the seat as an `AppointmentParticipant` row instead, so this scenario is specific to the exclusive event types.
 
 **What happens**:
 
@@ -1088,7 +1088,7 @@ This section covers what happens when things go wrong. Understanding these scena
 3. Idempotency check: if already FAILED, skip. If already SUCCEEDED, skip (late failure guard).
 4. Marks payment as `FAILED` by CAS, and in the same transaction gives back what checkout consumed: the referral credits, the discount-code use and the organisation's metered engagement (`reverseCreditsForPayment`, `returnDiscountUse`, `reverseBookingUtilization`)
 5. Calls `cleanupFailedPaymentAppointment()`, which cancels the tentative slots with a tombstone (`CANCELLED` with `deletedAt` set)
-6. Sends failure notification to consultee
+6. Sends failure notification to learner
 
 **Safety net**: Even if the failure webhook is missed, the `cleanup-tentative-occurrences` sweep runs every 15 minutes on the ticker and cancels, with a tombstone, tentative slots with no successful payment 24 hours after their last write (`TENTATIVE_EXPIRATION_HOURS = 24`), unless one of [its exclusions](./13-cron-jobs-and-background-tasks.md#b-cleanup-tentative-slots) applies.
 
@@ -1119,7 +1119,7 @@ If User A's payment fails, the abandoned-checkout cleanup removes their particip
 **What happens by event type**:
 
 - **Consultation**: The `validateSlotAvailability()` check will detect the tentative slot from the first attempt and block the second.
-- **Subscription**: The duplicate subscription check queries for overlapping date ranges with the same plan and consultee. Throws "You already have a pending or active subscription."
+- **Mentorship**: The duplicate mentorship check queries for overlapping date ranges with the same plan and learner. Throws "You already have a pending or active mentorship."
 - **Webinar**: The `isAlreadyRegistered` check finds the user's existing AppointmentParticipant row. Throws "You are already registered for this webinar."
 - **Class**: The `isUserEnrolled()` check finds the user's existing AppointmentParticipant row on the class wrapper. Throws "You are already enrolled in this class."
 
@@ -1162,9 +1162,9 @@ The reason the system marks the payment as SUCCEEDED (not FAILED) is truthfulnes
 
 ### 9f. Class Session Added After Enrollment
 
-**Scenario**: A consultant wants to add a new session to a class after users have already enrolled.
+**Scenario**: An expert wants to add a new session to a class after users have already enrolled.
 
-**What happens**: Checkout refuses to seat a new enrollee until every session the plan promises (`classPlan.totalSessions`) already exists as an occurrence on the wrapper, so a class does not normally reach "enrolled" and "partially scheduled" at the same time. If a consultant adds an occurrence to an already-enrolled class's wrapper regardless, every existing AppointmentParticipant row picks it up immediately, because the roster is scoped to the Appointment, not to an individual occurrence -- there is no separate "sync enrollment" step required or possible.
+**What happens**: Checkout refuses to seat a new enrollee until every session the plan promises (`classPlan.totalSessions`) already exists as an occurrence on the wrapper, so a class does not normally reach "enrolled" and "partially scheduled" at the same time. If an expert adds an occurrence to an already-enrolled class's wrapper regardless, every existing AppointmentParticipant row picks it up immediately, because the roster is scoped to the Appointment, not to an individual occurrence -- there is no separate "sync enrollment" step required or possible.
 
 ### 9g. Late Failure Webhook After Success
 
@@ -1182,52 +1182,52 @@ Notifications are sent via Novu workflows. All workflow IDs are defined in `lib/
 
 ### Payment and Booking Notifications
 
-| Lifecycle Event         | Novu Workflow ID          | Recipients             | Trigger Point                                             | Source              |
-| ----------------------- | ------------------------- | ---------------------- | --------------------------------------------------------- | ------------------- |
-| Payment succeeds        | `payment-success`         | Consultee              | Webhook handler Phase 2 (`handlePaymentSuccess`)          | `handlers.ts` L452  |
-| Payment fails           | `payment-failed`          | Consultee              | `handlePaymentFailure()`                                  | `handlers.ts` L573  |
-| Appointment booked      | `appointment-booked`      | Consultee + Consultant | Webhook handler Phase 2, post-payment                     | `handlers.ts` L467  |
-| Appointment cancelled   | `appointment-cancelled`   | Consultee + Consultant | Cancellation API route                                    | Cancellation routes |
-| Appointment rescheduled | `appointment-rescheduled` | Consultee + Consultant | Reschedule API route                                      | Reschedule routes   |
-| Appointment completed   | `appointment-completed`   | Consultee + Consultant | Auto-complete cron (planned)                              | Cron scripts        |
-| Appointment reminder    | `appointment-reminder`    | Consultee + Consultant | Scheduled reminder cron (24h, 1h, 15m; paid seats only)   | Reminder scripts    |
-| Host is live            | `session-host-live`       | Paid seats             | Host's first successful call join (lobby ping)            | `host-live.ts`      |
-| New booking request     | `new-booking-request`     | Consultant             | Request submission API / Webhook Phase 2 for subscription | Request API routes  |
+| Lifecycle Event         | Novu Workflow ID          | Recipients       | Trigger Point                                           | Source              |
+| ----------------------- | ------------------------- | ---------------- | ------------------------------------------------------- | ------------------- |
+| Payment succeeds        | `payment-success`         | Learner          | Webhook handler Phase 2 (`handlePaymentSuccess`)        | `handlers.ts` L452  |
+| Payment fails           | `payment-failed`          | Learner          | `handlePaymentFailure()`                                | `handlers.ts` L573  |
+| Appointment booked      | `appointment-booked`      | Learner + Expert | Webhook handler Phase 2, post-payment                   | `handlers.ts` L467  |
+| Appointment cancelled   | `appointment-cancelled`   | Learner + Expert | Cancellation API route                                  | Cancellation routes |
+| Appointment rescheduled | `appointment-rescheduled` | Learner + Expert | Reschedule API route                                    | Reschedule routes   |
+| Appointment completed   | `appointment-completed`   | Learner + Expert | Auto-complete cron (planned)                            | Cron scripts        |
+| Appointment reminder    | `appointment-reminder`    | Learner + Expert | Scheduled reminder cron (24h, 1h, 15m; paid seats only) | Reminder scripts    |
+| Host is live            | `session-host-live`       | Paid seats       | Host's first successful call join (lobby ping)          | `host-live.ts`      |
+| New booking request     | `new-booking-request`     | Expert           | Request submission API / Webhook Phase 2 for mentorship | Request API routes  |
 
 ### Trial Notifications
 
-| Lifecycle Event | Novu Workflow ID          | Recipients             | Trigger Point             | Source                          |
-| --------------- | ------------------------- | ---------------------- | ------------------------- | ------------------------------- |
-| Trial scheduled | `trial-session-scheduled` | Consultee + Consultant | A free trial is requested | `POST /api/trials`              |
-| Trial completed | `trial-session-completed` | Consultee + Consultant | Auto-complete cron        | `auto-complete-appointments.ts` |
-| Trial cancelled | `trial-session-cancelled` | Consultee + Consultant | Cancellation API          | Cancellation routes             |
+| Lifecycle Event | Novu Workflow ID          | Recipients       | Trigger Point             | Source                          |
+| --------------- | ------------------------- | ---------------- | ------------------------- | ------------------------------- |
+| Trial scheduled | `trial-session-scheduled` | Learner + Expert | A free trial is requested | `POST /api/trials`              |
+| Trial completed | `trial-session-completed` | Learner + Expert | Auto-complete cron        | `auto-complete-appointments.ts` |
+| Trial cancelled | `trial-session-cancelled` | Learner + Expert | Cancellation API          | Cancellation routes             |
 
-### Subscription Notifications
+### Mentorship Notifications
 
-| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                                  | Source                                                                                   |
-| ----------------------- | ------------------------ | ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Subscription started    | `subscription-started`   | Consultee              | The plan's first approval (allocator or detail approve), in its transaction    | `lib/booking/subscription-started.ts`                                                    |
-| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                               | Cancellation routes                                                                      |
-| Subscription cycle done | `subscription-renewed`   | Consultee              | The outcome sweep's verdict leaves nothing scheduled and a next batch bookable | `lib/booking/subscription-cycle.ts` from the outcome sweep's verdict, in its transaction |
+| Lifecycle Event       | Novu Workflow ID       | Recipients       | Trigger Point                                                                  | Source                                                                                 |
+| --------------------- | ---------------------- | ---------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Mentorship started    | `mentorship-started`   | Learner          | The plan's first approval (allocator or detail approve), in its transaction    | `lib/booking/mentorship-started.ts`                                                    |
+| Mentorship cancelled  | `mentorship-cancelled` | Learner + Expert | Cancellation API                                                               | Cancellation routes                                                                    |
+| Mentorship cycle done | `mentorship-renewed`   | Learner          | The outcome sweep's verdict leaves nothing scheduled and a next batch bookable | `lib/booking/mentorship-cycle.ts` from the outcome sweep's verdict, in its transaction |
 
-The cycle notice (bell and `SUBSCRIPTION_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<subscriptionId>:cycle:<week>`. No cycle notice is sent when the allocate page would place nothing now (`placeableNow` is zero: the plan's scheduling window has ended, or a released session still waits for its new time); after a window's end the plan-end settlement's refund notice follows. The week is the one the plan's last decided session sits in, voided sessions included. The ops outcome door runs the same settle in its transaction whenever staff move a plan session, in either direction: ruled delivered, voided, or a void undone. So a void that leaves a session owed and none scheduled tells the learner, and a week that already claimed its notice (by the parking verdict, or by the void that is now undone) sends nothing more. A released session needs no notice when it is placed again: it is then scheduled, and its own verdict settles the cycle. Example: Asha's four sessions are all delivered and her plan's window is still open. Staff void session 4 for an outage, and she is told once that a session can be scheduled. If staff undo the void the next day, she hears nothing more.
+The cycle notice (bell and `MENTORSHIP_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<mentorshipId>:cycle:<week>`. No cycle notice is sent when the allocate page would place nothing now (`placeableNow` is zero: the plan's scheduling window has ended, or a released session still waits for its new time); after a window's end the plan-end settlement's refund notice follows. The week is the one the plan's last decided session sits in, voided sessions included. The ops outcome door runs the same settle in its transaction whenever staff move a plan session, in either direction: ruled delivered, voided, or a void undone. So a void that leaves a session owed and none scheduled tells the learner, and a week that already claimed its notice (by the parking verdict, or by the void that is now undone) sends nothing more. A released session needs no notice when it is placed again: it is then scheduled, and its own verdict settles the cycle. Example: Asha's four sessions are all delivered and her plan's window is still open. Staff void session 4 for an outage, and she is told once that a session can be scheduled. If staff undo the void the next day, she hears nothing more.
 
 ### Financial Notifications
 
-| Lifecycle Event  | Novu Workflow ID   | Recipients             | Trigger Point                                          | Source         |
-| ---------------- | ------------------ | ---------------------- | ------------------------------------------------------ | -------------- |
-| Refund processed | `refund-processed` | Consultee              | Refund API                                             | Refund routes  |
-| Refund requested | `refund-requested` | Admin users            | Refund request API                                     | Refund routes  |
-| Payout processed | `payout-processed` | Consultant             | Payout processing                                      | Payout scripts |
-| Payout failed    | `payout-failed`    | Consultant             | Payout rejection / gateway FAILED or CANCELLED webhook | Payout service |
-| Dispute created  | `dispute-created`  | Consultee + Consultant | Dispute creation API                                   | Dispute routes |
-| Dispute resolved | `dispute-resolved` | Consultee + Consultant | Dispute resolution API                                 | Dispute routes |
+| Lifecycle Event  | Novu Workflow ID   | Recipients       | Trigger Point                                          | Source         |
+| ---------------- | ------------------ | ---------------- | ------------------------------------------------------ | -------------- |
+| Refund processed | `refund-processed` | Learner          | Refund API                                             | Refund routes  |
+| Refund requested | `refund-requested` | Admin users      | Refund request API                                     | Refund routes  |
+| Payout processed | `payout-processed` | Expert           | Payout processing                                      | Payout scripts |
+| Payout failed    | `payout-failed`    | Expert           | Payout rejection / gateway FAILED or CANCELLED webhook | Payout service |
+| Dispute created  | `dispute-created`  | Learner + Expert | Dispute creation API                                   | Dispute routes |
+| Dispute resolved | `dispute-resolved` | Learner + Expert | Dispute resolution API                                 | Dispute routes |
 
 ### Other Notifications
 
-| Lifecycle Event     | Novu Workflow ID      | Recipients             | Trigger Point    | Source           |
-| ------------------- | --------------------- | ---------------------- | ---------------- | ---------------- |
-| Recording available | `recording-available` | Consultee + Consultant | Recording upload | Recording routes |
+| Lifecycle Event     | Novu Workflow ID      | Recipients       | Trigger Point    | Source           |
+| ------------------- | --------------------- | ---------------- | ---------------- | ---------------- |
+| Recording available | `recording-available` | Learner + Expert | Recording upload | Recording routes |
 
 **Important**: All Novu notifications in the webhook handler are sent as fire-and-forget (`void notifyPaymentSuccess(...)`) with try-catch wrappers. Notification failures are logged but never roll back the payment transaction. The reason for this design is that a failed push notification should never cause a successful payment to appear as failed.
 
@@ -1257,7 +1257,7 @@ The auto-complete cron (`autoCompleteAppointments()`) runs five separate queries
 | `completeWebinars()`      | SCHEDULED webinars where every slot's endsAt < bufferTime                    | Status -> COMPLETED | None               |
 | `completeClasses()`       | SCHEDULED classes where every appointment's every slot's endsAt < bufferTime | Status -> COMPLETED | None               |
 | `completeConsultations()` | APPROVED consultations where every slot's endsAt < bufferTime                | status -> COMPLETED | None               |
-| `completeSubscriptions()` | APPROVED subscriptions whose entitlement is used up                          | status -> COMPLETED | None               |
+| `completeMentorships()`   | APPROVED mentorships whose entitlement is used up                            | status -> COMPLETED | None               |
 | `completeTrials()`        | SCHEDULED trials where every slot's endsAt < bufferTime                      | status -> COMPLETED | Sets `completedAt` |
 
 **Buffer time**: 1 hour. The reason for the buffer is to give participants time for post-session activities (filling feedback forms, downloading materials) before the system considers the session complete. The `COMPLETION_BUFFER_HOURS` constant is defined at the top of the auto-complete script.
@@ -1287,7 +1287,7 @@ gantt
     section Stale Request Windows
     APPROVED_PENDING_PAYMENT (7d)     :a5, 0, 10080
     PENDING consultation (48h)        :a6, 0, 2880
-    PENDING subscription (30d)        :a9, 0, 43200
+    PENDING mentorship (30d)        :a9, 0, 43200
 
     section Session
     Session takes place               :a7, 1440, 1500
@@ -1302,7 +1302,7 @@ gantt
 This section provides a minute-by-minute and day-by-day view of what happens to a typical consultation booking from checkout to completion.
 
 ```
-T+0 seconds     Consultee clicks "Pay" on checkout page
+T+0 seconds     Learner clicks "Pay" on checkout page
                  --> handleConsultationCheckout runs
                  --> Consultation created (PENDING)
                  --> Appointment created (CONSULTATION)
@@ -1310,7 +1310,7 @@ T+0 seconds     Consultee clicks "Pay" on checkout page
                  --> Payment intent created (PENDING)
                  --> clientSecret returned to frontend
 
-T+10 seconds    Consultee enters card details, submits payment
+T+10 seconds    Learner enters card details, submits payment
                  --> Payment processed by gateway (client-side)
 
 T+15 seconds    Gateway sends webhook to /api/webhooks/...
@@ -1324,8 +1324,8 @@ T+15 seconds    Gateway sends webhook to /api/webhooks/...
 T+16 seconds    handlePaymentSuccess Phase 2 starts
                  --> Earnings record created
                  --> Invoice created
-                 --> Novu: payment-success to consultee
-                 --> Novu: appointment-booked to consultee + consultant
+                 --> Novu: payment-success to learner
+                 --> Novu: appointment-booked to learner + expert
 
 T+30 minutes    (If payment had not completed) Payment intent expires at gateway
                  Gateway may send a payment_intent.expired webhook
@@ -1343,7 +1343,7 @@ T+session+1hr   auto-complete-appointments cron runs
 T+48 hours      (If the request was never acted on)
                  expire-stale-requests cron sets PENDING -> EXPIRED and
                  releases the request-for-approval tentative slots
-                 (PENDING_CONSULTATION_EXPIRATION_HOURS = 48; subscriptions
+                 (PENDING_CONSULTATION_EXPIRATION_HOURS = 48; mentorships
                  hold no slots at request time and keep a 30-day window)
 ```
 
@@ -1371,20 +1371,20 @@ T+48 hours      (If the request was never acted on)
 
 ## Approval-path corrections (2026-08-14, #1169 PR 2)
 
-Three behaviors of the approve flow changed together. First, the payment link is minted **after** the approval transaction commits, never inside it: a gateway round-trip inside the Serializable transaction pinned a pooled connection, could exceed the 30-second budget, and on rollback left a live payment link for an approval that never persisted. If minting fails, the request stays `APPROVED_PENDING_PAYMENT` with no link and the response says so with a 502; approving again re-mints, because while the gateway call itself failed no Payment row exists for the duplicate guard to find. That 502 is reserved for the mint itself. Once a link exists, a failure to write it to `pendingPaymentUrl` or to email it is reported to Sentry and the request still succeeds, because answering with a 502 there would invite a retry that mints a **second** live payment link for the same booking — since #1181 the duplicate guard inside `createApprovalPaymentIntent` does see approval payments (they carry the request-time `appointmentId`, so the guard's walk over appointment payments matches), and its answer to an already-minted PENDING payment is to **reuse** it — returning the same intent instead of minting a parallel order. Second, confirming a paid request's tentative slots excludes `RESCHEDULED` rows, which keep their original `startsAt` — flipping them re-confirmed exactly the time the consultee had asked to move away from. Third, a request that is paid but has no appointment row (its capture webhook has not landed) is **refused** with a 409 rather than papered over: the old fallback fabricated a confirmed slot at now+1h with no availability check, no lock, and no `consultantProfileId`, on the global client, so it even survived the transaction's rollback. The `reconcile-orphaned-confirmations` sweep (#830) settles that state, after which approval succeeds normally.
+Three behaviors of the approve flow changed together. First, the payment link is minted **after** the approval transaction commits, never inside it: a gateway round-trip inside the Serializable transaction pinned a pooled connection, could exceed the 30-second budget, and on rollback left a live payment link for an approval that never persisted. If minting fails, the request stays `APPROVED_PENDING_PAYMENT` with no link and the response says so with a 502; approving again re-mints, because while the gateway call itself failed no Payment row exists for the duplicate guard to find. That 502 is reserved for the mint itself. Once a link exists, a failure to write it to `pendingPaymentUrl` or to email it is reported to Sentry and the request still succeeds, because answering with a 502 there would invite a retry that mints a **second** live payment link for the same booking — since #1181 the duplicate guard inside `createApprovalPaymentIntent` does see approval payments (they carry the request-time `appointmentId`, so the guard's walk over appointment payments matches), and its answer to an already-minted PENDING payment is to **reuse** it — returning the same intent instead of minting a parallel order. Second, confirming a paid request's tentative slots excludes `RESCHEDULED` rows, which keep their original `startsAt` — flipping them re-confirmed exactly the time the learner had asked to move away from. Third, a request that is paid but has no appointment row (its capture webhook has not landed) is **refused** with a 409 rather than papered over: the old fallback fabricated a confirmed slot at now+1h with no availability check, no lock, and no `expertProfileId`, on the global client, so it even survived the transaction's rollback. The `reconcile-orphaned-confirmations` sweep (#830) settles that state, after which approval succeeds normally.
 
 Approval links also now mint on RAZORPAY across all three request types (#1165), and org sponsorship survives the flow end-to-end (#1166): the request validates an ACTIVE membership of a `canSponsor` organization that is itself transactable (`ACTIVE` or `PENDING_VERIFICATION`, the same standing the checkout path demands), stamps `Appointment.organizationId` at creation, and the approval payment carries the org onto the `Payment` row and gateway metadata. Approval payments now also write the `CARD` funding leg that every `Payment` is required to carry; this was the one gateway path that created a payment with no leg at all, which mattered little while the rows were untagged and matters a great deal now that they carry an organization.
 
 ## 14. Every Cron That Can Touch a Booking
 
-The timeline in section 12 shows the path a consultation is meant to take. This section adds every scheduled job that can also touch that same booking if the path breaks somewhere, verified against [`docs/jobs/01-cron-jobs-reference.md`](../jobs/01-cron-jobs-reference.md) and the `jobs/` entrypoints it inventories. None of the crons on the right is "the" path; they are the safety net under a path that is allowed to fail halfway, because a webhook can be lost, a serverless instance can die mid-request, and a consultant can simply not show up.
+The timeline in section 12 shows the path a consultation is meant to take. This section adds every scheduled job that can also touch that same booking if the path breaks somewhere, verified against [`docs/jobs/01-cron-jobs-reference.md`](../jobs/01-cron-jobs-reference.md) and the `jobs/` entrypoints it inventories. None of the crons on the right is "the" path; they are the safety net under a path that is allowed to fail halfway, because a webhook can be lost, a serverless instance can die mid-request, and an expert can simply not show up.
 
 ```
 t=0        Book -> Appointment + AppointmentOccurrence isTentative=true (HOLD), Payment PENDING, Razorpay order
              never paid -> cleanup-tentative-occurrences (`38 */2 * * *`, every 2h) releases the held occurrence
                             cleanup-abandoned-payments (`6-59/15 * * * *`, ~15 min) expires the Payment, restores referral credits
 t=1m       webhook payment.captured -> handlePaymentSuccess (one transaction): Payment SUCCEEDED,
-             occurrence isTentative=false, ConsultantEarnings on hold, ledger posted
+             occurrence isTentative=false, ExpertEarnings on hold, ledger posted
              after(): chat channel, invoice, email, Novu bell
              Lambda died after the money commit -> reconcile-orphaned-confirmations (`13-59/30 * * * *`, ~30 min)
                             re-runs the confirmation and, since #1356, ensures the chat channel too
@@ -1396,14 +1396,14 @@ t=1d       Reschedule proposed -> the old occurrence is released in place: isTen
                             the original slots and request status under the appointment lock (#1846)
 t=call     Meeting on Stream -> reconcile-orphaned-sessions (`25,55 * * * *`, twice hourly) closes the Meeting record
                             against the Stream call state
-             consultant never joined -> detect-expert-no-shows (every 30 min): proposes the no-show
+             expert never joined -> detect-expert-no-shows (every 30 min): proposes the no-show
                             (UNVERIFIED + HOST_ABSENT); the window-close pass or ops Confirm cancels and fully
                             refunds through the owed-refund front door once it is confirmed
              nobody marked it done -> auto-complete-appointments (`7 * * * *`, hourly); the two jobs share one
                             attendance predicate (`lib/booking/attendance.ts`) so a booking in the no-show shape
                             is never completed out from under the detector
-t+7d       release-earnings (`17 * * * *`, hourly) moves ConsultantEarnings/OrganizationEarnings past their hold window to READY
-             create-payout-batch (Mondays from 20:00 UTC, Tuesday 01:30 IST) batches READY earnings into a ConsultantPayout
+t+7d       release-earnings (`17 * * * *`, hourly) moves ExpertEarnings/OrganizationEarnings past their hold window to READY
+             create-payout-batch (Mondays from 20:00 UTC, Tuesday 01:30 IST) batches READY earnings into an ExpertPayout
 cancel     Refund row PENDING (reserves the amount) -> gateway -> refund.processed webhook
              gateway slow or the webhook is lost -> reconcile-pending-refunds (`11-59/15 * * * *`, ~15 min)
              earnings not yet clawed back -> cascade-refund-earnings (`1-59/15 * * * *`, ~15 min)
@@ -1413,23 +1413,23 @@ The Netlify scheduled ticker (`netlify/functions/cron-tick.mts`, every 5 minutes
 
 ### Why sweeps go wrong
 
-A sweep breaks in exactly one way in this codebase: it treats a row that is permanent as if it were merely not-yet-settled, and retries something that will never succeed. The fix each time has been a shared predicate that tells the sweep which case it is looking at, rather than a bigger retry budget. `lib/webhooks/event-log.ts` prefixes a webhook processing error with `"permanent:"` when the failure is a decode or validation error that a replay cannot fix, so `sweep-stuck-webhook-events` skips those rows instead of re-processing them forever. The refund reconciler does the same with a status rather than a string prefix: a Razorpay lookup that comes back `BAD_REQUEST_ERROR` / `input_validation_failed` means the gateway has no record of that refund id at all, so the row is moved to `FAILED` with a `failureReason` instead of being polled on every future tick. And `lib/appointments/occurrences.ts` exports `liveOccurrenceWhere` and `isDeadOccurrence` as the one Prisma-`where` definition of "this occurrence still represents a live hold" — `reconcile-orphaned-confirmations` filters on it so that a `RESCHEDULED` occurrence, which keeps `isTentative=true` on purpose, is never mistaken for an abandoned one and flipped back into the consultant's calendar.
+A sweep breaks in exactly one way in this codebase: it treats a row that is permanent as if it were merely not-yet-settled, and retries something that will never succeed. The fix each time has been a shared predicate that tells the sweep which case it is looking at, rather than a bigger retry budget. `lib/webhooks/event-log.ts` prefixes a webhook processing error with `"permanent:"` when the failure is a decode or validation error that a replay cannot fix, so `sweep-stuck-webhook-events` skips those rows instead of re-processing them forever. The refund reconciler does the same with a status rather than a string prefix: a Razorpay lookup that comes back `BAD_REQUEST_ERROR` / `input_validation_failed` means the gateway has no record of that refund id at all, so the row is moved to `FAILED` with a `failureReason` instead of being polled on every future tick. And `lib/appointments/occurrences.ts` exports `liveOccurrenceWhere` and `isDeadOccurrence` as the one Prisma-`where` definition of "this occurrence still represents a live hold" — `reconcile-orphaned-confirmations` filters on it so that a `RESCHEDULED` occurrence, which keeps `isTentative=true` on purpose, is never mistaken for an abandoned one and flipped back into the expert's calendar.
 
 ## Times are rendered in the viewer's zone (2026-09-15)
 
-Every absolute instant on the Appointments list (`components/appointments/AppointmentsShell.tsx`, its rows and the next-up hero) is formatted through `formatInViewerZone` from `lib/time/viewer-zone.ts` in one IANA zone that is resolved once per page: the signed-in user's saved `User.timezone`, else the appointment's scheduling zone where the caller has one, else UTC. The RSC page reads that zone from the session with `getViewerZone()` and passes it down as a prop, so the server render and the hydrating client format each time from the same value; date-fns's bare `format()` reads the runtime's local zone, and with Netlify in UTC and the browser in Asia/Kolkata the same instant produced two wall clocks and React hydration error #418 on both dashboards. A short zone label such as `IST` or `UTC` is appended only when the displayed zone is not the viewer's own, so a time shown in a fallback zone is never mistaken for theirs. Client-only surfaces that never server-render their times, such as the earnings table, take the same zone from the `useViewerZone()` hook. The pin is `__tests__/time/viewer-zone.vt.test.ts`, and the remaining bare `format()` sites are listed in `engineering-log-2026-09-15-viewer-timezone.md`.
+Every absolute instant on the Appointments list (`components/appointments/AppointmentsShell.tsx`, its rows and the next-up hero) is formatted through `formatInViewerZone` from `lib/time/viewer-zone.ts` in one IANA zone that is resolved once per page: the signed-in user's saved `User.timezone`, else the appointment's scheduling zone where the caller has one, else UTC. The RSC page reads that zone from the session with `getViewerZone()` and passes it down as a prop, so the server render and the hydrating client format each time from the same value; date-fns's bare `format()` reads the runtime's local zone, and with Netlify in UTC and the browser in Asia/Kolkata the same instant produced two wall clocks and React hydration error #418 on both dashboards. A short zone label such as `IST` or `UTC` is appended only when the displayed zone is not the viewer's own, so a time shown in a fallback zone is never mistaken for theirs. Client-only surfaces that never server-render their times, such as the earnings table, take the same zone from the `useViewerZone()` hook. The pin is `__tests__/time/viewer-zone.test.ts`, and the remaining bare `format()` sites are listed in `engineering-log-2026-09-15-viewer-timezone.md`.
 
 ## Walking away before paying: the abandon door (2026-09-28, #1846)
 
-A buyer who has not paid for a booking leaves it through one door, `POST /api/bookings/[bookingId]/abandon`, where `bookingId` is the Appointment id that every booking surface already carries (#1527 decision 11). Before this door existed there were three exits with three different meanings: the cancel route handled only consultations and subscriptions, so a trial's Cancel on Home answered 403 (CE-01), the checkout-hold DELETE was keyed by payment rather than by booking, and the trial DELETE also refunded. The route only authenticates, applies the same rate limit as cancel, and answers; the dispatch lives in `lib/booking/abandon.ts`, and the Home widget's approval-pending Cancel (`PendingPaymentsWidget.tsx`) now calls it.
+A buyer who has not paid for a booking leaves it through one door, `POST /api/bookings/[bookingId]/abandon`, where `bookingId` is the Appointment id that every booking surface already carries (#1527 decision 11). Before this door existed there were three exits with three different meanings: the cancel route handled only consultations and mentorships, so a trial's Cancel on Home answered 403 (CE-01), the checkout-hold DELETE was keyed by payment rather than by booking, and the trial DELETE also refunded. The route only authenticates, applies the same rate limit as cancel, and answers; the dispatch lives in `lib/booking/abandon.ts`, and the Home widget's approval-pending Cancel (`PendingPaymentsWidget.tsx`) now calls it.
 
 The door resolves the booking first and proves the caller is its buyer, and it answers `NOT_FOUND` for both a missing booking and someone else's, so it cannot be used to probe other people's bookings. It then takes the appointment lock before opening one Serializable transaction, which is the same lock order the cancel route and every other lifecycle writer use. The outcome depends on the kind of booking, as the following table shows.
 
-| Kind                         | What the door does                                                                                                                                                                                                                                                                                                       |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Consultation or subscription | The request moves from `PENDING` or `APPROVED_PENDING_PAYMENT` to `CANCELLED` through its CAS helper, anyone waiting on the held times is told they are free, the live slots are cancelled and tombstoned, the participants are released, and any open reschedule proposal is declined through `declineOpenReschedules`. |
-| Trial                        | The trial moves from `PENDING` or `AWAITING_PAYMENT` to `CANCELLED`, its pay link and due date are cleared, and its held session is tombstoned through `softCancelTrialAppointmentInTx`.                                                                                                                                 |
-| Webinar or class             | Only the caller's own `HELD` consultee seat is released, and the event itself stays live for everyone else.                                                                                                                                                                                                              |
+| Kind                       | What the door does                                                                                                                                                                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Consultation or mentorship | The request moves from `PENDING` or `APPROVED_PENDING_PAYMENT` to `CANCELLED` through its CAS helper, anyone waiting on the held times is told they are free, the live slots are cancelled and tombstoned, the participants are released, and any open reschedule proposal is declined through `declineOpenReschedules`. |
+| Trial                      | The trial moves from `PENDING` or `AWAITING_PAYMENT` to `CANCELLED`, its pay link and due date are cleared, and its held session is tombstoned through `softCancelTrialAppointmentInTx`.                                                                                                                                 |
+| Webinar or class           | Only the caller's own `HELD` learner seat is released, and the event itself stays live for everyone else.                                                                                                                                                                                                                |
 
 In every arm the caller's `PENDING` payment on that appointment moves to `EXPIRED` by compare-and-swap, so a capture that is racing the door keeps its `SUCCEEDED`. Each payment the door expires gives back the referral credits spent at checkout and the organisation engagement that checkout debited, and both give-backs are idempotent. The gateway order is cancelled only after the transaction commits and on a best-effort basis, so a gateway that refuses the cancel never un-abandons the booking, and a capture that still lands is refunded by the webhook's capture-after-release path.
 
@@ -1437,11 +1437,11 @@ The buyer decided, so the outcome is `CANCELLED`; the `paymentDueAt` sweep remai
 
 ## An expired reschedule proposal restores the booking (2026-09-28, #1846)
 
-When nobody answers a reschedule proposal, the booking now goes back to exactly what it was (#1527 decision 9). Before #1846 the expiry sweep left the released slots released, so a confirmed session disappeared because a consultant did not click. The restore now lives in `lib/booking/reschedule-restore.ts`, and the initiator's withdrawal and the expiry sweep share it. A decline is the one ending that keeps the slots released, because someone did decide: the consultee still wants to move, and the booking belongs in the consultant's allocate queue.
+When nobody answers a reschedule proposal, the booking now goes back to exactly what it was (#1527 decision 9). Before #1846 the expiry sweep left the released slots released, so a confirmed session disappeared because an expert did not click. The restore now lives in `lib/booking/reschedule-restore.ts`, and the initiator's withdrawal and the expiry sweep share it. A decline is the one ending that keeps the slots released, because someone did decide: the learner still wants to move, and the booking belongs in the expert's allocate queue.
 
 The sweep in `scripts/appointments/expire-reschedule-proposals.ts` expires each lapsed proposal under the appointment lock, and it moves the proposal to `EXPIRED` and restores the booking in the same transaction. The restore flips the released `RESCHEDULED` slots back to `SCHEDULED` with `isTentative: false`, and it returns a parent request that the reschedule flipped to `PENDING` to the status it held before, which it reads from the history row the reschedule route wrote when it opened the proposal. Restoring is cheap because a reschedule never rewrites `startsAt`, so the released rows still carry their original times.
 
-If the consultant's original time was booked while the proposal was open, flipping the slots back meets the `occurrence_no_confirmed_overlap` constraint, and the whole transaction rolls back. The sweep reports the miss to Sentry, expires the proposal on its own, and leaves the slots released for the consultant to re-place, which is the pre-#1846 behaviour. It counts each such row in the job result as `proposalsExpiredUnrestored`, and `proposalsExpired` includes those rows too. A withdrawal that meets the same constraint answers 409 `ORIGINAL_TIME_TAKEN` instead of a raw 500, and the proposal stays open.
+If the expert's original time was booked while the proposal was open, flipping the slots back meets the `occurrence_no_confirmed_overlap` constraint, and the whole transaction rolls back. The sweep reports the miss to Sentry, expires the proposal on its own, and leaves the slots released for the expert to re-place, which is the pre-#1846 behaviour. It counts each such row in the job result as `proposalsExpiredUnrestored`, and `proposalsExpired` includes those rows too. A withdrawal that meets the same constraint answers 409 `ORIGINAL_TIME_TAKEN` instead of a raw 500, and the proposal stays open.
 
 When a restore brings at least one slot back, the sweep tells both parties that their original time stands. It sends the `EXPIRED` outcome on the existing `appointment-rescheduled` Novu family and the matching email through `notifyRescheduleRestored` in `lib/booking/reschedule-outcome-notice.ts`, which the withdraw notice also uses. The notice runs after the transaction commits, it awaits both triggers, and it never throws, so a notification failure cannot undo the expiry or abort the sweep.
 

@@ -3,6 +3,7 @@
 // confirmation, so no notice names a date the confirmation has not fixed; a
 // make-up exists for a class only.
 
+import { expect, it } from "vitest";
 import {
   proposedNoticeCopy,
   type ProposedNoticeInput,
@@ -90,7 +91,7 @@ it.each([
   (outcome, side, planReopens, plan, strike) => {
     const text = proposedNoticeCopy({
       ...base,
-      booking: "subscription",
+      booking: "mentorship",
       outcome,
       side,
       refund: null,

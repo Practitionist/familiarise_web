@@ -1,23 +1,24 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
-jest.mock("../../lib/backoffice/money-limit", () => ({
-  assertMoneyOpsBudget: jest.fn(),
+vi.mock("../../lib/backoffice/money-limit", () => ({
+  assertMoneyOpsBudget: vi.fn(),
 }));
-const mockLocks = new Set<string>();
-const mockReleases = jest.fn();
-jest.mock("../../lib/redis", () => ({
+const mockLocks = vi.hoisted(() => new Set<string>());
+const mockReleases = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/redis", () => ({
   acquireLock: async (key: string) => {
     if (mockLocks.has(key)) return null;
     mockLocks.add(key);
@@ -29,24 +30,30 @@ jest.mock("../../lib/redis", () => ({
   },
 }));
 
-const mockViewer = { id: "staff-1", role: "STAFF" as "STAFF" | "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockViewer = vi.hoisted(() => ({
+  id: "staff-1",
+  role: "STAFF" as "STAFF" | "ADMIN",
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: BackofficeSurface) =>
-    jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockViewer.role, surface)
+    (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockViewer.role, surface)
       ? { session: { user: { ...mockViewer } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         },
 }));
 
-const mockMaintenance = { phase: "OFF", unreadable: false as boolean };
-jest.mock("../../lib/maintenance-edge", () => ({
+const mockMaintenance = vi.hoisted(() => ({
+  phase: "OFF",
+  unreadable: false as boolean,
+}));
+vi.mock("../../lib/maintenance-edge", () => ({
   getMaintenanceState: async () => ({
     phase: mockMaintenance.phase,
     reason: null,
@@ -56,10 +63,10 @@ jest.mock("../../lib/maintenance-edge", () => ({
   }),
 }));
 
-const mockPerformCaseAction = jest.fn();
-const mockPerformCaseActionTx = jest.fn();
-jest.mock("../../lib/support/case-actions", () => {
-  const { z } = jest.requireActual<typeof import("zod")>("zod");
+const mockPerformCaseAction = vi.hoisted(() => vi.fn());
+const mockPerformCaseActionTx = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/support/case-actions", async () => {
+  const { z } = await vi.importActual<typeof import("zod")>("zod");
   class CaseActionError extends Error {
     constructor(
       readonly code: string,
@@ -99,13 +106,13 @@ jest.mock("../../lib/support/case-actions", () => {
   };
 });
 
-const mockAuditRows: Record<string, unknown>[] = [];
-const mockOpsRows: { after: unknown }[] = [];
+const mockAuditRows: Record<string, unknown>[] = vi.hoisted(() => []);
+const mockOpsRows: { after: unknown }[] = vi.hoisted(() => []);
 /** Every audit write after the money moved fails: the final row, or its settle in place. */
-let mockFinalAuditFails = false;
+let mockFinalAuditFails = vi.hoisted(() => false);
 /** The cash amount of the recommendation under review. */
-let mockRecommendationPaise = 100_000;
-jest.mock("../../lib/prisma", () => {
+let mockRecommendationPaise = vi.hoisted(() => 100_000);
+vi.mock("../../lib/prisma", () => {
   const db = {
     user: { count: async () => 2 },
     supportCase: {
@@ -173,14 +180,14 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-jest.mock("../../lib/booking/cancellation-scope", () => ({
+vi.mock("../../lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: async () => ({
     paidPayment: { id: "pay-1" },
   }),
 }));
 
-const mockCancel = jest.fn();
-jest.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({
+const mockCancel = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({
   POST: (...args: unknown[]) => mockCancel(...args),
 }));
 
@@ -212,7 +219,7 @@ function post(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockViewer.id = "staff-1";
   mockViewer.role = "STAFF";
   mockMaintenance.phase = "OFF";
@@ -362,7 +369,7 @@ describe("support hold door audit", () => {
       holdId: "hold-1",
       paymentId: "pay-1",
       replayed: false,
-      consultantEarningIds: ["ce-1"],
+      expertEarningIds: ["ce-1"],
       orgEarningIds: ["oe-1"],
       cancelledPayoutIds: [],
     });
@@ -386,7 +393,7 @@ describe("support hold door audit", () => {
       holdId: "hold-1",
       paymentId: "pay-1",
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
       cancelledPayoutIds: [],
     });
@@ -593,9 +600,10 @@ describe("a staff refund's reservation on each exit of its door", () => {
   });
 
   it("a support refund refused before money moved releases its reservation and lock", async () => {
-    const { CaseActionError } = jest.requireMock<{
-      CaseActionError: new (code: string, message: string) => Error;
-    }>("../../lib/support/case-actions");
+    const { CaseActionError } =
+      (await import("../../lib/support/case-actions")) as unknown as {
+        CaseActionError: new (code: string, message: string) => Error;
+      };
     mockPerformCaseAction.mockRejectedValueOnce(
       new CaseActionError("PREVIEW_CHANGED", "Refresh the refund preview."),
     );

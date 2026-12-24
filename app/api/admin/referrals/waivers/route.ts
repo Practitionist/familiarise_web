@@ -138,7 +138,7 @@ export async function GET(req: NextRequest) {
 const MutateWaiverShape = {
   action: z.enum(["GRANT", "REVOKE"]),
   waiverId: z.string().trim().min(1).optional(),
-  consultantUserId: z.string().trim().min(1).optional(),
+  expertUserId: z.string().trim().min(1).optional(),
   referralId: z.string().trim().min(1).optional(),
   waiverReason: WaiverReasonSchema.default("REFERRED_EXPERT"),
   sessionsGranted: z.number().int().min(1).max(50).optional(),
@@ -281,15 +281,15 @@ export const POST = withOpsAction(
         };
       }
 
-      if (!body.consultantUserId) {
+      if (!body.expertUserId) {
         throw new OpsRefusal(
-          "MISSING_CONSULTANT",
-          "Consultant user ID, email, or profile ID is required.",
+          "MISSING_EXPERT",
+          "Expert user ID, email, or profile ID is required.",
           400,
         );
       }
 
-      const targetLookup = body.consultantUserId;
+      const targetLookup = body.expertUserId;
       const profile = targetLookup.includes("@")
         ? await tx.expertProfile.findFirst({
             where: {
@@ -306,8 +306,8 @@ export const POST = withOpsAction(
 
       if (!profile) {
         throw new OpsRefusal(
-          "CONSULTANT_NOT_FOUND",
-          "Target consultant profile not found.",
+          "EXPERT_NOT_FOUND",
+          "Target expert profile not found.",
           404,
         );
       }
@@ -341,8 +341,8 @@ export const POST = withOpsAction(
             : linkedReferral.referralCode.userId === profile.userId;
         if (!matchesRole) {
           throw new OpsRefusal(
-            "REFERRAL_CONSULTANT_MISMATCH",
-            "Target consultant does not match the referral party for the selected waiver reason.",
+            "REFERRAL_EXPERT_MISMATCH",
+            "Target expert does not match the referral party for the selected waiver reason.",
             400,
           );
         }

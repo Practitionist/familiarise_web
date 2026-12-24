@@ -14,7 +14,7 @@ import type { OfferingPlanType } from "./stats";
  * was released still records that someone held it.
  */
 
-/** An event appointment with a payment or a consultee seat, ever. */
+/** An event appointment with a payment or a learner seat, ever. */
 const APPOINTMENT_HAS_HISTORY = {
   OR: [
     { payments: { some: {} } },
@@ -38,10 +38,10 @@ export const UNTOUCHED_CONSULTATION_PLAN = {
 } satisfies Prisma.ConsultationPlanWhereInput;
 
 /**
- * The in-WHERE guard for a subscription plan: no request and no trial (Trial's
+ * The in-WHERE guard for a mentorship plan: no request and no trial (Trial's
  * plan key is RESTRICT, so a trial made the old delete fail as a 500).
  */
-export const UNTOUCHED_SUBSCRIPTION_PLAN = {
+export const UNTOUCHED_MENTORSHIP_PLAN = {
   mentorships: { none: {} },
   trials: { none: {} },
 } satisfies Prisma.MentorshipPlanWhereInput;
@@ -53,7 +53,7 @@ export const UNTOUCHED_SUBSCRIPTION_PLAN = {
  */
 export const UNTOUCHED_PLAN = {
   consultation: UNTOUCHED_CONSULTATION_PLAN,
-  subscription: UNTOUCHED_SUBSCRIPTION_PLAN,
+  mentorship: UNTOUCHED_MENTORSHIP_PLAN,
   webinar: { webinars: { none: TOUCHED_EVENT } },
   class: { classes: { none: TOUCHED_EVENT } },
 } satisfies Record<OfferingPlanType, object>;

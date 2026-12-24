@@ -1,13 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * `lapseApprovedRequest` serves BOTH the lapsed window and the consultant's
+ * `lapseApprovedRequest` serves BOTH the lapsed window and the expert's
  * Withdraw through one body, so the terminal word has to be threaded through
  * rather than hardcoded.
  *
- * A window that ran out is EXPIRED. A consultant deliberately taking back a live,
+ * A window that ran out is EXPIRED. An expert deliberately taking back a live,
  * still-payable approval is a party with standing ending a booking — CANCELLED.
  * Reporting the second as EXPIRED put the badge "Expired" on the buyer's request
  * while the notice it had just sent said "The expert withdrew the approval", which
@@ -23,9 +23,10 @@
  *  - the route answers the status it wrote
  */
 
-// `@jest-environment node` above: this suite loads `next/server` and the Prisma
+// `@vitest-environment node` above: this suite loads `next/server` and the Prisma
 // client, so it runs in node rather than jsdom.
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   C_ID,
   consultationRow,
@@ -43,13 +44,10 @@ import {
 import { POST as withdrawConsultation } from "../../app/api/bookings/consultations/[consultationId]/withdraw-approval/route";
 import { NextRequest } from "next/server";
 
-const db = prisma as unknown as Record<
-  string,
-  Record<string, jest.Mock> & jest.Mock
->;
+const db = prisma as unknown as Record<string, Record<string, Mock> & Mock>;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetWithdrawWorld(db.appointment.findFirst);
 });
 
@@ -67,7 +65,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
 
     const out = await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -108,7 +106,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     });
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -180,7 +178,7 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
-        consulteeUserId: "u-buyer",
+        learnerUserId: "u-buyer",
         reason: expect.stringContaining("withdrew the approval"),
       }),
     );

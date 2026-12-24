@@ -3,49 +3,66 @@
  * the doors that move a sold session: locks, conflict reads and notices are
  * doubles, the rows are real and every published hour is read from them.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  withEventCheckoutLock: (_scope: unknown, run: () => unknown) => run(),
-  withAppointmentLock: (_id: unknown, run: () => unknown) => run(),
+import { expect, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+const passThroughLocks = vi.hoisted(() => {
+  const withLock = (_scope: unknown, run: () => unknown) => run();
+  return { withEventCheckoutLock: withLock, withAppointmentLock: withLock };
+});
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
+  ...passThroughLocks,
+  // The door reads its tiers at once, as the real one gives them.
+  requestLockTiers: () => passThroughLocks,
 }));
-jest.mock("../../lib/booking/host-slot-batch", () => ({
+vi.mock("../../lib/booking/host-slot-batch", () => ({
   acceptedCohostProfileIds: async () => ["cohost-profile"],
   hostBatchEntries: () => [],
   lockHostBatchInTx: async () => undefined,
   lockPlanForMove: async () => undefined,
   withHostSlotBatch: (_entries: unknown, run: () => unknown) => run(),
 }));
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: jest.fn(() => ({
-    revalidateConflicts: async () => ({ isValid: true }),
-  })),
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: vi.fn(function () {
+    return {
+      revalidateConflicts: async () => ({ isValid: true }),
+    };
+  }),
 }));
-jest.mock("../../lib/booking/retime-leave", () => ({
-  ...jest.requireActual("../../lib/booking/retime-leave"),
-  attendeeClashes: jest.fn(async () => []),
-  extendRetimeLeave: jest.fn(async () => new Date()),
+vi.mock("../../lib/booking/retime-leave", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/retime-leave")>(
+    "../../lib/booking/retime-leave",
+  )),
+  attendeeClashes: vi.fn(async () => []),
+  extendRetimeLeave: vi.fn(async () => new Date()),
 }));
-jest.mock("../../lib/booking/allocation/event-data", () => ({
+vi.mock("../../lib/booking/allocation/event-data", () => ({
   followClassSessions: async () => undefined,
 }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: async () => undefined,
 }));
-jest.mock("../../lib/collaborators/recipients", () => ({
+vi.mock("../../lib/collaborators/recipients", () => ({
   collaboratorUserIds: async () => [],
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn(async () => []),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn(async () => []),
+  notifyAppointmentBooked: vi.fn(async () => []),
+  notifyAppointmentCancelled: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentRescheduledEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentRescheduledEmail: vi.fn(async () => []),
+  stageAppointmentCancelledEmail: vi.fn(async () => []),
 }));
 
 import prisma from "@/lib/prisma";
@@ -213,7 +230,13 @@ export function buildWorld(
     appointmentParticipant: memTable(seats.map(({ seat }) => seat)),
     payment: memTable(seats.map(({ payment }) => payment)),
     bookingStatusHistory: memTable([]),
+    // The payment row lock a credit seat's item takes.
+    $queryRaw: async () => [],
     systemEvent: memTable([]),
+    referralCreditUsage: {
+      ...memTable([]),
+      aggregate: async () => ({ _sum: { amountPaise: null } }),
+    },
     refund: memTable([]),
     dispute: memTable([]),
   };
@@ -223,7 +246,7 @@ export function buildWorld(
     collaborator: memTable([team("classPlanId"), team("webinarPlanId")]),
   };
   // Published hours are readable inside the transaction only.
-  const beforeWrite = jest.fn();
+  const beforeWrite = vi.fn();
   Object.assign(prisma, client, {
     $transaction: async (run: (t: unknown) => unknown) => {
       beforeWrite();

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,12 +8,13 @@
  * only with its Dr WALLET line, an ops adjustment posts its balanced pair, and
  * refund-remaining never sends more than the balance left after in-flight refunds.
  */
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const client = {
-    $executeRaw: jest.fn().mockResolvedValue(1),
-    walletTopUp: { findMany: jest.fn(), updateMany: jest.fn() },
-    billingAccount: { findUniqueOrThrow: jest.fn() },
-    ledgerEntry: { groupBy: jest.fn(async () => []) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    walletTopUp: { findMany: vi.fn(), updateMany: vi.fn() },
+    billingAccount: { findUniqueOrThrow: vi.fn() },
+    ledgerEntry: { groupBy: vi.fn(async () => []) },
   };
   return {
     __esModule: true,
@@ -23,30 +24,38 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  readRazorpayOrderHolding: jest.fn(),
-  listRazorpayRefunds: jest.fn(),
-  createRazorpayRefund: jest.fn(),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  readRazorpayOrderHolding: vi.fn(),
+  listRazorpayRefunds: vi.fn(),
+  createRazorpayRefund: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  ...jest.requireActual("../../lib/payments/ledger/post"),
-  postLedgerTxn: jest.fn(),
+vi.mock("../../lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/ledger/post")>(
+    "../../lib/payments/ledger/post",
+  )),
+  postLedgerTxn: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  resolvePaymentForEarnings: jest.fn(),
-  createEarningsFromPayment: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  resolvePaymentForEarnings: vi.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
-jest.mock("../../lib/referrals/capture", () => ({
-  recordReferralCaptureInSavepoint: jest.fn(),
+vi.mock("../../lib/referrals/capture", () => ({
+  recordReferralCaptureInSavepoint: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  ...jest.requireActual("../../lib/api/organizations/wallet"),
-  confirmTopUp: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/api/organizations/wallet")
+  >("../../lib/api/organizations/wallet")),
+  confirmTopUp: vi.fn(),
 }));
 
 import prisma, { type Tx } from "../../lib/prisma";
@@ -73,13 +82,13 @@ import { cleanupAbandonedOrgTopUps } from "../../scripts/cleanup/cleanup-abandon
 import type { CheckoutCommitInput } from "../../lib/payments/checkout/commit/types";
 
 const db = prisma as unknown as {
-  walletTopUp: { findMany: jest.Mock; updateMany: jest.Mock };
-  billingAccount: { findUniqueOrThrow: jest.Mock };
-  ledgerEntry: { groupBy: jest.Mock };
+  walletTopUp: { findMany: Mock; updateMany: Mock };
+  billingAccount: { findUniqueOrThrow: Mock };
+  ledgerEntry: { groupBy: Mock };
 };
-const holding = readRazorpayOrderHolding as jest.Mock;
+const holding = readRazorpayOrderHolding as Mock;
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("org wallet journal atomicity", () => {
   it("confirms a captured stale top-up, marks an empty one FAILED, and skips one the gateway cannot answer", async () => {
@@ -99,7 +108,7 @@ describe("org wallet journal atomicity", () => {
       })
       .mockResolvedValueOnce({ kind: "empty" })
       .mockRejectedValueOnce(new Error("gateway down"));
-    (confirmTopUp as jest.Mock).mockResolvedValue({ confirmed: true });
+    (confirmTopUp as Mock).mockResolvedValue({ confirmed: true });
     db.walletTopUp.updateMany.mockResolvedValue({ count: 1 });
 
     const r = await cleanupAbandonedOrgTopUps();
@@ -126,9 +135,9 @@ describe("org wallet journal atomicity", () => {
   });
 
   it("refuses a wallet checkout whose earnings early-returned without the Dr WALLET line", async () => {
-    (resolvePaymentForEarnings as jest.Mock).mockResolvedValue(null);
+    (resolvePaymentForEarnings as Mock).mockResolvedValue(null);
     const tx = {
-      ledgerEntry: { findFirst: jest.fn().mockResolvedValue(null) },
+      ledgerEntry: { findFirst: vi.fn().mockResolvedValue(null) },
     } as unknown as Tx;
     const input = {
       validatedData: { appointmentType: "CONSULTATION" },
@@ -144,16 +153,16 @@ describe("org wallet journal atomicity", () => {
   });
 
   it("posts an adjustment as one balanced pair and never overdraws on a debit", async () => {
-    (postLedgerTxn as jest.Mock).mockResolvedValue({
+    (postLedgerTxn as Mock).mockResolvedValue({
       transactionId: "t1",
       created: true,
     });
     const tx = {
       billingAccount: {
-        findUniqueOrThrow: jest
+        findUniqueOrThrow: vi
           .fn()
           .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 0 }),
-        updateMany: jest
+        updateMany: vi
           .fn()
           .mockResolvedValueOnce({ count: 0 })
           .mockResolvedValueOnce({ count: 0 }),
@@ -168,7 +177,7 @@ describe("org wallet journal atomicity", () => {
         description: "fix",
       }),
     ).rejects.toBeInstanceOf(WalletInsufficientFundsError);
-    expect((postLedgerTxn as jest.Mock).mock.calls[0][1]).toMatchObject({
+    expect((postLedgerTxn as Mock).mock.calls[0][1]).toMatchObject({
       idempotencyKey: "walletadj:ba_1:k1",
       kind: "WALLET_ADJUSTMENT",
       postings: [
@@ -196,18 +205,18 @@ describe("org wallet journal atomicity", () => {
       });
     const tx = {
       billingAccount: {
-        findUniqueOrThrow: jest
+        findUniqueOrThrow: vi
           .fn()
           .mockResolvedValue({ ownerOrgId: "org_1", walletBalancePaise: 700 }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       ledgerEntry: {
-        findFirst: jest
+        findFirst: vi
           .fn()
           .mockResolvedValue({ direction: "CREDIT", amountPaise: 700 }),
       },
     };
-    const post = postLedgerTxn as jest.Mock;
+    const post = postLedgerTxn as Mock;
     post.mockResolvedValueOnce({ transactionId: "t2", created: true });
     await expect(adjust(tx, 700)).resolves.toMatchObject({ replayed: false });
     expect(post.mock.calls[0][1].postings[0]).toEqual({
@@ -263,7 +272,7 @@ describe("org wallet journal atomicity", () => {
       gatewayPaymentId: `pay_${id}`,
     });
     db.walletTopUp.findMany.mockResolvedValue([topUp("new"), topUp("old")]);
-    (listRazorpayRefunds as jest.Mock).mockImplementation(async (id: string) =>
+    (listRazorpayRefunds as Mock).mockImplementation(async (id: string) =>
       id === "pay_old"
         ? [{ refundId: "rfnd_dash", amount: 10_000, status: "PENDING" }]
         : [],
@@ -277,7 +286,7 @@ describe("org wallet journal atomicity", () => {
     expect(createRazorpayRefund).not.toHaveBeenCalled();
     expect(r).toMatchObject({ pendingPaise: 10_000, stoppedOn: null });
 
-    (listRazorpayRefunds as jest.Mock).mockRejectedValueOnce(new Error("down"));
+    (listRazorpayRefunds as Mock).mockRejectedValueOnce(new Error("down"));
     const stopped = await refundRemainingWalletBalance({
       billingAccountId: "ba_1",
       reason: "offboarding",
@@ -306,8 +315,8 @@ describe("org wallet journal atomicity", () => {
         gatewayPaymentId: "pay_t1",
       },
     ]);
-    (listRazorpayRefunds as jest.Mock).mockResolvedValue([]);
-    (createRazorpayRefund as jest.Mock).mockResolvedValue({
+    (listRazorpayRefunds as Mock).mockResolvedValue([]);
+    (createRazorpayRefund as Mock).mockResolvedValue({
       refundId: "rfnd_1",
       amount: 4_000,
       currency: "INR",
@@ -325,7 +334,7 @@ describe("org wallet journal atomicity", () => {
     expect(r).toMatchObject({ grantedCreditPaise: 6_000, pendingPaise: 4_000 });
 
     // A grant committing after the first read raises balance and grant together: none of it leaves.
-    (createRazorpayRefund as jest.Mock).mockClear();
+    (createRazorpayRefund as Mock).mockClear();
     db.billingAccount.findUniqueOrThrow
       .mockResolvedValueOnce({
         walletBalancePaise: 10_000,
@@ -376,7 +385,7 @@ describe("bounded top-up recovery polling", () => {
         )
         .slice(0, q.take),
     );
-    const stamp = prisma.$executeRaw as jest.Mock;
+    const stamp = prisma.$executeRaw as Mock;
     stamp.mockImplementation(async (_sql: TemplateStringsArray, id: string) => {
       const row = rows.find((r) => r.id === id);
       if (row) row.lastReconciledAt = new Date();

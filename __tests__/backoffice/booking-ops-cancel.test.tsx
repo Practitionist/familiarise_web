@@ -1,11 +1,12 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { BookingOpsView } from "../../lib/backoffice/booking-ops-types";
 
-const mockSurfaces = new Set<string>();
-jest.mock(
+const mockSurfaces = vi.hoisted(() => new Set<string>());
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -14,22 +15,19 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/money/BookingDocumentsOps",
   () => ({ BookingDocumentsOps: () => null }),
 );
-jest.mock(
-  "../../components/dashboard/backoffice/money/ClassSeriesDoors",
-  () => ({
-    ClassSeriesDoors: () => null,
-  }),
-);
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+vi.mock("../../components/dashboard/backoffice/money/ClassSeriesDoors", () => ({
+  ClassSeriesDoors: () => null,
+}));
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockFetchWithReauth(...args),
 }));
 
@@ -67,6 +65,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     type: "CONSULTATION",
     classId: null,
     mentorshipId: null,
+    cancellable: true,
     sessions: [session("next-1", 3 * DAY)],
     payments: [],
     removedSeats: [],
@@ -86,10 +85,12 @@ const QUOTE = {
 
 const originalFetch = global.fetch;
 function serve(v: BookingOpsView, preview: unknown = QUOTE) {
-  global.fetch = jest.fn().mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () => (url.endsWith("/cancel/preview") ? preview : v),
-  }));
+  global.fetch = vi.fn().mockImplementation(async function (url: string) {
+    return {
+      ok: true,
+      json: async () => (url.endsWith("/cancel/preview") ? preview : v),
+    };
+  });
 }
 
 function renderPanel() {
@@ -125,7 +126,7 @@ function confirmButton() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSurfaces.clear();
   mockSurfaces.add("appointments.cancelForPlatform");
   mockFetchWithReauth.mockResolvedValue({
@@ -138,6 +139,22 @@ afterEach(() => {
 });
 
 describe("BookingOpsPanel platform cancel", () => {
+  // A cancelled class keeps no live session, as one still waiting for its times has none.
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "with no session, offers the cancel only while the booking is cancellable (%s)",
+    async (cancellable, offered) => {
+      serve(view({ type: "CLASS", classId: "c1", sessions: [], cancellable }));
+      renderPanel();
+      await screen.findByText("No sessions yet.");
+      expect(
+        screen.queryAllByRole("button", { name: "Cancel booking" }),
+      ).toHaveLength(offered);
+    },
+  );
+
   it("shows the refund preview and cancels the whole booking through the staff door, once CANCEL is typed", async () => {
     serve(view());
     renderPanel();
@@ -199,7 +216,7 @@ describe("BookingOpsPanel platform cancel", () => {
 
   it("holds the confirm until the preview loads, and refuses without one", async () => {
     serve(view());
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockImplementation(async (url: string) =>
         url.endsWith("/cancel/preview")

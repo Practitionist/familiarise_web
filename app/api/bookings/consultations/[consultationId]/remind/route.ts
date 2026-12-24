@@ -6,7 +6,7 @@ import { remindPaymentResponse } from "@/lib/booking/remind-payment";
 /**
  * POST /api/bookings/consultations/[consultationId]/remind (#1775)
  *
- * The consultant re-sends the live pay link to a consultee who has not paid
+ * The expert re-sends the live pay link to a learner who has not paid
  * an approval yet. Once per 24 h per appointment: 200 `{ nextAllowedAt }`,
  * 429 `{ code: "REMIND_RATE_LIMITED", nextAllowedAt }`, 409
  * `NOT_AWAITING_PAYMENT` when there is no open pay order to remind about.

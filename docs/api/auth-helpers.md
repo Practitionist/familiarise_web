@@ -43,7 +43,7 @@ export async function GET() {
 
 > **A boolean check for ADMIN or STAFF.** For inline conditionals only.
 
-Not a route helper: a boolean function that takes a role string. Use it to branch inside a handler (for example, "operators see all rows, consultants see their own rows only"), or for an operator's self-service route as above. A back-office route uses `requireBackofficeSurface(key)` instead.
+Not a route helper: a boolean function that takes a role string. Use it to branch inside a handler (for example, "operators see all rows, experts see their own rows only"), or for an operator's self-service route as above. A back-office route uses `requireBackofficeSurface(key)` instead.
 
 ```ts
 export async function GET() {
@@ -74,11 +74,7 @@ const plan = await prisma.consultationPlan.findUnique({
 });
 if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-const isOwner = checkOwnership(
-  auth.session,
-  plan.expertProfileId,
-  "consultant",
-);
+const isOwner = checkOwnership(auth.session, plan.expertProfileId, "expert");
 if (!isOwner && !isPrivileged(auth.session.user.role)) {
   return forbiddenResponse();
 }
@@ -86,9 +82,9 @@ if (!isOwner && !isPrivileged(auth.session.user.role)) {
 
 ## `authorizeEventAccess(session, eventType, eventId)`
 
-> **Pre-built authorization for consultation/subscription/webinar/class.**
+> **Pre-built authorization for consultation/mentorship/webinar/class.**
 
-Checks whether the session user is (a) the consultant who owns the plan, (b) the consultee who requested it, (c) an accepted collaborator (for webinar/class), or (d) a privileged operator. Returns `null` if authorized, or a 403 `NextResponse` to return.
+Checks whether the session user is (a) the expert who owns the plan, (b) the learner who requested it, (c) an accepted collaborator (for webinar/class), or (d) a privileged operator. Returns `null` if authorized, or a 403 `NextResponse` to return.
 
 ```ts
 const auth = await requireApiAuth();
@@ -121,7 +117,7 @@ Is the route public (no login required)?
          │    ├─ An audited write (needs a reason and an OpsActionLog row) → withOpsAction(key, action, …)
          │    └─ Anything else → requireBackofficeSurface(key)
          ├─ The resource owner OR a privileged operator → requireApiAuth + checkOwnership
-         ├─ Event participants + operators (consult/subscription/webinar/class) → requireApiAuth + authorizeEventAccess
+         ├─ Event participants + operators (consult/mentorship/webinar/class) → requireApiAuth + authorizeEventAccess
          └─ Any authenticated user → requireApiAuth
 ```
 

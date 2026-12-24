@@ -5,6 +5,7 @@
  * know only its start: a stored signed event decides; with none, verify and verify-signature answer pending, and
  * reconcile and recover wait until 15 minutes after the later of the hold's end and the enrolment close.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   atTheDoors,
   charged,
@@ -31,7 +32,7 @@ refundOnRowsEachTest();
 signWebhooksWithSuiteSecret();
 gatewayKeysForSuite();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const CLASS_PRICE = 800_000;
 
@@ -130,7 +131,7 @@ describe("a class capture at 09:58 inside a hold that lapsed at 10:05, after enr
   it("with no signed event, reconcile still holds the seat at 10:19:59 and releases it with one full refund at 10:20; a rerun and the late event change nothing", async () => {
     const seat = await heldOnTheClock({ now: 6 });
 
-    jest.setSystemTime(new Date(at(20).getTime() - 1_000));
+    vi.setSystemTime(new Date(at(20).getTime() - 1_000));
     await reconcileEveryStaleOrder();
     expect(await outcome(seat)).toEqual(heldUncharged);
 

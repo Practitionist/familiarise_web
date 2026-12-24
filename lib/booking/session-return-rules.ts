@@ -1,5 +1,5 @@
 /**
- * The rules for returning one subscription session to the plan, shared by the
+ * The rules for returning one mentorship session to the plan, shared by the
  * route's guards and the button's disabled tooltip. Prisma-free: client
  * components import it.
  */

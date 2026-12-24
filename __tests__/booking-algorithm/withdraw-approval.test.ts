@@ -1,9 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * #1775 PR-B — the lapse core and the consultant's Withdraw approval.
+ * The lapse core and the expert's Withdraw approval.
  *
  * `lapseApprovedRequest` is the per-row body of the 7-day pay-link sweep,
  * called by the sweep and by the withdraw routes. Both race orders are
@@ -17,7 +17,7 @@
  *
  * The REQUEST row is the one thing the two callers do not agree on, and this
  * file must not blur them: the sweeps pass `PAYMENT_LAPSED` and land on
- * EXPIRED, the consultant's Withdraw passes `WITHDRAWN_BY_EXPERT` and
+ * EXPIRED, the expert's Withdraw passes `WITHDRAWN_BY_EXPERT` and
  * lands on CANCELLED. The Payment tombstone is EXPIRED either way — that is a
  * Razorpay order fact, not a request-status word. The two-terminal-word
  * invariant itself is pinned in `__tests__/booking/withdraw-approval-terminal-status.test.ts`
@@ -26,6 +26,7 @@
  * word they wrote.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "./setup";
 import {
   C_ID,
@@ -42,10 +43,7 @@ import { lapseApprovedRequest } from "../../lib/booking/lapse-approved-request";
 import { POST as withdrawConsultation } from "../../app/api/bookings/consultations/[consultationId]/withdraw-approval/route";
 import { NextRequest } from "next/server";
 
-const db = prisma as unknown as Record<
-  string,
-  Record<string, jest.Mock> & jest.Mock
->;
+const db = prisma as unknown as Record<string, Record<string, Mock> & Mock>;
 const post = <P extends Record<string, string>>(
   handler: (req: NextRequest, ctx: { params: Promise<P> }) => Promise<Response>,
   params: P,
@@ -55,7 +53,7 @@ const post = <P extends Record<string, string>>(
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetWithdrawWorld(db.appointment.findFirst);
 });
 
@@ -92,7 +90,7 @@ describe("lapseApprovedRequest (B-1)", () => {
   it("a won CAS carries the money predicate in the WHERE, then tombstones the open order and releases the holds", async () => {
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     const out = await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-consultant",
@@ -131,7 +129,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
     expect(mockNotifyExpired).not.toHaveBeenCalled();
   });
 
-  it("withdraw-then-capture: the request is CANCELLED and its open order EXPIRED under the appointment lock, the consultee is told", async () => {
+  it("withdraw-then-capture: the request is CANCELLED and its open order EXPIRED under the appointment lock, the learner is told", async () => {
     db.consultation.findUnique.mockResolvedValue(
       consultationRow("APPROVED_PENDING_PAYMENT"),
     );
@@ -159,13 +157,13 @@ describe("POST …/withdraw-approval (B-2)", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
-        consulteeUserId: "u-buyer",
+        learnerUserId: "u-buyer",
         appointmentType: "CONSULTATION",
       }),
     );
   });
 
-  it("the consultee cannot withdraw the consultant's approval → 403, no writes", async () => {
+  it("the learner cannot withdraw the expert's approval → 403, no writes", async () => {
     session.user = {
       id: "u-buyer",
       role: "LEARNER",

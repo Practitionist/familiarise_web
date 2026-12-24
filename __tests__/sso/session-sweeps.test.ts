@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * suspending a member ends the sessions of an identity the org manages.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import type { PrismaLike } from "@/lib/prisma";
 import {
   enforceableDomains,
@@ -24,29 +25,35 @@ function makeDb(opts: {
 }) {
   const db = {
     organizationSSOSettings: {
-      findUnique: jest.fn(async () => ({
-        enforceSSO: opts.enforceSSO ?? true,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          enforceSSO: opts.enforceSSO ?? true,
+        };
+      }),
     },
     orgDomainClaim: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         (opts.claims ?? []).map((domain) => ({ domain })),
       ),
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         opts.claimForUser ? { id: "claim_1" } : null,
       ),
     },
     ssoProvider: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         (opts.providers ?? []).map((domain) => ({ domain })),
       ),
     },
     user: {
-      findUnique: jest.fn(async () =>
+      findUnique: vi.fn(async () =>
         opts.userEmail === undefined ? null : { email: opts.userEmail },
       ),
     },
-    session: { deleteMany: jest.fn(async () => ({ count: 2 })) },
+    session: {
+      deleteMany: vi.fn(async function () {
+        return { count: 2 };
+      }),
+    },
   };
   return { db, prisma: db as unknown as PrismaLike };
 }

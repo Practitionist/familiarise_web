@@ -1,13 +1,14 @@
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mockAllocateSlots = jest.fn();
-jest.mock("../../lib/scheduling/allocationService", () => ({
+const mockAllocateSlots = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     allocateSlots: (...args: unknown[]) => mockAllocateSlots(...args),
   },
 }));
-jest.mock("../../components/ui/use-toast", () => ({ toast: jest.fn() }));
+vi.mock("../../components/ui/use-toast", () => ({ toast: vi.fn() }));
 
 import { MobileAutoSchedule } from "../../components/scheduling/MobileAutoSchedule";
 
@@ -18,12 +19,12 @@ const keyOf = (call: number): string =>
 function renderDoor() {
   render(
     <MobileAutoSchedule
-      eventType="subscription"
+      eventType="mentorship"
       eventId="sub-1"
-      consultantId="cp-1"
+      expertId="cp-1"
       zone="Asia/Kolkata"
       topUp
-      onDone={jest.fn()}
+      onDone={vi.fn()}
     />,
   );
   return screen.getByRole("button");

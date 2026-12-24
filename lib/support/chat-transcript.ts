@@ -146,6 +146,9 @@ async function toTranscriptMessages(
       attachments: attachmentsOf(m),
       createdAt: createdAtOf(m).toISOString(),
       deletedBySender: deleted,
+      editedAt: m.message_text_updated_at
+        ? new Date(m.message_text_updated_at).toISOString()
+        : null,
     });
   }
   return messages;

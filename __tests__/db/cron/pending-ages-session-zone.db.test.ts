@@ -4,6 +4,7 @@
  * then the zone changes for the read. A scheduling gauge binds `now` through
  * Prisma as its sweep does, so it is read on the UTC session the app runs on.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { readPendingAges } from "../../../lib/cron/pending-ages";

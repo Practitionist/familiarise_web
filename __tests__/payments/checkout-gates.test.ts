@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Checkout's availability, org and metering gates, driven through handleCheckout and validateSlotAvailability.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -15,29 +16,31 @@ import {
   silenceConsole,
 } from "../booking/repro/checkout-harness/mocks/setup";
 
-const mockRecordBookingUtilization = jest.fn();
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+const mockRecordBookingUtilization = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   ProgramAssignmentLimitError: class extends Error {},
   recordBookingUtilization: (...a: unknown[]) =>
     mockRecordBookingUtilization(...a),
-  reverseBookingUtilization: jest.fn(),
+  reverseBookingUtilization: vi.fn(),
 }));
-const mockReportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/observability/report"),
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => mockReportSentryError(...a),
 }));
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
-  ensurePlatformCancellationPolicy: jest.fn(async () => undefined),
-  resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
+  ensurePlatformCancellationPolicy: vi.fn(async () => undefined),
+  resolveCheckoutCancellationPolicyId: vi.fn(async () => "policy-1"),
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
 import {
-  consulteeHasOverlappingSession,
+  learnerHasOverlappingSession,
   validateSlotAvailability,
 } from "../../lib/payments/checkout/occupancy-validate";
 import { db, resetDouble } from "../booking/repro/checkout-harness/setup";
@@ -134,7 +137,7 @@ beforeEach(() => {
   });
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const refusal = (input: Parameters<typeof handleCheckout>[0]) =>
   handleCheckout(input, "buyer").then(
@@ -259,7 +262,7 @@ describe("a draft class's session at checkout", () => {
   };
   /** Whether an expert buying any booking at that hour is busy on their own calendar. */
   const buyerBusy = (draftClass: Row, buyer: typeof HOST) =>
-    consulteeHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
+    learnerHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
       userId: buyer.userId,
       startsAt: at(0),
       endsAt: at(1),

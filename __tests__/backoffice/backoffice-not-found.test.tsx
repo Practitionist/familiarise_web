@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * inside the operator shell: a catch-all page throws notFound(), and it can
  * shadow no real page because every other child of [tree] is a static folder.
  */
+import { expect, it, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,8 +15,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import BackofficeNotFound from "@/app/dashboard/(backoffice)/[tree]/not-found";
 import BackofficeUnknownPath from "@/app/dashboard/(backoffice)/[tree]/[...rest]/page";
 
-const mockPathname: { value: string | null } = { value: null };
-jest.mock("next/headers", () => ({
+const mockPathname: { value: string | null } = vi.hoisted(() => ({
+  value: null,
+}));
+vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers(mockPathname.value ? { "x-pathname": mockPathname.value } : {}),
 }));

@@ -2,16 +2,17 @@
  * A refusal the pay button gets back from checkout reaches the plan type's own
  * handler, and the shell still shows the refusal's sentence.
  */
-const mockToast = jest.fn();
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 // The pay button, answered by checkout with the refusal under test.
-jest.mock("@/app/checkout/components/RazorpayCheckout", () => ({
+vi.mock("@/app/checkout/components/RazorpayCheckout", () => ({
   __esModule: true,
   default: (props: { onPaymentError: (error: object) => void }) => (
     <button
@@ -38,7 +39,7 @@ import {
   type CheckoutPlanAdapter,
 } from "@/app/checkout/plans/components/PlanCheckoutShell";
 
-const onCheckoutRefusal = jest.fn(() => false);
+const onCheckoutRefusal = vi.fn(() => false);
 
 const classAdapter: CheckoutPlanAdapter = {
   appointmentType: "CLASS",
@@ -75,17 +76,19 @@ beforeEach(() => {
   mockToast.mockClear();
   onCheckoutRefusal.mockClear();
   // The shell's own lookups fail loudly here; they are not under test.
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   // Every lookup the shell makes for itself answers "nothing here".
-  globalThis.fetch = jest.fn(async () => ({
-    ok: false,
-    status: 404,
-    json: async () => ({}),
-  })) as unknown as typeof fetch;
+  globalThis.fetch = vi.fn(async function () {
+    return {
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    };
+  }) as unknown as typeof fetch;
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still toasts its sentence", () => {

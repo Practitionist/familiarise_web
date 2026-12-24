@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,11 +8,12 @@
  * 16th, whatever zone the browser is in.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
@@ -27,7 +28,7 @@ const NOW = new Date("2027-01-10T04:30:00.000Z");
 const END_OF_15_JAN = "2027-01-15T18:30:00.000Z";
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const sentBodies = () =>
   mockFetch.mock.calls.map(
     ([, init]) => JSON.parse(String(init.body)) as Record<string, unknown>,
@@ -49,7 +50,7 @@ const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: NOW, doNotFake: ["nextTick", "setImmediate"] });
+  vi.useFakeTimers({ now: NOW, toNotFake: ["nextTick", "setImmediate"] });
   mockFetch.mockReset();
   mockFetch.mockResolvedValue({
     ok: true,
@@ -59,7 +60,7 @@ beforeEach(() => {
   global.fetch = mockFetch as unknown as typeof fetch;
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
   global.fetch = originalFetch;
 });
 
@@ -76,7 +77,7 @@ describe("istDayEnd", () => {
 
 describe("Issue goodwill credit", () => {
   function fill(expires: string) {
-    renderDialog(<IssueGoodwillCreditDialog open onOpenChange={jest.fn()} />);
+    renderDialog(<IssueGoodwillCreditDialog open onOpenChange={vi.fn()} />);
     type("User ID or email *", "learner@example.test");
     type("Amount (₹) *", "500");
     type("Expires on (optional)", expires);
@@ -110,7 +111,7 @@ describe("Issue goodwill credit", () => {
 
 describe("Grant fee waiver", () => {
   it("sends the end of the typed India day", async () => {
-    renderDialog(<GrantFeeWaiverDialog open onOpenChange={jest.fn()} />);
+    renderDialog(<GrantFeeWaiverDialog open onOpenChange={vi.fn()} />);
     type(/Expert email, user ID or profile ID/, "expert@example.test");
     type("Expires on (optional)", "2027-01-15");
     type("Reason *", "Fee waiver agreed at onboarding");

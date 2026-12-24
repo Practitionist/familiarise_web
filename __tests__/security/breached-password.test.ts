@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * mocked, so no request leaves the test.
  */
 
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import { createHash } from "node:crypto";
 
-const mockCapture = jest.fn();
-jest.mock("../../lib/observability/throttled-capture", () => ({
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: (...args: unknown[]) => mockCapture(...args),
 }));
 
@@ -27,7 +28,7 @@ import { humanizeAuthError } from "../../lib/labels/auth-errors";
 const PASSWORD = "correct horse battery staple";
 const SHA1 = createHash("sha1").update(PASSWORD).digest("hex").toUpperCase();
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const rangeBody = (count: number) =>
   `0000000000000000000000000000000000A:0\r\n${SHA1.slice(5)}:${count}\r\n`;
 

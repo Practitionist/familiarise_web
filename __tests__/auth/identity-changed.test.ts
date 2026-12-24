@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,25 +9,26 @@
  * left open across an account switch cannot spend or grant as the new user.
  */
 
-const lookupSession = jest.fn();
-jest.mock("../../lib/auth-session-lookup", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const lookupSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: () => lookupSession(),
 }));
 
-let requestHeaders = new Headers();
-jest.mock("next/headers", () => ({
+let requestHeaders = vi.hoisted(() => new Headers());
+vi.mock("next/headers", () => ({
   headers: async () => requestHeaders,
 }));
 
-jest.mock("../../lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
-  setSentryOrgContext: jest.fn(),
+vi.mock("../../lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
+  setSentryOrgContext: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { requireApiAuth } from "../../lib/auth-helpers";
 import { EXPECTED_USER_HEADER } from "../../lib/auth/identity-header";

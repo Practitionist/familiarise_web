@@ -2,17 +2,29 @@
  * Start Recording API Route
  * POST /api/stream/recordings/start
  *
- * Starts recording for a video call. Only consultants can start recordings.
+ * Starts recording for a video call. Only experts can start recordings.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import {
+  LiveRoomUnavailableError,
+  silenceMembers,
+} from "@/lib/stream/live-voices";
 import { RecordingService } from "@/lib/stream/recording-service";
 import {
-  consentRegimeFor,
-  getRecordingBlock,
+  checkRecordingConsent,
+  learnerRefusal,
+  type ConsentRefusal,
+  type RecordingConsentCheck,
 } from "@/lib/stream/recording-consent";
-import { RecordingConsentDecision } from "@prisma/client";
+import {
+  claimRecording,
+  confirmRecordingStart,
+  orderRecordingStop,
+  releaseClaim,
+  settleVoice,
+} from "@/lib/stream/recording-stop";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
 import prisma from "@/lib/prisma";
@@ -85,14 +97,14 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
-    // Capability, not PlatformRole (#org-appts): owning a consultantProfile is what
+    // Capability, not PlatformRole (#org-appts): owning an expertProfile is what
     // matters (an org EXPERT counts); the per-appointment ownership check below
     // is the real authz.
     if (!session.user.expertProfileId) return fileApiError("FORBIDDEN");
 
     const { meetingId } = await parseJsonBody(req, startRecordingSchema);
 
-    // Verify the meeting session exists and belongs to consultant's appointment
+    // Verify the meeting session exists and belongs to expert's appointment
     const meeting = await prisma.meeting.findUnique({
       relationLoadStrategy: "join",
       where: { id: meetingId },
@@ -185,7 +197,7 @@ export async function POST(req: NextRequest) {
 
     if (!meeting) return fileApiError("NOT_FOUND");
 
-    // Look up consultant profile for the logged-in user
+    // Look up expert profile for the logged-in user
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
@@ -193,7 +205,7 @@ export async function POST(req: NextRequest) {
 
     const normalizedMeeting = normalizeTrialMeeting(meeting);
 
-    // Verify the consultant owns this appointment using helper function
+    // Verify the expert owns this appointment using helper function
     const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
       normalizedMeeting,
       expertProfile?.id,
@@ -212,99 +224,89 @@ export async function POST(req: NextRequest) {
     }
     if (!recordingEnabled) return fileApiError("RECORDING_NOT_ENABLED");
 
-    // #1134 P1-7 — consent gate, BEFORE the claim. A 1:1 participant who
-    // declined in the lobby blocks recording outright; declining has to have an
-    // effect or it is not consent. Group sessions are never blocked here — their
-    // recording is the product, disclosed at purchase, and acknowledged rather
-    // than consented to.
-    const appointment = meeting.occurrence?.appointment;
-
-    /** One shape for a refusal, used by the pre-claim gate and the race re-read. */
-    const refuse = () => {
-      streamLogger.info("Recording refused — participant declined", {
+    const userId = session.user.id;
+    const refuse = ({ code, waiting }: ConsentRefusal) => {
+      streamLogger.info("Recording refused: consent is missing", {
         meetingId,
+        waiting,
       });
-      return fileApiError("RECORDING_DECLINED");
+      return fileApiError(code, { fields: { waiting } });
+    };
+    const roomUnavailable = (error: unknown) => {
+      if (!(error instanceof LiveRoomUnavailableError)) throw error;
+      streamLogger.warn("Recording refused: the live room was not readable", {
+        meetingId,
+        error: error.cause instanceof Error ? error.cause.message : undefined,
+      });
+      return fileApiError("VENDOR_UNAVAILABLE");
+    };
+    try {
+      const { refusal } = await checkRecordingConsent(meetingId, userId);
+      if (refusal) return refuse(refusal);
+    } catch (error) {
+      return roomUnavailable(error);
+    }
+
+    if (!isRecordableRoom(meeting)) return fileApiError("APPOINTMENT_TERMINAL");
+    // Pressing Record is the host's own yes, saved with the claim before anything is captured.
+    const claim = await claimRecording(
+      meetingId,
+      userId,
+      RECORDABLE_ROOM_WHERE,
+    );
+    if (!claim) return fileApiError("RECORDING_IN_PROGRESS");
+
+    const taken: string[] = [];
+    /** Gives back only the voices this start took, to those who may still be heard. */
+    const giveVoicesBack = async (team: RecordingConsentCheck["team"]) => {
+      for (const id of taken.filter((taken) => team.has(taken))) {
+        await settleVoice(meetingId, meeting.streamCallId, id).catch(
+          (error: unknown) =>
+            streamLogger.warn("A voice waits for its next join", {
+              meetingId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+      }
     };
 
-    const consentBlock = await getRecordingBlock(meetingId, appointment);
-    if (consentBlock.blocked) return refuse();
-
-    // Claim atomically, and re-assert the consent condition IN the claim.
-    //
-    // The `getRecordingBlock` call above is a separate read, so a participant
-    // could commit a DECLINED decision in the window between that count and this
-    // write, and recording would start despite a refusal that was already in the
-    // database. Check-then-act, with a compliance record as the loser.
-    //
-    // The relation filter closes it without a transaction: Postgres evaluates the
-    // whole predicate at write time, so a decline that commits first makes this
-    // match zero rows. The earlier read stays because it produces the specific
-    // user-facing reason; this is the part that has to be true.
-    const blockOnDecline = consentRegimeFor(appointment) === "OPT_OUT";
-    if (!isRecordableRoom(meeting)) return fileApiError("APPOINTMENT_TERMINAL");
-    const startedAt = new Date();
-    const updated = await prisma.meeting.updateMany({
-      where: {
-        id: meetingId,
-        isRecording: false,
-        ...RECORDABLE_ROOM_WHERE,
-        ...(blockOnDecline
-          ? {
-              recordingConsents: {
-                none: { decision: RecordingConsentDecision.DECLINED },
-              },
-            }
-          : {}),
-      },
-      data: {
-        isRecording: true,
-        recordingStartedAt: startedAt,
-        recordingStartedBy: session.user.id,
-      },
-    });
-
-    if (updated.count === 0) {
-      // Either a concurrent start won, or a decline landed between the read and
-      // this write. Re-read to say which, so a refused host is not told the
-      // wrong thing.
-      const raced = await getRecordingBlock(meetingId, appointment);
-      if (raced.blocked) return refuse();
-      return fileApiError("RECORDING_IN_PROGRESS");
+    // Read the answers and the room again: whoever withdrew or arrived before the claim is seen here, and later ones
+    // see the claim. Whoever is not waited for loses their voice before Stream begins, so arriving now captures nobody.
+    let team: RecordingConsentCheck["team"] = new Set();
+    try {
+      const check = await checkRecordingConsent(meetingId, userId);
+      if (check.refusal) {
+        await releaseClaim(claim, meeting);
+        return refuse(check.refusal);
+      }
+      team = check.team;
+      await silenceMembers(check.streamCallId, check.toSilence, taken);
+    } catch (error) {
+      await releaseClaim(claim, meeting);
+      await giveVoicesBack(team);
+      return roomUnavailable(error);
     }
 
     // Start recording via Stream API (use DB-stored call ID, never trust client)
     const result = await RecordingService.startRecording(
       meeting.streamCallId,
-      session.user.id,
+      userId,
     );
-
-    if (!result.success) {
-      // Revert only the claim this request wrote; a started webhook that
-      // advanced recordingStartedAt means Stream is recording after all.
-      await prisma.meeting.updateMany({
-        where: {
-          id: meetingId,
-          isRecording: true,
-          recordingStartedAt: startedAt,
-          recordingStartedBy: session.user.id,
-        },
-        data: {
-          isRecording: false,
-          recordingStartedAt: null,
-          recordingStartedBy: null,
-        },
-      });
-      streamLogger.warn("Stream did not start the recording", {
-        meetingId,
-        error: result.error,
-      });
-      return fileApiError("VENDOR_UNAVAILABLE");
+    const confirmed =
+      result.success && (await confirmRecordingStart(claim).catch(() => false));
+    if (confirmed) {
+      return NextResponse.json({ success: true, message: "Recording started" });
     }
 
-    return NextResponse.json({
-      success: true,
-      message: "Recording started",
+    // A failed answer may still have started it, and a no may have crossed it: either way it stops.
+    const stopped = await orderRecordingStop(meetingId, userId);
+    await giveVoicesBack(team);
+    streamLogger.warn("A recording start was not confirmed", {
+      meetingId,
+      stopped,
+      error: result.error,
     });
+    const refusal = await learnerRefusal(meetingId);
+    return refusal ? refuse(refusal) : fileApiError("VENDOR_UNAVAILABLE");
   }, "stream");
 }

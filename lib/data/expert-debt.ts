@@ -56,7 +56,7 @@ export async function readExpertDebt(
     const kind = classifyReceivableJournal(
       e.transaction.idempotencyKey,
       e.direction,
-      "CONSULTANT",
+      "EXPERT",
     );
     return {
       at: e.createdAt,

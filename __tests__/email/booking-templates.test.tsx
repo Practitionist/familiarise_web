@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1653 — the six booking templates render inside the shared layout with
  * their subject-relevant interpolations and their CTA href in the HTML:
- * consultee versus consultant for booked, PROPOSED versus MOVED for
+ * learner versus expert for booked, PROPOSED versus MOVED for
  * rescheduled, the join CTA for the reminder, and the two trial states.
  */
 
+import { expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AppointmentBookedEmail from "@/emails/booking/AppointmentBookedEmail";
@@ -23,14 +24,13 @@ const later = "Wed, 16 Sep 2026 at 4:30 PM IST";
 const dashboardUrl = "https://app.test/dashboard";
 const unsubscribeUrl = "https://app.test/api/notifications/unsubscribe?t=x";
 
-// `renderEmail()` goes through @react-email/render, whose dynamic import of
-// react-dom/server needs --experimental-vm-modules under Jest; the static
-// markup is the same tree, which is what these assertions read.
+// `renderEmail()` goes through @react-email/render; these assertions read react-dom's static
+// markup of the same tree.
 async function html(element: React.ReactElement): Promise<string> {
   return renderToStaticMarkup(element);
 }
 
-it("booked: consultee reads confirmed, consultant reads new booking", async () => {
+it("booked: learner reads confirmed, expert reads new booking", async () => {
   const base = {
     recipientName: "Asha",
     planTitle: "Interview prep",
@@ -39,22 +39,18 @@ it("booked: consultee reads confirmed, consultant reads new booking", async () =
     dashboardUrl,
     unsubscribeUrl,
   };
-  const consultee = await html(
-    <AppointmentBookedEmail {...base} role="consultee" otherPartyName="Ravi" />,
+  const learner = await html(
+    <AppointmentBookedEmail {...base} role="learner" otherPartyName="Ravi" />,
   );
-  expect(consultee).toContain("Your consultation with Ravi is confirmed");
-  expect(consultee).toContain(when);
-  expect(consultee).toContain(`href="${dashboardUrl}"`);
-  expect(consultee).toContain(`href="${unsubscribeUrl}"`);
+  expect(learner).toContain("Your consultation with Ravi is confirmed");
+  expect(learner).toContain(when);
+  expect(learner).toContain(`href="${dashboardUrl}"`);
+  expect(learner).toContain(`href="${unsubscribeUrl}"`);
 
-  const consultant = await html(
-    <AppointmentBookedEmail
-      {...base}
-      role="consultant"
-      otherPartyName="Asha"
-    />,
+  const expert = await html(
+    <AppointmentBookedEmail {...base} role="expert" otherPartyName="Asha" />,
   );
-  expect(consultant).toContain("New booking: Asha for Interview prep");
+  expect(expert).toContain("New booking: Asha for Interview prep");
 });
 
 it("booked: an organisation-funded learner reads who paid; a new mentorship asks the expert to schedule", async () => {
@@ -67,7 +63,7 @@ it("booked: an organisation-funded learner reads who paid; a new mentorship asks
   const paid = await html(
     <AppointmentBookedEmail
       {...base}
-      role="consultee"
+      role="learner"
       otherPartyName="Ravi"
       startsAtText={when}
       paidBy="Acme Corp"
@@ -78,7 +74,7 @@ it("booked: an organisation-funded learner reads who paid; a new mentorship asks
   const subscribed = await html(
     <AppointmentBookedEmail
       {...base}
-      role="consultant"
+      role="expert"
       otherPartyName="Asha"
       startsAtText={null}
       subscribed
@@ -159,28 +155,26 @@ it("reminder: joins when a join link is known, else views the booking", async ()
   expect(without).toContain(`href="${dashboardUrl}"`);
 });
 
-it("new request: names the consultee, the time and the deadline", async () => {
+it("new request: names the learner, the time and the deadline", async () => {
   const out = await html(
     <NewBookingRequestEmail
-      consultantName="Ravi"
-      consulteeName="Asha"
+      expertName="Ravi"
+      learnerName="Asha"
       planTitle="Interview prep"
       appointmentType="consultation"
       requestedAtText={when}
       respondByText={later}
-      reviewUrl="https://app.test/dashboard/consultant/c1/requests"
+      reviewUrl="https://app.test/dashboard/expert/c1/requests"
     />,
   );
   expect(out).toContain("Asha requested a consultation with you");
   expect(out).toContain(later);
-  expect(out).toContain(
-    'href="https://app.test/dashboard/consultant/c1/requests"',
-  );
+  expect(out).toContain('href="https://app.test/dashboard/expert/c1/requests"');
 });
 
 it("trial: confirmed versus held until payment completes", async () => {
   const base = {
-    role: "consultee" as const,
+    role: "learner" as const,
     recipientName: "Asha",
     otherPartyName: "Ravi",
     planTitle: "Interview prep",

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
-import { expireUnallocatedPaidSubscriptionForOne } from "@/scripts/appointments/expire-stale-requests";
+import { expireUnallocatedPaidMentorshipForOne } from "@/scripts/appointments/expire-stale-requests";
 
 /** #1771 K-6 — run the 48 h unallocated arm for one paid plan, now. */
 export const POST = withOpsAction(
@@ -14,7 +14,7 @@ export const POST = withOpsAction(
     target: ({ body }) => ({ kind: "Mentorship", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
       await assertMoneyOpsBudget(actor.userId);
-      const result = await expireUnallocatedPaidSubscriptionForOne(
+      const result = await expireUnallocatedPaidMentorshipForOne(
         body.mentorshipId,
       );
       return {

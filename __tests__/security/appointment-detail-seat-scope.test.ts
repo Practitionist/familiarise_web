@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,23 +9,24 @@
  * selects email.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollaboratorTier } from "@prisma/client";
 
-const mockSeatScopeDb = {
-  appointment: { findUnique: jest.fn() },
-  webinarPlan: { findUnique: jest.fn() },
-  expertProfile: { findFirst: jest.fn() },
-  collaborator: { findFirst: jest.fn() },
-  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
-};
-const mockSeatScopeAuth = jest.fn();
+const mockSeatScopeDb = vi.hoisted(() => ({
+  appointment: { findUnique: vi.fn() },
+  webinarPlan: { findUnique: vi.fn() },
+  expertProfile: { findFirst: vi.fn() },
+  collaborator: { findFirst: vi.fn() },
+  orgMembership: { findUnique: vi.fn(), count: vi.fn() },
+}));
+const mockSeatScopeAuth = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockSeatScopeDb,
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockSeatScopeAuth(...a),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
@@ -114,7 +115,7 @@ function seedWebinar(organizationId: string | null = null) {
   );
 }
 
-async function readAs(id: string, role = "CONSULTANT") {
+async function readAs(id: string, role = "EXPERT") {
   mockSeatScopeAuth.mockResolvedValue({
     session: { user: { id, role, expertProfileId: PROFILES[id] } },
   });
@@ -132,7 +133,7 @@ async function readAs(id: string, role = "CONSULTANT") {
   return { status: res.status, data: body.data };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("appointment detail seat scope", () => {
   it("an attendee never receives another buyer's payment or seat", async () => {

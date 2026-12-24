@@ -11,11 +11,11 @@ import {
 } from "@/lib/appointments/occurrences";
 import {
   assertCollaboratorsAvailableForWindows,
-  assertConsultantAvailableForWindows,
+  assertExpertAvailableForWindows,
   cohostHoursSentence,
   CollaboratorUnavailableError,
   type CollaboratorWindow,
-  ConsultantScheduleConflictError,
+  ExpertScheduleConflictError,
   findWindowOutsideCohostHours,
 } from "@/lib/collaborators/availability";
 import {
@@ -54,9 +54,9 @@ export async function assertEditorTimesFree(
 ): Promise<void> {
   const excludeAppointmentIds = appointmentId ? [appointmentId] : [];
   try {
-    await assertConsultantAvailableForWindows(tx, {
+    await assertExpertAvailableForWindows(tx, {
       expertProfileId: host.profileId,
-      consultantUserId: host.userId,
+      expertUserId: host.userId,
       windows,
       excludeAppointmentIds,
     });
@@ -103,7 +103,7 @@ async function busyRefusal(
   error: unknown,
 ): Promise<BookingRuleError | null> {
   const cohosts = error instanceof CollaboratorUnavailableError;
-  if (!cohosts && !(error instanceof ConsultantScheduleConflictError)) {
+  if (!cohosts && !(error instanceof ExpertScheduleConflictError)) {
     return null;
   }
   if (!error.window) return null;

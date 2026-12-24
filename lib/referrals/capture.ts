@@ -74,11 +74,11 @@ export async function recordReferralCapture(
     },
   });
   if (payment?.paymentStatus !== "SUCCEEDED") return;
-  const consultant = await tx.expertProfile.findUnique({
+  const expert = await tx.expertProfile.findUnique({
     where: { id: input.expertProfileId },
     select: { userId: true },
   });
-  if (!consultant || consultant.userId === payment.userId) return;
+  if (!expert || expert.userId === payment.userId) return;
 
   // Only a gateway (cash) leg owns a relationship: never a ₹0, credit-only or org-funded sale.
   const cashPaise = payment.legs.reduce((sum, l) => sum + l.amountPaise, 0);
@@ -115,7 +115,7 @@ export async function recordReferralCapture(
       where: { id: payment.attributionReferralId },
       select: { id: true, referralCode: { select: { userId: true } } },
     });
-    if (referral && referral.referralCode.userId !== consultant.userId) {
+    if (referral && referral.referralCode.userId !== expert.userId) {
       const claimed = await tx.referral.updateMany({
         where: {
           id: referral.id,
@@ -171,7 +171,7 @@ export async function recordReferralCapture(
   if (cashPaise > 0) {
     await tx.referral.updateMany({
       where: {
-        referredUserId: consultant.userId,
+        referredUserId: expert.userId,
         status: "SIGNED_UP",
         signedUpAt: { gte: windowStart },
         referralCode: { userId: { not: payment.userId } },
@@ -195,11 +195,11 @@ export async function recordReferralCaptureInSavepoint(
 ): Promise<void> {
   await tx.$executeRaw`SAVEPOINT sp_referral_capture`;
   try {
-    const consultantProfileId = await input.expertProfileId();
-    if (consultantProfileId) {
+    const expertProfileId = await input.expertProfileId();
+    if (expertProfileId) {
       await recordReferralCapture(tx, {
         paymentId: input.paymentId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       });
     }
     await tx.$executeRaw`RELEASE SAVEPOINT sp_referral_capture`;

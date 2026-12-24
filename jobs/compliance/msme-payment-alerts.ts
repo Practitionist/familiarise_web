@@ -51,7 +51,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
   windowEnd.setDate(windowEnd.getDate() + ALERT_WINDOW_DAYS);
 
   // Both payout paths carry a 43B(h) deadline: OrganizationPayout (HOST/ORG
-  // recipient) and ConsultantPayout (SELF recipient, #776). Sweep both and
+  // recipient) and ExpertPayout (SELF recipient, #776). Sweep both and
   // merge so the SELF path can't silently miss the statutory window.
   const [orgRows, selfRows] = await Promise.all([
     prisma.organizationPayout.findMany({
@@ -86,7 +86,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
     }),
   ]);
 
-  // Normalize to one shape (org id vs consultant id → `ownerId`) so the
+  // Normalize to one shape (org id vs expert id → `ownerId`) so the
   // email/log treat both uniformly.
   const atRiskRows = [
     ...orgRows.map((r) => ({

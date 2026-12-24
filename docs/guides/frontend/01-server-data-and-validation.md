@@ -12,7 +12,7 @@ Client validation is for the user's experience. It is bypassable by anyone with
 devtools, a script, or a replayed request. Never let it be the _only_ thing
 between input and the database.
 
-The real example, from consultant verification ([#1869](https://github.com/Practitionist/familiarise_web/issues/1869)):
+The real example, from expert verification ([#1869](https://github.com/Practitionist/familiarise_web/issues/1869)):
 
 | Layer                  | Rule                                      | Accepts             |
 | ---------------------- | ----------------------------------------- | ------------------- |

@@ -5,6 +5,7 @@
  * a second one; a payout that fails after a write-off owes its released recovery again.
  */
 // First: the payout doubles must be registered before any module below loads.
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -12,11 +13,15 @@ import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { balancePaise, seedCompletedPayout } from "./harness-payouts";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
 import { NextRequest } from "next/server";
 import {
@@ -86,7 +91,7 @@ async function seedVerifiedPan(expertProfileId: string) {
 }
 
 const owed = (expertProfileId: string) =>
-  outstandingClawbackPaise(prisma, { rail: "CONSULTANT", expertProfileId });
+  outstandingClawbackPaise(prisma, { rail: "EXPERT", expertProfileId });
 
 describe("recovery from later payouts", () => {
   it("₹15,000 owed and a ₹6,000 payout: ₹5,744 goes to the debt and the payout keeps ₹256 (₹250 and the most TDS it could carry)", async () => {

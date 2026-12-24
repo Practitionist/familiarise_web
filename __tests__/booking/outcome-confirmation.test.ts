@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a negative verdict is confirmed once, by CAS from null: by the
@@ -7,8 +7,12 @@
 // (which leaves outcomeAt alone), or as ops write it. A weak one stays
 // unconfirmed on the needs-human list.
 
-jest.mock("../../lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   const client: Record<string, unknown> = {
     appointmentOccurrence: memTable([], "occ"),
     maintenanceWindow: memTable([], "mw"),
@@ -20,50 +24,80 @@ jest.mock("../../lib/prisma", () => {
     systemEvent: memTable([], "se"),
   };
   client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
-  return { __esModule: true, default: client };
+  client.$queryRaw = async () => [];
+  return {
+    __esModule: true,
+    default: client,
+  };
 });
-jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
+vi.mock("../../utils/appointmentlock", () => ({
+  withAppointmentLock: vi.fn(async (_id: string, fn: () => Promise<unknown>) =>
+    fn(),
   ),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn(async () => null),
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: vi.fn(async () => null),
 }));
-jest.mock("../../lib/booking/class-sessions", () => ({
-  onClassSessionVoided: jest.fn(),
+vi.mock("../../lib/booking/class-sessions", () => ({
+  onClassSessionVoided: vi.fn(),
   // No make-up was offered for these sessions.
-  cancelUnstartedMakeUp: jest.fn(async () => ({ cancelled: false, bells: [] })),
-  onClassVoidConfirmed: jest.fn(async () => ({ bells: [], emails: [] })),
-  prepareClassVoidEmail: jest.fn(async () => null),
+  cancelUnstartedMakeUp: vi.fn(async function () {
+    return { cancelled: false, bells: [] };
+  }),
+  onClassVoidConfirmed: vi.fn(async function () {
+    return { bells: [], emails: [] };
+  }),
+  prepareClassVoidEmail: vi.fn(async () => null),
 }));
-const mockHostMiss = jest.fn(async (..._args: unknown[]) => null);
-jest.mock("../../lib/booking/event-host-miss", () => ({
+// The class stands; a cancelled one has its own suite on Postgres.
+vi.mock("../../lib/booking/cancelled-class-miss", () => ({
+  settleCancelledClassMissTx: vi.fn(async () => undefined),
+}));
+const mockHostMiss = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => null),
+);
+vi.mock("../../lib/booking/event-host-miss", () => ({
   applyEventHostMissTx: (...args: unknown[]) => mockHostMiss(...args),
 }));
-const mockStandingFinding = jest.fn(async (_finding: unknown) => true);
-jest.mock("../../lib/observability/standing-finding", () => ({
+const mockStandingFinding = vi.hoisted(() =>
+  vi.fn(async (_finding: unknown) => true),
+);
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (finding: unknown) => mockStandingFinding(finding),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/booking/consultant-no-show", () => ({
-  confirmConsultantNoShow: jest.fn(async () => ({
-    kind: "claimed",
-    refunded: true,
-    held: null,
-  })),
-  readNoShowClaim: jest.fn(async () => ({ consultationId: "cons-a" })),
-  readOperatorNoShowClaim: jest.fn(async () => ({
-    claim: { consultationId: "cons-a" },
-  })),
+vi.mock("../../lib/booking/expert-no-show", () => ({
+  confirmExpertNoShow: vi.fn(async function () {
+    return {
+      kind: "claimed",
+      refunded: true,
+      held: null,
+    };
+  }),
+  readNoShowClaim: vi.fn(async function () {
+    return { consultationId: "cons-a" };
+  }),
+  readOperatorNoShowClaim: vi.fn(async function () {
+    return {
+      claim: { consultationId: "cons-a" },
+    };
+  }),
   // No payment on record unless a case says so.
-  readSessionNoShow: jest.fn(async () => null),
-  oweSessionNoShowRefundTx: jest.fn(async () => ({ held: null })),
-  settleSessionNoShowRefund: jest.fn(async () => ({ refunded: true })),
-  claimNoShowTx: jest.fn(async () => ({ held: null })),
-  settleClaimedNoShow: jest.fn(async () => ({ refunded: true })),
+  readSessionNoShow: vi.fn(async () => null),
+  oweSessionNoShowRefundTx: vi.fn(async function () {
+    return { held: null };
+  }),
+  settleSessionNoShowRefund: vi.fn(async function () {
+    return { refunded: true };
+  }),
+  claimNoShowTx: vi.fn(async function () {
+    return { held: null };
+  }),
+  settleClaimedNoShow: vi.fn(async function () {
+    return { refunded: true };
+  }),
 }));
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -90,14 +124,14 @@ import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 import { onClassVoidConfirmed } from "@/lib/booking/class-sessions";
 import {
   claimNoShowTx,
-  confirmConsultantNoShow,
+  confirmExpertNoShow,
   oweSessionNoShowRefundTx,
   readNoShowClaim,
   readOperatorNoShowClaim,
   readSessionNoShow,
   settleClaimedNoShow,
   settleSessionNoShowRefund,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 
 type Table = ReturnType<typeof memTable>;
 const occurrences = prisma.appointmentOccurrence as unknown as Table;
@@ -160,8 +194,10 @@ beforeEach(() => {
   for (const table of [occurrences, strikes, incidents]) {
     table.rows.splice(0, table.rows.length);
   }
-  jest.clearAllMocks();
-  jest.mocked(readJobCheckpoint).mockImplementation(async () => null);
+  vi.clearAllMocks();
+  vi.mocked(readJobCheckpoint, { deep: true }).mockImplementation(
+    async () => null,
+  );
 });
 
 describe("the predicates", () => {
@@ -172,7 +208,7 @@ describe("the predicates", () => {
     );
   });
 
-  it("an unconfirmed learner absence holds its booking's earnings, a subscription's included", () => {
+  it("an unconfirmed learner absence holds its booking's earnings, a mentorship's included", () => {
     const open = verdict("a");
     expect(matchesWhere(open, UNCONFIRMED_LEARNER_ABSENT)).toBe(true);
     expect(
@@ -384,7 +420,7 @@ describe("the window-close pass", () => {
     expect(run).toMatchObject({ confirmed: 2, claimed: 1 });
     expect(row("good").outcomeConfirmedAt).toEqual(NOW);
     expect(row("bad").outcomeConfirmedAt).toBeNull();
-    expect(confirmConsultantNoShow).toHaveBeenCalledTimes(1);
+    expect(confirmExpertNoShow).toHaveBeenCalledTimes(1);
     expect(run.errors).toEqual([
       "Failed to confirm the verdict on bad: the connection dropped",
     ]);
@@ -584,7 +620,9 @@ describe("the window-close pass", () => {
       return () => checks++ > 1;
     };
     let stored: string | null = null;
-    jest.mocked(readJobCheckpoint).mockImplementation(async () => stored);
+    vi.mocked(readJobCheckpoint, { deep: true }).mockImplementation(
+      async () => stored,
+    );
     const runs = [];
     for (let i = 0; i < 4; i++) {
       const run = await confirmClosedOutcomes(NOW, onePage());
@@ -609,9 +647,9 @@ describe("the window-close pass", () => {
 
   it("reads nothing when the cursor lookup fails, and leaves the stored cursor standing", async () => {
     occurrences.rows.push(verdict("strong"));
-    jest
-      .mocked(readJobCheckpoint)
-      .mockRejectedValueOnce(new Error("trail unavailable"));
+    vi.mocked(readJobCheckpoint, { deep: true }).mockRejectedValueOnce(
+      new Error("trail unavailable"),
+    );
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run.errors).toHaveLength(1);
     expect(occurrences.findMany).not.toHaveBeenCalled();
@@ -965,13 +1003,14 @@ function proposal(id: string, overrides: Row = {}): Row {
   );
 }
 
-describe("a proposed consultant no-show", () => {
+describe("a proposed expert no-show", () => {
   it("is claimed at the window close on strong, silent evidence, with the pass's own guard", async () => {
     occurrences.rows.push(proposal("a"));
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run).toMatchObject({ confirmed: 1, claimed: 1, weak: 0 });
-    expect(confirmConsultantNoShow).toHaveBeenCalledTimes(1);
-    const [id, opts] = jest.mocked(confirmConsultantNoShow).mock.calls[0];
+    expect(confirmExpertNoShow).toHaveBeenCalledTimes(1);
+    const [id, opts] = vi.mocked(confirmExpertNoShow, { deep: true }).mock
+      .calls[0];
     expect(id).toBe("a");
     // The claim's CAS re-checks the candidate, the outcome and the dispute window, like a bare stamp.
     expect(matchesWhere(row("a"), opts.guard)).toBe(true);
@@ -1003,8 +1042,8 @@ describe("a proposed consultant no-show", () => {
       }),
     );
     await confirmClosedOutcomes(NOW, () => false);
-    const call = jest
-      .mocked(confirmConsultantNoShow)
+    const call = vi
+      .mocked(confirmExpertNoShow, { deep: true })
       .mock.calls.find(([id]) => id === "a");
     const { siblingGuard } = call![1];
     expect(siblingGuard("agreed")).not.toBeNull();
@@ -1026,11 +1065,13 @@ describe("a proposed consultant no-show", () => {
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run.claimed).toBe(1);
     expect(
-      jest.mocked(confirmConsultantNoShow).mock.calls.map((c) => c[0]),
+      vi
+        .mocked(confirmExpertNoShow, { deep: true })
+        .mock.calls.map((c) => c[0]),
     ).toEqual(["agreed"]);
   });
 
-  it("is never claimed when the consultant disputes it, or on weak evidence", async () => {
+  it("is never claimed when the expert disputes it, or on weak evidence", async () => {
     occurrences.rows.push(
       proposal("disputed", {
         supportCases: [filed("provider_attended", "hannah")],
@@ -1044,14 +1085,14 @@ describe("a proposed consultant no-show", () => {
     );
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run).toMatchObject({ claimed: 0, disputed: 1, weak: 1 });
-    expect(confirmConsultantNoShow).not.toHaveBeenCalled();
+    expect(confirmExpertNoShow).not.toHaveBeenCalled();
   });
 
   it("counts a declined claim for ops, and keeps the cursor before a page whose claims the deadline cut", async () => {
     occurrences.rows.push(proposal("a"));
-    jest
-      .mocked(confirmConsultantNoShow)
-      .mockResolvedValueOnce({ kind: "declined" });
+    vi.mocked(confirmExpertNoShow, { deep: true }).mockResolvedValueOnce({
+      kind: "declined",
+    });
     expect(await confirmClosedOutcomes(NOW, () => false)).toMatchObject({
       claimed: 0,
       declined: 1,
@@ -1084,7 +1125,7 @@ describe("a proposed consultant no-show", () => {
 
   it("ops Confirm refuses a proposal whose booking no longer qualifies, claiming nothing", async () => {
     occurrences.rows.push(proposal("a"));
-    jest.mocked(readNoShowClaim).mockResolvedValueOnce(null);
+    vi.mocked(readNoShowClaim, { deep: true }).mockResolvedValueOnce(null);
     await expect(
       confirmSessionOutcome(tx, { occurrenceId: "a", outcome: "HOST_ABSENT" }),
     ).rejects.toMatchObject({ code: "NO_SHOW_NOT_CLAIMABLE" });
@@ -1145,14 +1186,16 @@ describe("a host-attributed class void", () => {
     );
     // The stuck void's confirmation rolls back, and takes what was left of the pass's share.
     let spent = false;
-    jest.mocked(onClassVoidConfirmed).mockImplementation(async (_tx, args) => {
-      if (args.occurrenceId === "stuck") {
-        row("stuck").outcomeConfirmedAt = null;
-        spent = true;
-        throw new Error("the series lock timed out");
-      }
-      return { bells: [], emails: [] };
-    });
+    vi.mocked(onClassVoidConfirmed, { deep: true }).mockImplementation(
+      async (_tx, args) => {
+        if (args.occurrenceId === "stuck") {
+          row("stuck").outcomeConfirmedAt = null;
+          spent = true;
+          throw new Error("the series lock timed out");
+        }
+        return { bells: [], emails: [] };
+      },
+    );
 
     const first = await confirmClosedOutcomes(NOW, () => spent);
     expect(first.confirmed).toBe(0);
@@ -1165,9 +1208,9 @@ describe("a host-attributed class void", () => {
     );
 
     spent = false;
-    jest
-      .mocked(readJobCheckpoint)
-      .mockImplementation(async () => first.checkpoint ?? null);
+    vi.mocked(readJobCheckpoint, { deep: true }).mockImplementation(
+      async () => first.checkpoint ?? null,
+    );
     const second = await confirmClosedOutcomes(NOW, () => spent);
 
     expect(second.confirmed).toBe(1);
@@ -1317,7 +1360,7 @@ describe("ops set-outcome", () => {
       proposal("a", { completionStatus: "COMPLETED", outcome: "HELD" }),
     ]) {
       occurrences.rows.splice(0, occurrences.rows.length, parked);
-      jest.clearAllMocks();
+      vi.clearAllMocks();
 
       const result = await expertAbsent();
 
@@ -1358,7 +1401,7 @@ describe("ops set-outcome", () => {
     payment: { id: "pay-a", currency: "INR" },
   };
   const paidSingleSession = (status: "COMPLETED" | "APPROVED" | "CANCELLED") =>
-    jest.mocked(readSessionNoShow).mockResolvedValueOnce({
+    vi.mocked(readSessionNoShow, { deep: true }).mockResolvedValueOnce({
       status,
       otherSessions: 0,
       refund: REFUND,
@@ -1392,7 +1435,9 @@ describe("ops set-outcome", () => {
     async (_label, session, bar, status) => {
       occurrences.rows.push(session);
       if (bar) {
-        jest.mocked(readOperatorNoShowClaim).mockResolvedValueOnce({ bar });
+        vi.mocked(readOperatorNoShowClaim, {
+          deep: true,
+        }).mockResolvedValueOnce({ bar });
       }
       paidSingleSession(status);
 
@@ -1421,7 +1466,7 @@ describe("ops set-outcome", () => {
 
   it("expert absent on a session of a cancelled booking records the strike and owes nothing more: what the cancel paid stands", async () => {
     occurrences.rows.push(parked());
-    jest.mocked(readOperatorNoShowClaim).mockResolvedValueOnce({
+    vi.mocked(readOperatorNoShowClaim, { deep: true }).mockResolvedValueOnce({
       bar: {
         reason: "NOT_APPROVED",
         status: "CANCELLED",
@@ -1446,7 +1491,9 @@ describe("ops set-outcome", () => {
     "expert absent on %s voids this one session, confirmed as written, with one strike and no claim",
     async (_label, bar) => {
       occurrences.rows.push(parked());
-      jest.mocked(readOperatorNoShowClaim).mockResolvedValueOnce({ bar });
+      vi.mocked(readOperatorNoShowClaim, { deep: true }).mockResolvedValueOnce({
+        bar,
+      });
 
       const result = await expertAbsent();
 
@@ -1516,9 +1563,9 @@ describe("ops set-outcome", () => {
       occurrences.rows.push(parked(session));
       incidents.rows.push({ id: "pi-1", startsAt: at(30), endsAt: at(90) });
       if (judged) {
-        jest
-          .mocked(readOperatorNoShowClaim)
-          .mockResolvedValueOnce({ bar: { reason: "UNPAID" } });
+        vi.mocked(readOperatorNoShowClaim, {
+          deep: true,
+        }).mockResolvedValueOnce({ bar: { reason: "UNPAID" } });
       }
       const before = { ...row("a") };
 
@@ -1571,9 +1618,9 @@ describe("ops set-outcome", () => {
     "refuses expert absent by name where neither remedy fits (%j), writing nothing",
     async (bar, code) => {
       occurrences.rows.push(parked());
-      jest
-        .mocked(readOperatorNoShowClaim)
-        .mockResolvedValueOnce({ bar } as never);
+      vi.mocked(readOperatorNoShowClaim, { deep: true }).mockResolvedValueOnce({
+        bar,
+      } as never);
 
       await expect(expertAbsent()).rejects.toMatchObject({
         code,

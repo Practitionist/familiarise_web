@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * a range of org-prefix lengths that previously overflowed.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { generateOrgInvoiceNumber } from "../../lib/payments/billing/invoice-numbering";
 import { generateOrgCreditNoteNumber } from "../../lib/payments/billing/credit-note-numbering";
 import { GST_DOC_NUMBER_MAX_LEN } from "../../lib/payments/billing/invoice-numbering";
@@ -16,7 +17,7 @@ import { GST_DOC_NUMBER_MAX_LEN } from "../../lib/payments/billing/invoice-numbe
 // Minimal fake tx client: the counter upsert just returns a fixed nextSeq so
 // the allocated sequence is deterministic (nextSeq - 1).
 function fakeTx(nextSeq: number) {
-  const counter = { upsert: jest.fn().mockResolvedValue({ nextSeq }) };
+  const counter = { upsert: vi.fn().mockResolvedValue({ nextSeq }) };
   return {
     orgInvoiceCounter: counter,
     orgCreditNoteCounter: counter,

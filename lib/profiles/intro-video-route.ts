@@ -30,7 +30,7 @@ export function introVideoError(
   );
 }
 
-/** The signed-in caller's own consultant profile, rate limited when a limiter is given; a failed session lookup is a 503. */
+/** The signed-in caller's own expert profile, rate limited when a limiter is given; a failed session lookup is a 503. */
 export async function introVideoCaller(
   limiter?: Ratelimit,
 ): Promise<

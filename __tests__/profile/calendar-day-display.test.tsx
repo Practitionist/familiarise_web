@@ -4,6 +4,7 @@
  * viewer's zone. The two instants below land on different local days in any
  * zone east or west of UTC, so a local-zone reader fails here wherever it runs.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { CertificationsSection } from "@/app/form/onboarding/components/experience/CertificationsSection";
@@ -17,7 +18,7 @@ import {
 const LATE_UTC = new Date("2020-01-31T20:00:00.000Z"); // 1 February in IST
 const EARLY_UTC = new Date("2020-02-01T03:00:00.000Z"); // 31 January in Los Angeles
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("calendar-day readers", () => {
   it("name the stored UTC day in every viewer zone", () => {
@@ -41,7 +42,7 @@ describe("calendar-day readers", () => {
   });
 
   it("shows a certification as valid on its last day, with its UTC months", () => {
-    jest.useFakeTimers({ now: new Date("2026-12-31T12:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-12-31T12:00:00.000Z") });
     render(
       <CertificationsSection
         certifications={[

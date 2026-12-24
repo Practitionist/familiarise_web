@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,23 +8,28 @@
  * and the entity it accepts; neither is a statement about the live gateway.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-const rzp = {
-  refundsFetch: jest.fn(),
-  refundsAll: jest.fn(),
-  disputesAll: jest.fn(),
-};
+const rzp = vi.hoisted(() => ({
+  refundsFetch: vi.fn(),
+  refundsAll: vi.fn(),
+  disputesAll: vi.fn(),
+}));
 
-jest.mock("razorpay", () => {
-  return jest.fn().mockImplementation(() => ({
-    refunds: {
-      all: (...a: unknown[]) => rzp.refundsAll(...a),
-      fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
-    },
-    disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
-  }));
+vi.mock("razorpay", () => {
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        refunds: {
+          all: (...a: unknown[]) => rzp.refundsAll(...a),
+          fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
+        },
+        disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
+      };
+    }),
+  };
 });
 
 import {
@@ -59,11 +64,11 @@ const listedDispute = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("listRazorpayRefundsCreatedBetween", () => {
@@ -121,7 +126,7 @@ describe("listRazorpayRefundsCreatedBetween", () => {
   });
 
   it("gives up on a list call that never answers", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     rzp.refundsAll.mockReturnValue(new Promise(() => undefined));
 
     const outcome = listRazorpayRefundsCreatedBetween(
@@ -132,7 +137,7 @@ describe("listRazorpayRefundsCreatedBetween", () => {
       () => "answered",
       (error: unknown) => (error instanceof Error ? error.message : "other"),
     );
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(await outcome).toMatch(/refunds\.all timed out/);
   });
 });

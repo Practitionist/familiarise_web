@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,18 +8,19 @@
  * paths map to the reasons the hooks record.
  */
 
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
 }));
 
-const db = {
-  $queryRaw: jest.fn(),
-  $executeRaw: jest.fn(),
-  session: { findMany: jest.fn(), deleteMany: jest.fn() },
-  sessionAccessLog: { findMany: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+const db = vi.hoisted(() => ({
+  $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
+  session: { findMany: vi.fn(), deleteMany: vi.fn() },
+  sessionAccessLog: { findMany: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -60,7 +61,7 @@ const stamped = () =>
   (db.$executeRaw.mock.calls.at(-1)?.[1] as { values: unknown[] }).values;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.$queryRaw.mockResolvedValue([{ ready: true }]);
   db.$executeRaw.mockResolvedValue(1);
 });
@@ -104,7 +105,7 @@ describe("session access log writes", () => {
 
   it("never throws on a failed write and reports to Sentry once per process", async () => {
     db.$executeRaw.mockRejectedValue(new Error("connection reset"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
       recordSessionEnds(client, [live], "SIGN_OUT", NOW),
     ).resolves.toBe(false);
@@ -168,7 +169,7 @@ describe("end stamps at scale and after erasure", () => {
       ...live,
       id: `s-${i}`,
     }));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     db.$executeRaw
       .mockResolvedValueOnce(1000)
       .mockRejectedValueOnce(new Error("bind limit"))

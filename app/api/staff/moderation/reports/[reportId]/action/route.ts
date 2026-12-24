@@ -308,12 +308,12 @@ export const POST = withOpsAction(
           drafts,
         );
 
-      if (transactional.reviewRemovedConsultantProfileId) {
-        purgeReviewSurfaces(transactional.reviewRemovedConsultantProfileId);
+      if (transactional.reviewRemovedExpertProfileId) {
+        purgeReviewSurfaces(transactional.reviewRemovedExpertProfileId);
       }
       // A rejected expert's cached profile must stop offering trials and requests.
-      if (transactional.unverifiedConsultantProfileId) {
-        purgeExpertSurfaces(transactional.unverifiedConsultantProfileId);
+      if (transactional.unverifiedExpertProfileId) {
+        purgeExpertSurfaces(transactional.unverifiedExpertProfileId);
       }
 
       let sideEffects: SideEffectSummary = transactional;

@@ -267,12 +267,11 @@ async function cancelOneParked(
   appointmentId: string,
   now: Date,
 ): Promise<CancelledParked> {
-  const consultantInitiated =
+  const expertInitiated =
     row.appointment?.rescheduleRequests[0]?.initiatorRole ===
     RescheduleInitiatorRole.EXPERT;
-  const consulteeUserId = row.requestedBy?.user?.id ?? null;
-  const consultantUserId =
-    row.consultationPlan?.expertProfile?.user?.id ?? null;
+  const learnerUserId = row.requestedBy?.user?.id ?? null;
+  const expertUserId = row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -284,7 +283,7 @@ async function cancelOneParked(
             data: {
               cancelledAt: now,
               cancelledById: null,
-              cancellationReason: consultantInitiated
+              cancellationReason: expertInitiated
                 ? CancellationReason.EXPERT_UNAVAILABLE
                 : CancellationReason.OTHER,
               cancellationNotes: PARKED_CONSULTATION_REASON,
@@ -304,7 +303,7 @@ async function cancelOneParked(
           await transitionParticipant(tx, { appointmentId }, "CANCELLED");
           const markers = await stampParkedRefunds(tx, row.id, appointmentId);
           // The expert moved the session and never placed it again: their miss.
-          if (consultantInitiated && row.consultationPlan?.expertProfileId) {
+          if (expertInitiated && row.consultationPlan?.expertProfileId) {
             await recordExpertStrike(tx, {
               expertProfileId: row.consultationPlan.expertProfileId,
               cause: "EXPERT_CANCEL",
@@ -318,21 +317,21 @@ async function cancelOneParked(
             {
               appointmentId,
               organizationId: row.appointment?.organizationId ?? null,
-              consulteeName: row.requestedBy?.user?.name ?? "Consultee",
-              consultantName:
-                row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
+              learnerName: row.requestedBy?.user?.name ?? "Learner",
+              expertName:
+                row.consultationPlan?.expertProfile?.user?.name ?? "Expert",
               planTitle: row.consultationPlan?.title ?? "Consultation",
               appointmentType: "CONSULTATION",
               startsAt: released[0]?.startsAt ?? null,
               reason: PARKED_CONSULTATION_REASON,
             },
             {
-              recipients: [consulteeUserId, consultantUserId].flatMap((id) =>
+              recipients: [learnerUserId, expertUserId].flatMap((id) =>
                 id ? [id] : [],
               ),
-              attendeeUserIds: consulteeUserId ? [consulteeUserId] : [],
+              attendeeUserIds: learnerUserId ? [learnerUserId] : [],
               refundText: PARKED_REFUND_TEXT,
-              refundUserIds: consulteeUserId ? [consulteeUserId] : [],
+              refundUserIds: learnerUserId ? [learnerUserId] : [],
             },
           );
           return { markers, notice };
@@ -358,9 +357,9 @@ async function oweParkedAccessRevocation(
   row: ParkedRow,
   appointmentId: string,
 ): Promise<void> {
-  const consulteeUserId = row.requestedBy?.user?.id;
-  if (!consulteeUserId) return;
-  await persistSeatRevocation(appointmentId, [consulteeUserId]);
+  const learnerUserId = row.requestedBy?.user?.id;
+  if (!learnerUserId) return;
+  await persistSeatRevocation(appointmentId, [learnerUserId]);
 }
 
 /** Cancels one aged park and returns its markers; a row another writer holds returns none. */

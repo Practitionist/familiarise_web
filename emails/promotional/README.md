@@ -2,7 +2,7 @@
 
 ## Content Rules
 
-- No invented numbers: every figure (sign-ups, consultants onboarded, savings, response times) must come from real data on the day you send.
+- No invented numbers: every figure (sign-ups, experts onboarded, savings, response times) must come from real data on the day you send.
 - No false deadlines: never say access is closing, ending soon or a last chance unless a real, dated cutoff exists.
 - Attributed testimonials only: quote a real person who agreed to be quoted, with their name, or leave the quote out.
 
@@ -51,7 +51,7 @@ emails/promotional/
 
 ## Recommended Campaign Flow
 
-### For Consultants:
+### For Experts:
 
 **Week 1:**
 
@@ -69,7 +69,7 @@ emails/promotional/
 
 ---
 
-### For Consultees:
+### For Learners:
 
 **Week 1:**
 
@@ -89,15 +89,15 @@ emails/promotional/
 
 ## Which Version to Use?
 
-### Consultant Initial Emails:
+### Expert Initial Emails:
 
-| Version | Best For                                        | Tone          | Key Message                  |
-| ------- | ----------------------------------------------- | ------------- | ---------------------------- |
-| v1      | Professional consultants, established practices | Professional  | Complete platform features   |
-| v2      | Early adopters, tech-savvy                      | Collaborative | Build together, transparency |
-| v3      | High earners paying platform fees               | Value-focused | Save money, keep revenue     |
+| Version | Best For                                    | Tone          | Key Message                  |
+| ------- | ------------------------------------------- | ------------- | ---------------------------- |
+| v1      | Professional experts, established practices | Professional  | Complete platform features   |
+| v2      | Early adopters, tech-savvy                  | Collaborative | Build together, transparency |
+| v3      | High earners paying platform fees           | Value-focused | Save money, keep revenue     |
 
-### Consultee Initial Emails:
+### Learner Initial Emails:
 
 | Version | Best For                                      | Tone            | Key Message              |
 | ------- | --------------------------------------------- | --------------- | ------------------------ |
@@ -157,7 +157,7 @@ For each email template, monitor:
 
 ### Do's:
 
-- Segment your lists (consultants vs. consultees)
+- Segment your lists (experts vs. learners)
 - Personalize beyond just first name when possible
 - Space emails appropriately (3-7 day gaps)
 - Track which emails get replies and iterate
@@ -180,7 +180,7 @@ These templates work with:
 - **SendGrid** - HTML conversion needed
 - **HubSpot** - Import as email templates
 - **Lemlist** - Perfect for personalized campaigns
-- **Reply.io** - Great for B2B consultant outreach
+- **Reply.io** - Great for B2B expert outreach
 - **Apollo.io** - Good for finding emails + sending
 
 ---
@@ -228,4 +228,4 @@ Good luck with your launch! 🚀
 
 **Last updated:** 2025-11-02
 **Created by:** Claude Code for Familiarise Launch Campaign
-**Total templates:** 14 (7 consultant + 7 consultee)
+**Total templates:** 14 (7 expert + 7 learner)

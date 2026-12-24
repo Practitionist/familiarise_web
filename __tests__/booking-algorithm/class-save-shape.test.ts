@@ -5,6 +5,7 @@
  * overlap while a replaceable session exists.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import { classSaveAdds } from "@/lib/booking/allocation/counts";

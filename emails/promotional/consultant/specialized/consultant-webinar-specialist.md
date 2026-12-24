@@ -1,6 +1,6 @@
-# Consultant Specialized - Webinar Hosts
+# Expert Specialized - Webinar Hosts
 
-## Target: Consultants currently running webinars on other platforms
+## Target: Experts currently running webinars on other platforms
 
 ---
 
@@ -45,7 +45,7 @@ On most platforms: they need to find your website, navigate to a different sched
 
 - Integrated waitlist management (no more spreadsheets)
 - Automatic recordings and content delivery
-- Built-in upsell paths: webinar → consultation → subscription → class
+- Built-in upsell paths: webinar → consultation → mentorship → class
 - One dashboard to manage everything
 - Payment processing included
 
@@ -81,5 +81,5 @@ P.S. - Already running webinars on YouTube Live, Zoom, or other platforms? That'
 ### Best For:
 
 - Active webinar hosts
-- Consultants using 3+ tools for their business
+- Experts using 3+ tools for their business
 - People running free webinars without clear monetization

@@ -31,7 +31,7 @@ import {
   ALLOCATE_EVENT_IDS,
   BROWSE_RPM,
   CANCEL_APPOINTMENT_IDS,
-  CONSULTANT_IDS,
+  EXPERT_IDS,
   DURATION,
   EVENT_CAPACITY,
   EVENT_ID,
@@ -97,7 +97,7 @@ const HAS_ORG_ADMINS =
 const REQUIRED_FIXTURES = {
   6: [
     ["PLAN_IDS", PLAN_IDS.length > 0],
-    ["CONSULTANT_IDS", CONSULTANT_IDS.length > 0],
+    ["EXPERT_IDS", EXPERT_IDS.length > 0],
     ["CANCEL_APPOINTMENT_IDS", CANCEL_APPOINTMENT_IDS.length > 0],
     ["RESCHEDULE_APPOINTMENT_IDS", RESCHEDULE_APPOINTMENT_IDS.length > 0],
   ],
@@ -278,9 +278,9 @@ export function setup() {
       "scenario 14c was scheduled but no org-admin session was obtained — check ORG_ADMIN_COOKIES / ORG_ADMIN_EMAILS. A buyer cannot stand in for an org admin.",
     );
   }
-  if (SCENARIOS.ramp_mutations && sessions.consultants.length === 0) {
+  if (SCENARIOS.ramp_mutations && sessions.experts.length === 0) {
     console.warn(
-      "no CONSULTANT_COOKIES — the reschedule respond leg is skipped and path_respond_duration will be empty",
+      "no EXPERT_COOKIES — the reschedule respond leg is skipped and path_respond_duration will be empty",
     );
   }
   return sessions;
@@ -289,12 +289,12 @@ export function setup() {
 // ---------------------------------------------------------------- scenario 6
 
 export function browse() {
-  const consultantId = rotate(CONSULTANT_IDS, __VU * 7 + __ITER);
-  if (!consultantId) return;
+  const expertId = rotate(EXPERT_IDS, __VU * 7 + __ITER);
+  if (!expertId) return;
   const start = new Date(atomAt(0).startsAt);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
   const res = get(
-    `/api/scheduling/availability-with-allocation/${consultantId}` +
+    `/api/scheduling/availability-with-allocation/${expertId}` +
       `?startDateInUtc=${start.toISOString()}&endDateInUtc=${end.toISOString()}&timezone=UTC`,
     { tag: "read_availability" },
   );
@@ -307,7 +307,7 @@ export function browse() {
 }
 
 export function search(data) {
-  const res = get("/api/user/consultants?limit=20&page=1", {
+  const res = get("/api/user/experts?limit=20&page=1", {
     cookie: pick(data.buyers, __VU),
     tag: "read_search",
   });

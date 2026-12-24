@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * reads as "all sessions were placed" or "0 of N now have times".
  */
 
+import { describe, expect, it } from "vitest";
 import { autoScheduleOutcome } from "@/lib/scheduling/allocationMessages";
 
 describe("autoScheduleOutcome", () => {
@@ -44,7 +45,7 @@ describe("autoScheduleOutcome", () => {
 
   it("a mentorship with nothing to place now does not claim a plan total", () => {
     expect(
-      autoScheduleOutcome("subscription", {
+      autoScheduleOutcome("mentorship", {
         noChange: true,
         partial: false,
         requiredSessions: 2,
@@ -52,7 +53,7 @@ describe("autoScheduleOutcome", () => {
       }).description,
     ).toBe("Every session that can be scheduled now already has a time.");
     expect(
-      autoScheduleOutcome("subscription", {
+      autoScheduleOutcome("mentorship", {
         noChange: true,
         partial: true,
         requiredSessions: 4,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,6 +11,7 @@
  * Pure module — no Prisma imports here.
  */
 
+import { describe, expect, it } from "vitest";
 import { selectFallbackOrgMembership } from "../../lib/labels/org-labels";
 
 const m = (organizationId: string, organizationSlug: string, role: string) => ({

@@ -1,41 +1,46 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
       fields: { resolvedAt: "resolvedAt" },
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      create: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      updateMany: vi.fn(),
     },
     supportCaseMessage: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(),
+      create: vi.fn(),
     },
-    supportCaseEvent: { create: jest.fn() },
+    supportCaseEvent: { create: vi.fn() },
     user: {
-      findMany: jest.fn(async () => [{ id: "staff" }]),
-      findUnique: jest.fn(),
+      findMany: vi.fn(async () => [{ id: "staff" }]),
+      findUnique: vi.fn(),
     },
-    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
-    appointment: { findMany: jest.fn(async () => []) },
-    expertProfile: { findMany: jest.fn(async () => []) },
-    supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
-    $transaction: jest.fn(),
+    orgMembership: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    appointment: { findMany: vi.fn(async () => []) },
+    expertProfile: { findMany: vi.fn(async () => []) },
+    supportCaseCounter: {
+      upsert: vi.fn(async function () {
+        return { nextSeq: 2 };
+      }),
+    },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -110,35 +115,33 @@ const presenterBooking = () => ({
 });
 
 const mockPresenter = () => {
-  (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.appointment.findMany as Mock).mockResolvedValueOnce([
     presenterBooking(),
   ]);
-  (prisma.expertProfile.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.expertProfile.findMany as Mock).mockResolvedValueOnce([
     { id: "presenter-profile", user: { id: "presenter" } },
   ]);
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (cases.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-  (cases.findUnique as jest.Mock).mockResolvedValue(record());
-  (cases.findUniqueOrThrow as jest.Mock).mockResolvedValue({ messageSeq: 2 });
-  (prisma.supportCaseMessage.findUnique as jest.Mock).mockResolvedValue(null);
-  (prisma.supportCaseMessage.create as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (cases.updateMany as Mock).mockResolvedValue({ count: 1 });
+  (cases.findUnique as Mock).mockResolvedValue(record());
+  (cases.findUniqueOrThrow as Mock).mockResolvedValue({ messageSeq: 2 });
+  (prisma.supportCaseMessage.findUnique as Mock).mockResolvedValue(null);
+  (prisma.supportCaseMessage.create as Mock).mockResolvedValue({
     id: "message",
     seq: 2,
   });
-  (prisma.orgMembership.findMany as jest.Mock).mockResolvedValue([]);
-  (prisma.appointment.findMany as jest.Mock).mockReset().mockResolvedValue([]);
-  (prisma.expertProfile.findMany as jest.Mock)
-    .mockReset()
-    .mockResolvedValue([]);
-  (prisma.user.findMany as jest.Mock)
+  (prisma.orgMembership.findMany as Mock).mockResolvedValue([]);
+  (prisma.appointment.findMany as Mock).mockReset().mockResolvedValue([]);
+  (prisma.expertProfile.findMany as Mock).mockReset().mockResolvedValue([]);
+  (prisma.user.findMany as Mock)
     .mockReset()
     .mockResolvedValue([{ id: "staff" }]);
 });
 it("replays an intake only within its submitting party", async () => {
-  (cases.findFirst as jest.Mock).mockResolvedValueOnce(record());
+  (cases.findFirst as Mock).mockResolvedValueOnce(record());
   const result = await createOrReuseSupportCase(
     {
       title: "Help",
@@ -166,9 +169,9 @@ it("returns the winning case when a concurrent intake with the same retry key co
     "Unique constraint failed",
     { code: "P2002", clientVersion: "test" },
   );
-  (prisma.$transaction as jest.Mock).mockRejectedValueOnce(duplicate);
+  (prisma.$transaction as Mock).mockRejectedValueOnce(duplicate);
   const winner = record({ id: "winner" });
-  (cases.findFirst as jest.Mock).mockResolvedValueOnce(winner);
+  (cases.findFirst as Mock).mockResolvedValueOnce(winner);
   const result = await createOrReuseSupportCase(
     {
       title: "Help",
@@ -193,10 +196,10 @@ it("returns the winning case when a concurrent intake with the same retry key co
   expect(cases.create).not.toHaveBeenCalled();
 });
 it("returns the original turn when a browser retries a customer reply", async () => {
-  (prisma.supportCaseMessage.findUnique as jest.Mock).mockResolvedValueOnce({
+  (prisma.supportCaseMessage.findUnique as Mock).mockResolvedValueOnce({
     seq: 2,
   });
-  (prisma.supportCaseMessage.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.supportCaseMessage.findMany as Mock).mockResolvedValueOnce([
     { id: "already-sent", seq: 2 },
   ]);
   const result = await appendSupportCaseTurn(
@@ -219,7 +222,7 @@ it("returns the original turn when a browser retries a customer reply", async ()
   );
 });
 it("rejects a stale public reply instead of overwriting a concurrent resolution", async () => {
-  (cases.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 });
+  (cases.updateMany as Mock).mockResolvedValueOnce({ count: 0 });
   const result = await appendSupportCaseTurn(
     {
       caseId: "case",
@@ -241,7 +244,7 @@ it("rejects a stale public reply instead of overwriting a concurrent resolution"
 });
 it("never notifies the booking's co-presenter of a staff reply", async () => {
   mockPresenter();
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+  (cases.findUnique as Mock).mockResolvedValueOnce(
     record({ appointmentId: "appt-1" }),
   );
   await appendSupportCaseTurn(
@@ -254,25 +257,24 @@ it("never notifies the booking's co-presenter of a staff reply", async () => {
     },
     now,
   );
-  const recipients = (stageBell as jest.Mock).mock.calls[0][1].recipients;
+  const recipients = (stageBell as Mock).mock.calls[0][1].recipients;
   expect(recipients).toEqual(["customer"]);
 });
 
 const mockRecipientEmails = () => {
-  (prisma.user.findMany as jest.Mock).mockImplementation(
+  (prisma.user.findMany as Mock).mockImplementation(
     async ({ where }: { where: { id: { in: string[] } } }) =>
       where.id.in.map((id) => ({ id, email: `${id}@example.com` })),
   );
 };
 
-const emailed = () =>
-  (stageEmail as jest.Mock).mock.calls.map((call) => call[0].to);
+const emailed = () => (stageEmail as Mock).mock.calls.map((call) => call[0].to);
 
 describe("case turn notification routing", () => {
   it("bells the assignee on another staff member's reply but never emails them", async () => {
     mockPresenter();
     mockRecipientEmails();
-    (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+    (cases.findUnique as Mock).mockResolvedValueOnce(
       record({ appointmentId: "appt-1", assignedToId: "staff" }),
     );
     await appendSupportCaseTurn(
@@ -285,7 +287,7 @@ describe("case turn notification routing", () => {
       },
       now,
     );
-    const recipients = (stageBell as jest.Mock).mock.calls[0][1].recipients;
+    const recipients = (stageBell as Mock).mock.calls[0][1].recipients;
     expect(recipients).toEqual(expect.arrayContaining(["customer", "staff"]));
     expect(recipients).not.toContain("staff2");
     expect(recipients).not.toContain("presenter");
@@ -296,7 +298,7 @@ describe("case turn notification routing", () => {
   it("bells the assignee and emails nobody on a customer reply", async () => {
     mockPresenter();
     mockRecipientEmails();
-    (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+    (cases.findUnique as Mock).mockResolvedValueOnce(
       record({ appointmentId: "appt-1", assignedToId: "staff" }),
     );
     await appendSupportCaseTurn(
@@ -309,13 +311,13 @@ describe("case turn notification routing", () => {
       },
       now,
     );
-    const recipients = (stageBell as jest.Mock).mock.calls[0][1].recipients;
+    const recipients = (stageBell as Mock).mock.calls[0][1].recipients;
     expect(recipients).toEqual(["staff"]);
     expect(emailed()).toEqual([]);
   });
 });
 it("never exposes internal notes or assignment details to the customer", async () => {
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+  (cases.findUnique as Mock).mockResolvedValueOnce(
     record({
       assignedToId: "private-staff",
       messages: [
@@ -335,14 +337,14 @@ it("never exposes internal notes or assignment details to the customer", async (
   expect(result?.events).toEqual([]);
 });
 it("hides organization-owned correspondence after membership removal", async () => {
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+  (cases.findUnique as Mock).mockResolvedValueOnce(
     record({
       ownershipScope: "ORG_BILLING",
       organizationId: "org",
       submitterUserId: "customer",
     }),
   );
-  (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValueOnce({
+  (prisma.orgMembership.findUnique as Mock).mockResolvedValueOnce({
     role: "OWNER",
     status: "REMOVED",
   });
@@ -355,7 +357,7 @@ it("hides organization-owned correspondence after membership removal", async () 
   ).toBeNull();
 });
 it("does not reveal external complainants through a personal case read", async () => {
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+  (cases.findUnique as Mock).mockResolvedValueOnce(
     record({ externalRequesterEmail: "private@example.test" }),
   );
   expect(
@@ -382,7 +384,7 @@ it("reads a co-presenter nothing, and still marks the messages presenters wrote 
       },
     ],
   });
-  (cases.findUnique as jest.Mock)
+  (cases.findUnique as Mock)
     .mockResolvedValueOnce(withPresenterMessage)
     .mockResolvedValueOnce(withPresenterMessage);
   expect(
@@ -402,7 +404,7 @@ it("reads a co-presenter nothing, and still marks the messages presenters wrote 
   ]);
 });
 it("rejects an expired CSAT without writing a rating", async () => {
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(
+  (cases.findUnique as Mock).mockResolvedValueOnce(
     record({
       status: "RESOLVED",
       resolvedAt: new Date(now.getTime() - 29 * 86_400_000),
@@ -436,7 +438,7 @@ it("customer waiting time cannot postpone an urgent content deadline", () => {
   ).toMatchObject({ resolutionBreached: true });
 });
 it("monthly reporting uses category deadlines rather than subtracting waiting time", async () => {
-  (cases.findMany as jest.Mock).mockResolvedValueOnce([
+  (cases.findMany as Mock).mockResolvedValueOnce([
     record({
       acknowledgedAt: now,
       resolvedAt: new Date(now.getTime() + 3 * 3_600_000),
@@ -456,9 +458,9 @@ it("formal intake promotes an existing guided conversation into the human queue 
     priority: "MEDIUM",
     messageSeq: 2,
   });
-  (cases.findFirst as jest.Mock).mockResolvedValueOnce(guided);
-  (cases.findUnique as jest.Mock).mockResolvedValueOnce(guided);
-  (cases.findUniqueOrThrow as jest.Mock)
+  (cases.findFirst as Mock).mockResolvedValueOnce(guided);
+  (cases.findUnique as Mock).mockResolvedValueOnce(guided);
+  (cases.findUniqueOrThrow as Mock)
     .mockResolvedValueOnce({ messageSeq: 2 })
     .mockResolvedValueOnce(guided)
     .mockResolvedValueOnce({
@@ -490,7 +492,7 @@ it("formal intake promotes an existing guided conversation into the human queue 
 });
 
 it("uses the canonical absolute case link in intake emails", async () => {
-  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+  (prisma.user.findMany as Mock).mockResolvedValue([
     { id: "customer", email: "customer@example.com" },
   ]);
   await prisma.$transaction((tx) =>
@@ -513,12 +515,12 @@ it("uses the canonical absolute case link in intake emails", async () => {
       "USER",
     ),
   );
-  const [email] = (stageEmail as jest.Mock).mock.calls[0];
+  const [email] = (stageEmail as Mock).mock.calls[0];
   expect(email.text.split("\n").at(-1)).toBe(supportRequestHref("c_case"));
 });
 
 it("keeps an organization case's intake email to the reference only", async () => {
-  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+  (prisma.user.findMany as Mock).mockResolvedValue([
     { id: "member", email: "member@example.com" },
   ]);
   await prisma.$transaction((tx) =>
@@ -541,7 +543,7 @@ it("keeps an organization case's intake email to the reference only", async () =
       "USER",
     ),
   );
-  const [email] = (stageEmail as jest.Mock).mock.calls[0];
+  const [email] = (stageEmail as Mock).mock.calls[0];
   expect(email.text).not.toContain("Our invoice total is wrong");
   expect(email.text).toContain("An organization support case was received.");
 });

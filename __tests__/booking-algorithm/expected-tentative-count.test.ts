@@ -2,6 +2,7 @@
  * #1012 — expectedTentativeSlotCount stale-tab reschedule precondition.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -16,15 +17,15 @@ import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 
 const mockPrisma = prisma as unknown as {
-  $transaction: jest.Mock;
-  mentorship: { findUnique: jest.Mock };
-  appointment: { findMany: jest.Mock; findFirst: jest.Mock };
-  appointmentOccurrence: { count: jest.Mock };
+  $transaction: Mock;
+  mentorship: { findUnique: Mock };
+  appointment: { findMany: Mock; findFirst: Mock };
+  appointmentOccurrence: { count: Mock };
 };
 
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
-const richSubscription = {
+const richMentorship = {
   mentorshipPlan: {
     expertProfileId: "cp-1",
     expertProfile: {
@@ -48,8 +49,8 @@ const richSubscription = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  mockPrisma.mentorship.findUnique.mockResolvedValue(richSubscription);
+  vi.clearAllMocks();
+  mockPrisma.mentorship.findUnique.mockResolvedValue(richMentorship);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(0);
 });
@@ -74,7 +75,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     ]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -115,7 +116,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -147,7 +148,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -202,13 +203,13 @@ describe("#1012 expectedTentativeSlotCount", () => {
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: unknown) => Promise<unknown>) => {
         const tx = {
-          $executeRaw: jest.fn().mockResolvedValue(1),
+          $executeRaw: vi.fn().mockResolvedValue(1),
           appointment: {
-            findMany: jest.fn().mockResolvedValue(confirmedAfterRace),
-            findFirst: jest.fn().mockResolvedValue(null),
+            findMany: vi.fn().mockResolvedValue(confirmedAfterRace),
+            findFirst: vi.fn().mockResolvedValue(null),
           },
           appointmentOccurrence: {
-            count: jest.fn().mockResolvedValue(0),
+            count: vi.fn().mockResolvedValue(0),
           },
         };
         return fn(tx);
@@ -216,7 +217,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,

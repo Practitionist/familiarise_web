@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,17 +7,18 @@
  * read one way, matched exactly, and only on kinds the viewer may open.
  */
 
-const mockDb = {
-  user: { findMany: jest.fn() },
-  payment: { findUnique: jest.fn() },
-  refund: { findUnique: jest.fn() },
-  dispute: { findUnique: jest.fn() },
-  supportCase: { findUnique: jest.fn() },
-  appointment: { findUnique: jest.fn() },
-  organization: { findUnique: jest.fn(), findMany: jest.fn() },
-};
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockDb = vi.hoisted(() => ({
+  user: { findMany: vi.fn() },
+  payment: { findUnique: vi.fn() },
+  refund: { findUnique: vi.fn() },
+  dispute: { findUnique: vi.fn() },
+  supportCase: { findUnique: vi.fn() },
+  appointment: { findUnique: vi.fn() },
+  organization: { findUnique: vi.fn(), findMany: vi.fn() },
+}));
 // Getters, so each model is read when a query runs, after `mockDb` exists.
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     get user() {
@@ -64,7 +65,7 @@ const paymentRow = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.user.findMany.mockResolvedValue([]);
   mockDb.organization.findMany.mockResolvedValue([]);
   for (const model of [
@@ -101,7 +102,7 @@ describe("detectLookupKind", () => {
     expect(detectLookupKind(text)).toBe(kind);
   });
 
-  it.each(["", "  ", "as"])("does not look up %p", (text) => {
+  it.each(["", "  ", "as"])("does not look up %j", (text) => {
     expect(detectLookupKind(text)).toBeNull();
   });
 });
@@ -226,7 +227,7 @@ describe("lookupRecords", () => {
     // Organizations are an admin surface: staff never read them.
     expect(mockDb.organization.findUnique).not.toHaveBeenCalled();
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockDb.user.findMany.mockResolvedValue([]);
     await lookupRecords(admin, UUID);
     expect(mockDb.organization.findUnique).toHaveBeenCalledWith(

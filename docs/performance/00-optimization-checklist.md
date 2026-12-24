@@ -38,53 +38,53 @@ This document tracks the complete dashboard performance optimization project to 
 
 ### ✅ Completed Pages
 
-- [x] **Consultant Dashboard - Home** (`/home`)
-  - Hook: `useConsultantDashboard`
-  - API: `/api/dashboard/consultant/[consultantId]`
+- [x] **Expert Dashboard - Home** (`/home`)
+  - Hook: `useExpertDashboard`
+  - API: `/api/dashboard/expert/[expertId]`
   - **Performance**: Consolidated 3 API calls → 1 optimized call
-- [x] **Consultant Dashboard - Appointments** (`/appointments`)
+- [x] **Expert Dashboard - Appointments** (`/appointments`)
   - Hook: `useAppointments`
   - Component: `AppointmentsPageWithQuery.tsx`
-- [x] **Consultant Dashboard - Chats** (`/chats`)
-  - Hook: `useConsultantDetails`
+- [x] **Expert Dashboard - Chats** (`/chats`)
+  - Hook: `useExpertDetails`
   - Component: `ChatsPageWithQuery.tsx`
-- [x] **Consultant Dashboard - Documents** (`/documents`)
+- [x] **Expert Dashboard - Documents** (`/documents`)
   - Hook: `useDocuments`
   - Component: `DocumentsPageWithQuery.tsx`
-- [x] **Consultant Dashboard - Help** (`/help`)
+- [x] **Expert Dashboard - Help** (`/help`)
   - Hook: `useHelp`
   - Component: `HelpPageWithQuery.tsx`
-- [x] **Consultant Dashboard - Requests** (`/requests`)
+- [x] **Expert Dashboard - Requests** (`/requests`)
   - Hook: `useRequests`
-  - API: `/api/bookings/*` (self-fetched by the tab; the old `/api/dashboard/consultant/[consultantId]/requests` endpoint was deleted)
+  - API: `/api/bookings/*` (self-fetched by the tab; the old `/api/dashboard/expert/[expertId]/requests` endpoint was deleted)
   - **Performance**: Consolidated 6 API calls → 1 optimized call
-- [x] **Consultant Dashboard - Settings** (`/settings`)
+- [x] **Expert Dashboard - Settings** (`/settings`)
   - Hook: Direct React Query in page
-  - Uses: `fetchConsultantData`
-- [x] **Consultee Dashboard - Home** (`/home`)
-  - Hook: `useConsulteeEvents`
-  - API: `/api/dashboard/consultee/[consulteeId]`
+  - Uses: `fetchExpertData`
+- [x] **Learner Dashboard - Home** (`/home`)
+  - Hook: `useLearnerEvents`
+  - API: `/api/dashboard/learner/[learnerId]`
   - **Performance**: Consolidated 4 API calls → 1 optimized call
-- [x] **Consultee Dashboard - Appointments** (`/appointments`)
-  - Hook: `useConsulteeEvents`
-  - API: `/api/dashboard/consultee/[consulteeId]/events`
+- [x] **Learner Dashboard - Appointments** (`/appointments`)
+  - Hook: `useLearnerEvents`
+  - API: `/api/dashboard/learner/[learnerId]/events`
   - **Performance**: Consolidated 4 API calls → 1 optimized call
-- [x] **Consultee Dashboard - Feedback** (`/feedback`)
+- [x] **Learner Dashboard - Feedback** (`/feedback`)
   - Hook: `useFeedback` + `useSupportTickets`
   - Enhanced error handling and loading states
-- [x] **Consultee Dashboard - History** (`/history`)
-  - Hook: `useConsulteeEvents`
+- [x] **Learner Dashboard - History** (`/history`)
+  - Hook: `useLearnerEvents`
   - Reuses consolidated events data
-- [x] **Consultee Dashboard - Messages** (`/messages`)
+- [x] **Learner Dashboard - Messages** (`/messages`)
   - Added error boundaries and consistent structure
-- [x] **Consultee Dashboard - Policy** (`/policy`)
+- [x] **Learner Dashboard - Policy** (`/policy`)
   - Added error boundaries and consistent structure
-- [x] **Consultee Dashboard - Settings** (`/settings`)
+- [x] **Learner Dashboard - Settings** (`/settings`)
   - Added error boundaries and consistent structure
 
-- [x] **Consultant Dashboard - Planner** (`/planner`)
+- [x] **Expert Dashboard - Planner** (`/planner`)
   - Hook: `usePlanner` + mutations
-  - API: `/api/dashboard/consultant/[consultantId]/planner`
+  - API: `/api/dashboard/expert/[expertId]/planner`
   - **Performance**: Consolidated webinars + classes + participant counts into 1 optimized call
   - **Features**: React Query mutations for delete operations, optimistic updates
 

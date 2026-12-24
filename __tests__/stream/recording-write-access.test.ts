@@ -1,17 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/stream/recording-retention", () => ({
-  recordingRetentionLabels: jest.fn(async () => new Map()),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/stream/recording-retention", () => ({
+  recordingRetentionLabels: vi.fn(async () => new Map()),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findFirst: jest.fn() },
-    user: { findUnique: jest.fn() },
-    orgMembership: { findFirst: jest.fn(async () => null) },
+    appointment: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn() },
+    orgMembership: { findFirst: vi.fn(async () => null) },
   },
 }));
 
@@ -58,12 +59,12 @@ async function access(
   profileId: string | null,
   manager = false,
 ) {
-  (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(booking);
-  (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.appointment.findFirst as Mock).mockResolvedValue(booking);
+  (prisma.user.findUnique as Mock).mockResolvedValue({
     expertProfile: profileId ? { id: profileId } : null,
     learnerProfile: null,
   });
-  (prisma.orgMembership.findFirst as jest.Mock).mockResolvedValue(
+  (prisma.orgMembership.findFirst as Mock).mockResolvedValue(
     manager ? { role: "MANAGER", organization: { name: "LearnPro" } } : null,
   );
   return resolveRecordingWriteAccess(

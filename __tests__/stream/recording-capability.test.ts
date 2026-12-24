@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,7 @@
  *
  * `isAppointmentOwner` and `isRecordingEnabledForAppointment` each hand-rolled
  * an if/else over `webinar` and `class` only. For a consultation or a
- * subscription both fell through to `false`, so the consultant who owned the
+ * mentorship both fell through to `false`, so the expert who owned the
  * session failed the ownership check and `POST /api/stream/recordings/start`
  * answered 403 — to the owner. `recording-info` reported `recordingEnabled:
  * false` no matter what, above a comment noting the 1:1 plans had no such
@@ -17,6 +17,7 @@
  * plan they are looking at — which is the shape of the original bug.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   isAppointmentOwner,
   isRecordingEnabledForAppointment,
@@ -41,10 +42,10 @@ const withPlan = (kind: string, plan: OwnedPlan): AppointmentWithOwnership => {
   }
 };
 
-const KINDS = ["webinar", "class", "consultation", "subscription"] as const;
+const KINDS = ["webinar", "class", "consultation", "mentorship"] as const;
 
 describe("recording capability covers every appointment kind", () => {
-  it.each(KINDS)("%s: the owning consultant is the owner", (kind) => {
+  it.each(KINDS)("%s: the owning expert is the owner", (kind) => {
     const appointment = withPlan(kind, {
       expertProfileId: OWNER,
       recordingEnabled: true,
@@ -76,8 +77,8 @@ describe("recording capability covers every appointment kind", () => {
     ).toBe(false);
   });
 
-  it("never treats a missing consultantProfileId as ownership", () => {
-    // Guards the null-vs-null trap: an appointment whose plan has no consultant
+  it("never treats a missing expertProfileId as ownership", () => {
+    // Guards the null-vs-null trap: an appointment whose plan has no expert
     // must not match a caller who also has none.
     const appointment = withPlan("consultation", {
       expertProfileId: null,

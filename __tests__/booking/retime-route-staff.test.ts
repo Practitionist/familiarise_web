@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,33 +7,34 @@
  * cancel instead of a bare refusal. One seat's payment dispute does not stop
  * the host's move.
  */
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockActor = jest.fn();
-const mockRetime = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockActor = vi.hoisted(() => vi.fn());
+const mockRetime = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: { id: "u-staff" } } }),
   resolveEventHostActor: (...args: unknown[]) => mockActor(...args),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-const mockViewer = { zone: "Asia/Kolkata", own: true };
-jest.mock("../../lib/time/viewer-zone-server", () => ({
+const mockViewer = vi.hoisted(() => ({ zone: "Asia/Kolkata", own: true }));
+vi.mock("../../lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => mockViewer,
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findUnique: async () => ({ webinarId: "web-1" }) },
   },
 }));
 // One seat's payment is under a live dispute.
-jest.mock("../../lib/payments/dispute-guard", () => ({
+vi.mock("../../lib/payments/dispute-guard", () => ({
   hasActiveDisputeForAppointment: async () => true,
 }));
-jest.mock("../../lib/booking/event-retime", () => ({
+vi.mock("../../lib/booking/event-retime", () => ({
   retimeWebinar: (...args: unknown[]) => mockRetime(...args),
 }));
 
@@ -65,7 +66,7 @@ it("hides the webinar from a stranger", async () => {
 });
 
 it("lets the host move the webinar while one seat's payment is disputed", async () => {
-  mockActor.mockResolvedValue("consultant");
+  mockActor.mockResolvedValue("expert");
   mockRetime.mockResolvedValue({ moved: true });
   const res = await call();
   expect(res.status).toBe(200);

@@ -33,7 +33,7 @@ import { OnboardingFormDataSchema } from "@/utils/onboarding";
  *    an older wizard is quarantined, never half-merged into the new one).
  */
 
-/** Hard ceiling on the serialized payload. A filled consultant form is ~15KB;
+/** Hard ceiling on the serialized payload. A filled expert form is ~15KB;
  *  this leaves generous headroom while capping abuse. */
 export const ONBOARDING_DRAFT_MAX_BYTES = 64 * 1024;
 
@@ -61,7 +61,7 @@ const POISONED_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
-/** Step indices are bounded by the largest registry (consultant = 5 steps);
+/** Step indices are bounded by the largest registry (expert = 5 steps);
  *  the bound exists to catch corrupt clients, not to track the registry. */
 export const ONBOARDING_DRAFT_MAX_STEP = 16;
 

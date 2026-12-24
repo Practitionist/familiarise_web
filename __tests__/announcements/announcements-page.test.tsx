@@ -3,6 +3,15 @@
  * one form for a new and an edited announcement that sends start and end, and
  * a confirmation before a banner is taken off the site or put on it.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   cleanup,
@@ -14,15 +23,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/announcements",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -32,14 +41,14 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { AnnouncementsPage } from "@/components/dashboard/shared/AnnouncementsPage";
@@ -64,7 +73,7 @@ function announcement(over: Record<string, unknown> = {}) {
   };
 }
 
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const listRequests = () =>
   mockFetch.mock.calls
     .filter(([url, init]) => !init?.method && String(url).includes("/manage"))
@@ -84,14 +93,25 @@ function renderPage(rows: unknown[], search = "") {
     "",
     `/dashboard/admin/announcements${search}`,
   );
-  mockFetch.mockImplementation(async (_url: string, init?: RequestInit) => ({
-    ok: true,
-    status: 200,
-    json: async () =>
-      init?.method
-        ? { success: true, data: {} }
-        : { success: true, data: rows, total: rows.length, page: 1, limit: 20 },
-  }));
+  mockFetch.mockImplementation(async function (
+    _url: string,
+    init?: RequestInit,
+  ) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        init?.method
+          ? { success: true, data: {} }
+          : {
+              success: true,
+              data: rows,
+              total: rows.length,
+              page: 1,
+              limit: 20,
+            },
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
     <QueryClientProvider

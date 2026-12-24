@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,14 +13,15 @@
  * the org paid for it and the "member" never saw the program.
  */
 
-const mockRequireOrgAccess = jest.fn();
-const mockProgramFindFirst = jest.fn();
-const mockMembershipFindFirst = jest.fn();
-const mockClaimProgramAssignment = jest.fn();
-const mockAdjustActiveSeatCount = jest.fn();
-const mockAuditCreate = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockProgramFindFirst = vi.hoisted(() => vi.fn());
+const mockMembershipFindFirst = vi.hoisted(() => vi.fn());
+const mockClaimProgramAssignment = vi.hoisted(() => vi.fn());
+const mockAdjustActiveSeatCount = vi.hoisted(() => vi.fn());
+const mockAuditCreate = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     program: { findFirst: (...a: unknown[]) => mockProgramFindFirst(...a) },
@@ -31,31 +32,31 @@ jest.mock("../../lib/prisma", () => ({
         orgMembership: {
           findFirst: (...a: unknown[]) => mockMembershipFindFirst(...a),
         },
-        program: { updateMany: jest.fn() },
-        webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-        webhookOutbox: { createMany: jest.fn() },
+        program: { updateMany: vi.fn() },
+        webhookEndpoint: { findMany: vi.fn().mockResolvedValue([]) },
+        webhookOutbox: { createMany: vi.fn() },
         orgAuditLog: { create: (...a: unknown[]) => mockAuditCreate(...a) },
         notificationOutbox: {
-          upsert: jest.fn().mockResolvedValue({ id: "outbox-1" }),
+          upsert: vi.fn().mockResolvedValue({ id: "outbox-1" }),
         },
-        user: { findMany: jest.fn().mockResolvedValue([]) },
-        emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
-        emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findMany: vi.fn().mockResolvedValue([]) },
+        emailOutbox: { create: vi.fn().mockResolvedValue({ id: "fe-1" }) },
+        emailSuppression: { findMany: vi.fn().mockResolvedValue([]) },
       }),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   claimProgramAssignment: (...a: unknown[]) => mockClaimProgramAssignment(...a),
 }));
 
-jest.mock("../../lib/api/organizations/seat-count", () => ({
+vi.mock("../../lib/api/organizations/seat-count", () => ({
   __esModule: true,
   adjustActiveSeatCount: (...a: unknown[]) => mockAdjustActiveSeatCount(...a),
 }));
@@ -82,7 +83,7 @@ function params() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireOrgAccess.mockResolvedValue({
     session: { user: { id: "user-1" } },
     member: { id: "actor-membership", role: "MAINTAINER" },

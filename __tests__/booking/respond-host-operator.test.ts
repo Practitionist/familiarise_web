@@ -1,45 +1,46 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 
-const mockFindFirst = jest.fn();
-const mockHostActor = jest.fn();
-const mockOrgAdmin = jest.fn();
-const mockDecline = jest.fn();
-const session = {
-  current: { id: "u", role: "CONSULTANT" } as Record<string, unknown>,
-};
+const mockFindFirst = vi.hoisted(() => vi.fn());
+const mockHostActor = vi.hoisted(() => vi.fn());
+const mockOrgAdmin = vi.hoisted(() => vi.fn());
+const mockDecline = vi.hoisted(() => vi.fn());
+const session = vi.hoisted(() => ({
+  current: { id: "u", role: "EXPERT" } as Record<string, unknown>,
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: { findFirst: (...a: unknown[]) => mockFindFirst(...a) },
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: session.current } }),
   resolveEventHostActor: (...a: unknown[]) => mockHostActor(...a),
 }));
-jest.mock("@/lib/booking/org-actor", () => ({
+vi.mock("@/lib/booking/org-actor", () => ({
   isOrgAdminOfAppointment: (...a: unknown[]) => mockOrgAdmin(...a),
 }));
-jest.mock("@/lib/booking/reschedule-respond", () => ({
+vi.mock("@/lib/booking/reschedule-respond", () => ({
   declineProposal: (...a: unknown[]) => mockDecline(...a),
-  acceptProposal: jest.fn(),
+  acceptProposal: vi.fn(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   rescheduleAppointmentLimiter: {},
 }));
-jest.mock("@/lib/enterprise/suspended-member-sessions", () => ({
-  isSuspendedInFundingOrg: jest.fn(async () => false),
-  membershipSuspendedResponse: jest.fn(),
+vi.mock("@/lib/enterprise/suspended-member-sessions", () => ({
+  isSuspendedInFundingOrg: vi.fn(async () => false),
+  membershipSuspendedResponse: vi.fn(),
 }));
-jest.mock("@/lib/payments/dispute-guard", () => ({
-  hasActiveDisputeForAppointment: jest.fn(async () => false),
+vi.mock("@/lib/payments/dispute-guard", () => ({
+  hasActiveDisputeForAppointment: vi.fn(async () => false),
 }));
 
 import { NextRequest } from "next/server";
@@ -72,14 +73,14 @@ const decline = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDecline.mockResolvedValue({ done: true, restoredFully: true });
   mockOrgAdmin.mockResolvedValue(false);
   mockHostActor.mockResolvedValue(null);
 });
 
 describe("reschedule answers on org-hosted plans", () => {
-  it("a host-org operator answers a consultee's proposal", async () => {
+  it("a host-org operator answers a learner's proposal", async () => {
     mockFindFirst.mockResolvedValue(open("LEARNER", "consultee-user"));
     mockHostActor.mockResolvedValue("host-org");
     session.current = { id: "operator-user", role: "LEARNER" };
@@ -97,7 +98,7 @@ describe("reschedule answers on org-hosted plans", () => {
     });
   });
 
-  it("the consultee answers a proposal a host-org operator made", async () => {
+  it("the learner answers a proposal a host-org operator made", async () => {
     mockFindFirst.mockResolvedValue(open("EXPERT", "operator-user"));
     session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
@@ -121,7 +122,7 @@ describe("reschedule answers on org-hosted plans", () => {
     expect(mockDecline).not.toHaveBeenCalled();
   });
 
-  it("a consultee cannot answer a consultee-side proposal on someone's behalf", async () => {
+  it("a learner cannot answer a consultee-side proposal on someone's behalf", async () => {
     mockFindFirst.mockResolvedValue(open("LEARNER", "payer-admin"));
     session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(404);

@@ -1,29 +1,31 @@
-/** @jest-environment node */
-const consent = jest.fn(),
-  events = jest.fn(),
-  breach = jest.fn();
-jest.mock("../../lib/compliance/consent-retention", () => ({
+/** @vitest-environment node */
+import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+const consent = vi.hoisted(() => vi.fn());
+const events = vi.hoisted(() => vi.fn());
+const breach = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/compliance/consent-retention", () => ({
   runConsentRetentionSweeper: (opts: unknown) => consent(opts),
 }));
-jest.mock("../../lib/observability/system-event-retention", () => ({
+vi.mock("../../lib/observability/system-event-retention", () => ({
   pruneSystemEvents: (opts: unknown) => events(opts),
 }));
-jest.mock("../../lib/compliance/databreach-deadline-alerts", () => ({
+vi.mock("../../lib/compliance/databreach-deadline-alerts", () => ({
   runDataBreachDeadlineAlerts: (opts: unknown) => breach(opts),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  logger: { info: jest.fn() },
-  flush: jest.fn(),
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  getIsolationScope: undefined,
+  logger: { info: vi.fn() },
+  flush: vi.fn(),
+  captureException: vi.fn(),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 import { NextRequest } from "next/server";
 import { getCleanupJobHandlers } from "../../lib/cron/cleanup-registry";
@@ -31,10 +33,10 @@ import { assertNotInMaintenance } from "../../lib/maintenance-cron";
 
 const originalSecret = process.env.CRON_SECRET;
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.CRON_SECRET = "test-cron-secret";
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 afterAll(() => {
   if (originalSecret === undefined) delete process.env.CRON_SECRET;
   else process.env.CRON_SECRET = originalSecret;
@@ -49,10 +51,12 @@ it.each([
   async ({ job, run }) => {
     const startedAt = 123_456;
     let now = startedAt;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
-    jest.mocked(assertNotInMaintenance).mockImplementationOnce(async () => {
-      now += 16_000;
-    });
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.mocked(assertNotInMaintenance, { deep: true }).mockImplementationOnce(
+      async () => {
+        now += 16_000;
+      },
+    );
     run.mockResolvedValueOnce({ success: true, hasMore: true });
     const handlers = getCleanupJobHandlers(job);
     if (!handlers) throw new Error(`Missing registered job: ${job}`);

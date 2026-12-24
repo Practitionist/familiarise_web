@@ -5,7 +5,7 @@ import { useZonedFormat } from "@/lib/time/zoned-format";
 import { Video, Loader2, ChevronDown, CreditCard } from "lucide-react";
 import { cn } from "@/utils/tailwind";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
   getOccurrenceVMJoinState,
   isDeadOccurrence,
@@ -15,6 +15,7 @@ import {
 import { useNowTick } from "@/hooks/use-now-tick";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
 import { bookingStatus } from "@/lib/appointments/booking-status";
+import { voidedSessionLabel } from "@/lib/labels/session-labels";
 import { CountdownBadge } from "./CountdownBadge";
 import { HeldSlotBadge } from "./HeldSlotBadge";
 import { timeRange } from "@/lib/time/time-range";
@@ -22,7 +23,7 @@ import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /**
  * Per-session timeline for multi-session (and one-off) appointments.
- * Generalized from the consultee card timeline to consume OccurrenceVM[].
+ * Generalized from the learner card timeline to consume OccurrenceVM[].
  *
  * One OccurrenceVM is one row. It used to re-group by owning appointment,
  * because the mappers emitted a VM per 30-minute slot row — but that rule was
@@ -36,11 +37,20 @@ type SessionStatus =
   | "completed"
   | "cutShort"
   | "noShow"
+  | "outage"
+  | "hostAbsent"
+  | "missed"
   | "inconclusive"
   | "waitingDecision"
   | "noRecord"
   | "upcoming"
   | "joinable";
+
+const VOIDED_ROWS: ReadonlySet<SessionStatus> = new Set([
+  "outage",
+  "hostAbsent",
+  "missed",
+]);
 
 /** Statuses that mean the session did not take place. */
 const DEAD_SESSION = new Set(["CANCELLED", "RESCHEDULED"]);
@@ -73,7 +83,7 @@ interface SessionTimelineProps {
   showHeld?: boolean;
   /** Payment.expiresAt for the hold backing the tentative session(s). */
   holdDeadline?: Date | null;
-  /** Absent ⇒ held rows show "awaiting payment" with no action (consultant view). */
+  /** Absent ⇒ held rows show "awaiting payment" with no action (expert view). */
   onCompletePayment?: () => void;
   /**
    * #1675 — schedule words for a held row ("Held · 4d", "Held · link sent").
@@ -106,7 +116,7 @@ export function sessionTakesRating(
 
 export function slotStatus(
   slot: OccurrenceVM,
-  joinWindowMs: number = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs: number = LEARNER_JOIN_WINDOW_MS,
   now?: Date,
 ): SessionStatus {
   const state = getOccurrenceVMJoinState(slot, { joinWindowMs, now });
@@ -115,6 +125,12 @@ export function slotStatus(
 
   // Parked for ops, read from the database predicate the reader stamped.
   if (slot.parked) return "waitingDecision";
+  // A voided session says what voided it; it is never the viewer's no-show.
+  if (slot.completionStatus === "VOIDED") {
+    if (slot.outcome === "PLATFORM_OUTAGE") return "outage";
+    if (slot.outcome === "HOST_ABSENT") return "hostAbsent";
+    return slot.outcome === "CUT_SHORT" ? "cutShort" : "missed";
+  }
   if (slot.outcome === "DELIVERED") return "completed";
   if (slot.outcome === "CUT_SHORT") return "cutShort";
   if (
@@ -127,7 +143,6 @@ export function slotStatus(
   if (slot.outcome === "INCONCLUSIVE") return "inconclusive";
 
   if (slot.completionStatus === "COMPLETED") return "completed";
-  if (slot.completionStatus === "VOIDED") return "noShow";
   if (slot.completionStatus === "UNVERIFIED") return "inconclusive";
 
   // The host closing the call early is what separates a session we have a
@@ -171,6 +186,9 @@ const statusIcon: Record<SessionStatus, string> = {
   completed: "✅",
   cutShort: "⚠️",
   noShow: "⚠️",
+  outage: "⚠️",
+  hostAbsent: "⚠️",
+  missed: "⚠️",
   inconclusive: "⏳",
   waitingDecision: "⏳",
   noRecord: "⚠️",
@@ -189,6 +207,9 @@ const statusLabel: Record<SessionStatus, string> = {
   completed: "COMPLETED",
   cutShort: "CUT SHORT",
   noShow: "NO-SHOW",
+  outage: voidedSessionLabel("PLATFORM_OUTAGE"),
+  hostAbsent: voidedSessionLabel("HOST_ABSENT"),
+  missed: voidedSessionLabel(null),
   inconclusive: "VERIFYING",
   waitingDecision: "WAITING ON A DECISION",
   noRecord: "NO RECORD",
@@ -203,6 +224,9 @@ const statusLabel: Record<SessionStatus, string> = {
 const INERT_STATUS_TITLES: Partial<Record<SessionStatus, string>> = {
   cutShort: "This session ended earlier than the scheduled duration.",
   noShow: "One or more participants did not attend this session.",
+  outage: "Lost to a platform problem on our side.",
+  hostAbsent: "The expert did not join this session.",
+  missed: "This session does not count.",
   inconclusive: "Session attendance is being verified.",
   waitingDecision: "Our team is checking what happened in this session.",
   noRecord:
@@ -215,7 +239,7 @@ export function SessionTimeline({
   occurrences,
   isJoining = false,
   onJoinSession,
-  joinWindowMs = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs = LEARNER_JOIN_WINDOW_MS,
   className,
   defaultExpanded = true,
   renderSessionExtra,
@@ -237,7 +261,7 @@ export function SessionTimeline({
     [occurrences],
   );
   // #1428 — tentative sessions used to be dropped outright here, so a
-  // consultee holding reserved slots with a live payment deadline saw
+  // learner holding reserved slots with a live payment deadline saw
   // nothing at all. Kept as its own list (never mixed into `groups`) so the
   // held row's countdown/CTA styling doesn't leak into the confirmed rules.
   const tentative = useMemo(
@@ -386,6 +410,7 @@ export function SessionTimeline({
               (status === "noRecord" ||
                 status === "cutShort" ||
                 status === "noShow" ||
+                VOIDED_ROWS.has(status) ||
                 status === "inconclusive" ||
                 status === "waitingDecision") &&
                 "opacity-80",
@@ -461,7 +486,8 @@ export function SessionTimeline({
                   "text-[10px] font-medium uppercase text-muted-foreground",
                   (status === "noRecord" ||
                     status === "cutShort" ||
-                    status === "noShow") &&
+                    status === "noShow" ||
+                    VOIDED_ROWS.has(status)) &&
                     "text-amber-700 dark:text-amber-400",
                   status === "inconclusive" && "text-sky-600 dark:text-sky-400",
                   status === "waitingDecision" &&
