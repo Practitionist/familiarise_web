@@ -534,7 +534,11 @@ bounded by what remains. Delivery does not gate the next week. `cycle.count` is
 the number of plan weeks to the plan end and `cycle.ordinal` the zero-based open
 week; `planWeekNumber`, `planWeekStartsAt` and `rescheduleWindow` are exported
 for copy, reminders and the reschedule picker. Copy reads "Week N of W"
-(`mentorshipCycleHeading`, the grid footer).
+(`mentorshipCycleHeading`, the grid footer). The rail above the allocate grid
+(`PlanWeekRail`) shows every plan week from `planWeeks`
+(`lib/booking/plan-weeks.ts`), which only reads the entitlement: a past week
+needs attention only when the sessions still owed no longer fit the weeks left.
+Its cards never pick a week, because only the open one can be placed.
 
 No job places sessions: nothing goes on a calendar unless a person clicks.
 `scripts/appointments/reconcile-occurrence-availability.ts` only clears stale
