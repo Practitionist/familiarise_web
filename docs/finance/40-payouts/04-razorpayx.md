@@ -1,145 +1,204 @@
 ---
 title: RazorpayX payouts and account validation
 type: reference
-audience: engineers integrating or debugging the bank rail
+audience: engineers changing payout accounts or the bank rail
 status: live
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-24
 ---
 
 # RazorpayX payouts and account validation
 
-The platform disburses expert and organisation earnings through RazorpayX, Razorpay's payouts product. The client lives in `lib/payments/payouts/razorpay-payouts.ts` and calls four RazorpayX resources. Onboarding a payout account creates a contact and a fund account and validates it (by bank or by UPI); paying then submits only the payout, against the fund account already on file. RazorpayX is the only payout rail in the code. Card collection is a separate Razorpay product with separate credentials (see [Razorpay gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md)).
+This page answers which account may be paid, and how the platform talks to RazorpayX. RazorpayX, Razorpay's payouts product, is the only payout rail in the code, and `lib/payments/payouts/razorpay-payouts.ts` is its client. Onboarding creates a contact and a fund account and validates the account. Paying then submits only a payout against the fund account already on file. Card collection is a separate Razorpay product with separate credentials ([Razorpay gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md)).
+
+## Adding an account
+
+Look for the two ways an expert proves an account, and for the one that shows control of it.
 
 ```mermaid
 flowchart TD
-  subgraph Onboarding
-    A["Payee adds a bank account or a UPI id"] --> B{"Verification"}
-    B -->|"Bank account: penny drop"| C["Contact and fund account created"]
-    C --> E["Fund account validation: Rs 1 sent, holder name returned"]
-    B -->|"UPI: reverse penny drop"| F["Validation with validation_type upi_intent"]
-    F --> H["Payee pays Rs 1 in their UPI app, refunded at once"]
-    E --> N{"Bank's holder name against the confirmed PAN name"}
-    H --> N
-    N -->|"exact name, Rs 1 sent from the account"| I["MATCHED: PayoutAccount.isVerified = true"]
-    N -->|"exact name typed, close (60 to 84), or no name"| R["NEEDS_REVIEW: an administrator decides"]
-    N -->|"below 60"| X["REFUSED: a document and an administrator"]
-    N -->|"PAN not confirmed"| W["AWAITING_PAN_NAME: scored when it is"]
-  end
-  subgraph Payout
-    J["Payout claimed PROCESSING"] --> K["POST /v1/payouts with X-Payout-Idempotency"]
-    K --> L["payout.processed or payout.failed or payout.reversed"]
-    L --> M["handlePayoutWebhook or applyOrgGatewayStatus"]
-  end
+  accTitle: How an expert payout account is added and checked
+  accDescr: An expert types bank or UPI details, or sends one rupee from a UPI app. Either way a contact, a fund account and a validation are made at RazorpayX. A valid answer is scored against the PAN name, and only the rupee path can verify by itself.
+  Start["Expert adds an account"]
+  Typed["Typed: account and IFSC, or UPI id"]
+  Rupee["Sends ₹1 from a UPI app<br/>(reverse penny drop)"]
+  FA["RazorpayX contact<br/>and fund account"]
+  Val{"Validation answer"}
+  Invalid["Not verified"]
+  Score{"Bank's holder name<br/>against the PAN name"}
+  Paid["Verified"]
+  Person["An administrator decides"]
+  Start --> Typed --> FA
+  Start --> Rupee --> FA
+  FA --> Val
+  Val -->|"invalid"| Invalid
+  Val -->|"valid"| Score
+  Score -->|"exact, proven by ₹1"| Paid
+  Score -->|"anything else"| Person
 ```
 
-## Source files
+**What is stored.** `PayoutAccount` (and `OrganizationPayoutAccount`) keeps a reference only: the last four digits, the IFSC, the bank name, the holder name and the RazorpayX ids. The full account number goes to RazorpayX once and is never stored. RazorpayX returns the existing ids for an identical contact or fund account and does not let fund account details be edited, so new bank details mean a new fund account.
 
-| File                                                | Responsibility                                                                                                                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lib/payments/payouts/razorpay-payouts.ts`          | The REST client, `determinePayoutMode`, `boundPayoutIdempotencyKey`, `isDefinitiveGatewayRejection`, the live-key guards                                     |
-| `lib/payments/payouts/reverse-penny-drop.ts`        | UPI intent verification: `startReversePennyDrop`, `settleReversePennyDrop`, `handleFundAccountValidationWebhook`                                             |
-| `lib/payments/payouts/holder-name-match.ts`         | `holderNameScore` and `decideHolderNameCheck`: the bank's holder name scored 0 to 100 against the PAN name, and the two band lines                           |
-| `lib/payments/payouts/payout-account-name-check.ts` | `confirmedPanName`, `validationFields`, `scoreAccountsAwaitingPan`, `returnAccountsToAwaitingPan`: where a name check is written                             |
-| `lib/payments/payouts/payout-gateway-lookup.ts`     | Polling reads: `getRazorpayPayoutStatus`, `findRazorpayPayoutByReference`; `classifyPayoutStatusRead` in `shared-lifecycle.ts` decides what an answer proves |
-| `lib/payments/payouts/balance-preflight.ts`         | `assertPayoutBalance`, the check before a run                                                                                                                |
-| `app/api/webhooks/utils.ts`                         | `handleRazorpayPayoutWebhook`, which routes `payout.*` events to the expert or organisation handler                                                          |
+**Who may add one.** An expert adds an account through `POST /api/expert/payout-accounts`, or starts the ₹1 flow through `POST /api/expert/payout-accounts/reverse-penny-drop`. Both need a sign-in within the last 15 minutes, and the ₹1 start is rate limited. Without RazorpayX configured nothing is saved (`RAZORPAYX_UNCONFIGURED`), because a row with no fund account could never verify.
 
-## Contacts and fund accounts
+**The two proofs.**
 
-A contact (`POST /v1/contacts`) carries the payee's name, email and phone with the type `vendor`. A fund account (`POST /v1/fund_accounts`) attaches a bank account (name, IFSC, account number) or a UPI address to a contact. RazorpayX deduplicates identical contacts and identical fund accounts and returns the existing ids, and fund account details cannot be edited, so a payee who changes bank details gets a new fund account. The platform stores only a reference to the account (`PayoutAccount`, `OrganizationPayoutAccount`): the last four digits, the IFSC, the bank name, the holder name and the RazorpayX ids, never a full account number.
+| Way                | What RazorpayX does                                                                                                                                               | What it proves                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Penny drop (typed) | A bank account is sent ₹1 (`POST /v1/fund_accounts/validations`), which stays with the holder; a UPI id is validated without money. The bank returns the name     | Whose account it is           |
+| Reverse penny drop | The expert pays ₹1 from a UPI app to a `upi_intent` validation. RazorpayX refunds it and answers with the bank account behind the UPI id, saved as a bank account | Also that the expert holds it |
 
-## Verifying an account
+A validation that says `completed` has only finished. The account is valid only when `account_status` is `active`; `summariseFundAccountValidation` reads `validation_results` first and `results` second, because the two response shapes differ. Both move real money and are not available in RazorpayX test mode, so a preview cannot exercise them.
 
-**Penny drop** (`POST /v1/fund_accounts/validations`) is for a bank account. It is a live-banking operation and does not run in RazorpayX test mode. RazorpayX sends Rs 1 by IMPS so the bank returns the registered holder name, and the Rs 1 stays with the beneficiary. A validation that has `status: "completed"` has only finished; the account is valid only if `results.account_status` is `active`. `summariseFundAccountValidation` reads `validation_results` first and `results` second, because the two response shapes differ, and returns `valid`, `invalid` or `unknown`.
+**The reverse penny drop settles once.** The page polls `settleReversePennyDrop`, and the `fund_account.validation.completed` webhook can finish the same flow. Both take the Redis lock `rpd:settle:<validationId>`, and `fundAccountValidationId` is unique, so one account is made per validation. The poll refuses a validation whose reference is another expert's profile (`RPD_NOT_YOURS`). `saveExpertPayoutAccount` finds a saved account by its RazorpayX fund account id and never by its last four digits and IFSC, which two accounts at one branch can share.
 
-**Reverse penny drop** is for a UPI payee. `startReversePennyDrop` creates a validation with `validation_type: "upi_intent"` and the payee's profile id as the reference, and returns deep links and a QR code. The payee pays Rs 1 in their UPI app, RazorpayX refunds it at once and resolves the underlying bank account. Two paths can finish the flow: the client polling `settleReversePennyDrop`, and the `fund_account.validation.completed` webhook (`handleFundAccountValidationWebhook`). Both take the Redis lock `rpd:settle:<validationId>` so only one creates the contact and fund account. `saveExpertPayoutAccount` then saves the result under the expert's row lock. It finds a saved account by its RazorpayX fund account id and never by its last four digits and IFSC, which two accounts at one branch can share, so the payee is always told about the account that paid the rupee.
+**Erased experts.** The manual add and the ₹1 flow check that the expert is live before creating anything at RazorpayX, and every write of a bank answer takes the expert's payout lock and refuses an erased expert (410 `EXPERT_ERASED`), so a late answer never writes bank details back after an erasure. If an erasure commits while RazorpayX objects are being made, `retireVendorObjects` deactivates them, after queueing the step on the erasure request's vendor outbox so the retry sweep finishes it if RazorpayX does not answer.
 
-Every submission of payout details starts a 48-hour cooling-off, except a payee's first account added before any money is owed (see [how payouts work](01-how-payouts-work.md)). The "your payout account changed" email, with its freeze link, is staged in the transaction that saves the account or moves the default (`stageAccountChangedNotice`, `lib/payments/payouts/payout-account-change.ts`), so a destination never changes without it. An email that fails to render leaves a `review:render_failed` row and never stops the change.
+**Organisation accounts.** An Owner saves them through `PUT /api/organizations/[orgId]/payout-account` (`payouts.account.manage`, fresh session). Each save resets the account to `PENDING_VERIFICATION` and, when RazorpayX is configured and an IFSC is given, runs a penny drop; a `valid` answer, then or by webhook, moves it to `VERIFIED`. There is no name check against a PAN on this rail.
 
 ## The holder name must match the PAN
 
-A valid account is not yet a payable one. `isVerified` is the one gate every payout path reads (mint, the disbursement's destination check, eligibility, the requirements list, collaborators' readiness and referral vesting), and it is true only when the bank validated the account and its name check (`PayoutAccount.nameCheck`) is `MATCHED` or `APPROVED`. The `payout_account_verified_name_passed` CHECK refuses a verified row in any other state, a missing name check included; its migration changes no row, so its validate step passes only on a database with no verified row left (production had none, and the dev rows are marked unverified before it runs). Decision record: `docs/decisions/2026-12-12-payout-account-name-matches-pan.md`.
+A valid account is not yet a payable one. `isVerified` is the one gate every expert payout path reads (the batch, the send, eligibility, the requirements list, collaborator readiness and referral vesting). It is true only when the bank validated the account and its name check (`PayoutAccount.nameCheck`) is `MATCHED` or `APPROVED`. The database refuses a verified row in any other state (`payout_account_verified_name_passed`).
 
-The reference name is the one the expert states beside their PAN (`ExpertTaxInfo.panHolderName`, required by `PUT /api/expert/tax-info` with a PAN, which needs a sign-in within the last 15 minutes). It counts only once an administrator verifies the PAN through `POST /api/admin/users/[userId]/tax-info/verify-pan`, which attests the PAN and that name together by compare-and-set and answers with the name. The request names the PAN ending, the stated name and the stamp of the PAN record the administrator reviewed (`reviewedPanLast4`, `reviewedPanHolderName`, shown on the User 360 PAN panel as "Name stated on PAN", and `reviewedPanVersion`, the panel's `reviewVersion`: a SHA-256 over the encrypted PAN and the stated name from `panReviewVersion`, which reveals neither). A record that differs from them is refused as `PAN_CHANGED`, so a different PAN with the same last four and name is never attested either, so a name the expert changed after the page loaded is never attested, and a PAN with no stated name cannot be verified (`PAN_NAME_MISSING`). A rejection names the same two values. The route stores the name trimmed with single spaces (`normalisePanHolderName`) and reads a stored name the same way, so a name that differs only in spacing is the same name. A new PAN or a different name resets the verification, and every name-checked account goes back to `AWAITING_PAN_NAME`; so does rejecting the PAN. An administrator's earlier approval goes with it.
+**The reference name** is the one the expert states beside their PAN (`ExpertTaxInfo.panHolderName`, required with a PAN by `PUT /api/expert/tax-info`, which needs a fresh sign-in). It counts only once an administrator verifies the PAN at `POST /api/admin/users/[userId]/tax-info/verify-pan` (`payouts.manage`, step-up, reason). That door attests the PAN and the stated name together. The request names the PAN ending, the stated name and a stamp of the record the administrator reviewed (`panReviewVersion`, a hash of the encrypted PAN and the name). A record that changed since the page loaded is refused as `PAN_CHANGED`, and a PAN with no stated name cannot be verified (`PAN_NAME_MISSING`). A new PAN, a different name (spacing alone does not count) or a rejected PAN resets the verification, and every name-checked account goes back to `AWAITING_PAN_NAME`, which also drops any earlier approval. No expert is paid before their PAN is confirmed.
 
-Every way an account is validated applies the same rule: the manual add's synchronous answer, the `fund_account.validation.completed` webhook (only for an account waiting on that very validation), the UPI id check, the reverse penny drop and the reverify action (which validates a UPI account as a VPA). Every one writes through two functions that take the expert's payout lock and then refuse an erased expert: `recordAccountValidation` writes nothing for one, and `saveExpertPayoutAccount` refuses with 410 `EXPERT_ERASED`. An erasure's write to the expert row waits on that lock, and its scrub then clears every account of that expert, so a bank answer, early or late, never writes bank details back after an erasure. The manual add and the ₹1 reverse penny drop also check that the expert is live before they create any RazorpayX contact or fund account (the add answers 410 `EXPERT_ERASED`). If the erasure wins while those objects are being made, the save is refused and the objects are deactivated at once. The step is queued first as a `RAZORPAY` step of the expert's erasure request (`VendorErasureOutbox`, keyed by the fund account), so the erasure retry sweep finishes it if RazorpayX does not answer; with no request, a failure is recorded as a compliance system event. An account whose answer is still to come waits on one validation, stamped as `PayoutAccount.pendingValidationId` by the write that starts the wait (the manual add's create, or the reverify), and only that validation's answer is written, synchronous or by webhook; every answer clears the stamp, a failed one too: `fund_account.validation.failed`, or a completed validation whose account is invalid, ends the wait of the expert account waiting on it, with the same filter as a valid answer, and a redelivered one writes nothing. A reverify never clears a wait before its replacement exists: it swaps the stamp it read for a reservation (`rsv_`, the time it was taken and a random part; `lib/payments/payouts/validation-reservation.ts`) by compare-and-set on that value (and on the automatic check it read), so a reverify that changed the stamp meanwhile wins and the other answers 409 `PAYOUT_ACCOUNT_CHANGED`. A reverify that finds another's reservation still live (under two minutes old; one RazorpayX call times out at 30 seconds) is refused with the same 409 before it asks the bank, so the first one's answer stands. An older reservation belongs to a request that died, and is taken over. It then asks the bank and, on the reservation, writes the definite answer or starts the wait on its own validation; a late answer to an older validation writes nothing, and the newer one stands. If the bank call fails, the earlier stamp is put back and that validation is read once, so an answer it missed while reserved is still written; a stamp is only ever put back when it is a validation the bank issued, never a reservation, so a taken-over reservation leaves the account with no wait and "Check again" asks afresh. Just after a wait begins, the add and the reverify read that validation once (`fetchFundAccountValidation`, through `applyAwaitedAnswerIfReady`): an answer whose webhook landed before the wait was recorded is written then, as the webhook would have written it. If that read fails too, the account keeps waiting on the validation, and the page offers "Check again" for a waiting account: the reverify that button sends asks the bank afresh and writes its answer. An account whose name an administrator decided is refused with `NAME_CHECK_DECIDED` and keeps the decision. After a valid answer, `validationFields` stores the bank's `registered_name` as `bankRegisteredName` and:
+Look for the only automatic way to `MATCHED`. An unchecked account is one the bank has not validated yet.
 
-| Name check          | When                                                                                                                                            | Paid |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| `AWAITING_PAN_NAME` | The PAN is not confirmed, or has no stated name                                                                                                 | No   |
-| `MATCHED`           | The exact name or a listed spelling (score 85 or above, `NAME_MATCH_AUTO_VERIFY_MIN`), and the account proven by the ₹1 the expert sent from it | Yes  |
-| `NEEDS_REVIEW`      | The exact name on a typed account, a close name scoring 60 to 84 (`NAME_MATCH_REVIEW_MIN`), or the bank gave no name                            | No   |
-| `REFUSED`           | Score below 60                                                                                                                                  | No   |
-| `APPROVED`          | An administrator approved it, with a document unless the ₹1 proved the account and the score is 60 or more                                      | Yes  |
+```mermaid
+stateDiagram-v2
+  accTitle: Payout account name check states
+  accDescr: A valid bank answer moves an unchecked account to waiting for PAN, matched, needing review or refused. Verifying the PAN scores waiting accounts. An administrator approves or refuses accounts under review or refused.
+  [*] --> Unchecked: account saved
+  Unchecked --> AWAITING_PAN_NAME: valid, PAN not confirmed
+  Unchecked --> MATCHED: exact name and ₹1 proof
+  Unchecked --> NEEDS_REVIEW: close, typed, or no name
+  Unchecked --> REFUSED: score below 60
+  AWAITING_PAN_NAME --> MATCHED: PAN verified, scored
+  AWAITING_PAN_NAME --> NEEDS_REVIEW: PAN verified, scored
+  AWAITING_PAN_NAME --> REFUSED: PAN verified, scored
+  NEEDS_REVIEW --> APPROVED: administrator approves
+  REFUSED --> APPROVED: administrator approves
+  NEEDS_REVIEW --> REFUSED: administrator refuses
+```
 
-A matching name says whose account it is, not that the expert controls it, so `validationFields`, the one place that writes a name check, verifies only an account proven by the ₹1 the expert sent from it: the reverse penny drop, recorded durably as `PayoutAccount.fundAccountValidationId`. An account added by typing its number and IFSC (the forward penny drop) or a UPI id, and a reverify of one, never carries that proof, so even with the exact name (85 or above) it is `NEEDS_REVIEW` with its score, and an administrator decides.
+Two moves are left off the drawing. A new or rejected PAN returns any checked account to `AWAITING_PAN_NAME`. An invalid bank answer, or a payout the bank refuses for a bad account ([failed and lost payouts](07-failed-and-lost-payouts.md#failure-classes-and-what-each-one-does)), clears the check and leaves the account unverified.
 
-The bank's registered name and the score stay on the administrator's review path. No response, page read or toast the expert gets carries them, whatever the account's state: the expert's reads go through `expertAccountView` (`lib/data/expert-payout-setup.ts`), which drops them, shows the holder name only when the expert typed it, and adds `nameReview`, derived on the server, so the page can word the state and offer what the expert can still send for an account under review: `PROOF_OF_CONTROL` (a typed account whose name matches: the ₹1 panel), `PROOF_OR_DOCUMENT` (a close name nobody has proven: the ₹1 panel and the cheque button, under "We couldn't confirm the name on this account against your PAN. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it."), `NO_BANK_NAME_PROOF_OR_DOCUMENT` (no name from the bank, nothing proven: both), `NO_BANK_NAME_DOCUMENT` (no name, proven by the ₹1: the cheque button) and `NO_BANK_NAME` (no name, the expert's file already on the account's case: nothing more); each no-name note has its own line, as above. A close name proven by the ₹1, or one whose document is on its case, has no note and reads the line for a name under review ("The name on this account is close to the name on your PAN but not the same. Our team is checking it."), since an administrator can now decide it. Whether a document was sent is read from the account's linked case in the same statement: a completed, undeleted file on it that the expert uploaded, the rule the administrator's decision applies, so a staff upload does not stop the offer. For example, Rajesh types his account and the bank holds it as "R KUMAR" (75): he sees the sentence, the ₹1 panel and the cheque button; after he sends ₹1 the new account is still `NEEDS_REVIEW` but reads the line for a name under review ("The name on this account is close to the name on your PAN but not the same. Our team is checking it."), and an administrator can approve it without a document. The reverify response does not carry the bank's name either.
+| Name check          | When                                                                                                                             | Paid |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `AWAITING_PAN_NAME` | The PAN is not confirmed, or has no stated name                                                                                  | No   |
+| `MATCHED`           | The exact name or a listed spelling (score 85 or above, `NAME_MATCH_AUTO_VERIFY_MIN`), and the account proven by the expert's ₹1 | Yes  |
+| `NEEDS_REVIEW`      | The exact name on a typed account, a score from 60 to 84 (`NAME_MATCH_REVIEW_MIN`), or no name from the bank                     | No   |
+| `REFUSED`           | A score below 60, or an administrator refused it                                                                                 | No   |
+| `APPROVED`          | An administrator approved it                                                                                                     | Yes  |
 
-The Get-paid page words a held account with `nameCheckLine`. A refused account reads "We couldn't confirm that this account is in the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it." (owner, 14 December): it claims no mismatch, because a refused name may be the expert's own written with a character the rule treats as a joint sign, as bank "DAS, AMIT" for PAN "Amit Das". The badge, the eligibility line and the requirement step say the same: "Name not confirmed", "We couldn't confirm that your account is in the name on your PAN, so payouts cannot go to it." and "We couldn't confirm that your bank account is in the name on your PAN". an account held in `NEEDS_REVIEW` because the bank's answer carried no holder name reads, rather than the line for a close name, "Your bank didn't share the name on this account. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it." while nothing has proven it, "Your bank didn't share the name on this account. Send us a cancelled cheque or bank statement and our team will check it." once the ₹1 has, and "Your bank didn't share the name on this account, so our team will check it before payouts start." once the expert's file is on its case (owner, 14 December). A typed account whose name matches reads "The name on this account matches your PAN. Send ₹1 from this account with your UPI app to start payouts now, or our team will check it." and offers the ₹1 request beside it; the ₹1 adds the account behind the expert's UPI app as a proven one.
+A matching name says whose account it is, not that the expert controls it. So `validationFields` (`payout-account-name-check.ts`), the one place that writes a name check, verifies only an account proven by the ₹1 the expert sent from it. A typed account and a reverify of one never carry that proof.
 
-The score is ours, never RazorpayX's `name_match_score`, which compares against whatever name we sent and is not stored. `holderNameScore` normalises both names to Unicode NFKC, reads a hyphen as a space and drops an apostrophe (AL-HASSAN, D'SOUZA), upper-cases them, and drops honorifics wherever they stand (MR, MRS, MS, MISS, DR, SHRI, SRI, SMT; KUMARI is also a surname, so it counts as a word). **Only an exact name verifies** (owner, 14 December): the score reaches 85 only when every word of each name pairs one-to-one with a word of the other, identical or by a listed spelling (one letter doubled, as RAAJESH or AAMIR, but not a doubled final vowel; EE for I or OO for U inside a word, as SUNEETA or POOJA), or when the two names spell the same letters with their words in some order (RA JESH, RAJESHKUMAR); anything else is held at 84 at most, whatever the name's length. Below that line the number still decides: each word pairs with at most one word of the other (an exact word 1, one extra vowel, doubled letter or EE/OO 0.9, an initial, an abbreviation or one other changed letter 0.5), the pairing with the highest total is taken so word order never changes it, and the score is twice that total over both word counts. Bank "R RAMESH KUMAR" scores 67 against "RAM RAJ KUMAR" and against "RAJ RAM KUMAR" alike. Every pairing is searched up to 12 words on the shorter side; two longer names score 100 only when they hold the same words in any order. Letters, spaces and full stops are name characters; any other character in either name, in any script form ("&", "+", ",", "·", every slash including U+2215 and U+2044), and the words AND, OR, JOINT and JT, are joint signs and hold the score at 59, so a joint or someone else's account always needs a document. A business or family-entity word (HUF, PVT, LTD, LLP, ENTERPRISES, TRADERS, CO, SONS, BROTHERS, BROS and the rest of `BUSINESS_WORDS`) that only one name carries counts as a joint sign too; a business name both carry ("RK ENTERPRISES") is unchanged. For example, against "Rajesh Kumar": "KUMAR RAJESH" scores 100, "RAJESH KUMAAR" 95, "R KUMAR" 75 and goes to a person, "RAJESH KUMAR AND SUNITA DEVI" 59 and "SUNITA DEVI" 0; "RANI KUMAR SHARMA GUPTA" against "Ravi Kumar Sharma Gupta" is held at 84, and "AMIT ∕ DAS" against "Amit Das" scores 59.
+### How the score is made
 
-An administrator decides an account under review or refused through `GET` and `POST /api/admin/payout-accounts/name-checks` (`payouts.manage`, step-up, a reason, an ops log row). Each listed account carries `evidenceVersion`, a stamp of the bank's registered name, the score and the PAN name (`accountNameEvidenceVersion`); a decision sends it back as `reviewedEvidenceVersion` and is refused with `NAME_CHECK_CHANGED` when the evidence changed since, even within the same band. Approving and refusing are compare-and-set on the name check, the bank's name, the score and the ₹1 proof, and record who, when and why (`nameDecidedById`, `nameDecidedAt`, `nameDecisionReason`). Erasing the expert replaces that free-text reason with `Erased` and keeps the decision, who and when; the original reason stays in the operations log under its own retention. Every approval needs `documentId` unless the ₹1 the expert sent from the account proved control (`fundAccountValidationId`) and the score is 60 or above: a typed account, a UPI id without that proof, an account the bank gave no name for, a score below 60 and a joint or another person's account all need a cancelled cheque or bank statement the expert uploaded to a support case (`nameDocumentId`, a `SupportCaseAttachment`), and the administrator states which it is (`documentType`, `CANCELLED_CHEQUE` or `BANK_STATEMENT`), recorded in the decision's operations-log row. The file must be the expert's own completed upload in the case linked to that account (`PayoutAccount.nameEvidenceCaseId`); any other file is refused with 422 `DOCUMENT_NOT_FROM_ACCOUNT_CASE`. The link is made by the "Send a cancelled cheque" button, which calls `POST /api/expert/payout-accounts/[id]/evidence-case` for an account in `REFUSED` or `NEEDS_REVIEW` that the caller owns. The route returns the linked case while it is still open; otherwise it opens the case through `createOrReuseSupportCase` with the prefilled title and description, then links the account in its own conditional write on the owner and the account. If that write fails, the case stays unlinked and the next press links it. One limit is known: the support service reuses an open case with the same category and scope, so when the expert already has an open PAN-mismatch case, the cheque joins that case and the link points to it; the administrator still sees the file and states its type. The on-page upload designed separately replaces this path. An erasure keeps the link, as it keeps every reference to a support case; the case's own text is scrubbed by the support rules. On a refused account the Get-paid page offers "Send a cancelled cheque", which opens the existing support intake prefilled with a personal case naming the account (`SendChequeButton`) and then its request page, where the file is uploaded. The 48-hour wait, the freeze and the rule that a payout goes only to the account recorded when it was minted are unchanged.
+The score is ours (`holderNameScore`), never RazorpayX's `name_match_score`, which compares against whatever name we sent and is not stored.
+
+- Both names are NFKC-normalised, so a full-width letter reads as its ASCII form. A hyphen reads as a space and an apostrophe is dropped (AL-HASSAN, D'SOUZA). Honorifics (MR, MRS, MS, MISS, DR, SHRI, SRI, SMT) are dropped; KUMARI counts, because it is also a surname.
+- **Only an exact name reaches 85.** Every word of each name must pair one-to-one with a word of the other, identical or by a listed spelling (one letter doubled, as RAAJESH, but not a doubled final vowel; EE for I or OO for U inside a word, as SUNEETA), or the two names must spell the same letters with words run together, split or reordered. Anything else is held at 84, whatever the length.
+- Below that line the number still orders what a person sees. An exact word counts 1, one extra vowel, a doubled letter or EE/OO 0.9, an initial, abbreviation or one other changed letter in a word of four or more 0.5. The best pairing is taken, so word order never changes it, and the score is twice the total over both word counts. Pairings are searched up to 12 words on the shorter side.
+- A character other than a letter, space or full stop (`&`, `+`, `,`, any slash), and the words AND, OR, JOINT and JT, are joint signs and hold the score at 59. So does a business or family-entity word (HUF, LTD, LLP, ENTERPRISES, SONS and the rest of `BUSINESS_WORDS`) that only one of the two names carries.
+
+Against a PAN name "Grace Anderson":
+
+| Bank's holder name             | Score | Result                                                  |
+| ------------------------------ | ----- | ------------------------------------------------------- |
+| ANDERSON GRACE                 | 100   | Verified if proven by ₹1, otherwise reviewed            |
+| GRAACE ANDERSON                | 95    | The same, because a doubled letter is a listed spelling |
+| G ANDERSON                     | 75    | Reviewed                                                |
+| GRACE ANDERSON AND AMIT SHARMA | 59    | Refused: a joint account                                |
+| GRACE ANDERSON HUF             | 59    | Refused: a family entity                                |
+| AMIT SHARMA                    | 0     | Refused                                                 |
+
+### What the expert sees, and what an administrator decides
+
+The expert never sees the bank's registered name or the score. Every expert read goes through `expertAccountView` (`lib/data/expert-payout-setup.ts`), which drops both, shows the holder name only when the expert typed it, and adds a `nameReview` note. Sending ₹1 from the UPI app proves whichever account pays it, which is saved as its own account when it differs from the typed one. The note offers what can still be sent for an account under review: the ₹1 (a typed account whose name matches), the ₹1 or a cancelled cheque (a close or missing name that nobody has proven), or the cheque alone (no name, proven by ₹1). The wording lives in `payout-requirements.ts`. A refused account says only that the name could not be confirmed, because a refusal can come from a comma in the expert's own name (bank "SHARMA, AMIT" for PAN "Amit Sharma").
+
+An administrator lists accounts in `NEEDS_REVIEW` or `REFUSED` at `GET /api/admin/payout-accounts/name-checks` and decides one with `POST` (`payouts.manage`, step-up, reason, ops log row). Each listed account carries `evidenceVersion`, a stamp of the bank's name, the score and the PAN name. A decision sends it back and is refused with `NAME_CHECK_CHANGED` when the evidence moved, and with `PAN_NOT_CONFIRMED` when there is no confirmed name to decide against.
+
+**An approval needs a document** unless the ₹1 proved control and the score is 60 or above. The CHECK `payout_account_name_approval_supported` holds the same rule, and `payout_account_name_approval_recorded` requires who and why. The document is a cancelled cheque or bank statement the expert uploaded to the support case opened for that account, and the administrator records which it is. A staff upload, or a file from another case, is refused, and a staff upload does not stop the page asking for the expert's own. The expert opens that case with "Send a cancelled cheque" (`POST /api/expert/payout-accounts/[id]/evidence-case`), and pressing it again returns the same open case. One limit is known: the support service reuses an open case of the same category, so an expert with an open PAN-mismatch case uploads into it, and the administrator still sees the file. Erasure replaces the decision's free text with `Erased` and keeps who decided, when and the case link.
+
+### Why the holder name must match the PAN
+
+**Decided** 12 December 2026 by the owner, tightened on 13 and 14 December. **Enforced by** `validationFields` and the three `payout_account_*` CHECKs.
+
+Every way of proving an account once set `isVerified` from the bank's "active" answer alone, so a payout could reach someone else's account. A score alone also let distinct names through on a long name, so only an exact name verifies by itself; a close one goes to a person, as verification-of-payee schemes do.
+
+| Considered                                          | Why not                                                                           |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Match the name the expert typed or the profile name | The expert can edit both at will, so a match proves nothing                       |
+| Approve every account by hand                       | A person in front of every first payout catches nothing the score misses          |
+| An external PAN lookup                              | A new vendor, consent and cost; the operator's PAN check already attests the name |
+| Let a score of 85 verify                            | Ravi and Rani reached 88 on a long name                                           |
+
+**Example.** Grace Anderson states "Grace Anderson" beside her PAN and adds an account by penny drop before anyone has checked the PAN. The bank answers "G ANDERSON", so the account waits as `AWAITING_PAN_NAME`. When the PAN is verified the account scores 75 and lands in `NEEDS_REVIEW`. If she then sends ₹1 from that account, the proven account still reads 75, and an administrator can approve it without a document. Had the bank answered "AMIT SHARMA", approval would need her cheque.
+
+## Answers that arrive late or twice
+
+An account whose answer is still to come waits on one validation, `PayoutAccount.pendingValidationId`, and only that validation's answer is written, whether it comes back synchronously or by webhook. A failed validation ends the wait too, and a redelivery writes nothing. Just after a wait begins the validation is read once (`applyAwaitedAnswerIfReady`), which covers a webhook that landed before the wait was recorded. If that read also fails, the account keeps waiting and "Check again" asks the bank afresh.
+
+"Check again" is the reverify action (`PATCH /api/expert/payout-accounts/[id]`). It never clears a wait before a replacement exists: it swaps the stamp it read for a reservation (`validation-reservation.ts`) by compare-and-set. A reverify that finds another's reservation under two minutes old, or that lost the compare-and-set, answers 409 `PAYOUT_ACCOUNT_CHANGED`. An older reservation belongs to a request that died and is taken over. If the bank call fails, the earlier stamp is put back (only ever a validation the bank issued) and read once. An account whose name an administrator decided answers `NAME_CHECK_DECIDED` and keeps the decision. Submitting the same details again is a new submission: it is re-scored, and an earlier decision is dropped.
+
+## Changing where the money goes
+
+Every submission of payout details, and every switch of the default account, starts a 48-hour wait. `payoutAccountHold()` refuses a payout during it, at batch creation and again at the send, so a payout already approved is not sent to details submitted since; its earnings return to a later batch. A payout goes only to the account recorded when it was created. The "your payout account changed" email, with a freeze link, is staged in the transaction that saves the account or moves the default (`stageAccountChangedNotice`), so a destination never changes without it; an email that fails to render leaves a `review:render_failed` row and never stops the change.
+
+- **Freeze.** The link opens `/dashboard/payouts/freeze`, and only its same-origin POST freezes every account of that payee. A frozen account is never paid, a new account inherits the freeze, and only an administrator lifts it (`POST /api/admin/payout-accounts/unfreeze`, step-up, reason).
+- **Deleting** an account is refused while a payout is `PENDING`, `APPROVED` or `PROCESSING`, or while the account is frozen. Deleting the default promotes the newest other account, which then waits.
+- **A bank return** after completion, or a failure for a bad account, unverifies or freezes the destination; see [failed and lost payouts](07-failed-and-lost-payouts.md#failure-classes-and-what-each-one-does) and, for organisations, [organisation payouts](05-org-payouts-and-clawbacks.md#completion-failure-and-reversal).
+
+### Why every change of payout details waits 48 hours
+
+**Decided** 11 December 2026 by the owner. **Enforced by** `payoutAccountHold()` in `lib/payments/payouts/payout-requirements.ts`.
+
+Someone who takes over an account changes the bank details first. The wait gives the real owner time to see the email and freeze. The platform keeps only a partial reference to an account, so it cannot prove two submissions name the same one; even identical details wait, and the form says so before the payee submits. The one exemption is a payee's first account, added before any money is owed to them. An organisation's first account added while earnings are accruing waits.
+
+| Considered                                   | Why not                                                                |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| Store a keyed hash of the number and compare | A column and a secret for the life of the account, to save a rare wait |
+| Compare the last four digits, IFSC and bank  | Two accounts at one branch share them, so it proves nothing            |
+
+**Example.** Grace Anderson has a verified account and ₹1,600.00 (160,000 paise) `READY` on a ₹2,000.00 consultation at the 80 percent share. On Tuesday 12 January 2027 at 10:00 IST she submits new details and is emailed at once. The new account cannot be paid before Thursday 14 January at 10:00 IST, so the first weekly batch that can pay it is Monday 18 January at 20:00 UTC (Tuesday 19 January, 01:30 IST). Had she added the account and then made it the default, she would have had two emails.
+
+**Look again when** the bank partner can prove that two accounts are the same.
 
 ## Sending a payout
 
-`createPayout` posts to `/v1/payouts` from the RazorpayX account number `RAZORPAYX_ACCOUNT_NUMBER`. It sends the fund account id, the amount in paise, the currency (INR only), the mode, the purpose `payout`, `queue_if_low_balance: true`, a `reference_id` equal to the platform's payout id, a narration, and notes.
+`createPayout` posts to `/v1/payouts` from `RAZORPAYX_ACCOUNT_NUMBER` with the fund account id, the amount in paise, INR, a mode, the purpose `payout`, `queue_if_low_balance: true`, notes and `reference_id`, which is the platform's payout id. A lost submission is found again by that reference.
 
-**Idempotency.** RazorpayX requires an `X-Payout-Idempotency` header of 4 to 36 characters from letters, digits, space, underscore and hyphen, and refuses anything else with a 400. The platform's keys are longer: an expert payout uses `payout_<expertProfileId>_<batchId>` and an organisation payout `payout_<uuid>`. `boundPayoutIdempotencyKey` folds a key that is too long or has a forbidden character into `p_` plus the first 32 hex characters of its SHA-256, which is a pure function of the key. The same payout row therefore always maps to the same RazorpayX slot, and a request that timed out after RazorpayX accepted it returns the original payout instead of paying a second time, for as long as RazorpayX keeps the key. Its API reference does not state that window, so the stuck-payout and redrive paths look the payout up by `reference_id` before any stale row is resubmitted. Reusing a key with a different body is refused by RazorpayX.
+**Idempotency.** RazorpayX requires an `X-Payout-Idempotency` header of 4 to 36 characters from letters, digits, space, underscore and hyphen. The platform's keys are longer (`payout_<expertProfileId>_<batchId>`, `retry_<failedPayoutId>`, `payout_<payoutId>`), so `boundPayoutIdempotencyKey` folds one into `p_` plus 32 hex characters of its SHA-256. The fold is a pure function of the key, so the same row always maps to the same slot, and a request that timed out after RazorpayX accepted it returns the original payout. RazorpayX refuses a reused key with a different body. RazorpayX does not document how long it keeps a key, so the recovery paths look up by reference before a stale row is sent again.
 
-**Mode.** `determinePayoutMode` chooses by account type and amount.
+**Mode** (`determinePayoutMode`):
 
-| Account type | Amount                             | Mode                                            |
-| ------------ | ---------------------------------- | ----------------------------------------------- |
-| UPI address  | up to ₹1,00,000 (10,000,000 paise) | `UPI`                                           |
-| UPI address  | above ₹1,00,000                    | The function throws; a bank account is required |
-| Bank account | up to ₹5,00,000 (50,000,000 paise) | `IMPS`                                          |
-| Bank account | above ₹5,00,000                    | `NEFT`                                          |
+| Account      | Amount                             | Mode                                     |
+| ------------ | ---------------------------------- | ---------------------------------------- |
+| UPI address  | up to ₹1,00,000 (10,000,000 paise) | `UPI`                                    |
+| UPI address  | above                              | The function throws, and nothing is sent |
+| Bank account | up to ₹5,00,000 (50,000,000 paise) | `IMPS`                                   |
+| Bank account | above                              | `NEFT`                                   |
 
-The organisation rail always sends to a bank account, so it chooses IMPS or NEFT. RTGS and same-bank transfers exist at RazorpayX but the code never selects them.
+Organisation payouts always go to a bank account and carry a narration; expert payouts send none. The client trims a narration to 30 letters, digits and spaces.
 
-**Narration** is optional: organisation payouts send one and expert payouts omit it. When present it is limited to 30 characters of letters, digits and spaces, and the client strips anything else. **`reference_id`** is the platform's payout id, which is how a lost submission is found again (`listPayouts` by reference).
+**Timeouts and refusals.** Each call has a 30-second ceiling, shortened by a run's deadline. After a request leaves, only an HTTP 4xx other than 408, 409 and 429 proves that no payout exists (`isDefinitiveGatewayRejection`), and the status survives even when the error body cannot be parsed. A timeout, a socket error, an unreadable body or a 5xx never fails a payout; what happens then is in [a lost answer](07-failed-and-lost-payouts.md#a-lost-answer-send-again-in-place-or-park).
 
-**Timeout and definitive failure.** Every call has a 30-second ceiling. After the request leaves, only an HTTP 4xx other than 408, 409 and 429 counts as a definitive rejection (`isDefinitiveGatewayRejection`). A timeout, a socket error, an unreadable success body or a 5xx cannot tell "rejected" from "accepted but the reply was lost", so it never fails a payout. An error response keeps its HTTP status even when its body cannot be parsed, so an unreadable 400 is still definitive.
+## Statuses coming back
 
-## Status mapping
+Webhook events reach `handleRazorpayPayoutWebhook` (`app/api/webhooks/utils.ts`), which looks for an organisation payout first, by gateway id or reference, and treats anything else as an expert payout.
 
-Webhook events reach `handleRazorpayPayoutWebhook` in `app/api/webhooks/utils.ts`, which first looks for an organisation payout by gateway id or reference, and otherwise treats the event as an expert payout. The dispatcher in `app/api/webhooks/razorpay-dispatch.ts` accepts `payout.queued`, `payout.pending`, `payout.initiated`, `payout.processed`, `payout.failed`, `payout.rejected`, `payout.reversed`, `payout.cancelled` and `payout.updated`.
+| RazorpayX status          | Expert payout                                                                                      | Organisation payout            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `queued`, `pending`       | PENDING, or unchanged while PROCESSING                                                             | No change                      |
+| `processing`, `initiated` | PROCESSING                                                                                         | No change                      |
+| `processed`               | COMPLETED, earnings PAID, UTR stored                                                               | The same                       |
+| `failed`, `rejected`      | FAILED, earnings back to READY, staged TDS kept in case the bank confirms                          | FAILED, earnings back to READY |
+| `cancelled`               | CANCELLED                                                                                          | FAILED                         |
+| `reversed`                | REVERSED: after completion with the inverse journal, before it with the earnings detached to READY | The same                       |
 
-| RazorpayX status            | Expert payout                                                                                              | Organisation payout                                                                                                                 |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `queued`, `pending`         | PENDING, or unchanged while PROCESSING                                                                     | No change                                                                                                                           |
-| `processing`, `initiated`   | PROCESSING                                                                                                 | No change (already PROCESSING)                                                                                                      |
-| `processed`                 | COMPLETED, earnings PAID, UTR stored                                                                       | COMPLETED, earnings PAID, UTR stored                                                                                                |
-| `failed`, `rejected`        | FAILED, earnings back to READY, TDS cleared                                                                | FAILED, earnings back to READY                                                                                                      |
-| `cancelled`                 | CANCELLED                                                                                                  | FAILED                                                                                                                              |
-| `reversed`                  | REVERSED: after completion with the inverse journal, before completion with the earnings detached to READY | REVERSED: the same two cases                                                                                                        |
-| `payout.updated` with a UTR | UTR backfilled, including a late NEFT or RTGS UTR                                                          | UTR written unconditionally, and the event's status is applied through the status helpers, which ignore a stale terminal transition |
+The dispatcher accepts `payout.queued`, `pending`, `initiated`, `processed`, `failed`, `rejected`, `reversed`, `cancelled` and `updated`. A `payout.updated` with a UTR backfills it, including a late NEFT one, and then applies the status. An unknown status changes nothing and is reported. The polling jobs read a status once through `classifyPayoutStatusRead`: `processed` completes; `queued`, `pending` and `processing` are in flight; `failed`, `rejected`, `cancelled` and `reversed` are terminal (the expert jobs record a reversal of an uncompleted payout as FAILED); an id the gateway does not know, a failed read, a non-INR answer or an unknown status holds the payout and moves nothing.
 
-An unknown status is recorded as a system event and leaves the payout unchanged. Both rails' polling jobs classify a status read once, through `classifyPayoutStatusRead`: `processed` is COMPLETED; `queued`, `pending` and `processing` are in flight; `failed` and `rejected` are FAILED; `cancelled` and `reversed` are their own classes; and an id the gateway does not know, a failed read or a status the code does not know is a HOLD that moves nothing. The status is read without regard to case. Each rail then applies the class with its own engine: the expert jobs hand `handlePayoutWebhook` FAILED for a failure and for a reversal of a payout that was never completed; `applyOrgGatewayStatus` stores a pre-completion reversal as REVERSED and writes a UTR only while none is stored. A reversal of a payout the platform already marked COMPLETED arrives through the webhook or through the reconcile job's completed-payout check.
-
-## Live-key guards
-
-Four guards stop money from silently going nowhere.
-
-- **Test key with live payouts.** `getRazorpayPayoutsService` refuses to start with a `rzp_test_` key while `ENABLE_LIVE_PAYOUTS` is on (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`). In test mode no bank account is debited while the ledger would mark the payout COMPLETED. `isRazorpayPayoutsConfigured` rethrows that error rather than answering "not configured", so no batch passes on test keys.
-- **Static egress.** Live RazorpayX answers only allowlisted IP addresses, and the hosting platform has no static address. With a live key and no `RAZORPAYX_EGRESS_PROXY_URL`, every call is refused with `RAZORPAYX_EGRESS_NOT_CONFIGURED`. With the variable set, calls go through the proxy agent.
-
-- **Complete settings.** While live payouts are on, nothing is borrowed from the checkout settings. `missingLivePayoutSettings` names whatever is unset out of `RAZORPAYX_KEY_ID`, `RAZORPAYX_KEY_SECRET`, `RAZORPAYX_ACCOUNT_NUMBER`, `RAZORPAYX_WEBHOOK_SECRET` and, with a live key, `RAZORPAYX_EGRESS_PROXY_URL`. It also refuses a webhook secret equal to `RAZORPAY_WEBHOOK_SECRET` or `RAZORPAY_WEBHOOK_SECRET_PREVIOUS`. Anything missing holds every payout under `RAZORPAYX_LIVE_SETTINGS_MISSING`, with the names. While live payouts are off, the key pair still falls back to the checkout pair (`resolveRazorpayXCredentials`), so previews need no second pair.
-- **Own webhook secret.** While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret. The checkout secret does not verify it.
-
-## The balance check
-
-Before a batch, `assertPayoutBalance` reads the balance and holds the batch unless it was read and covers the total. A held batch stays `APPROVED`, sends nothing, pages once and is tried again by the next run. `getAccountBalance` reads [`GET /v1/banking_balances`](https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/), which lists every account, and takes the `available_amount` of the one named by `RAZORPAYX_ACCOUNT_NUMBER`: what can be withdrawn, less any lien. It waits at most 10 seconds.
-
-For example, a run has two approved payouts of ₹3,000 and ₹2,000. With ₹4,000 available, neither is sent, and the page says `RAZORPAYX_BALANCE_INSUFFICIENT`. If Razorpay answers 401, neither is sent either, and the page says `RAZORPAYX_BALANCE_UNKNOWN`: the read uses the same host and keys a payout would, so a payout would have failed too. RazorpayX's own `queue_if_low_balance` remains the backstop for a balance that drops after the read.
-
-## RazorpayX's own status on the row
-
-The local status above folds RazorpayX's in-flight states into one. Each payout row on both rails also keeps RazorpayX's own word: `gatewayStatus` (the enum `GatewayPayoutStatus`: `PENDING`, `QUEUED`, `SCHEDULED`, `PROCESSING`, `PROCESSED`, `REVERSED`, `REJECTED`, `CANCELLED`, `FAILED`) and `gatewayStatusAt`, the moment the row moved into that status. Both are null until RazorpayX first answers. The expert's Earnings page reads `gatewayStatus` on a PROCESSING payout, by the rule that, once RazorpayX's status is stored, a payee is told the money was sent to the bank only when it says processing or processed: RazorpayX's `pending`, `queued` or `scheduled` read "Approved", `processing` or `processed` read "On its way · Sent to your bank", and with no status stored the page reads as it did before the column existed (see [how payouts work](01-how-payouts-work.md), "Payout rows"). The organisation pages do not read it yet.
-
-`recordGatewayPayoutStatus` (`lib/payments/payouts/gateway-payout-status.ts`) is the one writer. It parses RazorpayX's spelling through `razorpayXPayoutStatusSchema` (a `z.enum` of the nine documented values; any other value writes nothing) and stores it with one conditional statement: the row takes the status only when it holds none, or one earlier in RazorpayX's order:
+**RazorpayX's own word on the row.** Both payout tables also keep `gatewayStatus` (`GatewayPayoutStatus`) and `gatewayStatusAt`. `recordGatewayPayoutStatus` (`gateway-payout-status.ts`) is the one writer, called for the submission reply, the webhooks, the status and stuck-payout jobs and the organisation re-drive. It writes only forward, in one conditional statement:
 
 | Rank | Statuses                                      |
 | ---- | --------------------------------------------- |
@@ -149,47 +208,47 @@ The local status above folds RazorpayX's in-flight states into one. Each payout 
 | 4    | `processed`                                   |
 | 5    | `reversed`, `rejected`, `cancelled`, `failed` |
 
-A later rank replaces an earlier one, so `reversed` is stored after `processed`. Within rank 5 only `failed` becomes `reversed` (RazorpayX reverses a failed payout once the debited money is credited back); `reversed` never becomes `failed`, which RazorpayX does only on its own current accounts. A repeated or late report changes nothing, so `gatewayStatusAt` stays the time the row moved into the status: a payout queued on Monday and read again as queued on Wednesday still says Monday. For example, a payout reported `queued`, then `processing`, then a delayed `queued`, then `processed` ends `PROCESSED`, and the delayed `queued` wrote nothing. The statement is raw SQL so it leaves `updatedAt` alone, because the stuck-payout job and the organisation re-drive pick payouts by `updatedAt`.
+A later rank replaces an earlier one, and within rank 5 only `failed` becomes `reversed`. A repeated or late report writes nothing, so a payout queued on Monday and read again on Wednesday still says Monday. The statement is raw SQL so it leaves `updatedAt` alone, which the payout jobs age rows by. A failed write never fails a send, a delivery or a money move. The expert's Earnings page tells the payee the money was sent only for `processing` or `processed` ([how payouts work](01-how-payouts-work.md)).
 
-Every path that reads RazorpayX's answer about a payout records it:
+## Live-key guards and the balance check
 
-| Path                                                       | Where                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The submission reply, first send and retry in place        | `processRazorpayPayout`'s callers in `payout-service.ts`; `submitOrgPayoutToGateway` in `org-payout-service.ts`                                                                                                                                                                                                                                                            |
-| The payout webhooks                                        | `handleRazorpayPayoutWebhook`, after the event is handled: an organisation payout by its id after the reference bind; an expert payout by the id of the row `handlePayoutWebhook` or `markExpertPayoutReversed` matched and bound, so a payout whose submission reply was lost takes even a terminal status; a status the expert rail does not map, on a row already bound |
-| `reconcile-payout-status` (in-flight and completed checks) | `scripts/payouts/reconcile-payout-status.ts`                                                                                                                                                                                                                                                                                                                               |
-| `handle-stuck-payouts`, both rails                         | `scripts/payouts/handle-stuck-payouts.ts`                                                                                                                                                                                                                                                                                                                                  |
-| The organisation run's re-drive of stale PROCESSING rows   | `redriveSingleOrgPayoutRow` in `org-payout-service.ts`                                                                                                                                                                                                                                                                                                                     |
+| Guard               | What happens                                                                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Test key, live on   | The client refuses to start (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`): no bank account would be debited while the ledger said COMPLETED                                           |
+| No static egress    | Live RazorpayX answers only allowlisted IPs and the host has none, so a live key without `RAZORPAYX_EGRESS_PROXY_URL` refuses every call (`RAZORPAYX_EGRESS_NOT_CONFIGURED`) |
+| Incomplete settings | While live payouts are on, nothing is borrowed from the checkout settings; a missing RazorpayX setting holds every payout (`RAZORPAYX_LIVE_SETTINGS_MISSING`)                |
+| Own webhook secret  | While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret, which must differ from the checkout one                       |
 
-The jobs record the raw answer before `classifyPayoutStatusRead` classifies it, so `scheduled`, which the classifier holds as unknown, is still stored. A failed write is reported once per run (`payout.gateway-status-unrecorded`) or logged, and never fails a send, a webhook delivery or a money transition; the next read records the status. Two reads record nothing: an operator's check of a RazorpayX id typed to resolve a parked payout (the id is not the payout's until it is bound), and a webhook for a payout that is not ours.
+Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banking_balances`](https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/), waiting at most 10 seconds. It takes `available_amount` for `RAZORPAYX_ACCOUNT_NUMBER`. A short or unread balance holds the run: approved payouts stay APPROVED, one page goes out and the next run tries again. For example, with ₹4,000 available and two approved payouts of ₹3,000 and ₹2,000, neither is sent (`RAZORPAYX_BALANCE_INSUFFICIENT`). A 401 on the read holds them too (`RAZORPAYX_BALANCE_UNKNOWN`), since a payout would use the same keys and fail. RazorpayX's own `queue_if_low_balance` covers a balance that drops after the read.
 
 ## Rules and their enforcers
 
-| Rule                                                  | Enforcer                                                          | Test                                                         | Repair                                           |
-| ----------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------ |
-| One payout row maps to one RazorpayX idempotency slot | `boundPayoutIdempotencyKey` (pure function of the stored key)     | `__tests__/payments/razorpay-productionization.test.ts`      | None needed                                      |
-| A transient failure never fails a payout              | `isDefinitiveGatewayRejection`                                    | `__tests__/payments/org-payout-error-classification.test.ts` | The stuck-payout job asks RazorpayX by reference |
-| Live payouts never run on test keys                   | `RAZORPAYX_TEST_KEYS_IN_LIVE_MODE` in `getRazorpayPayoutsService` | `__tests__/payments/razorpay-test-key-guard.test.ts`         | Set the live keys                                |
-| A low or unread RazorpayX balance holds the run       | `assertPayoutBalance`                                             | `__tests__/enterprise/payout-balance-preflight.test.ts`      | Fund the RazorpayX account, or fix the read      |
-| Live payouts run only on RazorpayX settings           | `missingLivePayoutSettings`, the webhook route                    | `__tests__/payments/razorpayx-live-settings.test.ts`         | Set what the page names                          |
-| A reverse penny drop settles once                     | The Redis lock `rpd:settle:<validationId>`                        | none                                                         | Re-poll the validation                           |
-| Only a name-checked account is verified               | `payout_account_verified_name_passed`, `validationFields`         | `__tests__/db/payout-account-name-check.db.test.ts`          | An administrator decides on Name checks          |
-| RazorpayX's status on a row only moves forward        | `recordGatewayPayoutStatus` (conditional statement)               | `__tests__/db/booking/gateway-payout-status.db.test.ts`      | None needed; a late report writes nothing        |
+| Rule                                                 | Enforcer                                                  | Test                                                         |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
+| Only a name-checked account is verified              | `payout_account_verified_name_passed`, `validationFields` | `__tests__/db/payout-account-name-check.db.test.ts`          |
+| The score follows the exact-name rule                | `holderNameScore`                                         | `__tests__/payments/holder-name-match.test.ts`               |
+| One expert has one default account                   | `payout_account_one_default`                              | `__tests__/db/payout-default-switch-race.db.test.ts`         |
+| One payout row maps to one idempotency slot          | `boundPayoutIdempotencyKey`                               | `__tests__/payments/razorpay-productionization.test.ts`      |
+| A transient failure never fails a payout             | `isDefinitiveGatewayRejection`                            | `__tests__/payments/org-payout-error-classification.test.ts` |
+| Live payouts run only on complete RazorpayX settings | `missingLivePayoutSettings`, the webhook route            | `__tests__/payments/razorpayx-live-settings.test.ts`         |
+| Live payouts never run on test keys                  | `getRazorpayPayoutsService`                               | `__tests__/payments/razorpay-test-key-guard.test.ts`         |
+| A low or unread balance holds the run                | `assertPayoutBalance`                                     | `__tests__/enterprise/payout-balance-preflight.test.ts`      |
+| RazorpayX's status on a row only moves forward       | `recordGatewayPayoutStatus`                               | `__tests__/db/booking/gateway-payout-status.db.test.ts`      |
 
 ## Where in code
 
-See the source file table above. The ticker jobs that repair a missed webhook are in [expert payouts](03-expert-payouts.md).
-
-## Related
-
-- [How payouts work](01-how-payouts-work.md)
-- [Organisation payouts and clawbacks](05-org-payouts-and-clawbacks.md)
-- [Go-live checklist](../70-operations/07-go-live-checklist.md)
+- `lib/payments/payouts/razorpay-payouts.ts`: the client, `determinePayoutMode`, the idempotency fold and the live-key guards.
+- `lib/payments/payouts/reverse-penny-drop.ts`: the ₹1 flow and `handleFundAccountValidationWebhook`.
+- `lib/payments/payouts/holder-name-match.ts`, `payout-account-name-check.ts`, `review-versions.ts`, `evidence-case.ts`, `validation-reservation.ts`: the name check.
+- `lib/payments/payouts/payout-account-change.ts`: the wait, the freeze carry-over and the writes under the expert's lock.
+- `lib/payments/payouts/payout-gateway-lookup.ts`, `gateway-payout-status.ts`, `balance-preflight.ts`, `shared-lifecycle.ts` (`classifyPayoutStatusRead`): reads and the status column.
+- `app/api/webhooks/utils.ts`: `handleRazorpayPayoutWebhook`.
+- `app/api/expert/payout-accounts/`, `app/api/organizations/[orgId]/payout-account/`, `app/api/admin/payout-accounts/`: the routes.
 
 ## Deprecated & Superseded Approaches
 
-- **A balance check that failed open.** It called `GET /v1/accounts/<number>`, which does not exist, so it was never known and every batch went ahead with a warning. It now reads the documented list and holds the batch when it cannot.
-- **Razorpay Route** (linked accounts and transfers) was considered and not built. Route needs every expert onboarded as a sub-merchant with full Razorpay KYC, and it assumes one payment funds one transfer. Bookings here can be funded by wallets, invoices and multi-leg payments, so there is no single payment to split. RazorpayX lets the platform batch many earnings into one weekly transfer and withhold TDS on the cumulative figure. If you find `LinkedAccount` or `transfers.create` code, it is dead.
-- **Stripe Connect** payouts. Stripe is removed; the `STRIPE_CONNECT` account type is a dead enum value.
-- **RTGS in the mode table.** Older text listed RTGS and IFT as selectable. The code selects only UPI, IMPS and NEFT.
-- **A valid validation verified the account.** Any account the bank called active was paid, whoever held it, and the PAN door compared the editable profile name with the typed holder name. The bank's name is now checked against the confirmed PAN name.
+- **A valid validation verified the account.** Any account the bank called active was paid, and the PAN door compared the editable profile name with the typed holder name. Delete any `overrideNameMismatch` input; the door ignores it.
+- **A score of 85 verified** (until 14 December 2026), and only `&` and `/` were joint signs, on the bank's side only.
+- **A balance check that failed open.** It called `GET /v1/accounts/<number>`, which does not exist.
+- **Razorpay Route** (linked accounts and transfers) was not built: it needs every expert onboarded as a sub-merchant and assumes one payment funds one transfer, while bookings here can be funded by several legs. `LinkedAccount` or `transfers.create` code is dead.
+- **Stripe Connect** and **RTGS**: Stripe is removed, the `STRIPE_CONNECT` account type is a dead enum value, and the code selects only UPI, IMPS and NEFT.
