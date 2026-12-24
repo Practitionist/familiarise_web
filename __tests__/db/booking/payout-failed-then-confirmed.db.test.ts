@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 vi.mock("../../../lib/redis", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/redis")>(
@@ -124,7 +124,7 @@ async function journal(idempotencyKey: string) {
 describe("an expert payout", () => {
   async function submitted(over: { tdsCatchUpFy?: string } = {}) {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const payout = await prisma.expertPayout.create({
       data: {
         expertProfileId: host.expertProfileId,
@@ -265,7 +265,7 @@ describe("an expert payout", () => {
 
 describe("an organisation payout", () => {
   async function submitted() {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const org = await prisma.organization.create({
       data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
     });

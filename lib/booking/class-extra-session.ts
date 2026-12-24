@@ -165,7 +165,7 @@ const extraBell = (hosted: HostedClass, startsAt: Date) => {
     appointmentId: hosted.appointment.id,
     appointmentType: EXTRA_KIND,
     consultantName: plan.expertProfile?.user.name ?? "Your host",
-    consulteeName: "Participant",
+    learnerName: "Participant",
     planTitle: planTitleOrSessionLabel(plan.title, "class"),
     dateTime: startsAt.toISOString(),
     dashboardUrl: appointmentItemHref(hosted.appointment.id),

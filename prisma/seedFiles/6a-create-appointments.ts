@@ -257,19 +257,19 @@ const sessionRow = (args: {
 
 /** The request's seats: HELD while a hold is pending, released with the request. */
 const requestParticipants = (
-  consultee: UserWithProfiles,
+  learner: UserWithProfiles,
   status: AppointmentStatus,
   consultantUserId?: string,
 ): Prisma.AppointmentParticipantCreateNestedManyWithoutAppointmentInput => {
   const released = RELEASED_REQUEST_STATUSES.has(status);
-  const consulteeStatus: ParticipantStatus = released
+  const learnerStatus: ParticipantStatus = released
     ? ParticipantStatus.CANCELLED
     : status === AppointmentStatus.PENDING
       ? ParticipantStatus.HELD
       : ParticipantStatus.CONFIRMED;
   return {
     create: [
-      { userId: consultee.id, role: "LEARNER", status: consulteeStatus },
+      { userId: learner.id, role: "LEARNER", status: learnerStatus },
       ...(consultantUserId
         ? [
             {
@@ -293,20 +293,20 @@ export const classSeatSessions = (sessions: number) => ({
 
 /** Group-event seats, released when the event is cancelled; a class's learner seats carry the sessions they were sold. */
 export const eventParticipants = (
-  consultee: UserWithProfiles,
-  consultees: UserWithProfiles[],
+  learner: UserWithProfiles,
+  learners: UserWithProfiles[],
   status: BookedEventStatus,
   consultantUserId?: string,
   classSessions?: number,
 ): Prisma.AppointmentParticipantCreateNestedManyWithoutAppointmentInput => {
   // Pick 2-4 additional participants to simulate a group event
-  const otherConsultees = consultees.filter((c) => c.id !== consultee.id);
+  const otherLearners = learners.filter((c) => c.id !== learner.id);
   const additionalCount = Math.min(
     faker.number.int({ min: 2, max: 4 }),
-    otherConsultees.length,
+    otherLearners.length,
   );
   const additionalParticipants = faker.helpers
-    .shuffle(otherConsultees)
+    .shuffle(otherLearners)
     .slice(0, additionalCount);
   const seat =
     status === "CANCELLED"
@@ -324,7 +324,7 @@ export const eventParticipants = (
             },
           ]
         : []),
-      { userId: consultee.id, role: "LEARNER", status: seat, ...sold },
+      { userId: learner.id, role: "LEARNER", status: seat, ...sold },
       ...additionalParticipants.map((c) => ({
         userId: c.id,
         role: "LEARNER" as const,
@@ -340,7 +340,7 @@ export const eventParticipants = (
  * does (`DIRECT_CHECKOUT_HOLD_MS`), so the abandoned-payments sweep retires it.
  */
 const checkoutHold = (
-  consultee: UserWithProfiles,
+  learner: UserWithProfiles,
   plan: { pricePaise: number; title: string },
   now: Date,
 ): Prisma.PaymentCreateNestedManyWithoutAppointmentInput => {
@@ -349,7 +349,7 @@ const checkoutHold = (
   return {
     create: [
       {
-        user: { connect: { id: consultee.id } },
+        user: { connect: { id: learner.id } },
         amountPaise: plan.pricePaise,
         originalAmountPaise: plan.pricePaise,
         description: `Checkout hold for ${plan.title}`,
@@ -366,7 +366,7 @@ const checkoutHold = (
 };
 
 interface RequestArgs {
-  consultee: UserWithProfiles;
+  learner: UserWithProfiles;
   status: AppointmentStatus;
   bookingSource: BookingSource;
   now: Date;
@@ -408,7 +408,7 @@ const createConsultationAppointment = (
     appointmentType: AppointmentsType.CONSULTATION,
     // #1319 A9 — participant rows mirror the slot connects below.
     participants: requestParticipants(
-      args.consultee,
+      args.learner,
       args.status,
       args.consultantUserId,
     ),
@@ -423,12 +423,12 @@ const createConsultationAppointment = (
       }),
     },
     payments: holdsCheckout(args)
-      ? checkoutHold(args.consultee, plan, args.now)
+      ? checkoutHold(args.learner, plan, args.now)
       : undefined,
     consultation: {
       create: {
         consultationPlan: { connect: { id: plan.id } },
-        requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
+        requestedBy: { connect: { id: args.learner.learnerProfile!.id } },
         ...requestLifecycle(args),
       },
     },
@@ -451,7 +451,7 @@ const createSubscriptionAppointment = (
   return {
     appointmentType: AppointmentsType.MENTORSHIP,
     participants: requestParticipants(
-      args.consultee,
+      args.learner,
       args.status,
       args.consultantUserId,
     ),
@@ -468,12 +468,12 @@ const createSubscriptionAppointment = (
       ),
     },
     payments: holdsCheckout(args)
-      ? checkoutHold(args.consultee, plan, args.now)
+      ? checkoutHold(args.learner, plan, args.now)
       : undefined,
     mentorship: {
       create: {
         mentorshipPlan: { connect: { id: plan.id } },
-        requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
+        requestedBy: { connect: { id: args.learner.learnerProfile!.id } },
         ...requestLifecycle(args),
         schedulingPeriodStartsAt: period.start,
         schedulingPeriodEndsAt: period.end,
@@ -546,8 +546,8 @@ const subscriptionSessionStarts = (args: {
 };
 
 const createWebinarAppointment = (args: {
-  consultee: UserWithProfiles;
-  consultees: UserWithProfiles[];
+  learner: UserWithProfiles;
+  learners: UserWithProfiles[];
   plan: PlanRead<WebinarPlan>;
   /** The plan's expert: the host whose time the session takes. */
   hostId: string;
@@ -560,8 +560,8 @@ const createWebinarAppointment = (args: {
   return {
     appointmentType: AppointmentsType.WEBINAR,
     participants: eventParticipants(
-      args.consultee,
-      args.consultees,
+      args.learner,
+      args.learners,
       args.status,
       args.consultantUserId,
     ),
@@ -590,8 +590,8 @@ const createWebinarAppointment = (args: {
 };
 
 const createClassAppointment = (args: {
-  consultee: UserWithProfiles;
-  consultees: UserWithProfiles[];
+  learner: UserWithProfiles;
+  learners: UserWithProfiles[];
   plan: PlanRead<ClassPlan>;
   hostId: string;
   status: BookedEventStatus;
@@ -605,8 +605,8 @@ const createClassAppointment = (args: {
   return {
     appointmentType: AppointmentsType.CLASS,
     participants: eventParticipants(
-      args.consultee,
-      args.consultees,
+      args.learner,
+      args.learners,
       args.status,
       args.consultantUserId,
       args.sessionStarts.length,
@@ -672,7 +672,7 @@ export const QA_COHORT_NOTE = "QA cohort:";
 
 /** A captured payment as checkout leaves it: SUCCEEDED, its CARD leg, no hold clock. */
 const capturedPayment = (
-  consultee: UserWithProfiles,
+  learner: UserWithProfiles,
   plan: { pricePaise: number; title: string },
   now: Date,
 ): Prisma.PaymentCreateNestedManyWithoutAppointmentInput => {
@@ -681,7 +681,7 @@ const capturedPayment = (
   return {
     create: [
       {
-        user: { connect: { id: consultee.id } },
+        user: { connect: { id: learner.id } },
         amountPaise: plan.pricePaise,
         originalAmountPaise: plan.pricePaise,
         description: `Payment for ${plan.title}`,
@@ -704,13 +704,13 @@ const capturedPayment = (
  * Both are states the app reaches; `QA_COHORT_NOTE` labels them.
  */
 async function createSessionGapCohort(args: {
-  consultees: UserWithProfiles[];
+  learners: UserWithProfiles[];
   consultationPlans: PlanRead<ConsultationPlan>[];
   mentorshipPlans: PlanRead<MentorshipPlan>[];
   consultants: Record<string, { userId: string; timezone: string | null }>;
   now: Date;
 }): Promise<number> {
-  const buyers = args.consultees.filter((c) => c.learnerProfile).slice(0, 4);
+  const buyers = args.learners.filter((c) => c.learnerProfile).slice(0, 4);
   const subscriptionPlans = args.mentorshipPlans.slice(0, 3);
   const consultationPlan = args.consultationPlans[0];
   if (buyers.length < 4 || subscriptionPlans.length < 3 || !consultationPlan) {
@@ -719,22 +719,22 @@ async function createSessionGapCohort(args: {
   const start = atGridTime(new Date(args.now.getTime() + DAY_MS), 9 * 60);
   const rows = subscriptionPlans.map(
     (plan, index): Prisma.AppointmentCreateInput => {
-      const consultee = buyers[index];
+      const learner = buyers[index];
       const consultant = args.consultants[plan.expertProfileId];
       const timezone = resolveSchedulingTimezone(consultant?.timezone);
       const period = firstCycleWindow(plan, start, timezone);
       return {
         appointmentType: AppointmentsType.MENTORSHIP,
         participants: requestParticipants(
-          consultee,
+          learner,
           AppointmentStatus.APPROVED,
           consultant?.userId,
         ),
-        payments: capturedPayment(consultee, plan, args.now),
+        payments: capturedPayment(learner, plan, args.now),
         mentorship: {
           create: {
             mentorshipPlan: { connect: { id: plan.id } },
-            requestedBy: { connect: { id: consultee.learnerProfile!.id } },
+            requestedBy: { connect: { id: learner.learnerProfile!.id } },
             status: AppointmentStatus.APPROVED,
             requestedAt: args.now,
             requestNotes: `${QA_COHORT_NOTE} awaiting scheduling`,
@@ -753,11 +753,11 @@ async function createSessionGapCohort(args: {
       };
     },
   );
-  const consultee = buyers[3];
+  const learner = buyers[3];
   rows.push({
     appointmentType: AppointmentsType.CONSULTATION,
     participants: requestParticipants(
-      consultee,
+      learner,
       AppointmentStatus.APPROVED,
       args.consultants[consultationPlan.expertProfileId]?.userId,
     ),
@@ -773,11 +773,11 @@ async function createSessionGapCohort(args: {
         now: args.now,
       }),
     },
-    payments: capturedPayment(consultee, consultationPlan, args.now),
+    payments: capturedPayment(learner, consultationPlan, args.now),
     consultation: {
       create: {
         consultationPlan: { connect: { id: consultationPlan.id } },
-        requestedBy: { connect: { id: consultee.learnerProfile!.id } },
+        requestedBy: { connect: { id: learner.learnerProfile!.id } },
         status: AppointmentStatus.APPROVED,
         requestedAt: args.now,
         requestNotes: `${QA_COHORT_NOTE} needs rescheduling`,
@@ -803,7 +803,7 @@ async function createSessionGapCohort(args: {
 }
 
 async function createAppointmentBatch(
-  consultees: UserWithProfiles[],
+  learners: UserWithProfiles[],
   allSlots: SlotData[],
   consultationPlans: PlanRead<ConsultationPlan>[],
   subscriptionPlans: PlanRead<MentorshipPlan>[],
@@ -822,11 +822,11 @@ async function createAppointmentBatch(
     i < Math.min(startIndex + batchSize, NUM_APPOINTMENTS);
     i++
   ) {
-    const consultee = consultees[i % consultees.length];
+    const learner = learners[i % learners.length];
     const slotData = allSlots[i];
 
-    if (!consultee.learnerProfile) {
-      console.warn(`Skipping learner ${consultee.id} - no profile found`);
+    if (!learner.learnerProfile) {
+      console.warn(`Skipping learner ${learner.id} - no profile found`);
       continue;
     }
 
@@ -879,7 +879,7 @@ async function createAppointmentBatch(
           );
           if (!startsAt) break;
           appointmentData = createConsultationAppointment({
-            consultee,
+            learner,
             plan,
             status,
             bookingSource: getBookingSource(status),
@@ -918,7 +918,7 @@ async function createAppointmentBatch(
           });
           if (sessionStarts.length === 0) break;
           appointmentData = createSubscriptionAppointment({
-            consultee,
+            learner,
             plan,
             status,
             bookingSource: getBookingSource(status),
@@ -947,8 +947,8 @@ async function createAppointmentBatch(
           );
           if (!startsAt) break;
           appointmentData = createWebinarAppointment({
-            consultee,
-            consultees,
+            learner,
+            learners,
             plan,
             hostId: slotConsultantId,
             status,
@@ -978,8 +978,8 @@ async function createAppointmentBatch(
           });
           if (sessionStarts.length === 0) break;
           appointmentData = createClassAppointment({
-            consultee,
-            consultees,
+            learner,
+            learners,
             plan,
             hostId: slotConsultantId,
             status,
@@ -1010,7 +1010,7 @@ async function createAppointmentBatch(
             await tx.appointmentParticipant.updateMany({
               where: {
                 appointmentId: created.id,
-                userId: consultee.id,
+                userId: learner.id,
                 paymentId: null,
               },
               data: { paymentId: hold.id },
@@ -1025,7 +1025,7 @@ async function createAppointmentBatch(
       successCount++;
     } catch (error) {
       console.error(
-        `Failed to create appointment ${i + 1} for learner ${consultee.id}. Error details:`,
+        `Failed to create appointment ${i + 1} for learner ${learner.id}. Error details:`,
         error instanceof Error ? error.message : String(error),
       );
     }
@@ -1034,7 +1034,7 @@ async function createAppointmentBatch(
   return successCount;
 }
 
-export async function createAppointments(consultees: UserWithProfiles[]) {
+export async function createAppointments(learners: UserWithProfiles[]) {
   console.log(
     `Creating ${NUM_APPOINTMENTS} appointments in batches of ${BATCH_SIZE}...`,
   );
@@ -1087,7 +1087,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
     console.log(`Processing appointments ${batchStart + 1} to ${batchEnd}...`);
 
     const batchCount = await createAppointmentBatch(
-      consultees,
+      learners,
       allSlots,
       consultationPlans,
       subscriptionPlans,
@@ -1119,7 +1119,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   );
 
   const cohort = await createSessionGapCohort({
-    consultees,
+    learners,
     consultationPlans,
     mentorshipPlans: subscriptionPlans,
     consultants,

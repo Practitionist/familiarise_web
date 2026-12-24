@@ -431,7 +431,7 @@ export const ConsultantProfileSchema = z.object({
 
 // #region Learner Profile Schema
 
-export const ConsulteeProfileSchema = z.object({
+export const LearnerProfileSchema = z.object({
   aboutMe: z.string().optional(),
   preferredLanguage: z.string().optional(),
   goals: z.string().optional(),
@@ -441,9 +441,9 @@ export const ConsulteeProfileSchema = z.object({
   budgetPreference: BudgetPreferenceEnum.optional().nullable(),
 });
 
-export type ConsulteeProfile = z.infer<typeof ConsulteeProfileSchema>;
+export type LearnerProfile = z.infer<typeof LearnerProfileSchema>;
 
-export const ConsulteePreferencesSchema = z.object({
+export const LearnerPreferencesSchema = z.object({
   preferredLanguage: z.string().optional(),
   budgetPreference: BudgetPreferenceEnum.optional().nullable(),
   // Deprecated
@@ -452,7 +452,7 @@ export const ConsulteePreferencesSchema = z.object({
   goals: z.string().optional(),
 });
 
-export type ConsulteePreferences = z.infer<typeof ConsulteePreferencesSchema>;
+export type LearnerPreferences = z.infer<typeof LearnerPreferencesSchema>;
 
 // #endregion
 
@@ -556,7 +556,7 @@ export const FullUserSchema = z.object({
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
   expertProfile: ConsultantProfileSchema.optional().nullable(),
-  learnerProfile: ConsulteeProfileSchema.optional().nullable(),
+  learnerProfile: LearnerProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),
   notificationPreferences: NotificationPreferenceSchema.optional().nullable(),

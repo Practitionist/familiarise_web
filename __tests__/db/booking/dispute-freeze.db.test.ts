@@ -14,7 +14,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
 } from "./harness";
@@ -110,7 +110,7 @@ const DAY_MS = 24 * HOUR_MS;
 /** An approved, paid plan with two confirmed sessions ahead, one held, and a charge id to dispute. */
 async function seedRunningPlan() {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const plan = await seedPaidSubscription(host, learner, futureAt(-7, 9));
   await prisma.mentorship.update({
     where: { id: plan.mentorshipId },

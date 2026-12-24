@@ -17,7 +17,7 @@ import {
   futureAt,
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -267,7 +267,7 @@ describe("allocator × webinar publish", () => {
     await publishEveryHour(host);
     const startsAt = futureAt(5, 10);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const paused = gate();
     allocatorGate.current = paused;
@@ -292,7 +292,7 @@ describe("allocator × webinar publish", () => {
     await publishEveryHour(host);
     const startsAt = futureAt(5, 12);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const paused = gate();
     publishGate.current = paused;
@@ -339,7 +339,7 @@ describe("request-for-approval × webinar publish", () => {
   async function request(
     host: SeededHost,
     planId: string,
-    consulteeUserId: string,
+    learnerUserId: string,
     startsAt: Date,
   ) {
     const rowId = (
@@ -348,7 +348,7 @@ describe("request-for-approval × webinar publish", () => {
         select: { id: true },
       })
     ).id;
-    sessionUser.current = { id: consulteeUserId };
+    sessionUser.current = { id: learnerUserId };
     return requestForApproval(
       new NextRequest("https://x.test/api/scheduling/request-for-approval", {
         method: "POST",
@@ -372,20 +372,20 @@ describe("request-for-approval × webinar publish", () => {
     const plan = await seedRequestable(host);
     const startsAt = futureAt(6, 10);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
 
     const paused = gate();
     publishGate.current = paused;
     const publishing = publish(host, webinar);
     await parked(paused, publishing);
-    const requested = await request(host, plan.id, consultee.userId, startsAt);
+    const requested = await request(host, plan.id, learner.userId, startsAt);
     paused.open();
 
     expect((await publishing).status).toBe(200);
     expect(requested.status).toBe(409);
     expect(
       await prisma.consultation.count({
-        where: { requestedById: consultee.learnerProfileId },
+        where: { requestedById: learner.learnerProfileId },
       }),
     ).toBe(0);
     expect(await liveOverlapPairs(host)).toBe(0);
@@ -396,11 +396,11 @@ describe("request-for-approval × webinar publish", () => {
     const plan = await seedRequestable(host);
     const startsAt = futureAt(6, 12);
     const webinar = await seedHostWebinar(host, startsAt, "DRAFT");
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
 
     const paused = gate();
     requestGate.current = paused;
-    const requesting = request(host, plan.id, consultee.userId, startsAt);
+    const requesting = request(host, plan.id, learner.userId, startsAt);
     await parked(paused, requesting);
     const published = await publish(host, webinar);
     paused.open();
@@ -449,7 +449,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     await publishEveryHour(cohost);
     const startsAt = futureAt(7, 10);
     const { inviteId } = await seedInvite(cohost, startsAt);
-    const request = await seedRequest(cohost, await seedConsultee());
+    const request = await seedRequest(cohost, await seedLearner());
 
     const paused = gate();
     allocatorGate.current = paused;
@@ -481,7 +481,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     await publishEveryHour(cohost);
     const startsAt = futureAt(7, 12);
     const { inviteId } = await seedInvite(cohost, startsAt);
-    const request = await seedRequest(cohost, await seedConsultee());
+    const request = await seedRequest(cohost, await seedLearner());
 
     await acceptInvite(inviteId, cohost);
     const allocation = await allocate({
@@ -508,7 +508,7 @@ describe("reschedule hold × webinar at the original time", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "APPROVED",

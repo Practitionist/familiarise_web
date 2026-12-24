@@ -95,7 +95,7 @@ async function endedViewOf(
     lapsed: overdue || lapse !== null,
     appointmentHref:
       trial.appointment && !trial.appointment.deletedAt
-        ? `/dashboard/consultee/${trial.learnerProfileId}/appointments/${trial.appointment.id}`
+        ? `/dashboard/learner/${trial.learnerProfileId}/appointments/${trial.appointment.id}`
         : null,
     retryHref:
       offer === "open"

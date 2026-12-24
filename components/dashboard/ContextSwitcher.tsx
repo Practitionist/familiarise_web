@@ -76,7 +76,7 @@ function activeFacetKey(pathname: string): string | null {
   if (org && org !== "create") return `org:${org}`;
   const prefixes: Array<[string, DashboardFacetKind]> = [
     ["/dashboard/consultant/", "expert"],
-    ["/dashboard/consultee/", "client"],
+    ["/dashboard/learner/", "client"],
     ["/dashboard/org-workspace/", "workspace"],
     ["/dashboard/admin", "admin"],
     ["/dashboard/staff/", "staff"],

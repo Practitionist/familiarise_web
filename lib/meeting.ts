@@ -31,7 +31,7 @@ export interface MeetingAppointment {
   occurrences: MeetingSlot[];
   organizationId?: string | null;
   consultantUserId?: string | null;
-  consulteeUserId?: string | null;
+  learnerUserId?: string | null;
   consultation?: {
     requestedBy?: { user?: { name?: string | null } | null } | null;
     consultationPlan?: { title?: string | null } | null;

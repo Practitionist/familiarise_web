@@ -46,7 +46,7 @@ interface ExpertPricingProps {
     schedulingPeriod: { startDate: Date; endDate: Date },
   ) => Promise<void>;
   displayZone: DisplayZone;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   bypassRef?: MutableRefObject<boolean>;
   autoOpenTrial?: boolean;
   onRefreshSlots?: () => void;
@@ -68,7 +68,7 @@ export function ExpertPricing({
   handleConsultationBooking,
   handleSubscriptionBooking,
   displayZone,
-  consulteeUserId,
+  learnerUserId,
   bypassRef,
   autoOpenTrial,
   onRefreshSlots,
@@ -258,7 +258,7 @@ export function ExpertPricing({
                 consultantDetails={consultantDetails}
                 handleConsultationBooking={handleConsultationBooking}
                 displayZone={displayZone}
-                consulteeUserId={consulteeUserId}
+                learnerUserId={learnerUserId}
                 bypassRef={bypassRef}
                 onRefreshSlots={onRefreshSlots}
                 onDurationChange={onDurationChange}
@@ -284,7 +284,7 @@ export function ExpertPricing({
             consultantDetails={consultantDetails}
             handleConsultationBooking={handleConsultationBooking}
             displayZone={displayZone}
-            consulteeUserId={consulteeUserId}
+            learnerUserId={learnerUserId}
             bypassRef={bypassRef}
             onRefreshSlots={onRefreshSlots}
             onDurationChange={onDurationChange}

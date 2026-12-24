@@ -52,7 +52,7 @@ export async function handleConsultationCheckout(
 
   // userId is the learner's user ID (passed by caller — no extra DB lookup needed)
   const consultantUserId = plan.expertProfile.user.id;
-  const consulteeUserId = userId;
+  const learnerUserId = userId;
 
   // Validate slot availability
   // FIX: Pass expert user ID to filter by expert
@@ -60,7 +60,7 @@ export async function handleConsultationCheckout(
   await validateSlotAvailability(
     tx,
     data,
-    consulteeUserId,
+    learnerUserId,
     consultantUserId,
     paymentOrganizationId,
     plan.expertProfile.id,
@@ -110,7 +110,7 @@ export async function handleConsultationCheckout(
     appointment.id,
     [
       { userId: consultantUserId, role: "EXPERT" },
-      { userId: consulteeUserId, role: "LEARNER" },
+      { userId: learnerUserId, role: "LEARNER" },
     ],
     { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },
   );

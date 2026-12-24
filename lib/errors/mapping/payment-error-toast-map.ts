@@ -252,7 +252,7 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     description:
       "Another buyer is checking out right now. Wait a few seconds and retry — your card was not charged.",
   },
-  [ErrorTypes.CONSULTEE_BOOKING_BUSY]: {
+  [ErrorTypes.LEARNER_BOOKING_BUSY]: {
     title: "A booking is already in progress",
     description:
       "Another booking is already in progress on your account. Finish or wait for it, then retry — your card was not charged.",

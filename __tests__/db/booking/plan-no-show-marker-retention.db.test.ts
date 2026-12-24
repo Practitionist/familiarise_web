@@ -36,7 +36,7 @@ import {
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
 import { pruneSystemEvents } from "../../../lib/observability/system-event-retention";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { settledRoomWithStay } from "./harness-verdicts";
 import { planAfter, seedLivePlan } from "./harness-plan-sessions";
 
@@ -49,7 +49,7 @@ const ruleAbsent = async (occurrenceId: string) =>
   overturnSessionOutcome({
     occurrenceId,
     outcome: "HOST_ABSENT",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
 /** The operator's Confirm of the session. */

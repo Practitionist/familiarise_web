@@ -25,7 +25,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
-      body: "{% if payload.subscribed %}{{payload.consulteeName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -233,7 +233,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.weekSummary %}Sessions to schedule this week{% elsif payload.expiresAt %}A request is about to lapse{% elsif payload.nudgeHours %}Waiting for session times{% else %}New booking request{% endif %}",
-      body: "{% if payload.weekSummary %}{{payload.weekSummary}} Open it to auto-schedule in one tap.{% elsif payload.expiresAt %}{{payload.consulteeName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.consulteeName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.consulteeName}} is refunded in full.{% else %}{{payload.consulteeName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.weekSummary %}{{payload.weekSummary}} Open it to auto-schedule in one tap.{% elsif payload.expiresAt %}{{payload.learnerName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.learnerName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.learnerName}} is refunded in full.{% else %}{{payload.learnerName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -364,7 +364,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Payment dispute",
-      body: "A payment dispute of {{payload.amount}} was opened{% if payload.consulteeName %} by {{payload.consulteeName}}{% endif %}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      body: "A payment dispute of {{payload.amount}} was opened{% if payload.learnerName %} by {{payload.learnerName}}{% endif %}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
       redirect: "dashboardUrl",
     },
   },
@@ -470,7 +470,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "MENTORSHIPS",
     inApp: {
       subject: "Plan refunded in full",
-      body: "{{payload.planTitle}} was not scheduled within 48 h of payment, so {{payload.consulteeName}} is refunded in full.",
+      body: "{{payload.planTitle}} was not scheduled within 48 h of payment, so {{payload.learnerName}} is refunded in full.",
       redirect: "dashboardUrl",
     },
   },
@@ -481,7 +481,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "TRIALS",
     inApp: {
       subject: "Trial scheduled",
-      body: "The trial session for {{payload.planTitle}} between {{payload.consulteeName}} and {{payload.consultantName}} is scheduled for {{payload.dateTime}}.",
+      body: "The trial session for {{payload.planTitle}} between {{payload.learnerName}} and {{payload.consultantName}} is scheduled for {{payload.dateTime}}.",
       redirect: "dashboardUrl",
     },
   },
@@ -494,7 +494,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.continueWith %}Continue with {{payload.continueWith}}{% else %}Trial complete{% endif %}",
-      body: "The trial session for {{payload.planTitle}} with {% if payload.continueWith %}{{payload.continueWith}} has ended. Pick a plan to keep working together.{% else %}{{payload.consulteeName}} has ended.{% endif %}",
+      body: "The trial session for {{payload.planTitle}} with {% if payload.continueWith %}{{payload.continueWith}} has ended. Pick a plan to keep working together.{% else %}{{payload.learnerName}} has ended.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -867,7 +867,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Document shared",
-      body: "{% if payload.uploadedByRole == 'LEARNER' %}{{payload.consulteeName}}{% else %}{{payload.consultantName}}{% endif %} shared {{payload.fileName}}{% if payload.versionNo > 1 %} (version {{payload.versionNo}}){% endif %}.",
+      body: "{% if payload.uploadedByRole == 'LEARNER' %}{{payload.learnerName}}{% else %}{{payload.consultantName}}{% endif %} shared {{payload.fileName}}{% if payload.versionNo > 1 %} (version {{payload.versionNo}}){% endif %}.",
       redirect: "dashboardUrl",
     },
   },

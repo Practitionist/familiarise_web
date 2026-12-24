@@ -34,13 +34,13 @@ const PLAN_SELECT = {
  * to join through.
  */
 export async function readLapsedPayLinks(
-  consulteeId: string,
+  learnerId: string,
   now: Date = new Date(),
 ): Promise<LapsedPayLink[]> {
   const since = new Date(now.getTime() - LAPSED_PAY_LINK_VISIBLE_MS);
   const personalOrgPin = scopeToWhereOrgId({ kind: "personal" });
   const recentlyExpired = {
-    requestedById: consulteeId,
+    requestedById: learnerId,
     status: AppointmentStatus.EXPIRED,
     // The EXPIRED flip bumps updatedAt, so this bounds the read; the exact
     // clock is the history row's, applied in toLapsedPayLinks.

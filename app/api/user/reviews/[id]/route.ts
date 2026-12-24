@@ -90,7 +90,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
+    if (!checkOwnership(session, review.learnerProfileId, "learner")) {
       return forbiddenResponse("You can only delete your own reviews");
     }
 

@@ -82,8 +82,8 @@ vi.mock("../../lib/payments/checkout/self-hold", () => ({
   findSelfHoldAppointmentIds: vi.fn(async () => []),
 }));
 vi.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  assertConsulteeHasNoOverlappingSession: vi.fn(async () => {}),
-  consulteeOverlapError: vi.fn(),
+  assertLearnerHasNoOverlappingSession: vi.fn(async () => {}),
+  learnerOverlapError: vi.fn(),
 }));
 const PLAN = vi.hoisted(() => ({
   expertProfileId: "ep-1",

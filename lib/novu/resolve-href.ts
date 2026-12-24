@@ -113,11 +113,11 @@ export function orgRequestHref(
  * know which personal dashboard is theirs, link straight to it.
  */
 export function personalHref(
-  kind: "consultant" | "consultee",
+  kind: "consultant" | "learner",
   profileId: string,
   surface: Surface,
 ): string {
-  const path = kind === "consultee" ? libraryAwarePath(surface) : surface;
+  const path = kind === "learner" ? libraryAwarePath(surface) : surface;
   return `${getAppUrl()}/dashboard/${kind}/${profileId}/${path}`;
 }
 
@@ -128,7 +128,7 @@ export function personalHref(
 export function scopedHref(args: {
   organizationId: string | null | undefined;
   surface: Surface;
-  personal?: { kind: "consultant" | "consultee"; profileId: string };
+  personal?: { kind: "consultant" | "learner"; profileId: string };
 }): string {
   if (args.organizationId) {
     return notificationHref(args.organizationId, args.surface);

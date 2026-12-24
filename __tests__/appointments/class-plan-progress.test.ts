@@ -161,7 +161,7 @@ describe("a host's partly scheduled class", () => {
     expect(
       mapAppointmentDetail(detail, "consultant", NOW, "cp-host").vm.group,
     ).toEqual({ total: 36, completed: 0, scheduled: 25 });
-    expect(mapAppointmentDetail(detail, "consultee", NOW).vm.group).toEqual({
+    expect(mapAppointmentDetail(detail, "learner", NOW).vm.group).toEqual({
       total: 25,
       completed: 0,
     });

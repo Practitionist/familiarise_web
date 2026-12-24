@@ -758,7 +758,7 @@ function trialRow(
       entitlement: null,
       trial: {
         durationMinutes: t.mentorshipPlan.trialDurationMinutes,
-        consulteeUserId: t.learnerProfile.user.id,
+        learnerUserId: t.learnerProfile.user.id,
       },
       checkoutHold: null,
       requestedStartPassed: false,

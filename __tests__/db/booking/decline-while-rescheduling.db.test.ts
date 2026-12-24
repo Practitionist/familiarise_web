@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour } from "./harness-host";
 
 const sessionUser = vi.hoisted(() => ({
@@ -67,7 +67,7 @@ const json = (url: string, method: string, body?: unknown) =>
 
 async function movingBooking(kind: "consultation" | "subscription") {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = hoursAhead(24 * 5);
   const booking = await seedOneToOne(
     kind,
@@ -252,7 +252,7 @@ describe("a booking being moved is not a new request", () => {
     const host = await seedHost();
     // An expert's proposed times are checked against their published hours.
     await publishEveryHour(host);
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = hoursAhead(24 * 5);
     const booking = await seedOneToOne(
       "consultation",

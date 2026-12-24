@@ -84,7 +84,7 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 const mockNotifyExpired = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: (...a: unknown[]) =>
+  notifyLearnerRequestExpired: (...a: unknown[]) =>
     mockNotifyExpired(...(a as [])),
 }));
 
@@ -145,11 +145,11 @@ const rfaRoute = readFileSync(
 describe("RFA route lock order", () => {
   it("takes the request cap, then the learner lock, then the slot atoms", () => {
     const capAt = rfaRoute.indexOf("await lockRequestCap(");
-    const consulteeAt = rfaRoute.indexOf("await lockConsulteeBooking(");
+    const learnerAt = rfaRoute.indexOf("await lockLearnerBooking(");
     const atomsAt = rfaRoute.indexOf("await lockSlotBatch(");
     expect(capAt).toBeGreaterThan(-1);
-    expect(consulteeAt).toBeGreaterThan(capAt);
-    expect(atomsAt).toBeGreaterThan(consulteeAt);
+    expect(learnerAt).toBeGreaterThan(capAt);
+    expect(atomsAt).toBeGreaterThan(learnerAt);
   });
 
   it("enforces the active-request cap before creating the hold", () => {
@@ -238,7 +238,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt-1",
-        consulteeUserId: "u1",
+        learnerUserId: "u1",
         reason: "unanswered",
       }),
     );

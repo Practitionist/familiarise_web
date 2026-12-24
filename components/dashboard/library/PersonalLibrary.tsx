@@ -79,12 +79,12 @@ export function PersonalLibrary({
   profileId,
   artifact,
 }: Readonly<{
-  tree: "consultee" | "consultant";
+  tree: "learner" | "consultant";
   profileId: string;
   artifact: "documents" | "recordings";
 }>) {
   const base = `/dashboard/${tree}/${profileId}`;
-  const learner = tree === "consultee";
+  const learner = tree === "learner";
   return (
     <LibraryBrowser
       artifact={artifact}

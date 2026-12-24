@@ -65,7 +65,7 @@ export function PersonalSupportRequestPage({
   intent,
   occurrence,
 }: Readonly<{
-  tree: "consultee" | "consultant";
+  tree: "learner" | "consultant";
   profileId: string;
   caseKey: string;
   intent?: string | string[];
@@ -78,7 +78,7 @@ export function PersonalSupportRequestPage({
       supportHref={`${base}/support`}
       appointmentsBase={`${base}/appointments`}
       // Payment pages exist only in the learner tree.
-      paymentsBase={tree === "consultee" ? `${base}/payments` : undefined}
+      paymentsBase={tree === "learner" ? `${base}/payments` : undefined}
       intent={intent}
       occurrence={occurrence}
     />

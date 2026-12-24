@@ -118,7 +118,7 @@ it("a sold plan parked at PENDING by an open whole-booking move keeps its sold s
       reason: null,
       expiresAt: new Date("2099-01-01T00:00:00Z"),
       originStatus: "APPROVED",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "u-l",
       proposedTimes: [],
     },

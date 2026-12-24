@@ -20,7 +20,7 @@ import { deliveringPartiesByAppointment } from "../../../lib/support/evidence-pa
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -40,7 +40,7 @@ async function seedPaidBooking(
   participantStatus?: ParticipantStatus,
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     kind,

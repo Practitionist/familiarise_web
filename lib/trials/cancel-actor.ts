@@ -75,7 +75,7 @@ export async function resolveTrialCancelActor(
   const isParty = isLearner || isTrialExpert || forOrganisation;
   if (!isParty && !isPrivileged(user.role)) return null;
   let side: CancelSide = "staff";
-  if (isLearner) side = "consultee";
+  if (isLearner) side = "learner";
   else if (isTrialExpert) side = "consultant";
   else if (forOrganisation) side = "organisation";
   return {

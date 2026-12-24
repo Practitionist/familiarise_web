@@ -279,10 +279,10 @@ export async function PATCH(request: NextRequest) {
       existingSubscription.mentorshipPlan,
       session.user.expertProfileId,
     );
-    const isConsultee =
+    const isLearner =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;
-    if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
+    if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
       return forbiddenResponse(
         "You can only modify mentorships you are a participant in",
       );
@@ -298,7 +298,7 @@ export async function PATCH(request: NextRequest) {
     // A decline refunds in full, so an operator who is not a party uses the staff door.
     const doorRefusal = platformCancelDoorRefusal(request, {
       privileged: isPrivileged(session.user.role),
-      party: isConsultant || isConsultee,
+      party: isConsultant || isLearner,
     });
     if (doorRefusal) return doorRefusal;
 

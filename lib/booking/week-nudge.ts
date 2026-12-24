@@ -118,7 +118,7 @@ export function weekNudgeDedupeKey(
 }
 
 interface DuePlan {
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   url: string;
   nudge: WeekNudge;
@@ -285,7 +285,7 @@ function dueNudgeFor(
     userId: consultant.user.id,
     zone,
     plan: {
-      consulteeName: sub.requestedBy.user.name ?? "Your client",
+      learnerName: sub.requestedBy.user.name ?? "Your client",
       planTitle: plan.title,
       // The allocate page, where "Auto-schedule this week" is one tap.
       url: `${getAppUrl()}/dashboard/consultant/${consultant.id}/requests/${encodeURIComponent(sub.id)}/allocate?type=subscription`,
@@ -366,7 +366,7 @@ async function sendConsultantNudge(
   staged: { bell: boolean; email: boolean },
 ): Promise<void> {
   const weeks = d.plans.map((p) => ({
-    consulteeName: p.consulteeName,
+    learnerName: p.learnerName,
     planTitle: p.planTitle,
     number: p.nudge.weekNumber,
     count: p.nudge.weekCount,
@@ -383,7 +383,7 @@ async function sendConsultantNudge(
       d.userId,
       {
         ...notificationScope(null),
-        consulteeName: weeks[0].consulteeName,
+        learnerName: weeks[0].learnerName,
         planTitle: weeks[0].planTitle,
         appointmentType: "MENTORSHIP",
         dashboardUrl:
@@ -534,7 +534,7 @@ async function runWeekNudges(
 /** "Priya's week 5 (2 sessions) and 2 more plans need session times this week." */
 export function weekSummary(
   weeks: ReadonlyArray<{
-    consulteeName: string;
+    learnerName: string;
     number: number;
     sessions: number;
   }>,
@@ -542,7 +542,7 @@ export function weekSummary(
   const [first, ...rest] = weeks;
   const sessions =
     first.sessions === 1 ? "1 session" : `${first.sessions} sessions`;
-  const head = `${first.consulteeName}'s week ${first.number} (${sessions})`;
+  const head = `${first.learnerName}'s week ${first.number} (${sessions})`;
   if (rest.length === 0) return `${head} still needs session times.`;
   const more = rest.length === 1 ? "1 more plan" : `${rest.length} more plans`;
   return `${head} and ${more} need session times this week.`;

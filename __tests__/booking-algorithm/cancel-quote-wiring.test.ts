@@ -23,14 +23,14 @@ import path from "path";
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
-const consulteeAdapter = read(
-  "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+const learnerAdapter = read(
+  "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
 );
 const consultantAdapter = read(
   "app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter.tsx",
 );
 const dialog = read(
-  "components/appointments/consultee/CancelConfirmationDialog.tsx",
+  "components/appointments/learner/CancelConfirmationDialog.tsx",
 );
 
 /** The props block of the one `<CancelConfirmationDialog …>` in a file. */
@@ -44,7 +44,7 @@ function cancelDialogProps(source: string): string {
 
 describe("R13 — the learner adapter forwards appointmentId to the quote", () => {
   it("passes activeVm.appointmentId, so previewEnabled can be true", () => {
-    expect(cancelDialogProps(consulteeAdapter)).toContain(
+    expect(cancelDialogProps(learnerAdapter)).toContain(
       "appointmentId={activeVm.appointmentId}",
     );
   });
@@ -83,7 +83,7 @@ describe("the expert cancels someone else's booking", () => {
     expect(cancelDialogProps(consultantAdapter)).toContain(
       'viewerRole="consultant"',
     );
-    expect(cancelDialogProps(consulteeAdapter)).not.toContain("viewerRole");
+    expect(cancelDialogProps(learnerAdapter)).not.toContain("viewerRole");
   });
 
   it("names the client's full refund and the reliability cost, never 'You paid'", () => {

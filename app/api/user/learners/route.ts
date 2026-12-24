@@ -1,0 +1,72 @@
+import * as Sentry from "@sentry/nextjs";
+import prisma from "@/lib/prisma";
+import { publicProfileUserSelect } from "@/lib/data/consultant-public";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  requireApiAuth,
+  isPrivileged,
+  forbiddenResponse,
+} from "@/lib/auth-helpers";
+
+export async function GET(request: NextRequest) {
+  try {
+    // Require authentication
+    const authResult = await requireApiAuth();
+    if (authResult.error) return authResult.error;
+    const { session } = authResult;
+
+    // Only ADMIN/STAFF can list all learners
+    if (!isPrivileged(session.user.role)) {
+      return forbiddenResponse(
+        "Only administrators and staff can list all learners",
+      );
+    }
+
+    const searchParams = request.nextUrl.searchParams;
+    const page = parseInt(searchParams.get("page") || "1");
+    const limit = parseInt(searchParams.get("limit") || "10");
+    // Calculate offset
+    const skip = (page - 1) * limit;
+
+    // ADMIN reads the whole learner record; STAFF read the shared
+    // public-field selection, as on the single-learner read.
+    const learners =
+      session.user.role === "ADMIN"
+        ? await prisma.learnerProfile.findMany({
+            include: {
+              expertReviews: { where: { deletedAt: null } },
+              user: {
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  image: true,
+                },
+              },
+            },
+            skip,
+            take: limit,
+          })
+        : await prisma.learnerProfile.findMany({
+            select: {
+              id: true,
+              userId: true,
+              user: { select: publicProfileUserSelect },
+            },
+            skip,
+            take: limit,
+          });
+
+    return NextResponse.json(learners, { status: 200 });
+  } catch (error) {
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "user" } },
+    );
+    console.error("Error getting learners:", error);
+    return NextResponse.json(
+      { error: "Internal Server Error" },
+      { status: 500 },
+    );
+  }
+}

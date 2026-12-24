@@ -65,7 +65,7 @@ import {
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { refundDoor } from "./harness-edges";
 import { refundOnRows } from "./harness-refunds";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { settledRoomWithStay } from "./harness-verdicts";
 import {
   payInCredit,
@@ -114,7 +114,7 @@ const ruleAbsent = async (occurrenceId: string) =>
   overturnSessionOutcome({
     occurrenceId,
     outcome: "HOST_ABSENT",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
 /** The operator's Confirm of the same session; a confirmed one answers SESSION_MOVED and changes nothing. */
@@ -454,7 +454,7 @@ describe("a ruling corrected to held, then made again after the plan closed", ()
     await overturnSessionOutcome({
       occurrenceId: missed,
       outcome: "HELD",
-      actorUserId: (await seedConsultee()).userId,
+      actorUserId: (await seedLearner()).userId,
     });
     await prisma.mentorship.update({
       where: { id: plan.mentorshipId },

@@ -48,8 +48,8 @@ vi.mock("../../utils/appointmentlock", async () => ({
   ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
     "../../utils/appointmentlock",
   )),
-  lockConsulteeBooking: vi.fn(async () => null),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(async () => null),
+  unlockLearnerBooking: vi.fn(),
   extendLock: vi.fn(async () => true),
 }));
 vi.mock("../../lib/payments/checkout/order-reuse", () => ({

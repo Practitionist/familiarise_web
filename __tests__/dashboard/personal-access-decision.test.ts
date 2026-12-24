@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { personalAccessDecision } from "@/lib/dashboard/personal-access";
 
-const base = "/dashboard/consultee/ce-1";
+const base = "/dashboard/learner/ce-1";
 const input = {
   hasUser: true,
   hasAccess: false,

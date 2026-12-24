@@ -50,7 +50,7 @@ export default async function CaseLink({
     );
   if (persona === "LEARNER")
     redirect(
-      `/dashboard/consultee/${user.learnerProfileId}/support/requests/${key}`,
+      `/dashboard/learner/${user.learnerProfileId}/support/requests/${key}`,
     );
   redirect("/dashboard");
 }

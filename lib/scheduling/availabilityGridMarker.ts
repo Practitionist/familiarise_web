@@ -122,11 +122,11 @@ export interface AvailabilityGridMarkerOptions {
 export async function readAvailabilityGridMarker(
   db: Db,
   consultantId: string,
-  consulteeUserId: string | null,
+  learnerUserId: string | null,
   window: AvailabilityGridWindow,
   options?: AvailabilityGridMarkerOptions,
 ): Promise<AvailabilityGridMarker | null> {
-  const consulteeKey = consulteeUserId ?? NO_ROW_ID;
+  const learnerKey = learnerUserId ?? NO_ROW_ID;
   const webinarKey = options?.webinarId ?? NO_ROW_ID;
   const classKey = options?.classId ?? NO_ROW_ID;
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
@@ -165,7 +165,7 @@ export async function readAvailabilityGridMarker(
       UNION
       SELECT p."appointmentId"
         FROM "AppointmentParticipant" p
-       WHERE p."userId" = ${consulteeKey}
+       WHERE p."userId" = ${learnerKey}
       UNION
       SELECT a.id
         FROM "Appointment" a
@@ -266,7 +266,7 @@ export async function readAvailabilityGridMarker(
       (SELECT max(p."updatedAt")
          FROM "AppointmentParticipant" p
          JOIN reach r ON r.id = p."appointmentId"
-        WHERE p."userId" = ${consulteeKey}
+        WHERE p."userId" = ${learnerKey}
            OR p."userId" IN (SELECT c."userId" FROM expert c)) AS "participantsUpdatedAt",
       (SELECT max(t) FROM (
           SELECT max(c."updatedAt") AS t
@@ -315,7 +315,7 @@ export interface AvailabilityGridEtagKey {
   timezone: string;
   /** Resolved, not requested — this is what actually shapes the payload. */
   includeAppointmentDetails: boolean;
-  consulteeUserId: string | null;
+  learnerUserId: string | null;
   webinarId?: string | null;
   classId?: string | null;
   /** {@link leadTimeBucket} at request time: moves when a cell enters the lead time. */
@@ -395,7 +395,7 @@ export function availabilityGridEtag(
     key.endIso,
     key.timezone,
     key.includeAppointmentDetails ? "d1" : "d0",
-    key.consulteeUserId ?? "",
+    key.learnerUserId ?? "",
     key.webinarId ?? "",
     key.classId ?? "",
     String(key.leadBucket),

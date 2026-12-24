@@ -43,7 +43,7 @@ const GROUPS: CollapsibleSidebarGroup[] = [
   },
 ];
 
-const base = "/dashboard/consultee/c1";
+const base = "/dashboard/learner/c1";
 
 function Sidebar({ collapsed = false }: Readonly<{ collapsed?: boolean }>) {
   return (

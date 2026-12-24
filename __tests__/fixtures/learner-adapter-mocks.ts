@@ -9,7 +9,7 @@ import { vi } from "vitest";
 export function learnerNavigationModule(): object {
   return {
     useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-    useParams: () => ({ consulteeId: "cee-1" }),
+    useParams: () => ({ learnerId: "cee-1" }),
   };
 }
 
@@ -68,7 +68,7 @@ export function learnerToastModule(): object {
   return { useToast: () => ({ toast: learnerToast }) };
 }
 
-/** `components/appointments/consultee/useEventActions`: a 1:1 cancel that does nothing. */
+/** `components/appointments/learner/useEventActions`: a 1:1 cancel that does nothing. */
 export function noEventActionsModule(): object {
   return {
     useEventActions: () => ({

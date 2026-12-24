@@ -53,7 +53,7 @@ test("a learner requests two sessions, and the expert approves one and declines 
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(REQUESTING_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   const dashboard = page.url();
 
   const profile = expertProfileScreen(page);

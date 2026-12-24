@@ -311,7 +311,7 @@ export function reportHref(
   if (party.side === "host" && party.expertProfileId) {
     base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
   } else if (party.side === "learner" && party.learnerProfileId) {
-    base = `/dashboard/consultee/${party.learnerProfileId}/${page}`;
+    base = `/dashboard/learner/${party.learnerProfileId}/${page}`;
   } else {
     base = goHref("auto", page);
   }

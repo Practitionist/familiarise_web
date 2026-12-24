@@ -13,7 +13,7 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -254,8 +254,8 @@ async function postRequest(host: SeededHost, status: ExpertVerificationStatus) {
     where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
-  const consultee = await seedConsultee();
-  sessionUser.current = { id: consultee.userId };
+  const learner = await seedLearner();
+  sessionUser.current = { id: learner.userId };
   const startsAt = futureAt(6, 10);
   const res = await requestForApproval(
     new NextRequest("https://x.test/api/scheduling/request-for-approval", {
@@ -576,7 +576,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
     const unpaid = await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(9, 9), endsAt: futureAt(9, 10) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -611,7 +611,7 @@ describe("an approval refused for an unverified expert", () => {
     const request = await seedOneToOne(
       "subscription",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(7, 9), endsAt: futureAt(7, 10) },
       {
         status: "PENDING",
@@ -655,7 +655,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const unpaid = await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(9, 9), endsAt: futureAt(9, 10) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -683,7 +683,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
 
   it("expires the unpaid approved link and leaves the paid future session as it was", async () => {
     const host = await seedHost();
-    const paidBuyer = await seedConsultee();
+    const paidBuyer = await seedLearner();
     const paid = await seedOneToOne(
       "consultation",
       host,
@@ -695,7 +695,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    const unpaidBuyer = await seedConsultee();
+    const unpaidBuyer = await seedLearner();
     const unpaid = await seedOneToOne(
       "consultation",
       host,
@@ -707,7 +707,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         isTentative: true,
       },
     );
-    const staff = await seedConsultee();
+    const staff = await seedLearner();
 
     // The reject as the action route runs it: the transaction, then phase 2.
     const input = {

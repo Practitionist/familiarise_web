@@ -18,7 +18,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -88,7 +88,7 @@ async function seedPlan(
   withFirstPayout?: OtherEarning,
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     "subscription",
@@ -1486,7 +1486,7 @@ it("a ₹4,000 refund found at the gateway after a ₹3,000 loss is recorded tho
 /** A ₹118 consultation (₹100 and ₹18 GST) captured with its booking journal; the expert's ₹80 share is unpaid. */
 async function seedTaxedConsultation(): Promise<SeededPlan> {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     "consultation",

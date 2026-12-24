@@ -288,7 +288,7 @@ export async function commitClassMove<Outcome>(
         newDateTime: moves[0].to.toISOString(),
         appointmentType: "class" as const,
         consultantName: plan.expertProfile?.user.name ?? "Your host",
-        consulteeName: "Participant",
+        learnerName: "Participant",
         planTitle: planTitleOrSessionLabel(plan.title, "class"),
         dashboardUrl,
         ...(move.onlySessions ? { onlySessions: true as const } : {}),

@@ -3,8 +3,8 @@
  * learner profile is already ensured and the slot occupancy check passes.
  */
 import { vi } from "vitest";
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: vi.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/payments/checkout/occupancy-validate", () => ({
   validateSlotAvailability: vi.fn(async () => undefined),

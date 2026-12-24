@@ -135,7 +135,7 @@ async function settleTrial(args: {
   const owed = trialRefundOwed({
     trialId: args.trialId,
     quote,
-    side: args.isConsultantInitiated ? "consultant" : "consultee",
+    side: args.isConsultantInitiated ? "consultant" : "learner",
   });
   return refundCancelledTrial({
     trialId: args.trialId,
@@ -282,7 +282,7 @@ describe("refundCancelledTrial", () => {
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 
-    const consultee = await settleTrial({
+    const learner = await settleTrial({
       trialId: TRIAL_ID,
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
@@ -304,7 +304,7 @@ describe("refundCancelledTrial", () => {
     });
 
     // The learner is not penalised for a decision that wasn't theirs.
-    expect(consultant!.refundPct).toBeGreaterThan(consultee!.refundPct);
+    expect(consultant!.refundPct).toBeGreaterThan(learner!.refundPct);
   });
 
   it("clamps to what is still refundable", async () => {

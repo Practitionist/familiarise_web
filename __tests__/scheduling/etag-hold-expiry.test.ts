@@ -45,7 +45,7 @@ const key = (
   endIso: "2026-09-14T00:00:00.000Z",
   timezone: "Asia/Kolkata",
   includeAppointmentDetails: false,
-  consulteeUserId: "user-consultee",
+  learnerUserId: "user-consultee",
   leadBucket: 1000,
   leadMs: 15 * 60_000,
   ...overrides,

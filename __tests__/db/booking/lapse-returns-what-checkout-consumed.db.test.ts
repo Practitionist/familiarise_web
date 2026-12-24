@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
@@ -18,7 +18,7 @@ vi.mock("../../../lib/payments/index", () => ({
 }));
 vi.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
-  notifyConsulteeRequestExpired: vi.fn(async () => undefined),
+  notifyLearnerRequestExpired: vi.fn(async () => undefined),
   PAY_LINK_LAPSED_REASON: undefined,
 }));
 vi.mock("../../../lib/novu", () => {
@@ -108,13 +108,13 @@ async function seedAssignment(userId: string) {
  */
 async function seedApprovedWithCredit(status: PaymentStatusSeed) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 3 * 24 * 60 * MIN);
   startsAt.setUTCMinutes(0, 0, 0);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -130,7 +130,7 @@ async function seedApprovedWithCredit(status: PaymentStatusSeed) {
   );
   const credit = await prisma.referralCredit.create({
     data: {
-      userId: consultee.userId,
+      userId: learner.userId,
       amountPaise: BigInt(CREDIT_PAISE),
       usedAmountPaise: BigInt(CREDIT_PAISE),
       remainingAmountPaise: BigInt(0),
@@ -164,7 +164,7 @@ async function seedApprovedWithCredit(status: PaymentStatusSeed) {
     where: { id: request.payment!.id },
     data: { discountCodeId: code.id },
   });
-  const assignment = await seedAssignment(consultee.userId);
+  const assignment = await seedAssignment(learner.userId);
   await prisma.$transaction((tx) =>
     recordBookingUtilization(tx, {
       programAssignmentId: assignment.id,
@@ -175,7 +175,7 @@ async function seedApprovedWithCredit(status: PaymentStatusSeed) {
   );
   return {
     host,
-    consultee,
+    learner,
     request,
     creditId: credit.id,
     codeId: code.id,

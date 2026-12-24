@@ -10,7 +10,7 @@ import {
   type OfferingPlanStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { getUserCredits } from "@/lib/referrals/service";
@@ -90,7 +90,7 @@ export async function calculateAmountAndValidate(
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
     // demand inside the checkout tx.
-    await ensureConsulteeProfile(tx, userId);
+    await ensureLearnerProfile(tx, userId);
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
@@ -520,7 +520,7 @@ export async function calculateAmountAndValidate(
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the learner so the invoice mint needs no extra read.
-      consulteeBillingStateCode: user.learnerProfile.billingStateCode,
+      learnerBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       classSessionsQuoted,
       classSessionsOnSale,

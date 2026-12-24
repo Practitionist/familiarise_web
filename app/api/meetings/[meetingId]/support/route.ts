@@ -39,7 +39,7 @@ export async function GET(
     guard.access.role === "host" && user?.expertProfileId
       ? `/dashboard/consultant/${user.expertProfileId}`
       : user?.learnerProfileId
-        ? `/dashboard/consultee/${user.learnerProfileId}`
+        ? `/dashboard/learner/${user.learnerProfileId}`
         : user?.expertProfileId
           ? `/dashboard/consultant/${user.expertProfileId}`
           : null;

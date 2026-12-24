@@ -15,9 +15,9 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  lockConsulteeBooking,
-  renewConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  renewLearnerBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   type SlotBatchGrant,
   type ApprovalLock,
@@ -44,7 +44,7 @@ import {
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
 import {
-  getConsulteeUserId,
+  getLearnerUserId,
   getEventRelationField,
   getConsultantProfileId,
 } from "@/lib/booking/allocation/identity";
@@ -203,10 +203,10 @@ export async function manualAllocate(
   // batch to the write, so the buyer's own checkout is not refused while the
   // expert's picks are read and validated; the in-transaction recheck reads
   // the learner's calendar under it.
-  let consulteeLock: ApprovalLock | null = null;
+  let learnerLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
   try {
-    const consulteeLockUserId = await getConsulteeUserId(eventType, eventId);
+    const learnerLockUserId = await getLearnerUserId(eventType, eventId);
 
     // #837 TOCTOU — the pre-lock replay check can miss a concurrent first
     // submit that stamped its key while we waited on the lock. Re-check now
@@ -239,7 +239,7 @@ export async function manualAllocate(
     const {
       consultant,
       config,
-      consulteeUserId,
+      learnerUserId,
       organizationId,
       planId,
       settled,
@@ -487,7 +487,7 @@ export async function manualAllocate(
       appointmentIdsToExclude,
       // #676 AE-1 — also check the learner's calendar
       {
-        consulteeUserId,
+        learnerUserId,
         excludeOccurrenceIds: occurrenceIdsToExclude,
         // Co-host arm: the expert's own ACCEPTED seats occupy too.
         expertProfileId: consultantProfileId,
@@ -514,9 +514,9 @@ export async function manualAllocate(
     }
     if (txOptions.checkOnly) return { success: true, appointments: [] };
 
-    if (consulteeLockUserId) {
-      consulteeLock = await lockConsulteeBooking(
-        consulteeLockUserId,
+    if (learnerLockUserId) {
+      learnerLock = await lockLearnerBooking(
+        learnerLockUserId,
         ALLOCATION_GRANT_TTL_MS,
         allocatorLockWait(deadline),
       );
@@ -527,19 +527,14 @@ export async function manualAllocate(
       eventType,
       planId,
       expertProfileId: consultantProfileId,
-      consulteeUserId,
+      learnerUserId,
     });
     slotGrant = await lockPickedSlots(slots, batchProfiles);
 
     // SHORT write-only transaction (see autoAllocate for the rationale).
     return await bookingTransaction(
       async (tx) => {
-        await lockAllocationTimesInTx(
-          tx,
-          slots,
-          batchProfiles,
-          consulteeUserId,
-        );
+        await lockAllocationTimesInTx(tx, slots, batchProfiles, learnerUserId);
         // #1692 — per-event serialisation first (see autoAllocate).
         const lockedReplay = await guardAllocationInTx(
           tx,
@@ -571,7 +566,7 @@ export async function manualAllocate(
           slots,
           consultant.userId,
           appointmentIdsToExclude,
-          consulteeUserId,
+          learnerUserId,
           occurrenceIdsToExclude,
           consultantProfileId,
         );
@@ -648,7 +643,7 @@ export async function manualAllocate(
           eventId,
           slots,
           consultant.userId,
-          consulteeUserId,
+          learnerUserId,
           config,
           organizationId,
           reusableAppointmentId, // #898 — REUSE preserved 1:1 appointment
@@ -722,14 +717,14 @@ export async function manualAllocate(
         budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
+          await renewLearnerBooking(learnerLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },
     );
   } finally {
     if (slotGrant) await unlockSlotInterval(slotGrant);
-    if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) await unlockLearnerBooking(learnerLock);
     await unlockAutoAllocate(lock);
   }
 }

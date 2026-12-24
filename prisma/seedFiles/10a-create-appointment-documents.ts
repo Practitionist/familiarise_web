@@ -199,11 +199,11 @@ export async function createAppointmentDocuments(): Promise<void> {
       const originalName = `${faker.person.lastName()}_${docType.type}.${extension}`;
       const fileSize = faker.number.int(docType.sizeRange);
 
-      const consulteeId =
+      const learnerId =
         appointment.consultation?.requestedById ??
         appointment.mentorship?.requestedById ??
         "seed";
-      const storagePath = `appointments/${appointment.id}/consultee-${consulteeId}/${fileName}`;
+      const storagePath = `appointments/${appointment.id}/consultee-${learnerId}/${fileName}`;
       const docId = newId();
 
       let reviewedBy: string | null = null;

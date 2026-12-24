@@ -28,7 +28,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
@@ -59,7 +59,7 @@ import { apiError } from "@/lib/errors/api-error";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   lockRequestCap,
   renewRequestCap,
   RequestCapBusyError,
@@ -517,7 +517,7 @@ export async function POST(request: NextRequest) {
     // Every plan gate has passed: a first booking creates the caller's learner profile.
     const learnerProfileId =
       namedLearnerProfileId ??
-      (await ensureConsulteeProfile(prisma, session.user.id));
+      (await ensureLearnerProfile(prisma, session.user.id));
 
     // An earlier ended trial stays as it is; only one that holds the pair refuses.
     const blockingTrial = await prisma.trial.findFirst({
@@ -559,11 +559,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const consulteeUserId = learnerProfile.user.id;
+    const learnerUserId = learnerProfile.user.id;
     const consultantUserId = subscriptionPlan.expertProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
     const buyerConsultantProfile = await prisma.expertProfile.findUnique({
-      where: { userId: consulteeUserId },
+      where: { userId: learnerUserId },
       select: { id: true },
     });
 
@@ -603,7 +603,7 @@ export async function POST(request: NextRequest) {
     let staged: StagedScheduleNotices | null = null;
     try {
       const release = await lockTrialPick({
-        consulteeUserId,
+        learnerUserId,
         expertProfileId: consultantProfileId,
         buyerConsultantProfileId: buyerConsultantProfile?.id,
         startsAt,
@@ -615,9 +615,9 @@ export async function POST(request: NextRequest) {
         const prepared = isPaidTrial
           ? null
           : await prepareTrialScheduledNotices({
-              consulteeUserId,
+              learnerUserId,
               consultantUserId,
-              consulteeName: learnerProfile.user.name || "User",
+              learnerName: learnerProfile.user.name || "User",
               consultantName:
                 subscriptionPlan.expertProfile.user.name || "Consultant",
               planTitle: subscriptionPlan.title,
@@ -629,7 +629,7 @@ export async function POST(request: NextRequest) {
           .$transaction(
             async (tx) => {
               await lockTrialPickInTx(tx, {
-                consulteeUserId,
+                learnerUserId,
                 expertProfileId: consultantProfileId,
                 buyerConsultantProfileId: buyerConsultantProfile?.id,
                 startsAt,
@@ -639,7 +639,7 @@ export async function POST(request: NextRequest) {
               await lockRequestCapInTx(tx, consultantProfileId);
               // The rows the inserts reference, so no foreign-key wait comes after the decision time.
               await lockRequestParentsInTx(tx, {
-                userIds: [consulteeUserId, consultantUserId],
+                userIds: [learnerUserId, consultantUserId],
                 learnerProfileId,
                 organizationId: resolvedOrgId,
                 plan: { kind: "MENTORSHIP", id: subscriptionPlanId },
@@ -695,7 +695,7 @@ export async function POST(request: NextRequest) {
                 mentorshipPlanId: subscriptionPlanId,
                 notes,
                 organizationId: resolvedOrgId,
-                consulteeUserId,
+                learnerUserId,
                 consultantUserId,
                 paid: isPaidTrial,
                 agreedPricePaise: subscriptionPlan.trialPricePaise,
@@ -767,7 +767,7 @@ export async function POST(request: NextRequest) {
       }
       // The buyer's own key is held or out of time, or the cap lease was lost.
       if (
-        error instanceof ConsulteeBookingBusyError ||
+        error instanceof LearnerBookingBusyError ||
         error instanceof RequestCapBusyError
       ) {
         return NextResponse.json(
@@ -827,7 +827,7 @@ export async function POST(request: NextRequest) {
     // re-mints while the pay window is open.
     const checkoutUrl = isPaidTrial
       ? await mintTrialRequestOrder(trial.id, trial.appointmentId, {
-          userId: consulteeUserId,
+          userId: learnerUserId,
           planId: subscriptionPlanId,
         })
       : null;

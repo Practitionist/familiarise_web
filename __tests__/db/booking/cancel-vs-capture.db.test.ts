@@ -19,7 +19,7 @@ import {
   gate,
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   untilLockWaiter,
@@ -102,7 +102,7 @@ async function seedUnpaidApproval(
   payment: { status: "PENDING" } | null = { status: "PENDING" },
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(4, 9);
   const booking = await seedOneToOne(
     "consultation",

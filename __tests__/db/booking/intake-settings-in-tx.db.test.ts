@@ -13,7 +13,7 @@ import {
   HOUR_MS,
   futureAt,
   gate,
-  seedConsultee,
+  seedLearner,
   seedHost,
   untilLockWaiter,
   type SeededHost,
@@ -121,7 +121,7 @@ async function postRequest(
   door: Awaited<ReturnType<typeof requestableHost>>,
   startsAt: Date,
 ) {
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const request = new NextRequest(
     "https://x.test/api/scheduling/request-for-approval",
     {
@@ -139,7 +139,7 @@ async function postRequest(
       }),
     },
   );
-  sessionUser.current = { id: consultee.userId };
+  sessionUser.current = { id: learner.userId };
   const res = await requestForApproval(request);
   return {
     status: res.status,

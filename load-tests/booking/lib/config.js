@@ -229,7 +229,7 @@ export const EVENT_EXCLUDE_USER_IDS = list("EVENT_EXCLUDE_USER_IDS");
  * SUCCEEDED and that route answers 409 for it forever. Leaving it unset is
  * safe — the abandoned-payment sweep expires those holds after thirty minutes.
  */
-export const CONSULTEE_PROFILE_IDS = list("CONSULTEE_PROFILE_IDS");
+export const LEARNER_PROFILE_IDS = list("LEARNER_PROFILE_IDS");
 
 /** Ceiling on cancels per credential, so cleanup cannot run forever. */
 export const CLEANUP_MAX_PER_USER = int("CLEANUP_MAX_PER_USER", 40);

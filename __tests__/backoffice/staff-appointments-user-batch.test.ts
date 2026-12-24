@@ -59,5 +59,5 @@ it("resolves expert and learner from one batched user read", async () => {
   });
   expect(mockUserFindMany).toHaveBeenCalledTimes(1);
   expect(appointments[0].consultant?.name).toBe("Expert");
-  expect(appointments[0].consultee?.name).toBe("Client");
+  expect(appointments[0].learner?.name).toBe("Client");
 });

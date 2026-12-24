@@ -20,14 +20,14 @@ const mockSessionUser: Record<string, unknown> = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultee/ce_daniel/home",
+  usePathname: () => "/dashboard/learner/ce_daniel/home",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockSessionUser }, isPending: false }),
 }));
 
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 
 // The reviewable-sessions route's row for a held session with an expert whose profile is not public.
 const reviewable: ReviewableSession = {
@@ -91,7 +91,7 @@ function renderHome() {
           classes: [],
           trials: [],
         }}
-        consulteeId="ce_daniel"
+        learnerId="ce_daniel"
         viewerZone={{ zone: "Asia/Kolkata", own: true }}
       />
     </QueryClientProvider>,
@@ -109,7 +109,7 @@ describe("learner Home rate prompt", () => {
       screen.getByRole("link", { name: /How was your session with Michael/ }),
     ).toHaveAttribute(
       "href",
-      "/dashboard/consultee/ce_daniel/appointments/appt_held#review",
+      "/dashboard/learner/ce_daniel/appointments/appt_held#review",
     );
     // The profile is not served yet, so the card does not promise other learners will read it.
     expect(

@@ -148,7 +148,7 @@ export async function POST(
       // conflicts, so a preflight that omitted them reported "no conflicts" for
       // times the very next call would reject. The dialog renders its verdict
       // from this response, so the omission made that verdict unsound.
-      const consulteeUserId =
+      const learnerUserId =
         consultation.requestedBy?.user?.id ??
         (
           await prisma.consultation.findUnique({
@@ -178,7 +178,7 @@ export async function POST(
         },
         excludeIds,
         {
-          consulteeUserId,
+          learnerUserId,
           expertProfileId: consultationPlan.expertProfileId,
           // The same lead time the allocator applies: 2 h while unpaid.
           leadTimeMs: leadMsFor("allocate", {

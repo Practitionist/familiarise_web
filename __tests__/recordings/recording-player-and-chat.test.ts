@@ -8,7 +8,7 @@ const mockConsultantProfileFindUnique = vi.hoisted(() => vi.fn());
 const mockRequireApiAuth = vi.hoisted(() => vi.fn());
 const mockRecordingCount = vi.hoisted(() => vi.fn());
 const mockRecordingFindMany = vi.hoisted(() => vi.fn());
-const mockConsulteeProfileFindUnique = vi.hoisted(() => vi.fn());
+const mockLearnerProfileFindUnique = vi.hoisted(() => vi.fn());
 const mockConsultationFindMany = vi.hoisted(() => vi.fn());
 const mockSubscriptionFindMany = vi.hoisted(() => vi.fn());
 const mockWebinarFindMany = vi.hoisted(() => vi.fn());
@@ -45,8 +45,7 @@ vi.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
     },
     learnerProfile: {
-      findUnique: (...args: unknown[]) =>
-        mockConsulteeProfileFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockLearnerProfileFindUnique(...args),
     },
     consultation: {
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
@@ -95,7 +94,7 @@ vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-import { chatAffordancesForVm } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { chatAffordancesForVm } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { resolveActivePlaybackUrl } from "@/components/recordings/RecordingPlayerModal";
 import { buildCaptionTrackDataUri } from "@/components/recordings/caption-track";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
@@ -148,17 +147,17 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       } as unknown as AppointmentVM;
 
       // APPROVED is in DM_ELIGIBLE_STATUSES for both learner and expert
-      const consulteeDmItems = chatAffordancesForVm({
+      const learnerDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
-        messagesBasePath: "/dashboard/consultee/ce-1/messages",
-        role: "consultee",
+        messagesBasePath: "/dashboard/learner/ce-1/messages",
+        role: "learner",
         push: vi.fn(),
       });
-      expect(consulteeDmItems).toEqual([
+      expect(learnerDmItems).toEqual([
         expect.objectContaining({
           key: "message",
           label: "Message Expert",
-          href: "/dashboard/consultee/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
+          href: "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
         }),
       ]);
 
@@ -184,8 +183,8 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(
         chatAffordancesForVm({
           vm: missingCounterpartyVm,
-          messagesBasePath: "/dashboard/consultee/ce-1/messages",
-          role: "consultee",
+          messagesBasePath: "/dashboard/learner/ce-1/messages",
+          role: "learner",
           push: vi.fn(),
         }),
       ).toEqual([]);
@@ -210,8 +209,8 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       } as unknown as AppointmentVM;
       const webinarItems = chatAffordancesForVm({
         vm: webinarVm,
-        messagesBasePath: "/dashboard/consultee/ce-1/messages",
-        role: "consultee",
+        messagesBasePath: "/dashboard/learner/ce-1/messages",
+        role: "learner",
         push: vi.fn(),
       });
       expect(webinarItems.map((i) => i.label)).toEqual([
@@ -228,8 +227,8 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(
         chatAffordancesForVm({
           vm: trialVm,
-          messagesBasePath: "/dashboard/consultee/ce-1/messages",
-          role: "consultee",
+          messagesBasePath: "/dashboard/learner/ce-1/messages",
+          role: "learner",
           push: vi.fn(),
         }),
       ).toEqual([]);

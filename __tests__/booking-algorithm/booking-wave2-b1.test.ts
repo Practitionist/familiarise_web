@@ -97,7 +97,7 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
       endIso: "2027-06-08T00:00:00.000Z",
       timezone: "Asia/Kolkata",
       includeAppointmentDetails: false,
-      consulteeUserId: null,
+      learnerUserId: null,
       leadBucket: 0,
       leadMs: 15 * 60_000,
     };

@@ -73,7 +73,7 @@ vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
 
 // Both modules under test reach the notification and refund world only AFTER
 // their CAS has matched, and neither assertion below depends on any of it:
-// `stageNoticesForAppointmentHolds` and `notifyConsulteeRequestExpired` stage
+// `stageNoticesForAppointmentHolds` and `notifyLearnerRequestExpired` stage
 // outbox rows, and `softCancelTrialAppointmentInTx` refunds. Left real they drag
 // `lib/email` (resend + react-email), `lib/novu/{service,outbox}` and
 // `lib/payments/operations/*` in behind them — and `lib/novu/client` evaluates
@@ -86,7 +86,7 @@ vi.mock("../../lib/booking/backup-interest", () => ({
   stageNoticesForAppointmentHolds: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: vi.fn().mockResolvedValue(undefined),
+  notifyLearnerRequestExpired: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../lib/trials/cancellation", () => ({
   softCancelTrialAppointmentInTx: vi.fn().mockResolvedValue(0),

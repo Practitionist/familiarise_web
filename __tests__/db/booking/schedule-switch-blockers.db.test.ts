@@ -10,7 +10,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   seedPaidSubscription,
@@ -92,7 +92,7 @@ describe("the Weekly/Custom switch", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       pastWindow(),
       { status: "APPROVED", isTentative: false, payment: paid },
     );
@@ -106,7 +106,7 @@ describe("the Weekly/Custom switch", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       futureWindow(),
       { status: "APPROVED", isTentative: false, payment: paid },
     );
@@ -117,7 +117,7 @@ describe("the Weekly/Custom switch", () => {
 
   it("is blocked by a paid plan with no session placed yet", async () => {
     const host = await seedHost();
-    await seedPaidSubscription(host, await seedConsultee(), futureAt(1, 0));
+    await seedPaidSubscription(host, await seedLearner(), futureAt(1, 0));
     expect((await bothReads(host)).details).toBe(
       "1 mentorship with a session ahead or still to be placed",
     );

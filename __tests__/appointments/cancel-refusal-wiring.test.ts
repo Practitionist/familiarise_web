@@ -44,7 +44,7 @@ describe("cancelRefusalFrom", () => {
 
 describe("every cancel surface shows the refusal", () => {
   it.each([
-    "components/appointments/consultee/useEventActions.tsx",
+    "components/appointments/learner/useEventActions.tsx",
     "app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions.ts",
   ])("%s reads it before the generic 409 branch", (file) => {
     const source = read(file);
@@ -57,7 +57,7 @@ describe("every cancel surface shows the refusal", () => {
   it.each([
     "app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail.tsx",
     "components/dashboard/backoffice/money/PlatformCancelDoor.tsx",
-    "components/appointments/consultee/CancelConfirmationDialog.tsx",
+    "components/appointments/learner/CancelConfirmationDialog.tsx",
   ])("%s turns a refused preview into its sentence", (file) => {
     const source = read(file);
     expect(source).toContain("cancelRefusalFrom(");

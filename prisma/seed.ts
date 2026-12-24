@@ -9,7 +9,7 @@ import { createUsers } from "./seedFiles/1a-create-users";
 import { createWorkExperiences } from "./seedFiles/2a-create-work-experiences";
 import { createCertifications } from "./seedFiles/2b-create-certifications";
 import { createConsultantEducation } from "./seedFiles/2c-create-consultant-education";
-import { createConsulteeEducation } from "./seedFiles/2d-create-consultee-education";
+import { createLearnerEducation } from "./seedFiles/2d-create-learner-education";
 import { createAchievements } from "./seedFiles/2e-create-achievements";
 
 // Phase 3: Topics
@@ -95,12 +95,12 @@ async function seed() {
     console.log("\n[Phase 1] Creating users and profiles...");
     const users = await createUsers();
     const consultants = users.filter((user) => Boolean(user.expertProfile));
-    const consultees = users.filter((user) => Boolean(user.learnerProfile));
+    const learners = users.filter((user) => Boolean(user.learnerProfile));
     const admins = users.filter((user) => user.role === "ADMIN");
     const staff = users.filter((user) => user.role === "STAFF");
 
     console.log(`  Created ${consultants.length} experts`);
-    console.log(`  Created ${consultees.length} learners`);
+    console.log(`  Created ${learners.length} learners`);
     console.log(`  Created ${admins.length} admins`);
     console.log(`  Created ${staff.length} staff members`);
 
@@ -116,7 +116,7 @@ async function seed() {
     await createConsultantEducation(consultants);
 
     console.log("Creating learner education history...");
-    await createConsulteeEducation(consultees);
+    await createLearnerEducation(learners);
 
     console.log("Creating expert achievements...");
     await createAchievements(consultants);
@@ -145,7 +145,7 @@ async function seed() {
 
     // Phase 6: Appointments and bookings
     console.log("\n[Phase 6] Creating appointments (this may take a while)...");
-    await createAppointments(consultees);
+    await createAppointments(learners);
 
     // Drafts are instances with no appointment at all, so they follow the
     // booked ones rather than sharing their path.
@@ -255,7 +255,7 @@ async function seed() {
     console.log("\nSummary:");
     console.log(`  - Users: ${users.length}`);
     console.log(`    - Experts: ${consultants.length}`);
-    console.log(`    - Learners: ${consultees.length}`);
+    console.log(`    - Learners: ${learners.length}`);
     console.log(`    - Staff: ${staff.length}`);
     console.log(`    - Admins: ${admins.length}`);
   } catch (error) {

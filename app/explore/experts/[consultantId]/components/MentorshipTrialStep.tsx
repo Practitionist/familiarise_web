@@ -116,7 +116,7 @@ export function MentorshipTrialStep({
       // A 404 is the modelled "no learner profile yet" answer: the trial
       // request creates it, and with no profile there is no earlier trial.
       const profileResponse = await fetch(
-        `/api/profiles/consultee?userId=${session.user.id}`,
+        `/api/profiles/learner?userId=${session.user.id}`,
       );
       const learnerProfileId =
         profileResponse.status === 404
@@ -273,7 +273,7 @@ export function MentorshipTrialStep({
               audience="buyer"
               purpose="request"
               settled={!isPaidTrial}
-              consulteeUserId={session.user.id}
+              learnerUserId={session.user.id}
               value={pick}
               onChange={setPick}
             />

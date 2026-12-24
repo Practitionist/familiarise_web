@@ -117,7 +117,7 @@ type Requested = {
 
 /**
  * The lifecycle relations as any read carries them — the detail payload or
- * a payment-history row (lib/data/consultee-payments.ts). Structural, so
+ * a payment-history row (lib/data/learner-payments.ts). Structural, so
  * each read passes its own select.
  */
 export type LifecycleRows = {
@@ -359,7 +359,7 @@ export function entitlementSummary(
 /** Who pays and who delivers, by name; the derivation swaps in "you" per viewer. */
 export function presentationNames(
   detail: TAppointmentDetail,
-  viewer: { role: "consultee" | "consultant"; name: string | null },
+  viewer: { role: "learner" | "consultant"; name: string | null },
 ): { payer: string; consultant: string } {
   const a = detail.appointment;
   const plan =
@@ -377,7 +377,7 @@ export function presentationNames(
   // A group event has no single requester: the attendee viewing is the payer.
   const payer =
     requester ??
-    (viewer.role === "consultee" ? viewer.name : null) ??
+    (viewer.role === "learner" ? viewer.name : null) ??
     "The attendee";
   return { payer, consultant };
 }

@@ -15,8 +15,8 @@ vi.mock("../../../lib/email/render", async () =>
 import { NextRequest } from "next/server";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "../booking/harness";
 import { shownCancelBody } from "../booking/harness-cancel-quote";
@@ -162,8 +162,8 @@ async function cancelAs(
     where: { userId: learnerUserId },
     select: { id: true },
   });
-  const listed = mapConsulteeEvents(
-    await readConsulteeEvents(learner.id, { kind: "personal" }),
+  const listed = mapLearnerEvents(
+    await readLearnerEvents(learner.id, { kind: "personal" }),
     new Date(),
   ).find((row) => row.kind === "WEBINAR" || row.kind === "CLASS");
   const bells = notifyAppointmentCancelled.mock.calls as unknown as [

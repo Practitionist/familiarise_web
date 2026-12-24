@@ -23,20 +23,20 @@ export default async function ConsultantLibraryRoute({
     },
     relationLoadStrategy: "join",
   });
-  const consulteeId = owner?.user.learnerProfile?.id ?? null;
+  const learnerId = owner?.user.learnerProfile?.id ?? null;
   return (
     <LibraryPage
       title="My library"
       basePath={`/dashboard/consultant/${consultantId}/library`}
       tabs={
-        consulteeId ? ["purchases", "recordings", "documents"] : ["purchases"]
+        learnerId ? ["purchases", "recordings", "documents"] : ["purchases"]
       }
       owner={{
         kind: "personal",
         buyerId: owner?.userId ?? null,
-        learner: consulteeId
+        learner: learnerId
           ? {
-              consulteeId,
+              learnerId,
               readerId: access.userId,
               skipSeed: access.isInspecting,
             }

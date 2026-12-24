@@ -24,7 +24,7 @@ const booking = {
   scope: "org",
   appointmentType: "Consultation",
   consultantName: "Asha",
-  consulteeName: "Ravi",
+  learnerName: "Ravi",
   planTitle: "Career review",
   dashboardUrl: `${APP}/dashboard/organization/org-buyer/appointments`,
 };
@@ -92,7 +92,7 @@ describe("booking lifecycle bells", () => {
 describe("the new-request bell", () => {
   const request = {
     requestId: "cons-1",
-    consulteeName: "Ravi",
+    learnerName: "Ravi",
     planTitle: "Career review",
     appointmentType: "Consultation",
     dashboardUrl: `${APP}/dashboard/consultant/cp-1/requests`,

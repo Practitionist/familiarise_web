@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { removePlanSessions } from "../../../lib/booking/plan-refund";
-import { seedConsultee, seedHost, seedPaidSubscription } from "./harness";
+import { seedLearner, seedHost, seedPaidSubscription } from "./harness";
 import { refundDoor, sessionUser } from "./harness-edges";
 
 vi.mock("../../../lib/auth-helpers", async () =>
@@ -72,7 +72,7 @@ const postCancel = (appointmentId: string, body: unknown) =>
 
 it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const { mentorshipId: subscriptionId, appointmentId } =
     await seedPaidSubscription(
       host,

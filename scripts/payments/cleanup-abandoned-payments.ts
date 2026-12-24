@@ -55,7 +55,7 @@ import {
 } from "@/lib/cron/run-deadline";
 import { lapseApprovedRequest } from "@/lib/booking/lapse-approved-request";
 import {
-  notifyConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
   PAY_LINK_LAPSED_REASON,
   type RequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
@@ -241,13 +241,13 @@ function lapsedLinkNotice(
     occurrences: { startsAt: Date }[];
   },
 ): RequestExpiredNotice | null {
-  const consultee = request.requestedBy?.user;
-  if (!consultee) return null;
+  const learner = request.requestedBy?.user;
+  if (!learner) return null;
   return {
     appointmentId: appointment.id,
     organizationId: appointment.organizationId,
-    consulteeUserId: consultee.id,
-    consulteeName: consultee.name ?? "Consultee",
+    learnerUserId: learner.id,
+    learnerName: learner.name ?? "Learner",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
@@ -893,7 +893,7 @@ export async function retireOrphanPendingPayment(
     );
     await reportLiveGatewaySkips(failures.liveSkips);
     if (outcome === "cleaned" && notice) {
-      await notifyConsulteeRequestExpired(notice);
+      await notifyLearnerRequestExpired(notice);
     }
     return {
       outcome: outcome === "cleaned" ? "retired" : "skipped",
@@ -1015,7 +1015,7 @@ async function cleanupAbandonedPaymentsUnlocked(
               `✅ Successfully cleaned up appointment: ${appointment.id}`,
             );
             // After the commit, and only on the lapsed-link CAS win.
-            if (notice) await notifyConsulteeRequestExpired(notice);
+            if (notice) await notifyLearnerRequestExpired(notice);
           }
         } catch (error) {
           // Both: a gateway cancel that failed pushed its own line into
@@ -1256,7 +1256,7 @@ async function expireOneLapsedRequest(
     const notice = request.appointment
       ? lapsedLinkNotice(kind, request, plan, request.appointment)
       : null;
-    if (notice) await notifyConsulteeRequestExpired(notice);
+    if (notice) await notifyLearnerRequestExpired(notice);
   } catch (error) {
     result.errorCount++;
     const errorMessage = describeError(error);
@@ -1330,7 +1330,7 @@ type ReminderCandidate = {
   /** The cohort order key, kept so the merged list keeps oldest-first. */
   updatedAt: Date;
   pendingPaymentUrl: string;
-  consultee: { id: string; name: string | null; email: string | null };
+  learner: { id: string; name: string | null; email: string | null };
   consultantName: string;
   payment: {
     id: string;
@@ -1404,7 +1404,7 @@ async function findReminderCandidates(
       kind: "consultation",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
-      consultee: row.requestedBy.user,
+      learner: row.requestedBy.user,
       consultantName:
         row.consultationPlan.expertProfile.user.name ?? "Consultant",
       payment: { ...payment, expiresAt: payment.expiresAt },
@@ -1421,7 +1421,7 @@ async function findReminderCandidates(
       kind: "subscription",
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
-      consultee: row.requestedBy.user,
+      learner: row.requestedBy.user,
       consultantName:
         row.mentorshipPlan.expertProfile.user.name ?? "Consultant",
       payment: { ...payment, expiresAt: payment.expiresAt },
@@ -1539,13 +1539,13 @@ async function remindOne(
       result.skippedCount++;
       return;
     }
-    if (!candidate.consultee.email) {
+    if (!candidate.learner.email) {
       result.skippedCount++;
       return;
     }
     const sent = await sendPaymentLinkEmail({
-      email: candidate.consultee.email,
-      name: candidate.consultee.name ?? "User",
+      email: candidate.learner.email,
+      name: candidate.learner.name ?? "User",
       consultantName: candidate.consultantName,
       appointmentType:
         candidate.kind === "consultation" ? "consultation" : "mentorship",
@@ -1561,7 +1561,7 @@ async function remindOne(
       // holds. A send with no row would repeat next pass, so it is not
       // counted as done.
       const bellResult = await notifyPaymentLink(
-        candidate.consultee.id,
+        candidate.learner.id,
         {
           paymentId: candidate.payment.id,
           appointmentId: candidate.appointmentId,

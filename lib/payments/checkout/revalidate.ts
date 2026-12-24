@@ -9,7 +9,7 @@ import {
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
 import type { CheckoutInput } from "@/schemas/checkout";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 import { getInvoiceCreditLimitPaise } from "@/lib/enterprise/governance";
 import { checkConsent } from "@/lib/compliance/dpdp";
@@ -18,7 +18,7 @@ import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { verifyPlanExistsInsideLock } from "@/lib/payments/checkout/locks";
 import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 import {
-  assertConsulteeHasNoOverlappingSession,
+  assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
@@ -76,7 +76,7 @@ export async function revalidateInsideLock(
   // Re-run the same validation as calculateAmountAndValidate
   // but this time we're inside the lock, so it's safe
   return prisma.$transaction(async (tx) => {
-    await ensureConsulteeProfile(tx, userId);
+    await ensureLearnerProfile(tx, userId);
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
@@ -367,8 +367,8 @@ export async function revalidateInsideLock(
           // predicate read again inside the Serializable transaction that
           // creates the occurrence, where a rw-dependency forms and SSI aborts
           // one of a racing pair. See the arm in handleCheckout and
-          // assertConsulteeHasNoOverlappingSession.
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          // assertLearnerHasNoOverlappingSession.
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
             windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
             selfHoldAppointmentIds,
@@ -402,7 +402,7 @@ export async function revalidateInsideLock(
           // learner appointment, regardless of which org or marketplace
           // context that prior appointment came from. This is the under-lock
           // early exit only, exactly as above.
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
             windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
             selfHoldAppointmentIds,
@@ -456,7 +456,7 @@ export async function revalidateInsideLock(
           });
         }
 
-        await assertConsulteeHasNoOverlappingSession(tx, {
+        await assertLearnerHasNoOverlappingSession(tx, {
           userId,
           windows: seatSessionsToClear(
             webinar.appointment?.occurrences ?? [],
@@ -508,7 +508,7 @@ export async function revalidateInsideLock(
           });
         }
 
-        await assertConsulteeHasNoOverlappingSession(tx, {
+        await assertLearnerHasNoOverlappingSession(tx, {
           userId,
           windows: seatSessionsToClear(
             classInstance.appointment?.occurrences ?? [],

@@ -9,7 +9,7 @@
 import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 vi.mock("../../../lib/redis", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/redis")>(
@@ -65,7 +65,7 @@ async function seedExpert(isVerified = true) {
 
 /** One READY earning of `sharePaise` on its own card payment. */
 async function addReadyEarning(expertProfileId: string, sharePaise: number) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const gross = sharePaise + 10_000;
   const payment = await prisma.payment.create({
     data: {

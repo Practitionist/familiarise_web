@@ -597,7 +597,7 @@ export class RecordingService {
    * Sync the sessions a learner holds a live (not fully refunded) payment
    * for, over the same window and page bounds as the expert sync.
    */
-  static async syncRecordingsForConsultee(
+  static async syncRecordingsForLearner(
     userId: string,
     opts: { cursor?: string } = {},
   ): Promise<UserSyncResult> {

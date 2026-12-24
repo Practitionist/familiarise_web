@@ -15,7 +15,7 @@ import {
 } from "../../../lib/stream/session-handlers";
 import {
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -38,7 +38,7 @@ const MIN = 60_000;
 async function seedRoom() {
   const startsAt = futureAt(2, 10);
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,

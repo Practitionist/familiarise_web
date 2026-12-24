@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { refundOnRowsEachTest } from "./harness-refunds";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { seedWebinar } from "./harness-seats";
 
 vi.mock("../../../lib/novu", async () =>
@@ -36,7 +36,7 @@ async function paidSeat(
   startsAt: Date,
   at: { heldMin: number; holdMin: number; paidMin: number },
 ) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const heldAt = new Date(startsAt.getTime() + at.heldMin * MIN_MS);
   // Checkout writes the seat and its payment row in one transaction when it takes the hold.
   const payment = await prisma.payment.create({

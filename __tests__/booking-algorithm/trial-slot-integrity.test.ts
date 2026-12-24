@@ -152,16 +152,16 @@ describe("trial time writer source contract", () => {
 
   it("checks both calendars with checkout's own predicates", () => {
     expect(checkSource).toContain("buildConsultantOccupancyWhere(");
-    expect(checkSource).toContain("consulteeHasOverlappingSession(");
+    expect(checkSource).toContain("learnerHasOverlappingSession(");
   });
 
   it("takes the learner lock before the slot lock (checkout's global order)", () => {
-    const consulteeAt = writerSource.search(/await lockConsulteeBooking\(/);
+    const learnerAt = writerSource.search(/await lockLearnerBooking\(/);
     const slotAt = writerSource.search(/await lockSlotBatch\(/);
-    expect(consulteeAt).toBeGreaterThan(-1);
+    expect(learnerAt).toBeGreaterThan(-1);
     expect(slotAt).toBeGreaterThan(-1);
-    expect(consulteeAt).toBeLessThan(slotAt);
-    expect(writerSource).toContain("unlockConsulteeBooking");
+    expect(learnerAt).toBeLessThan(slotAt);
+    expect(writerSource).toContain("unlockLearnerBooking");
   });
 });
 

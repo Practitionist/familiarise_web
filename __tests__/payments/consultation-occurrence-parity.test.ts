@@ -47,7 +47,7 @@ vi.mock("@sentry/nextjs", () => ({
 }));
 
 const CONSULTANT_USER = "consultant-user-1";
-const CONSULTEE_USER = "user-1";
+const LEARNER_USER = "user-1";
 const CONSULTANT_PROFILE = "consultant-profile-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T11:00:00.000Z"); // exactly two hours
@@ -183,7 +183,7 @@ import type { CheckoutInput } from "../../schemas/checkout";
 
 const METADATA = {
   appointmentType: "CONSULTATION",
-  userId: CONSULTEE_USER,
+  userId: LEARNER_USER,
   planId: "plan-1",
   startsAt: START.toISOString(),
   endsAt: END.toISOString(),
@@ -225,11 +225,11 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
     paymentIntent: "order1",
     amountPaise: 10000,
     paymentStatus: "PENDING",
-    userId: CONSULTEE_USER,
+    userId: LEARNER_USER,
     currency: "INR",
     appointmentId: null, // LEGACY shape — no appointment made at checkout
     user: {
-      id: CONSULTEE_USER,
+      id: LEARNER_USER,
       email: "b@x.com",
       name: "Buyer",
       learnerProfile: { id: "consultee-profile-1" },
@@ -313,7 +313,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
       endsAt: END.toISOString(),
     } as unknown as CheckoutInput,
     "consultee-profile-1",
-    CONSULTEE_USER,
+    LEARNER_USER,
     false,
     null,
     // #1499 — the policy version the caller resolved; this suite only asserts atoms.
@@ -331,7 +331,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
       fromStatus: "CREATED",
       toStatus: "PENDING",
       appointmentId: "appt-2",
-      actorUserId: CONSULTEE_USER,
+      actorUserId: LEARNER_USER,
       organizationId: null,
     }),
   );
@@ -361,7 +361,7 @@ describe("#1319 — webhook and checkout consultation writers agree", () => {
     };
     expect(
       created.data.participants.create.map((p) => p.userId).sort(),
-    ).toEqual([CONSULTANT_USER, CONSULTEE_USER].sort());
+    ).toEqual([CONSULTANT_USER, LEARNER_USER].sort());
   });
 
   it("checkout writes the same occurrence and seats both parties", async () => {
@@ -371,7 +371,7 @@ describe("#1319 — webhook and checkout consultation writers agree", () => {
       data: Array<{ userId: string }>;
     };
     expect(seated.data.map((p) => p.userId).sort()).toEqual(
-      [CONSULTANT_USER, CONSULTEE_USER].sort(),
+      [CONSULTANT_USER, LEARNER_USER].sort(),
     );
   });
 

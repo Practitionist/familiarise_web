@@ -97,7 +97,7 @@ export const ErrorTypes = {
   // attempt — or a busy answer without retryAfter — gets a "still busy,
   // card not charged" toast instead of UNKNOWN.
   EVENT_CHECKOUT_BUSY: "EVENT_CHECKOUT_BUSY",
-  CONSULTEE_BOOKING_BUSY: "CONSULTEE_BOOKING_BUSY",
+  LEARNER_BOOKING_BUSY: "LEARNER_BOOKING_BUSY",
   // Same literal-equality rule as the two above, and the same reason it is not
   // a fall-through: these are `error.code` off a typed Error class
   // (utils/appointmentlock.ts) that the route forwards verbatim, so the value

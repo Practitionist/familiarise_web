@@ -88,7 +88,7 @@ it("links the host of an organisation's booking to the booking, and tells only t
       /\/dashboard\/go\/auto\/appointments\/appt-org$/,
     );
   }
-  expect(byRole.consultee.paidBy).toBe("Acme Corp");
+  expect(byRole.learner.paidBy).toBe("Acme Corp");
   expect(byRole.consultant.paidBy).toBeUndefined();
 });
 

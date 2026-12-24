@@ -318,7 +318,7 @@ export async function POST(req: NextRequest) {
       // #729 §AC4/AC5 + #819 — who-is-acting identity rule. Accepting an
       // invitation is the USER'S OWN consenting action, so the lightweight
       // LearnerProfile may be lazy-created here (a sanctioned creation
-      // point; see lib/profiles/ensure-consultee-profile.ts). EXPERT stays strict: a
+      // point; see lib/profiles/ensure-learner-profile.ts). EXPERT stays strict: a
       // expert identity carries domain/rates/verification/payout
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).

@@ -13,7 +13,7 @@ import {
   futureAt,
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   untilLockWaiter,
@@ -55,7 +55,7 @@ import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
 async function seedLiveCheckout() {
   const startsAt = futureAt(4, 9);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     await seedHost(),

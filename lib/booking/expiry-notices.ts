@@ -14,7 +14,7 @@ interface EndedRequestFields {
   /** Whose bookings list the notice links when there is no booking to open; null is the learner's own. */
   organizationId: string | null;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   startsAt: Date | null;
@@ -42,7 +42,7 @@ type EndedRequestNotice = EndedRequestFields & EndedBooking;
  */
 export interface RequestExpiredNotice extends EndedRequestFields {
   appointmentId: string;
-  consulteeUserId: string;
+  learnerUserId: string;
 }
 
 export const PAY_LINK_LAPSED_REASON =
@@ -57,16 +57,16 @@ export const UNSCHEDULED_SUBSCRIPTION_REASON =
   "The expert did not schedule any sessions within 30 days, so the mentorship expired. Your payment is being refunded.";
 
 /** Never throws: an expiry that already committed must not fail on a notice. */
-export async function notifyConsulteeRequestExpired(
+export async function notifyLearnerRequestExpired(
   notice: RequestExpiredNotice,
 ): Promise<void> {
   try {
     await notifyAppointmentCancelled(
-      [notice.consulteeUserId],
+      [notice.learnerUserId],
       bellPayload(notice),
     );
     await sendAppointmentCancelledEmail(
-      emailArgs(notice, [notice.consulteeUserId], [notice.consulteeUserId]),
+      emailArgs(notice, [notice.learnerUserId], [notice.learnerUserId]),
       EMAIL_BUDGET_MS.JOB,
     );
   } catch (error) {
@@ -87,13 +87,13 @@ export interface StagedRequestExpiredNotice {
  * transaction, so it commits with the state change: once committed, the
  * outbox drain delivers it even if the inline attempt never runs.
  */
-export async function stageConsulteeRequestExpired(
+export async function stageLearnerRequestExpired(
   tx: Tx,
   notice: RequestExpiredNotice,
 ): Promise<StagedRequestExpiredNotice> {
   return stageRequestEndedNotice(tx, notice, {
-    recipients: [notice.consulteeUserId],
-    attendeeUserIds: [notice.consulteeUserId],
+    recipients: [notice.learnerUserId],
+    attendeeUserIds: [notice.learnerUserId],
   });
 }
 
@@ -157,7 +157,7 @@ function bellPayload(notice: EndedRequestNotice) {
     ...noticeLink(notice),
     appointmentType: notice.appointmentType,
     consultantName: notice.consultantName,
-    consulteeName: notice.consulteeName,
+    learnerName: notice.learnerName,
     planTitle: notice.planTitle,
     ...(notice.startsAt ? { dateTime: notice.startsAt.toISOString() } : {}),
     cancelledBy: "system" as const,

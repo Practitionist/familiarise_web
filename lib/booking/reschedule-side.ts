@@ -48,7 +48,7 @@ function eventOf(appointment: SideAppointment) {
   return null;
 }
 
-export function consulteeUserIdOf(
+export function learnerUserIdOf(
   appointment: SideAppointment | null | undefined,
 ): string | undefined {
   return (
@@ -71,7 +71,7 @@ export async function actsForRescheduleSide(
 ): Promise<boolean> {
   if (!appointment) return false;
   if (side === "LEARNER") {
-    if (session.user.id === consulteeUserIdOf(appointment)) return true;
+    if (session.user.id === learnerUserIdOf(appointment)) return true;
     return isOrgAdminOfAppointment(session.user.id, appointment, "reschedule");
   }
   if (appointment.trial) {
@@ -97,7 +97,7 @@ export async function isSuspendedLearnerOf(
   userId: string,
 ): Promise<boolean> {
   return (
-    userId === consulteeUserIdOf(appointment) &&
+    userId === learnerUserIdOf(appointment) &&
     isSuspendedInFundingOrg(userId, appointment?.organizationId)
   );
 }

@@ -13,7 +13,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { GET } from "../../app/api/dashboard/consultee/[consulteeId]/pending-payments/route";
+import { GET } from "../../app/api/dashboard/learner/[learnerId]/pending-payments/route";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
@@ -78,7 +78,7 @@ beforeEach(() => {
 
 async function getPendingPayments() {
   const res = await GET(new Request("http://localhost/api"), {
-    params: Promise.resolve({ consulteeId: "consultee-1" }),
+    params: Promise.resolve({ learnerId: "consultee-1" }),
   });
   expect(res.status).toBe(200);
   return (await res.json()).pendingPayments as Array<{

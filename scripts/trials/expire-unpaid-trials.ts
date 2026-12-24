@@ -147,12 +147,12 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
   const dashboardUrl = goHref("client", "appointments");
   const consultantName =
     trial.mentorshipPlan.expertProfile.user.name || "Consultant";
-  const consulteeName = trial.learnerProfile.user.name || "User";
+  const learnerName = trial.learnerProfile.user.name || "User";
   const startsAt = trial.appointment?.occurrences[0]?.startsAt;
   const cancelBellInput = {
     organizationId: trial.appointment?.organizationId ?? undefined,
     consultantName,
-    consulteeName,
+    learnerName,
     planTitle: trial.mentorshipPlan.title,
     status: TrialStatus.CANCELLED,
     dateTime: startsAt?.toISOString(),
@@ -165,7 +165,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     kind: "TRIAL_CANCELLED",
     planTitle: trial.mentorshipPlan.title,
     consultantName,
-    consulteeName,
+    learnerName,
     startsAt,
     dashboardUrl,
   };

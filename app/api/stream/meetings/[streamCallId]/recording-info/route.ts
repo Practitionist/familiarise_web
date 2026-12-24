@@ -190,11 +190,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // Attendee path: the requestedBy user for consultation/subscription/trial.
     if (!hasAccess) {
-      const consulteeUserId =
+      const learnerUserId =
         appointment?.consultation?.requestedBy?.userId ||
         appointment?.mentorship?.requestedBy?.userId ||
         appointment?.trial?.learnerProfile?.userId;
-      hasAccess = consulteeUserId === session.user.id;
+      hasAccess = learnerUserId === session.user.id;
     }
 
     // Attendee path: paid enrollment for webinars/classes.

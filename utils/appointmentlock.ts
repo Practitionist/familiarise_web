@@ -693,15 +693,15 @@ export class EventCheckoutBusyError extends Error {
   }
 }
 
-export class ConsulteeBookingBusyError extends Error {
+export class LearnerBookingBusyError extends Error {
   readonly httpStatus = 409 as const;
   readonly retryAfterSeconds = 30;
-  readonly code = "CONSULTEE_BOOKING_BUSY";
+  readonly code = "LEARNER_BOOKING_BUSY";
   constructor() {
     super(
       "Another booking is already in progress for your account. Please try again in a moment.",
     );
-    this.name = "ConsulteeBookingBusyError";
+    this.name = "LearnerBookingBusyError";
   }
 }
 
@@ -1308,25 +1308,23 @@ export async function renewRequestCap(
 }
 
 /** One booking attempt plus slack; a writer renews it before each attempt it makes. */
-export const CONSULTEE_LOCK_TTL_MS = 60_000;
+export const LEARNER_LOCK_TTL_MS = 60_000;
 
-export async function lockConsulteeBooking(
-  consulteeUserId: string,
-  ttl: number = CONSULTEE_LOCK_TTL_MS,
+export async function lockLearnerBooking(
+  learnerUserId: string,
+  ttl: number = LEARNER_LOCK_TTL_MS,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `consultee-booking:${consulteeUserId}`;
+  const key = `consultee-booking:${learnerUserId}`;
   try {
     return await acquireGuarded(key, ttl, "consultee-booking", retryConfig);
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
-    throw new ConsulteeBookingBusyError();
+    throw new LearnerBookingBusyError();
   }
 }
 
-export async function unlockConsulteeBooking(
-  lock: ApprovalLock,
-): Promise<void> {
+export async function unlockLearnerBooking(lock: ApprovalLock): Promise<void> {
   await releaseLock(lock);
 }
 
@@ -1335,12 +1333,12 @@ export async function unlockConsulteeBooking(
  * A grant that is no longer ours answers the key's busy 409, so the attempt
  * never writes unserialised.
  */
-export async function renewConsulteeBooking(
+export async function renewLearnerBooking(
   lock: ApprovalLock | null | undefined,
-  ttl: number = CONSULTEE_LOCK_TTL_MS,
+  ttl: number = LEARNER_LOCK_TTL_MS,
 ): Promise<void> {
   if (!lock) return;
-  if (!(await extendLock(lock, ttl))) throw new ConsulteeBookingBusyError();
+  if (!(await extendLock(lock, ttl))) throw new LearnerBookingBusyError();
 }
 
 /** Code-unit string order (never locale-aware): one lock order on every host. */

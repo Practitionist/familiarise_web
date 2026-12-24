@@ -7,7 +7,7 @@ import {
   isCompletedOccurrence,
   schedulableSessionsOf,
 } from "@/lib/booking/entitlement";
-import { openProposalTarget } from "./consultee-affordances";
+import { openProposalTarget } from "./learner-affordances";
 
 /** A mentorship the expert approved: its sold sessions are the plan's total. */
 const SOLD_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([

@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -116,7 +116,7 @@ beforeEach(() => {
 
 /** A learner on a price-free seat of the class. */
 async function seatLearner(appointmentId: string) {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   await prisma.appointmentParticipant.create({
     data: { appointmentId, userId, role: "LEARNER", status: "CONFIRMED" },
   });
@@ -301,7 +301,7 @@ describe("a co-host whose place on the class's team ends", () => {
 /** A mentorship and the extra its learner is in; an extra of a mentorship copies no seat. */
 async function mentorshipInExtra(room: { closed?: boolean } = {}) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const mentorship = await seedOneToOne(
     "subscription",
@@ -427,7 +427,7 @@ describe("fifteen more minutes for an extra", () => {
     const booking = await seedOneToOne(
       "consultation",
       elsewhere,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: endsAt, endsAt: new Date(endsAt.getTime() + HOUR_MS) },
       { status: "APPROVED", isTentative: false },
     );

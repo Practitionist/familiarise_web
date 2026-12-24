@@ -253,7 +253,7 @@ export async function retimeWebinar(args: {
                 newDateTime: startsAt.toISOString(),
                 appointmentType: "webinar" as const,
                 consultantName: plan.expertProfile?.user.name ?? "Your host",
-                consulteeName: "Participant",
+                learnerName: "Participant",
                 planTitle: planTitleOrSessionLabel(plan.title, "webinar"),
                 dashboardUrl,
               };

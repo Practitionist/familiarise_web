@@ -81,8 +81,8 @@ vi.mock("../../utils/appointmentlock", async () => ({
   ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
     "../../utils/appointmentlock",
   )),
-  lockConsulteeBooking: vi.fn(async () => null),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(async () => null),
+  unlockLearnerBooking: vi.fn(),
   extendLock: vi.fn(async () => {
     clock.now += delays.renew;
     return true;
@@ -198,8 +198,8 @@ import { Prisma } from "@prisma/client";
 import { POST } from "../../app/api/checkout/route";
 import { resolveOrgFunding } from "../../lib/payments/checkout/org-funding";
 import {
-  ConsulteeBookingBusyError,
-  lockConsulteeBooking,
+  LearnerBookingBusyError,
+  lockLearnerBooking,
 } from "../../utils/appointmentlock";
 import {
   checkoutDeadline,
@@ -519,20 +519,20 @@ describe("a lock wait the deadline cuts short", async () => {
     ).length;
 
   /** The learner tier as a slow Redis call leaves it: cut at `at`, answering its busy error. */
-  function consulteeTierRefusedAt(
+  function learnerTierRefusedAt(
     at: (budget: { deadlineAt: number }) => number,
   ) {
-    vi.mocked(lockConsulteeBooking, { deep: true }).mockImplementationOnce(
+    vi.mocked(lockLearnerBooking, { deep: true }).mockImplementationOnce(
       async (_user, _ttl, budget) => {
         clock.now = at(budget as { deadlineAt: number });
-        throw new ConsulteeBookingBusyError();
+        throw new LearnerBookingBusyError();
       },
     );
   }
 
   it("at the checks' deadline answers the busy retry, not another device's checkout", async () => {
     stages({ pricing: 9_000 });
-    consulteeTierRefusedAt((budget) => budget.deadlineAt);
+    learnerTierRefusedAt((budget) => budget.deadlineAt);
 
     const res = await POST(consultationCheckout());
 
@@ -545,13 +545,13 @@ describe("a lock wait the deadline cuts short", async () => {
 
   it("before the checks' deadline is still the account's busy answer", async () => {
     stages({ pricing: 9_000 });
-    consulteeTierRefusedAt((budget) => budget.deadlineAt - 300);
+    learnerTierRefusedAt((budget) => budget.deadlineAt - 300);
 
     const res = await POST(consultationCheckout());
 
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      errorType: "CONSULTEE_BOOKING_BUSY",
+      errorType: "LEARNER_BOOKING_BUSY",
     });
     expect(conflictsCounted()).toBe(1);
   });

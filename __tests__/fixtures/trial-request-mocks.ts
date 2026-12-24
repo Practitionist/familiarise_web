@@ -63,10 +63,10 @@ export function requestCapLockModule(): object {
     },
     BookingLockUnavailableError: class extends Error {},
     // The learner key's busy answer, with the real one's status and code.
-    ConsulteeBookingBusyError: class extends Error {
+    LearnerBookingBusyError: class extends Error {
       readonly httpStatus = 409;
       readonly retryAfterSeconds = 30;
-      readonly code = "CONSULTEE_BOOKING_BUSY";
+      readonly code = "LEARNER_BOOKING_BUSY";
     },
   };
 }

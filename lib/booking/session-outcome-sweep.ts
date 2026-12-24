@@ -730,7 +730,7 @@ async function buildSeatMissedRecordingBell(
   const { slot, seat, planTitle, zone } = args;
   const profileId = seat.user.learnerProfile?.id ?? null;
   const recordingUrl = profileId
-    ? personalHref("consultee", profileId, "recordings")
+    ? personalHref("learner", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
   return stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SESSION_MISSED_RECORDING,

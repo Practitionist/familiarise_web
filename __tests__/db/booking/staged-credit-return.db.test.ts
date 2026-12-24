@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { seedClassUnderWay, seatClassBuyer } from "./harness-class-series";
 import { seedSeatBuyer } from "./harness-seats";
 
@@ -365,7 +365,7 @@ async function seedCreditPlan(shape: {
   status: "CANCELLED" | "COMPLETED";
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Database tier plan",

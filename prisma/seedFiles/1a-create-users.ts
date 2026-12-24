@@ -61,10 +61,10 @@ export type UserWithProfiles = User & {
 // User distribution - configurable via SEED_MODE environment variable.
 // Staff and admin counts are zero unless `SEED_WITH_STAFF=true`.
 const NUM_CONSULTANTS = config.volumes.users.consultants;
-const NUM_CONSULTEES = config.volumes.users.consultees;
+const NUM_LEARNERS = config.volumes.users.learners;
 const NUM_STAFF = config.withStaff ? config.volumes.users.staff : 0;
 const NUM_ADMINS = config.withStaff ? config.volumes.users.admins : 0;
-const NUM_USERS = NUM_CONSULTANTS + NUM_CONSULTEES + NUM_STAFF + NUM_ADMINS;
+const NUM_USERS = NUM_CONSULTANTS + NUM_LEARNERS + NUM_STAFF + NUM_ADMINS;
 
 /** Which profile a seeded user gets; the platform role follows from it. */
 type SeedUserKind = "EXPERT" | "LEARNER" | "STAFF" | "ADMIN";
@@ -478,7 +478,7 @@ async function createConsultantProfileData() {
   };
 }
 
-function createConsulteeProfileData() {
+function createLearnerProfileData() {
   const careerStage = faker.helpers.arrayElement(CAREER_STAGES);
   const budgetPreference = faker.helpers.arrayElement(BUDGET_PREFERENCES);
 
@@ -548,7 +548,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
   const users: UserWithProfiles[] = [];
   let consultantIndex = 0;
-  let consulteeIndex = 0;
+  let learnerIndex = 0;
   let staffIndex = 0;
   let adminIndex = 0;
 
@@ -562,7 +562,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
   console.log(`Creating ${NUM_USERS} users...`);
   console.log(`  - ${NUM_CONSULTANTS} experts`);
-  console.log(`  - ${NUM_CONSULTEES} learners`);
+  console.log(`  - ${NUM_LEARNERS} learners`);
   console.log(`  - ${NUM_STAFF} staff members`);
   console.log(`  - ${NUM_ADMINS} admins`);
   if (NUM_ADMINS === 0) {
@@ -585,9 +585,9 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     if (consultantIndex < NUM_CONSULTANTS) {
       userRole = "EXPERT";
       consultantIndex++;
-    } else if (consulteeIndex < NUM_CONSULTEES) {
+    } else if (learnerIndex < NUM_LEARNERS) {
       userRole = "LEARNER";
-      consulteeIndex++;
+      learnerIndex++;
     } else if (staffIndex < NUM_STAFF) {
       userRole = "STAFF";
       staffIndex++;
@@ -604,7 +604,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
     const roleOrdinal = {
       EXPERT: consultantIndex,
-      LEARNER: consulteeIndex,
+      LEARNER: learnerIndex,
       STAFF: staffIndex,
       ADMIN: adminIndex,
     }[userRole];
@@ -682,7 +682,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         };
       } else if (userRole === "LEARNER") {
         userData.learnerProfile = {
-          create: createConsulteeProfileData(),
+          create: createLearnerProfileData(),
         };
       } else if (userRole === "STAFF") {
         userData.twoFactorEnabled = !isQaOperatorEmail(userData.email);
@@ -720,8 +720,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
       // For learners, add a WorkExperience or Education record at User level
       if (userRole === "LEARNER") {
-        const consulteeStage = user.learnerProfile?.careerStage;
-        if (consulteeStage === "STUDENT") {
+        const learnerStage = user.learnerProfile?.careerStage;
+        if (learnerStage === "STUDENT") {
           await prisma.education.create({
             data: {
               userId: user.id,

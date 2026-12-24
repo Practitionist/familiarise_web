@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -50,12 +50,12 @@ describe("Place a new time on a booking with no session left", () => {
     async (_label, row) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      const consultee = await seedConsultee();
+      const learner = await seedLearner();
       const oldStart = futureAt(2, 9);
       const booking = await seedOneToOne(
         "consultation",
         host,
-        consultee,
+        learner,
         { startsAt: oldStart, endsAt: new Date(oldStart.getTime() + HOUR_MS) },
         {
           status: "APPROVED",

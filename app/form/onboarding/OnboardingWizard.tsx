@@ -86,8 +86,8 @@ const ConsultantReviewForm = dynamic(
   () => import("./components/ConsultantReviewForm"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsulteeAgreementForm = dynamic(
-  () => import("./components/ConsulteeAgreementForm"),
+const LearnerAgreementForm = dynamic(
+  () => import("./components/LearnerAgreementForm"),
   { ssr: false, loading: () => <StepLoading /> },
 );
 const CreateOrganizationWizard = dynamic(
@@ -170,7 +170,7 @@ const personalInfoStep: OnboardingStep = {
  * LEARNER is deliberately two screens (#onboarding-ux): demand-side users
  * reach marketplace value with one form + consent. Profile enrichment
  * (career stage, goals, about-me) is deferred to the learner dashboard's
- * Settings tab and the lazy `ensureConsulteeProfile` path — the server payload
+ * Settings tab and the lazy `ensureLearnerProfile` path — the server payload
  * schema already treats every learner profile field as optional.
  */
 const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
@@ -248,7 +248,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "agreement",
       label: "Agreement",
       render: (ctx) => (
-        <ConsulteeAgreementForm
+        <LearnerAgreementForm
           onNext={(data) => ctx.onSubmit(data)}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -263,7 +263,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "agreement",
       label: "Agreement",
       render: (ctx) => (
-        <ConsulteeAgreementForm
+        <LearnerAgreementForm
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -1017,7 +1017,7 @@ export function OnboardingWizard({
           `/dashboard/consultant/${String(result.user.expertProfileId)}`,
         );
       } else if (finalData.path === "LEARNER" && result.user.learnerProfileId) {
-        router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);
+        router.replace(`/dashboard/learner/${result.user.learnerProfileId}`);
       } else {
         router.replace("/dashboard");
       }

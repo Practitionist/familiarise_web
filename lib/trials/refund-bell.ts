@@ -11,7 +11,7 @@ export function stageTrialRefundedBell(
   tx: Pick<Tx, "notificationOutbox">,
   trial: {
     id: string;
-    consulteeUserId: string;
+    learnerUserId: string;
     planTitle: string;
     consultantName: string | null;
     /** The cancel came from the expert or staff, so the bell skips the learner's switches. */
@@ -21,7 +21,7 @@ export function stageTrialRefundedBell(
 ) {
   return stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.TRIAL_REFUNDED,
-    recipients: [trial.consulteeUserId],
+    recipients: [trial.learnerUserId],
     payload: {
       planTitle: trial.planTitle,
       consultantName: trial.consultantName ?? "The expert",

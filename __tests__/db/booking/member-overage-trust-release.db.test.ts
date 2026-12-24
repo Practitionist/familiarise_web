@@ -8,7 +8,7 @@
 import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { seedUnpaidMemberOverage } from "./harness-overage";
 
 vi.mock("../../../lib/cron/with-cron-lock", async () => ({
@@ -35,7 +35,7 @@ const PRICE = 100_000;
  */
 async function seedTrustParkedParent() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = new Date(Date.now() - 3 * 24 * HOUR_MS);
   const booking = await seedOneToOne(
     "consultation",

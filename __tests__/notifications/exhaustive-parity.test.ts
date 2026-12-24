@@ -419,7 +419,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
           kind,
           planTitle: "Backend Mentorship",
           consultantName: "Vikram",
-          consulteeName: "Rohan",
+          learnerName: "Rohan",
         });
         const html = renderToStaticMarkup(
           React.createElement(TrialAndSubscriptionEmail, {
@@ -427,7 +427,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
             recipientName: "Diya",
             planTitle: "Backend Mentorship",
             consultantName: "Vikram",
-            consulteeName: "Rohan",
+            learnerName: "Rohan",
             startsAtText: "Fri, 16 Oct, 6:00 PM IST",
             nextBatch: 4,
             remainingSessions: 8,

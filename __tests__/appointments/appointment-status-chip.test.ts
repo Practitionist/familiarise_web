@@ -11,7 +11,7 @@ type ChipInput = Parameters<typeof appointmentStatusChip>[0];
 
 function chip(
   vm: Partial<ChipInput>,
-  role: "consultee" | "consultant" = "consultee",
+  role: "learner" | "consultant" = "learner",
 ): string {
   return appointmentStatusChip(
     { status: "APPROVED", kind: "CONSULTATION", ...vm } as ChipInput,

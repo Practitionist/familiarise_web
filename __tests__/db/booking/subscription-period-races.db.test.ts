@@ -14,10 +14,10 @@ import {
   gate,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { seedBuyer, seedConsultationPlan } from "./harness-host";
@@ -210,7 +210,7 @@ describe("mentorship period allocation × 3 learner checkouts", () => {
   it("allocator holding its picks first: buyers on picked times are refused before paying, the third commits", async () => {
     const host = await seedHost();
     await publishMornings(host, [3, 4, 5, 6]);
-    const subscriber = await seedConsultee();
+    const subscriber = await seedLearner();
     const sub = await seedPaidSubscription(host, subscriber, futureAt(3, 0));
     const plan = await seedConsultationPlan(host, "Instant consultation");
     const [b1, b2, b3] = [
@@ -245,7 +245,7 @@ describe("mentorship period allocation × 3 learner checkouts", () => {
       ].map(([buyer, at]) =>
         handleCheckout(
           checkoutAt(plan.id, at as Date),
-          (buyer as SeededConsultee).userId,
+          (buyer as SeededLearner).userId,
         ).then(
           () => "committed" as const,
           (error: unknown) => error,
@@ -271,7 +271,7 @@ describe("mentorship period allocation × 3 learner checkouts", () => {
   it("checkouts holding the earliest times first: the allocator re-searches around them, a late buyer is refused before paying", async () => {
     const host = await seedHost();
     await publishMornings(host, [3, 4, 5, 6]);
-    const subscriber = await seedConsultee();
+    const subscriber = await seedLearner();
     const sub = await seedPaidSubscription(host, subscriber, futureAt(3, 0));
     const plan = await seedConsultationPlan(host, "Instant consultation");
     const [b1, b2, b3] = [
@@ -330,7 +330,7 @@ describe("mentorship period allocation × 3 learner checkouts", () => {
   it("a checkout committing between the allocator's search and its lock: re-validated, never an overlap", async () => {
     const host = await seedHost();
     await publishMornings(host, [3, 4, 5, 6]);
-    const subscriber = await seedConsultee();
+    const subscriber = await seedLearner();
     const sub = await seedPaidSubscription(host, subscriber, futureAt(3, 0));
     const plan = await seedConsultationPlan(host, "Instant consultation");
     const buyer = await seedBuyer();
@@ -368,7 +368,7 @@ describe("mentorship period allocation × 3 learner checkouts", () => {
   it("a checkout committing after the allocator validated, before its write: the in-transaction re-check refuses it as taken", async () => {
     const host = await seedHost();
     await publishMornings(host, [3, 4, 5, 6]);
-    const subscriber = await seedConsultee();
+    const subscriber = await seedLearner();
     const sub = await seedPaidSubscription(host, subscriber, futureAt(3, 0));
     const plan = await seedConsultationPlan(host, "Instant consultation");
     const buyer = await seedBuyer();

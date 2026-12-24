@@ -47,7 +47,7 @@ export interface BucketInput {
  * Whose list the row is for (#1527). Omitted = the viewer-neutral split, which
  * callers like the learner Home strip still read.
  */
-export type BucketViewer = "consultant" | "consultee";
+export type BucketViewer = "consultant" | "learner";
 
 export interface BucketResult {
   bucket: AppointmentBucket;
@@ -123,7 +123,7 @@ export function deriveBucket(
   }
   if (isPendingStatus(status)) {
     let bucket: AppointmentBucket = "needsAction";
-    if (viewer === "consultee") bucket = "waiting";
+    if (viewer === "learner") bucket = "waiting";
     else if (viewer === "consultant") bucket = "inRequests";
     return { bucket, needsActionReason: "PENDING_APPROVAL" };
   }

@@ -64,9 +64,9 @@ describe("the public review projection", () => {
 
   it("does not select the reviewer's profile row or photo, only their name, erasure mark and the payments the engagement tag reads", () => {
     // The reviewer's career goals live on the LearnerProfile row; a public card shows no reviewer photo.
-    const consultee = publicReviewSelect.learnerProfile.select;
-    expect(Object.keys(consultee)).toEqual(["user"]);
-    expect(Object.keys(consultee.user.select).sort()).toEqual([
+    const learner = publicReviewSelect.learnerProfile.select;
+    expect(Object.keys(learner)).toEqual(["user"]);
+    expect(Object.keys(learner.user.select).sort()).toEqual([
       "erasedAt",
       "name",
       "payments",

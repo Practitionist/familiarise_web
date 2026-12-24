@@ -321,7 +321,7 @@ describe("provisionAppointmentMeeting", () => {
       },
     });
     mockParticipantFindMany.mockResolvedValue([
-      { user: { id: "consultee-no-consent", name: "Consultee" } },
+      { user: { id: "consultee-no-consent", name: "Learner" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({
       droppedIds: ["consultee-no-consent"],

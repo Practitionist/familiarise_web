@@ -10,7 +10,7 @@ import { runSupportTurn } from "../../../lib/support/service";
 import { readShownThread } from "../../../lib/support/shown-thread";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -99,7 +99,7 @@ describe("intake races on one open scope", () => {
 describe("a no-show report on a past session", () => {
   it("opens the session's own case beside an open booking thread and keeps the terminal's reason", async () => {
     const host = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const endsAt = new Date(Date.now() - 2 * HOUR_MS);
     const booking = await seedOneToOne(
       "consultation",
@@ -150,7 +150,7 @@ describe("a no-show report on a past session", () => {
 describe("a retried no-show intent", () => {
   it("replays on the case its first attempt reused after staff closed it and a newer session ended", async () => {
     const host = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const endsAt = new Date(Date.now() - 4 * HOUR_MS);
     const booking = await seedOneToOne(
       "consultation",
@@ -223,7 +223,7 @@ describe("a retried no-show intent", () => {
 
 describe("one intake token on two bookings", () => {
   it("files the second booking's report on that booking", async () => {
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const endsAt = new Date(Date.now() - 3 * HOUR_MS);
     const window = { startsAt: new Date(endsAt.getTime() - HOUR_MS), endsAt };
     const shape = {
@@ -277,7 +277,7 @@ describe("one intake token on two bookings", () => {
 describe("the thread a booking's page shows", () => {
   it("is where a new payment intent lands, with an older payment thread and a newer session report", async () => {
     const host = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const endsAt = new Date(Date.now() - 2 * HOUR_MS);
     const booking = await seedOneToOne(
       "consultation",

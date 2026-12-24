@@ -12,7 +12,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 export const POST = withOpsAction(
   "users.read",
   "user.view-dashboard",
-  { facet: z.enum(["consultant", "consultee"]) },
+  { facet: z.enum(["consultant", "learner"]) },
   {
     mode: "tx",
     run: async (tx, { params, body }) => {

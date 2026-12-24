@@ -174,7 +174,7 @@ async function collectWork(
   };
   return {
     booked: target?.learnerProfileId
-      ? await collectConsulteeWork(
+      ? await collectLearnerWork(
           target.learnerProfileId,
           targetUserId,
           futureSlot,
@@ -249,7 +249,7 @@ export async function cancelFutureEngagementsForUser(
 // Engagements where the target is the buyer (learner): exclusive
 // consultations/subscriptions they own, plus group events they merely attend.
 // A plan is collected while it is live, whether or not a session is placed ahead.
-async function collectConsulteeWork(
+async function collectLearnerWork(
   learnerProfileId: string,
   targetUserId: string,
   futureSlot: FutureSlotFilter,
@@ -449,7 +449,7 @@ async function runWorkItem(
 interface NormalizedEngagement {
   planTitle?: string;
   consultantUser?: { id: string; name: string | null } | null;
-  consulteeUser?: { id: string; name: string | null } | null;
+  learnerUser?: { id: string; name: string | null } | null;
   appointments: Array<{
     id: string;
     appointmentType: string;
@@ -496,7 +496,7 @@ async function loadExclusiveEngagement(
     return {
       planTitle: row.consultationPlan?.title,
       consultantUser: row.consultationPlan?.expertProfile?.user,
-      consulteeUser: row.requestedBy?.user,
+      learnerUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
   }
@@ -514,7 +514,7 @@ async function loadExclusiveEngagement(
   return {
     planTitle: row.mentorshipPlan?.title,
     consultantUser: row.mentorshipPlan?.expertProfile?.user,
-    consulteeUser: row.requestedBy?.user,
+    learnerUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
 }
@@ -787,7 +787,7 @@ async function notifyExclusiveCancellation(
 ): Promise<void> {
   const userIds = [
     engagement.consultantUser?.id,
-    engagement.consulteeUser?.id,
+    engagement.learnerUser?.id,
   ].filter((id): id is string => !!id);
   if (userIds.length === 0) return;
 
@@ -802,7 +802,7 @@ async function notifyExclusiveCancellation(
       appointmentId: engagement.appointments[0]?.id,
       appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
-      consulteeName: engagement.consulteeUser?.name || "Consultee",
+      learnerName: engagement.learnerUser?.name || "Learner",
       // #536 — never show the customer a placeholder as the session's name.
       planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
       dashboardUrl: notificationHref(engagementOrgId, "appointments"),
@@ -819,7 +819,7 @@ async function notifyExclusiveCancellation(
         appointmentId: engagementAppointmentId,
         userIds,
         // Required only for the learner; the expert's copy follows their switch, unlike the bell.
-        attendeeUserIds: [engagement.consulteeUser?.id],
+        attendeeUserIds: [engagement.learnerUser?.id],
         cancelledBy: "Familiarise",
         reason: "Account moderation",
         dashboardUrl: appointmentItemHref(engagementAppointmentId),
@@ -1126,7 +1126,7 @@ async function cancelGroupEvent(
         appointmentId: eventAppointment?.id,
         appointmentType: isWebinar ? "WEBINAR" : "CLASS",
         consultantName: "Consultant",
-        consulteeName: "Attendee",
+        learnerName: "Attendee",
         // #536 — the event's own title is not loaded on this path, so the
         // session label stands in rather than a placeholder.
         planTitle: planTitleOrSessionLabel(

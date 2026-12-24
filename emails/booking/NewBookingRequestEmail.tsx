@@ -10,7 +10,7 @@ import {
 
 export interface NewBookingRequestEmailProps {
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   appointmentType: string;
   /** Pre-formatted in the recipient's zone. */
@@ -28,7 +28,7 @@ export interface NewBookingRequestEmailProps {
 
 export default function NewBookingRequestEmail({
   consultantName,
-  consulteeName,
+  learnerName,
   planTitle,
   appointmentType,
   requestedAtText,
@@ -40,14 +40,14 @@ export default function NewBookingRequestEmail({
   expiresAtText,
 }: NewBookingRequestEmailProps) {
   if (expiresAtText) {
-    const title = `${consulteeName}'s request lapses at ${expiresAtText}`;
+    const title = `${learnerName}'s request lapses at ${expiresAtText}`;
     return (
       <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
         <Text style={heading}>{title}</Text>
         <Text style={paragraph}>Hi {consultantName},</Text>
         <Text style={paragraph}>
-          {consulteeName}&apos;s request for <strong>{planTitle}</strong> is
-          still waiting for your answer. Approve or decline it by{" "}
+          {learnerName}&apos;s request for <strong>{planTitle}</strong> is still
+          waiting for your answer. Approve or decline it by{" "}
           <strong>{expiresAtText}</strong>; after that it lapses and the time is
           freed for other bookings.
         </Text>
@@ -60,18 +60,18 @@ export default function NewBookingRequestEmail({
     );
   }
   if (nudgeHours) {
-    const title = `${consulteeName}'s ${appointmentType} is waiting for session times`;
+    const title = `${learnerName}'s ${appointmentType} is waiting for session times`;
     return (
       <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
         <Text style={heading}>{title}</Text>
         <Text style={paragraph}>Hi {consultantName},</Text>
         <Text style={paragraph}>
-          {consulteeName} paid for <strong>{planTitle}</strong> {nudgeHours}{" "}
-          hours ago and still has no session times.{" "}
+          {learnerName} paid for <strong>{planTitle}</strong> {nudgeHours} hours
+          ago and still has no session times.{" "}
           {refundAtText ? (
             <>
               Schedule the first cycle by <strong>{refundAtText}</strong>, or{" "}
-              {consulteeName} is refunded in full.
+              {learnerName} is refunded in full.
             </>
           ) : (
             "Schedule the first cycle within 48 hours of payment, or the buyer is refunded in full."
@@ -85,13 +85,13 @@ export default function NewBookingRequestEmail({
       </EmailLayout>
     );
   }
-  const title = `${consulteeName} requested a ${appointmentType} with you`;
+  const title = `${learnerName} requested a ${appointmentType} with you`;
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
       <Text style={paragraph}>Hi {consultantName},</Text>
       <Text style={paragraph}>
-        {consulteeName} requested a {appointmentType} for{" "}
+        {learnerName} requested a {appointmentType} for{" "}
         <strong>{planTitle}</strong>
         {requestedAtText ? (
           <>

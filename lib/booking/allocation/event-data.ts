@@ -351,7 +351,7 @@ export async function fetchEventData(
 ): Promise<{
   consultant: ConsultantAllocationData;
   config: EventConfig;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   requestedSlots?: Date[];
   /**
    * Org context for any Appointment rows created by this allocation.
@@ -397,7 +397,7 @@ export async function fetchEventData(
     | null
     | undefined;
   let config: EventConfig;
-  let consulteeUserId: string | undefined;
+  let learnerUserId: string | undefined;
   let requestedSlots: Date[] | undefined;
   // #768 Comment 5
   let organizationId: string | null = null;
@@ -468,7 +468,7 @@ export async function fetchEventData(
             ? event.consultationPlan?.durationInHours
             : bookedMinutes / 60,
       };
-      consulteeUserId = event.requestedBy?.user?.id;
+      learnerUserId = event.requestedBy?.user?.id;
       // #1319 — atom STARTS, not one entry per row. The approval gate counts
       // covered half-hour atoms and `validateConsultation` compares against
       // `getSlotsPerCall`, so a legacy 60-minute row offered as one requested
@@ -564,7 +564,7 @@ export async function fetchEventData(
         schedulingPeriodEndsAt: entitlement.cycle.windowEnd,
         schedulingTimezone: event.schedulingTimezone ?? undefined,
       };
-      consulteeUserId = event.requestedBy?.user?.id;
+      learnerUserId = event.requestedBy?.user?.id;
       // #1319 — same coverage rule as the consultation arm above.
       requestedSlots = event.appointment?.occurrences
         .filter((s) => !isVoidRequestRow(s))
@@ -687,7 +687,7 @@ export async function fetchEventData(
       timezone: expertProfile.user.timezone ?? undefined,
     },
     config,
-    consulteeUserId,
+    learnerUserId,
     requestedSlots,
     organizationId,
     planId,

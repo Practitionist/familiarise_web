@@ -13,7 +13,7 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
   cancelPaymentIntent: vi.fn(),

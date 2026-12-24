@@ -167,9 +167,9 @@ export async function GET() {
             "Unknown Expert",
           consultantEmail:
             consultation.consultationPlan?.expertProfile?.user?.email || "",
-          consulteeName:
+          learnerName:
             consultation.requestedBy?.user?.name || "Unknown Learner",
-          consulteeEmail: consultation.requestedBy?.user?.email || "",
+          learnerEmail: consultation.requestedBy?.user?.email || "",
           amountPaise: consultation.consultationPlan?.pricePaise || 0,
           currency: SETTLEMENT_CURRENCY,
           paymentUrl: consultation.pendingPaymentUrl || "",
@@ -203,9 +203,9 @@ export async function GET() {
             "Unknown Expert",
           consultantEmail:
             subscription.mentorshipPlan?.expertProfile?.user?.email || "",
-          consulteeName:
+          learnerName:
             subscription.requestedBy?.user?.name || "Unknown Learner",
-          consulteeEmail: subscription.requestedBy?.user?.email || "",
+          learnerEmail: subscription.requestedBy?.user?.email || "",
           amountPaise: subscription.mentorshipPlan?.pricePaise || 0,
           currency: SETTLEMENT_CURRENCY,
           paymentUrl: subscription.pendingPaymentUrl || "",
@@ -233,8 +233,8 @@ export async function GET() {
             trial.mentorshipPlan?.expertProfile?.user?.name || "Unknown Expert",
           consultantEmail:
             trial.mentorshipPlan?.expertProfile?.user?.email || "",
-          consulteeName: trial.learnerProfile?.user?.name || "Unknown Learner",
-          consulteeEmail: trial.learnerProfile?.user?.email || "",
+          learnerName: trial.learnerProfile?.user?.name || "Unknown Learner",
+          learnerEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
           currency: SETTLEMENT_CURRENCY,
           paymentUrl: trial.pendingPaymentUrl || "",

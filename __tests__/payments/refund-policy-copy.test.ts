@@ -7,7 +7,7 @@
  * cannot promise a tier, window or allowance the quote does not apply.
  */
 import { describe, expect, it } from "vitest";
-import { MAX_CONSULTEE_RESCHEDULES } from "@/lib/booking/reschedule-caps";
+import { MAX_LEARNER_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
@@ -51,7 +51,7 @@ describe("refund policy copy", () => {
       `${EVENT_REFUND_WINDOW_HOURS_MAX} hours`,
     );
     expect(REFUND_POLICY_COPY.reschedules).toContain(
-      `${MAX_CONSULTEE_RESCHEDULES} times`,
+      `${MAX_LEARNER_RESCHEDULES} times`,
     );
   });
 

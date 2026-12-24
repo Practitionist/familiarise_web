@@ -182,7 +182,7 @@ export default async function OrgAppointmentDetailPage({
         <DetailPageClient
           orgId={orgId}
           appointmentId={appointmentId}
-          consulteeId={profile.id}
+          learnerId={profile.id}
           readOnly={suspended}
         />
       </SwitchableZoneProvider>

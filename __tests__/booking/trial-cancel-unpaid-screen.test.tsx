@@ -49,7 +49,7 @@ vi.mock("@/hooks/scheduling/useLazyJoinMeeting", async () =>
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-vi.mock("@/components/appointments/consultee/useEventActions", () => ({
+vi.mock("@/components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 
@@ -74,10 +74,10 @@ vi.mock("@/lib/appointments/report-anomalies", () => ({
   scheduleAnomalyReport: () => undefined,
 }));
 
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import type { TrialRefundQuote } from "@/lib/trials/cancellation";
 import { TrialCancelBodySchema } from "@/schemas/trials";
 import { initSentry } from "../../sentry.shared.config";
@@ -98,7 +98,7 @@ const PAID_QUOTE: TrialRefundQuote = {
 };
 
 function Harness({ vm }: { vm: AppointmentVM }) {
-  const adapter = useConsulteeAppointmentsAdapter();
+  const adapter = useLearnerAppointmentsAdapter();
   const cancel = adapter.overflowItems(vm).find((i) => i.key === "cancel");
   return (
     <>
@@ -112,8 +112,8 @@ function Harness({ vm }: { vm: AppointmentVM }) {
 
 it("an unpaid screen sends expectedPaid: false and a landed payment closes the dialog on 'Your payment just went through'", async () => {
   mockRows.trial = [storedTrial(true)];
-  const [vm] = mapConsulteeEvents(
-    await readConsulteeEvents("cee-1", { kind: "personal" }),
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
     NOW,
   );
   // The body trial DELETE answers (pinned in __tests__/trials/trial-consultant-cancel.test.ts).
@@ -173,8 +173,8 @@ it("a cancel that never reaches the server is reported, though it reads like a d
     transport: scriptedStatusTransport([], sent),
   });
   mockRows.trial = [storedTrial(true)];
-  const [vm] = mapConsulteeEvents(
-    await readConsulteeEvents("cee-1", { kind: "personal" }),
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
     NOW,
   );
   globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {

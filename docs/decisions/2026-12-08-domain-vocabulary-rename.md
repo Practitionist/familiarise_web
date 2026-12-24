@@ -152,6 +152,10 @@ The wire changes with the value. The session `role`, every JSON `role` of a user
 
 Sessions: the cookie cache is off, so Better Auth rebuilds `session.user.role` from the user row on every request and no session needs a reset. A tab opened before the deploy keeps its old bundle until it reloads. An onboarding draft saved before the deploy whose JSON payload carries `role: "CONSULTEE"` is quarantined, not restored: `ONBOARDING_DRAFT_PAYLOAD_VERSION` moves from 1 to 2, so the reader discards the old payload and the wizard says the answers did not come back.
 
+### The post-cutover sweep, word 2
+
+The sweep moved what the pre-cutover scope left behind: code identifiers, file and folder names, the dashboard and API URLs (`/dashboard/learner`, `/api/dashboard/learner/[learnerId]`, `/api/profiles/learner`, `/api/user/learners`, `/api/stream/search-learners`), the route parameter `learnerId`, the remaining JSON and query keys, the error code `LEARNER_BOOKING_BUSY` and the Novu payload key `learnerName`. No URL redirects and no old spelling is accepted as an alias. Stored strings (audit kinds, event ids, the lock key `consultee-booking:` and the storage folder `consultee-<id>`) keep the old word for a later pull request. `docs/api/wire-change-ledger.md` section 5.2, Part 5, lists every wire change.
+
 ## Word 3: the mentorship
 
 Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `Mentorship`, `MentorshipPlan` and `MentorshipContent`. It follows the same split by Prisma surface as word 2, each pull request is compiler-atomic and green on its own, and the wire rule above applies: a JSON or query key moves in the pull request that renames the schema field it mirrors, and URLs wait for the post-cutover sweep.

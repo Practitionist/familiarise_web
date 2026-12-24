@@ -192,13 +192,13 @@ function classMatch(
 function resolveCounterparty(
   viewerUserId: string,
   consultant: Party,
-  consultee: Party,
+  learner: Party,
 ): {
   counterpartyUserId: string;
   counterpartyName: string;
   counterpartyImage?: string;
 } {
-  const other = consultant.id === viewerUserId ? consultee : consultant;
+  const other = consultant.id === viewerUserId ? learner : consultant;
   return {
     counterpartyUserId: other.id,
     counterpartyName: other.name || "Unknown",
@@ -211,7 +211,7 @@ type DirectHit = {
   id: string;
   title: string;
   consultant: Party;
-  consultee: Party & { email: string | null };
+  learner: Party & { email: string | null };
   organizationId: string | null;
   startsAt: Date | undefined;
 };
@@ -223,31 +223,31 @@ function directRow(
 ): AppointmentSearchResult | null {
   // `getDmChannelId` throws on a self-pair, and one legacy self-booked row must
   // not fail the whole search.
-  if (hit.consultant.id === hit.consultee.id) return null;
+  if (hit.consultant.id === hit.learner.id) return null;
 
   const emailMatched =
     query !== "" &&
     hit.consultant.id === userId &&
-    Boolean(hit.consultee.email?.toLowerCase().includes(query)) &&
-    !hit.consultee.name?.toLowerCase().includes(query) &&
+    Boolean(hit.learner.email?.toLowerCase().includes(query)) &&
+    !hit.learner.name?.toLowerCase().includes(query) &&
     !hit.title.toLowerCase().includes(query);
 
   return {
     id: hit.id,
     type: hit.kind,
     name: hit.title,
-    ...resolveCounterparty(userId, hit.consultant, hit.consultee),
+    ...resolveCounterparty(userId, hit.consultant, hit.learner),
     organizationId: hit.organizationId,
     // The funding context is part of the DM key, so the id must come from the
     // same resolver the channel creators use.
     channelId: getDmChannelId(
       hit.consultant.id,
-      hit.consultee.id,
+      hit.learner.id,
       hit.organizationId,
     ),
     ...(hit.startsAt ? { startsAt: hit.startsAt.toISOString() } : {}),
-    ...(emailMatched && hit.consultee.email
-      ? { counterpartyEmail: hit.consultee.email }
+    ...(emailMatched && hit.learner.email
+      ? { counterpartyEmail: hit.learner.email }
       : {}),
   };
 }
@@ -572,7 +572,7 @@ export async function GET(request: NextRequest) {
             id: consultation.id,
             title: consultation.consultationPlan.title,
             consultant: consultation.consultationPlan.expertProfile.user,
-            consultee: consultation.requestedBy.user,
+            learner: consultation.requestedBy.user,
             organizationId: bookingOrgId(consultation),
             startsAt: consultation.appointment?.occurrences[0]?.startsAt,
           },
@@ -591,7 +591,7 @@ export async function GET(request: NextRequest) {
             id: subscription.id,
             title: subscription.mentorshipPlan.title,
             consultant: subscription.mentorshipPlan.expertProfile.user,
-            consultee: subscription.requestedBy.user,
+            learner: subscription.requestedBy.user,
             organizationId: bookingOrgId(subscription),
             startsAt: subscription.appointment?.occurrences[0]?.startsAt,
           },

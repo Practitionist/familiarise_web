@@ -151,7 +151,7 @@ describe("resolveCaseChat", () => {
       channelType: "messaging",
       channelId: "dm-a-b",
       consultantUserId: "u-host",
-      consulteeUserId: "u-learner",
+      learnerUserId: "u-learner",
     });
     const chat = await resolveCaseChat(
       chatDb({

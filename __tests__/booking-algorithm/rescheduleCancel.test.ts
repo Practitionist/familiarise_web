@@ -1944,7 +1944,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({
-        cancelledBy: "consultee",
+        cancelledBy: "learner",
       }),
       undefined,
     );

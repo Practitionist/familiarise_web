@@ -159,7 +159,7 @@ export interface FriendlyFileError {
 export interface FileErrorViewer {
   /** Whether the viewer uploaded the file the error is about. */
   isUploader?: boolean;
-  role?: "consultee" | "consultant";
+  role?: "learner" | "consultant";
   /** ISO date the upload window closed, when the server sent one. */
   closedAt?: string;
   /** How many people a live recording waits for, when the server sent it. */

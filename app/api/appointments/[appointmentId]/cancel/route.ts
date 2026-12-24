@@ -684,18 +684,18 @@ function attendeeEmailGroups(
 
 const uniq = (ids: string[]) => Array.from(new Set(ids));
 
-type NoticeCanceller = "consultant" | "consultee" | "system";
+type NoticeCanceller = "consultant" | "learner" | "system";
 
 // The name the cancellation email gives the canceller; a platform/org actor reads "Familiarise".
 function cancellerName(
   canceller: NoticeCanceller,
-  names: { consultantName?: string; consulteeName?: string },
+  names: { consultantName?: string; learnerName?: string },
 ): string {
   if (canceller === "consultant") {
     return names.consultantName || "The expert";
   }
-  if (canceller === "consultee") {
-    return names.consulteeName || "The learner";
+  if (canceller === "learner") {
+    return names.learnerName || "The learner";
   }
   return "Familiarise";
 }
@@ -848,9 +848,9 @@ export async function POST(
 
     // Extract notification data BEFORE transaction (appointment will be deleted)
     let consultantUserId: string | undefined;
-    let consulteeUserId: string | undefined;
+    let learnerUserId: string | undefined;
     let consultantName: string | undefined;
-    let consulteeName: string | undefined;
+    let learnerName: string | undefined;
     let planTitle: string | undefined;
     const appointmentType: string = appointment.appointmentType;
     const dateTime = appointment.occurrences?.[0]?.startsAt?.toISOString();
@@ -858,22 +858,21 @@ export async function POST(
     if (appointment.consultation) {
       consultantUserId =
         appointment.consultation.consultationPlan?.expertProfile?.user?.id;
-      consulteeUserId = appointment.consultation.requestedBy?.user?.id;
+      learnerUserId = appointment.consultation.requestedBy?.user?.id;
       consultantName =
         appointment.consultation.consultationPlan?.expertProfile?.user?.name ||
         undefined;
-      consulteeName =
+      learnerName =
         appointment.consultation.requestedBy?.user?.name || undefined;
       planTitle = appointment.consultation.consultationPlan?.title;
     } else if (appointment.mentorship) {
       consultantUserId =
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.id;
-      consulteeUserId = appointment.mentorship.requestedBy?.user?.id;
+      learnerUserId = appointment.mentorship.requestedBy?.user?.id;
       consultantName =
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ||
         undefined;
-      consulteeName =
-        appointment.mentorship.requestedBy?.user?.name || undefined;
+      learnerName = appointment.mentorship.requestedBy?.user?.name || undefined;
       planTitle = appointment.mentorship.mentorshipPlan?.title;
     } else if (appointment.webinar || appointment.class) {
       // #1003 — group events had no recipients assembled at all, so cancelling
@@ -981,9 +980,7 @@ export async function POST(
     const hostSide: CancelSide = actor.forOrganisation
       ? "organisation"
       : "consultant";
-    const partySide: CancelSide = isConsultantInitiated
-      ? hostSide
-      : "consultee";
+    const partySide: CancelSide = isConsultantInitiated ? hostSide : "learner";
     const cancelSide: CancelSide = staffCancel ? "staff" : partySide;
     const eventRefundReason = wholeEventCancelRefundReason(
       eventKind ?? "event",
@@ -1421,8 +1418,7 @@ export async function POST(
               }
               // An event revokes the seats this commit released; a 1:1 its learner.
               const revokedUserIds =
-                releasedSeatUserIds ??
-                (consulteeUserId ? [consulteeUserId] : []);
+                releasedSeatUserIds ?? (learnerUserId ? [learnerUserId] : []);
               const seatRevocation = await persistSeatRevocationInTx(
                 tx,
                 appointmentId,
@@ -1485,7 +1481,7 @@ export async function POST(
     if ("replay" in committed) {
       await revokeEndedSeatAccess(
         appointmentId,
-        consulteeUserId ? [consulteeUserId] : [],
+        learnerUserId ? [learnerUserId] : [],
         undefined,
         deadline.until,
       );
@@ -1594,14 +1590,14 @@ export async function POST(
 
     let canceller: NoticeCanceller = "system";
     if (isExpertSideCancel) canceller = "consultant";
-    else if (session.user.id === consulteeUserId) canceller = "consultee";
+    else if (session.user.id === learnerUserId) canceller = "learner";
 
     // Notification metadata (for fire-and-forget notifications after transaction)
     const notificationMeta = {
       consultantUserId,
-      consulteeUserId,
+      learnerUserId,
       consultantName,
-      consulteeName,
+      learnerName,
       planTitle,
       appointmentType,
       dateTime,
@@ -1631,7 +1627,7 @@ export async function POST(
       new Set(
         [
           notificationMeta.consultantUserId,
-          notificationMeta.consulteeUserId,
+          notificationMeta.learnerUserId,
           ...attendeeUserIds,
           ...collaboratorIds,
         ].filter((id): id is string => !!id),
@@ -1642,7 +1638,7 @@ export async function POST(
     let toldAlways: (string | undefined)[] = [];
     if (staffCancel) toldAlways = userIds;
     else if (isConsultantInitiated) {
-      toldAlways = [consulteeUserId, ...attendeeUserIds];
+      toldAlways = [learnerUserId, ...attendeeUserIds];
     }
     const bookedUserIds = toldAlways.filter(
       (id): id is string => !!id && id !== session.user.id,
@@ -1675,7 +1671,7 @@ export async function POST(
         ...notificationScope(appointment.organizationId),
         appointmentType: notificationMeta.appointmentType,
         consultantName: notificationMeta.consultantName || "Consultant",
-        consulteeName: notificationMeta.consulteeName || "Consultee",
+        learnerName: notificationMeta.learnerName || "Learner",
         planTitle: planTitleOrSessionLabel(
           notificationMeta.planTitle,
           notificationMeta.appointmentType,
@@ -1764,7 +1760,7 @@ export async function POST(
         stageAppointmentCancelledEmail(prisma, {
           appointmentId,
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
-          attendeeUserIds: [consulteeUserId],
+          attendeeUserIds: [learnerUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
           cancelledBy: cancellerName(canceller, notificationMeta),
           reason: shownReason,
@@ -1772,7 +1768,7 @@ export async function POST(
             ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
             : refundText,
           refundUserIds: refund
-            ? [consulteeUserId].filter((id): id is string => !!id)
+            ? [learnerUserId].filter((id): id is string => !!id)
             : [],
           // An event's ended seats get the list link above; the parties left can open the booking.
           dashboardUrl: appointmentItemHref(appointmentId),

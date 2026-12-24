@@ -41,7 +41,7 @@ const CONTENT_FIELDS = [
   "fileUrl",
   "storagePath",
   "requestNotes",
-  "feedbackFromConsultee",
+  "feedbackFromLearner",
   "feedbackFromConsultant",
   "cancellationNotes",
   "transcript",
@@ -191,7 +191,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     organizationId: null,
     scope: "personal" as const,
     consultantName: "Sarah Chen",
-    consulteeName: "Aarav Anderson",
+    learnerName: "Aarav Anderson",
     planTitle: "Basic Consultation",
     dashboardUrl: "https://example.test/dashboard",
   };
@@ -332,7 +332,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     ],
     [
       "free text a user typed",
-      "consultee",
+      "learner",
       "I am travelling that week",
       "Aarav Anderson",
       "I am travelling that week",
@@ -340,7 +340,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
   ] as Array<
     [
       string,
-      "consultant" | "consultee" | "system",
+      "consultant" | "learner" | "system",
       string | undefined,
       string,
       string,

@@ -28,8 +28,8 @@ vi.mock("../../lib/prisma", () => ({
 vi.mock("../../utils/appointmentlock", () => ({
   lockAutoAllocate: vi.fn(),
   unlockAutoAllocate: vi.fn(),
-  lockConsulteeBooking: vi.fn(),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
 }));
 
 import { findAvailableSlots as searchSlots } from "../../lib/booking/allocation/search/find-available-slots";
@@ -57,7 +57,7 @@ const findAvailableSlots = (
   config: EventConfig,
   excludeAppointmentIds: string[] = [],
   eventOwnAppointments: unknown[] = [],
-  consulteeUserId?: string,
+  learnerUserId?: string,
 ): Promise<Date[]> =>
   searchSlots(
     db as unknown as PrismaLike,
@@ -68,7 +68,7 @@ const findAvailableSlots = (
     config,
     excludeAppointmentIds,
     eventOwnAppointments as unknown as AppointmentWithSlots[],
-    consulteeUserId,
+    learnerUserId,
   );
 
 /** An expert offering one weekly window, expressed in UTC minutes. */

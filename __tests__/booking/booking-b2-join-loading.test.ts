@@ -79,7 +79,7 @@ const gridParams = (extra = "") =>
 
 const learner: Caller = {
   id: "u1",
-  role: "CONSULTEE",
+  role: "LEARNER",
   learnerProfileId: "ce1",
 };
 const expert: Caller = {
@@ -196,7 +196,7 @@ it("availability grid (detail + learner) reads in joined statements", async () =
   await availability(
     req(
       `/api/scheduling/availability-with-allocation/${CONSULTANT_ID}${gridParams(
-        `&includeAppointmentDetails=true&consulteeUserId=owner-1`,
+        `&includeAppointmentDetails=true&learnerUserId=owner-1`,
       )}`,
     ),
     { params: Promise.resolve({ consultantId: CONSULTANT_ID }) },

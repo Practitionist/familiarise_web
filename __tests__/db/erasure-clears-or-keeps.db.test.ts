@@ -10,7 +10,7 @@ import prisma, { type Tx } from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import type { Subject } from "../fixtures/erasure-inventory";
 import {
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -135,7 +135,7 @@ describe("tax identity", () => {
 });
 
 function paidBooking(host: SeededHost) {
-  return seedConsultee().then((learner) =>
+  return seedLearner().then((learner) =>
     seedOneToOne("consultation", host, learner, pastHour(30), {
       status: "COMPLETED",
       isTentative: false,
@@ -200,7 +200,7 @@ type Side = "learner" | "host";
 /** A finished, paid booking on which both sides have written, and the person is on `side`. */
 async function writtenBooking(kind: Kind, side: Side) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(kind, host, learner, pastHour(30), {
     status: "COMPLETED",
     isTentative: false,

@@ -176,8 +176,8 @@ export async function resolveCaseChat(
   const dmPair =
     channel.channelType === "messaging" &&
     channel.consultantUserId &&
-    channel.consulteeUserId
-      ? [channel.consulteeUserId, channel.consultantUserId]
+    channel.learnerUserId
+      ? [channel.learnerUserId, channel.consultantUserId]
       : [];
   const deliveringIds = [...(booking?.deliveringIds ?? [])];
   const attendeeIds = [...new Set(attendees.map((a) => a.userId))].filter(

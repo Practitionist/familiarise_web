@@ -120,7 +120,7 @@ function Harness({
     <QueryClientProvider client={client}>
       <MobileDayListPicker
         consultantId="cp-1"
-        consulteeUserId="buyer-1"
+        learnerUserId="buyer-1"
         zone="UTC"
         sessionMinutes={sessionMinutes}
         timesNeeded={timesNeeded}
@@ -191,7 +191,7 @@ describe("MobileDayListPicker", () => {
   it("reads the grid for the learner in the display zone and lists 14 days", async () => {
     await mount();
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toContain("consulteeUserId=buyer-1");
+    expect(url).toContain("learnerUserId=buyer-1");
     expect(url).toContain("timezone=UTC");
     expect(url).toContain("startDateInUtc=2026-11-02T00:00:00.000Z");
     expect(url).toContain("endDateInUtc=2026-11-16T00:00:00.000Z");

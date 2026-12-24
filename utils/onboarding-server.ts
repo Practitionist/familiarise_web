@@ -36,7 +36,7 @@ import {
   refusalResult,
   buildUserUpdateData,
   buildConsultantScalarData,
-  buildConsulteeScalarData,
+  buildLearnerScalarData,
   validateProfessionalBackground,
   shouldSubmitVerification,
   isPersistableVerificationDoc,
@@ -282,12 +282,12 @@ async function syncAvailabilitySlots(
   }
 }
 
-async function upsertConsulteeProfile(
+async function upsertLearnerProfile(
   userId: string,
-  profileData: Parameters<typeof buildConsulteeScalarData>[0],
+  profileData: Parameters<typeof buildLearnerScalarData>[0],
   tx: Tx,
 ) {
-  const scalarData = buildConsulteeScalarData(profileData);
+  const scalarData = buildLearnerScalarData(profileData);
   const profile = await tx.learnerProfile.upsert({
     where: { userId },
     create: { userId, ...scalarData },
@@ -443,7 +443,7 @@ async function upsertProfileByPath(
         validatedBody.timezone,
       );
     case OnboardingPath.LEARNER:
-      return upsertConsulteeProfile(
+      return upsertLearnerProfile(
         userId,
         validatedBody.learnerProfile.create,
         tx,

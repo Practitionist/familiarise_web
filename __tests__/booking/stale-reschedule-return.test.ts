@@ -125,7 +125,7 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 vi.mock("../../lib/novu/service", () => ({
   notifyUnscheduledSubscriptionNudge: vi

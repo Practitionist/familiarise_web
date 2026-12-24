@@ -1192,8 +1192,8 @@ describe("validate: mentorship slot count modulo", () => {
 
 // ─── #676 AE-1: consultee-side conflict check ───────────────────────────────
 
-describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", () => {
-  it("includes the learner in the conflict query when consulteeUserId is set", async () => {
+describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () => {
+  it("includes the learner in the conflict query when learnerUserId is set", async () => {
     await service.validate(
       "consultation",
       "event-1",
@@ -1201,7 +1201,7 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
       weeklyConsultant,
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "consultee-ae1" },
+      { learnerUserId: "consultee-ae1" },
     );
     // The single batched conflict query must scan the learner's calendar too.
     expect(
@@ -1209,7 +1209,7 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
     ).toContain("consultee-ae1");
   });
 
-  const validateFor = (consulteeUserId: string) =>
+  const validateFor = (learnerUserId: string) =>
     service.validate(
       "consultation",
       "event-1",
@@ -1217,7 +1217,7 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
       weeklyConsultant,
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId },
+      { learnerUserId },
     );
   const conflictReach = () => {
     const { calls } = mockPrisma.appointment.findMany.mock;

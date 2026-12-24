@@ -10,7 +10,7 @@ export interface CanonicalMeetingChannel {
   channelType: "messaging" | "team";
   channelId: string;
   consultantUserId?: string;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   organizationId?: string | null;
 }
 
@@ -91,7 +91,7 @@ export async function resolveCanonicalMeetingChannel(
 
   if (!consultantUserId || !appointment.id) return null;
 
-  const consulteeSeat = await db.appointmentParticipant.findFirst({
+  const learnerSeat = await db.appointmentParticipant.findFirst({
     where: {
       appointmentId: appointment.id,
       userId: { not: consultantUserId },
@@ -100,17 +100,17 @@ export async function resolveCanonicalMeetingChannel(
     select: { userId: true },
   });
 
-  if (!consulteeSeat?.userId) return null;
+  if (!learnerSeat?.userId) return null;
 
   return {
     channelType: "messaging",
     channelId: getDmChannelId(
       consultantUserId,
-      consulteeSeat.userId,
+      learnerSeat.userId,
       organizationId,
     ),
     consultantUserId,
-    consulteeUserId: consulteeSeat.userId,
+    learnerUserId: learnerSeat.userId,
     organizationId,
   };
 }

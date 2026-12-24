@@ -14,9 +14,9 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  lockConsulteeBooking,
-  renewConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  renewLearnerBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   type SlotBatchGrant,
   type ApprovalLock,
@@ -40,7 +40,7 @@ import {
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
 import {
-  getConsulteeUserId,
+  getLearnerUserId,
   getEventRelationField,
   getConsultantProfileId,
 } from "@/lib/booking/allocation/identity";
@@ -141,11 +141,11 @@ export async function useRequestedSlots(
   // learner's calendar under it, so two allocations for one learner under
   // different experts never both commit; the reads and validation before
   // it do not hold the buyer's own checkout up. Order: expert → learner → batch.
-  let consulteeLock: ApprovalLock | null = null;
+  let learnerLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
 
   try {
-    const consulteeLockUserId = await getConsulteeUserId(eventType, eventId);
+    const learnerLockUserId = await getLearnerUserId(eventType, eventId);
 
     // #837 TOCTOU — same re-check the auto/manual paths do: the pre-lock
     // replay check can miss a concurrent first submit that stamped its key
@@ -172,7 +172,7 @@ export async function useRequestedSlots(
       consultant,
       config,
       requestedSlots,
-      consulteeUserId,
+      learnerUserId,
       planId,
       settled,
     } = eventData;
@@ -266,7 +266,7 @@ export async function useRequestedSlots(
       config,
       existingAppointmentIds,
       {
-        consulteeUserId,
+        learnerUserId,
         // Requested times are held times: checked against published hours
         // when requested, and kept for every approver.
         heldSlotStarts: requestedSlots,
@@ -290,9 +290,9 @@ export async function useRequestedSlots(
       )
       .sort((a, b) => a.localeCompare(b));
 
-    if (consulteeLockUserId) {
-      consulteeLock = await lockConsulteeBooking(
-        consulteeLockUserId,
+    if (learnerLockUserId) {
+      learnerLock = await lockLearnerBooking(
+        learnerLockUserId,
         ALLOCATION_GRANT_TTL_MS,
         allocatorLockWait(deadline),
       );
@@ -302,7 +302,7 @@ export async function useRequestedSlots(
       eventType,
       planId,
       expertProfileId: consultantProfileId,
-      consulteeUserId,
+      learnerUserId,
     });
     slotGrant = await lockPickedSlots(requestedSlots, batchProfiles);
 
@@ -312,7 +312,7 @@ export async function useRequestedSlots(
           tx,
           requestedSlots,
           batchProfiles,
-          consulteeUserId,
+          learnerUserId,
         );
         // Multi-tab guard: another tab already confirmed slots for this
         // event → typed 409 instead of re-approving over it. Advisory-locked
@@ -409,7 +409,7 @@ export async function useRequestedSlots(
           requestedSlots,
           consultant.userId,
           existingAppointmentIds,
-          consulteeUserId,
+          learnerUserId,
           undefined,
           consultantProfileId,
         );
@@ -510,14 +510,14 @@ export async function useRequestedSlots(
         budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
+          await renewLearnerBooking(learnerLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },
     );
   } finally {
     if (slotGrant) await unlockSlotInterval(slotGrant);
-    if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) await unlockLearnerBooking(learnerLock);
     await unlockAutoAllocate(lock);
   }
 }

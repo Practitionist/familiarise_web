@@ -18,7 +18,7 @@ import {
   UNPAID_SUBSCRIPTION,
 } from "@/lib/booking/approve-request";
 import { SLOT_TRANSITION_TX_OPTIONS } from "@/lib/booking/slot-release";
-import { notifyConsulteeRequestExpired } from "@/lib/booking/expiry-notices";
+import { notifyLearnerRequestExpired } from "@/lib/booking/expiry-notices";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
@@ -375,13 +375,13 @@ export async function withdrawApproval(args: {
 
   // After the commit, like the sweeps: the bell and email ride their outboxes,
   // so a replay of this route cannot ring twice.
-  const consultee = row.requestedBy?.user;
-  if (row.appointment && consultee) {
-    await notifyConsulteeRequestExpired({
+  const learner = row.requestedBy?.user;
+  if (row.appointment && learner) {
+    await notifyLearnerRequestExpired({
       appointmentId: row.appointment.id,
       organizationId: row.appointment.organizationId,
-      consulteeUserId: consultee.id,
-      consulteeName: consultee.name ?? "Consultee",
+      learnerUserId: learner.id,
+      learnerName: learner.name ?? "Learner",
       consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
       planTitle: plan?.title ?? "Consultation",
       appointmentType: "CONSULTATION",
@@ -403,8 +403,8 @@ export const TOO_CLOSE_TO_PAY_REASON =
 export async function lapseTooCloseApproval(args: {
   kind: "consultation" | "subscription";
   id: string;
-  consulteeUserId: string;
-  consulteeName: string | null;
+  learnerUserId: string;
+  learnerName: string | null;
   consultantName: string | null;
   planTitle: string;
   organizationId: string | null;
@@ -428,11 +428,11 @@ export async function lapseTooCloseApproval(args: {
   if (outcome.moved === 0) return false;
   await flushBackupInterestNotices(outcome.holdNotices);
   if (outcome.appointmentId) {
-    await notifyConsulteeRequestExpired({
+    await notifyLearnerRequestExpired({
       appointmentId: outcome.appointmentId,
       organizationId: args.organizationId,
-      consulteeUserId: args.consulteeUserId,
-      consulteeName: args.consulteeName ?? "Consultee",
+      learnerUserId: args.learnerUserId,
+      learnerName: args.learnerName ?? "Learner",
       consultantName: args.consultantName ?? "Consultant",
       planTitle: args.planTitle,
       appointmentType:

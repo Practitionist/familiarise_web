@@ -46,8 +46,8 @@ vi.mock("../../utils/appointmentlock", async () => ({
   slotBatchKeys: undefined,
   lockAutoAllocate: vi.fn().mockResolvedValue({ key: "auto" }),
   unlockAutoAllocate: vi.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: vi.fn().mockResolvedValue({ key: "consultee" }),
-  unlockConsulteeBooking: vi.fn().mockResolvedValue(undefined),
+  lockLearnerBooking: vi.fn().mockResolvedValue({ key: "learner" }),
+  unlockLearnerBooking: vi.fn().mockResolvedValue(undefined),
   tryLockSlotBatch: vi.fn(),
   extendSlotInterval: vi.fn().mockResolvedValue(true),
   unlockSlotInterval: vi.fn().mockResolvedValue(undefined),
@@ -61,14 +61,14 @@ vi.mock("../../utils/appointmentlock", async () => ({
 
 vi.mock("../../lib/booking/allocation/identity", () => ({
   getConsultantProfileId: vi.fn().mockResolvedValue("cp-host"),
-  getConsulteeUserId: vi.fn().mockResolvedValue("u-buyer"),
+  getLearnerUserId: vi.fn().mockResolvedValue("u-buyer"),
   getEventRelationField: () => "consultation",
 }));
 vi.mock("../../lib/booking/allocation/event-data", () => ({
   fetchEventData: vi.fn().mockResolvedValue({
     consultant: { userId: "u-host", scheduleType: "WEEKLY" },
     config: { durationInHours: 1 },
-    consulteeUserId: "u-buyer",
+    learnerUserId: "u-buyer",
     organizationId: null,
     planId: "plan-1",
   }),
@@ -131,10 +131,10 @@ vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import {
   lockAutoAllocate,
-  lockConsulteeBooking,
+  lockLearnerBooking,
   tryLockSlotBatch,
   unlockAutoAllocate,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
 } from "@/utils/appointmentlock";
 import prisma from "@/lib/prisma";
@@ -181,10 +181,9 @@ it("takes the atoms of the chosen times after the search and the learner lock", 
     }),
   ]);
   const searchedAt = search.mock.invocationCallOrder[0];
-  const consulteeAt = (lockConsulteeBooking as Mock).mock
-    .invocationCallOrder[0];
-  expect(consulteeAt).toBeGreaterThan(searchedAt);
-  expect(tryLock.mock.invocationCallOrder[0]).toBeGreaterThan(consulteeAt);
+  const learnerAt = (lockLearnerBooking as Mock).mock.invocationCallOrder[0];
+  expect(learnerAt).toBeGreaterThan(searchedAt);
+  expect(tryLock.mock.invocationCallOrder[0]).toBeGreaterThan(learnerAt);
   expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
 });
 
@@ -224,10 +223,10 @@ it("gives the learner lock back before it re-searches", async () => {
 
   await autoAllocate("consultation", "cons-1");
 
-  const released = (unlockConsulteeBooking as Mock).mock.invocationCallOrder[0];
+  const released = (unlockLearnerBooking as Mock).mock.invocationCallOrder[0];
   expect(released).toBeLessThan(search.mock.invocationCallOrder[1]);
-  expect(lockConsulteeBooking).toHaveBeenCalledTimes(2);
-  expect(unlockConsulteeBooking).toHaveBeenCalledTimes(2);
+  expect(lockLearnerBooking).toHaveBeenCalledTimes(2);
+  expect(unlockLearnerBooking).toHaveBeenCalledTimes(2);
 });
 
 it("shares one search budget across the first search and every re-search", async () => {
@@ -303,7 +302,7 @@ describe("under the request budget", () => {
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: T0 + 20_000 }),
     );
-    expect(lockConsulteeBooking).toHaveBeenCalledWith(
+    expect(lockLearnerBooking).toHaveBeenCalledWith(
       "u-buyer",
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: T0 + 20_000 }),
@@ -337,7 +336,7 @@ describe("under the request budget", () => {
     await expect(allocateUnderBudget()).rejects.toBeInstanceOf(
       RequestBudgetSpentError,
     );
-    expect(lockConsulteeBooking).not.toHaveBeenCalled();
+    expect(lockLearnerBooking).not.toHaveBeenCalled();
     expect(tryLock).not.toHaveBeenCalled();
     expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
   });
@@ -366,7 +365,7 @@ describe("under the request budget", () => {
     );
     expect(transaction).not.toHaveBeenCalled();
     expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
-    expect(unlockConsulteeBooking).toHaveBeenCalledTimes(1);
+    expect(unlockLearnerBooking).toHaveBeenCalledTimes(1);
     expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
   });
 });

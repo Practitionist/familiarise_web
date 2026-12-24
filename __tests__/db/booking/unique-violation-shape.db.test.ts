@@ -10,7 +10,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -33,7 +33,7 @@ describe("unique violations by constraint (real Postgres)", () => {
     return seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(day, 9), endsAt: futureAt(day, 10) },
       {
         status: "PENDING",
@@ -92,7 +92,7 @@ describe("unique violations by constraint (real Postgres)", () => {
     const consultation = await prisma.consultation.create({
       data: {
         consultationPlanId: plan.id,
-        requestedById: (await seedConsultee()).learnerProfileId,
+        requestedById: (await seedLearner()).learnerProfileId,
         status: "PENDING",
       },
     });

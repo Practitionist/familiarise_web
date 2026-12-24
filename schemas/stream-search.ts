@@ -65,7 +65,7 @@ export const AppointmentSearchResultSchema = z.object({
   counterpartyEmail: z.string().optional(),
 });
 
-export const ConsulteeSearchResultSchema = z.object({
+export const LearnerSearchResultSchema = z.object({
   id: z.string(),
   name: z.string().nullable(),
   email: z.string().nullable(),
@@ -76,4 +76,4 @@ export const ConsulteeSearchResultSchema = z.object({
 export type AppointmentSearchResult = z.infer<
   typeof AppointmentSearchResultSchema
 >;
-export type ConsulteeSearchResult = z.infer<typeof ConsulteeSearchResultSchema>;
+export type LearnerSearchResult = z.infer<typeof LearnerSearchResultSchema>;

@@ -48,7 +48,7 @@ type PlanSide = {
 export interface RescheduleParties {
   planTitle: string;
   consultantUser: PartyUser;
-  consulteeUser: PartyUser;
+  learnerUser: PartyUser;
 }
 
 /** The two parties of a moved booking, or null for a kind that never reschedules. */
@@ -66,10 +66,10 @@ export function rescheduleParties(appointment: {
     mentorshipPlan: PlanSide;
   } | null;
 }): RescheduleParties | null {
-  const pick = (consultee: PartyUser, plan: PlanSide): RescheduleParties => ({
+  const pick = (learner: PartyUser, plan: PlanSide): RescheduleParties => ({
     planTitle: plan.title,
     consultantUser: plan.expertProfile.user,
-    consulteeUser: consultee,
+    learnerUser: learner,
   });
   if (appointment.consultation) {
     return pick(
@@ -128,11 +128,11 @@ export async function notifyRescheduleRestored(
     const parties = appt ? rescheduleParties(appt) : null;
     if (!detail || !parties || !appt) return;
 
-    const { planTitle, consultantUser, consulteeUser } = parties;
+    const { planTitle, consultantUser, learnerUser } = parties;
     const userIds = [
       detail.initiatedById,
       consultantUser.id,
-      consulteeUser.id,
+      learnerUser.id,
     ].filter((id, i, arr) => arr.indexOf(id) === i);
 
     const restored = await prisma.appointmentOccurrence.findFirst({
@@ -161,7 +161,7 @@ export async function notifyRescheduleRestored(
         appointmentId: appt.id,
         appointmentType: appt.appointmentType,
         consultantName: consultantUser.name || "Consultant",
-        consulteeName: consulteeUser.name || "Consultee",
+        learnerName: learnerUser.name || "Learner",
         planTitle,
         dashboardUrl,
         outcome,

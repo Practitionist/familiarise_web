@@ -30,7 +30,7 @@ import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overa
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
-import { seedConsultee } from "../booking/harness";
+import { seedLearner } from "../booking/harness";
 import {
   seedLicensedMember,
   seedUnpaidMemberOverage,
@@ -139,7 +139,7 @@ const cancelDraft = (orgId: string, invoiceId: string) =>
   );
 
 it("a cancelled draft's bookings, overage and purchase-order budget go to the next invoice exactly once", async () => {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   const orgId = await seedOrg("IN", { gstStateCode: "29" });
   const first = await seedBooking(orgId, userId, 1_800, [
     { source: "INVOICE_ACCRUAL", amountPaise: 10_000 },
@@ -313,7 +313,7 @@ describe("a draft whose booking changed after it was drafted", () => {
   ])(
     "is not issued after %s; its cancel returns the whole draw and the next rollup bills what is left",
     async (_label, owedPaise, change) => {
-      const { userId } = await seedConsultee();
+      const { userId } = await seedLearner();
       const orgId = await seedOrg("IN", { gstStateCode: "29" });
       const booking = await seedBooking(orgId, userId, 1_800, [
         { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -350,7 +350,7 @@ describe("a draft whose booking changed after it was drafted", () => {
   );
 
   it("is issued while its bookings still equal it", async () => {
-    const { userId } = await seedConsultee();
+    const { userId } = await seedLearner();
     const orgId = await seedOrg("IN", { gstStateCode: "29" });
     await seedBooking(orgId, userId, 1_800, [
       { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -364,7 +364,7 @@ describe("a draft whose booking changed after it was drafted", () => {
 });
 
 it("a late member overage on an issued invoice moves the note, the receivable and no tax by the same base", async () => {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   const orgId = await seedOrg("IN", { gstStateCode: "29", ...BENGALURU });
   const booking = await seedBooking(orgId, userId, 1_800, [
     { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -418,7 +418,7 @@ it("a late member overage on an issued invoice moves the note, the receivable an
 
 describe("an issued invoice voided to bill again after a member paid an overage base late", () => {
   async function seedLatePaid() {
-    const { userId } = await seedConsultee();
+    const { userId } = await seedLearner();
     const orgId = await seedOrg("IN", { gstStateCode: "29", ...BENGALURU });
     const booking = await seedBooking(orgId, userId, 1_800, [
       { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
@@ -789,7 +789,7 @@ describe("credit notes on an export rollup of one zero-rated and one taxed booki
   });
 
   async function seedMixedInvoice(zeroRatedCount = 1) {
-    const { userId } = await seedConsultee();
+    const { userId } = await seedLearner();
     const orgId = await seedOrg("US", SAN_FRANCISCO);
     const zeroRated: { id: string }[] = [];
     for (let i = 0; i < zeroRatedCount; i++) {

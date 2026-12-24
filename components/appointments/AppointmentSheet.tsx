@@ -67,7 +67,7 @@ function NeedsNewTimeNote({
     );
   }
   const lead =
-    role === "consultee"
+    role === "learner"
       ? `${vm.counterpart.name} will place a new time.`
       : "This booking has no session time any more.";
   return (

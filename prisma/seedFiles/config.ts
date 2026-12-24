@@ -16,7 +16,7 @@ export type SeedMode = "small" | "medium" | "large";
 
 export interface UserVolumes {
   consultants: number;
-  consultees: number;
+  learners: number;
   staff: number;
   /** One in every mode: the team has one ADMIN, so no seeded environment looks like a two-admin team. */
   admins: 1;
@@ -103,7 +103,7 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
   small: {
     users: {
       consultants: 30,
-      consultees: 40,
+      learners: 40,
       staff: 6,
       admins: 1,
     },
@@ -157,7 +157,7 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
   medium: {
     users: {
       consultants: 80,
-      consultees: 120,
+      learners: 120,
       staff: 19,
       admins: 1,
     },
@@ -211,7 +211,7 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
   large: {
     users: {
       consultants: 150,
-      consultees: 250,
+      learners: 250,
       staff: 39,
       admins: 1,
     },
@@ -293,7 +293,7 @@ export function getVolumeConfig(): VolumeConfig {
  */
 export function getTotalUsers(): number {
   const { users } = getVolumeConfig();
-  return users.consultants + users.consultees + users.staff + users.admins;
+  return users.consultants + users.learners + users.staff + users.admins;
 }
 
 /**
@@ -438,7 +438,7 @@ export function printConfigSummary(): void {
   console.log("Volume Configuration:");
   console.log(`  Users: ${totalUsers} total`);
   console.log(`    - Experts: ${volumes.users.consultants}`);
-  console.log(`    - Learners: ${volumes.users.consultees}`);
+  console.log(`    - Learners: ${volumes.users.learners}`);
   // #1927 — the two counts are conditional, and saying so is the point. A
   // seed that silently produced zero privileged accounts once made "why can't
   // I get into the console" a ten-minute question, and a seed that produced

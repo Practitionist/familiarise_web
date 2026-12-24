@@ -12,7 +12,7 @@ import {
   futureAt,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -28,7 +28,7 @@ async function seedPaidHold(
   host: Awaited<ReturnType<typeof seedHost>>,
   startsAt: Date,
 ) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const hold = await seedOneToOne(
     "consultation",
     host,
@@ -51,7 +51,7 @@ describe("capture recheck × freed host time", () => {
     await seedOneToOne(
       "subscription",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       { status: "APPROVED", isTentative: false, completionStatus: "CANCELLED" },
     );
@@ -73,7 +73,7 @@ describe("capture recheck × freed host time", () => {
     const freed = await seedOneToOne(
       "subscription",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       { status: "APPROVED", isTentative: false },
     );
@@ -92,7 +92,7 @@ describe("capture recheck × freed host time", () => {
     await seedOneToOne(
       "subscription",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       { status: "APPROVED", isTentative: false },
     );

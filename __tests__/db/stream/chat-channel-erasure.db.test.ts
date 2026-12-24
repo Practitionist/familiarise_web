@@ -27,7 +27,7 @@ import {
 } from "../../fixtures/chat-channel-harness";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -99,7 +99,7 @@ function streamChannel(
 
 /** A consultation between the pair whose one session ended a day ago, so their DM is live. */
 async function recentPair() {
-  const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+  const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
   const endsAt = new Date(Date.now() - DAY_MS);
   const { appointmentId } = await seedOneToOne(
     "consultation",
@@ -601,7 +601,7 @@ describe("an erasure during a reconcile that reopens the pair's DM", () => {
   });
 
   it("marks the person's chats again when an already-erased person is scrubbed", async () => {
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     fakes.configured.mockReturnValue(false);
     await scrubUser(prisma, learner.userId);
     await prisma.chatChannelDirtyMark.deleteMany({

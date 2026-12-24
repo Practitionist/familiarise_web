@@ -27,10 +27,10 @@ import {
   type TrialWindowRefusal,
 } from "@/lib/trials/slot-check";
 import {
-  lockConsulteeBooking,
+  lockLearnerBooking,
   lockSlotBatch,
   requestLockBudget,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotBooking,
   type LockRetryConfig,
   type SlotBatchEntry,
@@ -89,7 +89,7 @@ export interface BookTrialArgs {
   mentorshipPlanId: string;
   notes?: string | null;
   organizationId: string | null;
-  consulteeUserId: string;
+  learnerUserId: string;
   consultantUserId: string;
   /** A priced trial holds its time until the capture confirms it. */
   paid: boolean;
@@ -133,7 +133,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const refusal = await trialWindowRefusal(tx, {
     expertProfileId: args.expertProfileId,
     consultantUserId: args.consultantUserId,
-    consulteeUserId: args.consulteeUserId,
+    learnerUserId: args.learnerUserId,
     startsAt: args.startsAt,
     endsAt: args.endsAt,
     selfHoldAppointmentIds: [],
@@ -163,7 +163,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     tx,
     appointment.id,
     [
-      { userId: args.consulteeUserId, role: "LEARNER" },
+      { userId: args.learnerUserId, role: "LEARNER" },
       { userId: args.consultantUserId, role: "EXPERT" },
     ],
     {
@@ -194,7 +194,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 
   await appendCreationHistory(tx, "TRIAL", created.id, to, {
     appointmentId: appointment.id,
-    actorUserId: args.consulteeUserId,
+    actorUserId: args.learnerUserId,
     organizationId: args.organizationId,
     reason: "trial requested",
   });
@@ -204,7 +204,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 
 interface TrialPick {
   /** The learner: their own time is taken with the host's. */
-  consulteeUserId: string;
+  learnerUserId: string;
   expertProfileId: string;
   buyerConsultantProfileId: string | null | undefined;
   startsAt: Date;
@@ -235,7 +235,7 @@ export async function lockTrialPickInTx(
 ): Promise<void> {
   await lockHostTimeInTx(tx, trialPickEntries(pick), refusal, [
     {
-      userId: pick.consulteeUserId,
+      userId: pick.learnerUserId,
       startsAt: pick.startsAt,
       endsAt: pick.endsAt,
     },
@@ -255,8 +255,8 @@ export async function lockTrialPick(
   },
 ): Promise<() => Promise<void>> {
   const lockBudget = args.lockBudget ?? requestLockBudget();
-  const consulteeLock = await lockConsulteeBooking(
-    args.consulteeUserId,
+  const learnerLock = await lockLearnerBooking(
+    args.learnerUserId,
     undefined,
     lockBudget,
   );
@@ -264,11 +264,11 @@ export async function lockTrialPick(
   try {
     slots = await lockSlotBatch(trialPickEntries(args), undefined, lockBudget);
   } catch (error) {
-    await unlockConsulteeBooking(consulteeLock);
+    await unlockLearnerBooking(learnerLock);
     throw error;
   }
   return async () => {
     await unlockSlotBooking(slots);
-    await unlockConsulteeBooking(consulteeLock);
+    await unlockLearnerBooking(learnerLock);
   };
 }

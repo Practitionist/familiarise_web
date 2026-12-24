@@ -23,7 +23,7 @@ it.each([
   [
     "participant",
     { expertProfile: null, learnerProfile: { id: "ce-1" } },
-    "/dashboard/consultee/ce-1/support/requests/b_appt-1",
+    "/dashboard/learner/ce-1/support/requests/b_appt-1",
   ],
 ])(
   "sends the %s to a booking support page that accepts booking keys",

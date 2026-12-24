@@ -92,7 +92,7 @@ vi.mock("../../utils/appointmentlock", () => ({
   ),
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
+  LearnerBookingBusyError: class extends Error {},
 }));
 vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentRescheduled: vi.fn(async () => []),
@@ -215,7 +215,7 @@ describe("confirmTrialProposal", () => {
     );
     expect(lockTrialPick).toHaveBeenCalledWith(
       expect.objectContaining({
-        consulteeUserId: "u-learner",
+        learnerUserId: "u-learner",
         expertProfileId: "cp-1",
         startsAt: NEW_START,
       }),
@@ -381,9 +381,9 @@ describe("confirmTrialProposal", () => {
   });
 
   it("a busy learner key answers APPOINTMENT_BUSY and moves nothing", async () => {
-    const { ConsulteeBookingBusyError } =
+    const { LearnerBookingBusyError } =
       await import("../../utils/appointmentlock");
-    lockTrialPick.mockRejectedValueOnce(new ConsulteeBookingBusyError());
+    lockTrialPick.mockRejectedValueOnce(new LearnerBookingBusyError());
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",

@@ -5,7 +5,7 @@ import { useZonedFormat } from "@/lib/time/zoned-format";
 import { Video, Loader2, ChevronDown, CreditCard } from "lucide-react";
 import { cn } from "@/utils/tailwind";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
   getOccurrenceVMJoinState,
   isDeadOccurrence,
@@ -116,7 +116,7 @@ export function sessionTakesRating(
 
 export function slotStatus(
   slot: OccurrenceVM,
-  joinWindowMs: number = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs: number = LEARNER_JOIN_WINDOW_MS,
   now?: Date,
 ): SessionStatus {
   const state = getOccurrenceVMJoinState(slot, { joinWindowMs, now });
@@ -239,7 +239,7 @@ export function SessionTimeline({
   occurrences,
   isJoining = false,
   onJoinSession,
-  joinWindowMs = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs = LEARNER_JOIN_WINDOW_MS,
   className,
   defaultExpanded = true,
   renderSessionExtra,

@@ -30,8 +30,8 @@ interface ApprovalPayment {
   type: "consultation" | "subscription" | "trial";
   title: string;
   consultantName: string;
-  consulteeName: string;
-  consulteeEmail: string;
+  learnerName: string;
+  learnerEmail: string;
   amountPaise: number;
   currency: string;
   paymentUrl: string;
@@ -105,8 +105,8 @@ export function AwaitingPaymentPanel({
       header: "Buyer",
       cell: (p) => (
         <div>
-          <p className="text-sm">{p.consulteeName}</p>
-          <p className="text-xs text-muted-foreground">{p.consulteeEmail}</p>
+          <p className="text-sm">{p.learnerName}</p>
+          <p className="text-xs text-muted-foreground">{p.learnerEmail}</p>
         </div>
       ),
     },
@@ -160,8 +160,8 @@ export function AwaitingPaymentPanel({
                   { label: "Expert", value: request.consultantName },
                   {
                     label: "Learner",
-                    value: request.consulteeName,
-                    hint: request.consulteeEmail,
+                    value: request.learnerName,
+                    hint: request.learnerEmail,
                   },
                   {
                     label: "Amount",

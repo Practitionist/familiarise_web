@@ -5,7 +5,7 @@ export function PersonalSupportRequests({
   tree,
   profileId,
 }: Readonly<{
-  tree: "consultant" | "consultee";
+  tree: "consultant" | "learner";
   profileId: string;
 }>) {
   return <SupportRequestsPage basePath={`/dashboard/${tree}/${profileId}`} />;

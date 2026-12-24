@@ -155,7 +155,7 @@ export async function findAvailableSlots(
   // expert) are also treated as occupied, so auto-allocate picks
   // mutually-free slots instead of consultant-free ones that then fail the
   // consultee-conflict validation.
-  consulteeUserId?: string,
+  learnerUserId?: string,
   // Lets the occupancy predicate include appointments delivered under this
   // expert's own plans, matching what the availability grid counts.
   consultantProfileId?: string,
@@ -280,14 +280,14 @@ export async function findAvailableSlots(
   // (a graceful 400, but no placement and no retry). Mirrors the expert
   // query above, scoped to the learner's seats — bounded to
   // live intervals for the same reason.
-  if (consulteeUserId) {
-    const consulteeAppointments = await db.appointment.findMany({
+  if (learnerUserId) {
+    const learnerAppointments = await db.appointment.findMany({
       where: {
         AND: [
           { OR: buildOccupiedAppointmentFilter() },
           {
             participants: {
-              some: timeHoldingParticipant(occupancyClock, consulteeUserId),
+              some: timeHoldingParticipant(occupancyClock, learnerUserId),
             },
           },
           {
@@ -324,7 +324,7 @@ export async function findAvailableSlots(
         ...LIVE_OCCUPANCY_READ,
       },
     });
-    consulteeAppointments
+    learnerAppointments
       .filter((appointment) =>
         isOccupiedByLiveAppointment(appointment, occupancyClock),
       )

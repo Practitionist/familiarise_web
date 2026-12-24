@@ -173,7 +173,7 @@ describe("a trial's checkout that can no longer be paid", () => {
       await TrialCheckoutPage({ params: Promise.resolve({ trialId: "t-1" }) }),
     );
   };
-  const APPOINTMENT = "/dashboard/consultee/lp-1/appointments/appt-1";
+  const APPOINTMENT = "/dashboard/learner/lp-1/appointments/appt-1";
 
   it("a booked trial says so and opens it", async () => {
     await visit({});

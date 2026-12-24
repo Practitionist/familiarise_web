@@ -25,7 +25,7 @@ import {
   toCallId,
 } from "@/lib/stream/call-cid";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   CONSULTANT_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   getOccurrenceJoinState,
@@ -257,7 +257,7 @@ export async function meetingPolicyRefusal(args: {
       joinWindowMs:
         args.role === "host"
           ? CONSULTANT_JOIN_WINDOW_MS
-          : CONSULTEE_JOIN_WINDOW_MS,
+          : LEARNER_JOIN_WINDOW_MS,
       rejoinGraceMs: 0,
       now,
     },
@@ -281,7 +281,7 @@ export async function meetingPolicyRefusal(args: {
         message: `Join opens ${
           (args.role === "host"
             ? CONSULTANT_JOIN_WINDOW_MS
-            : CONSULTEE_JOIN_WINDOW_MS) / 60000
+            : LEARNER_JOIN_WINDOW_MS) / 60000
         } minutes before the start time.`,
         code: "TOO_EARLY",
       };

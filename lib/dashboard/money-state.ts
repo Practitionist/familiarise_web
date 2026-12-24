@@ -21,7 +21,7 @@ import {
 import type { StatusBadgeStyle } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   isDeadOccurrence,
   isDeliberateEnd,
@@ -1157,7 +1157,7 @@ export function deriveBookingPresentation(
   options: DeriveOptions,
 ): BookingPresentation {
   const now = options.now ?? new Date();
-  const joinWindowMs = options.joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
+  const joinWindowMs = options.joinWindowMs ?? LEARNER_JOIN_WINDOW_MS;
   const zone = options.viewerZone;
   const live = input.occurrences.filter((o) => !isDeadOccurrence(o));
   const paidRow =

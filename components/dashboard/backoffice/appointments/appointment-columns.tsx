@@ -114,7 +114,7 @@ export const APPOINTMENT_COLUMNS: ResponsiveColumn<StaffAppointment>[] = [
     key: "learner",
     header: "Learner",
     className: PERSON_COLUMN,
-    cell: (appointment) => <BookingParty person={appointment.consultee} />,
+    cell: (appointment) => <BookingParty person={appointment.learner} />,
   },
   { key: "status", header: "Status", cell: statusCell },
   {

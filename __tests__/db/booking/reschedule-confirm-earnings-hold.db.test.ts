@@ -12,7 +12,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -90,7 +90,7 @@ const hourAt = (at: Date) =>
 
 /** A paid-out earning 90 days old, so no new-expert days ride on the hold. */
 async function establish(host: SeededHost) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const past = new Date(Date.now() - 90 * DAY_MS);
   const earlier = await seedOneToOne(
     "consultation",
@@ -123,7 +123,7 @@ async function paidBooking() {
   const host = await seedHost();
   await publishEveryHour(host);
   await establish(host);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const oldStart = futureAt(5, 3, 30);
   const oldEnd = new Date(oldStart.getTime() + HOUR_MS);
   const booking = await seedOneToOne(
@@ -326,7 +326,7 @@ describe("the earnings hold across a reschedule's endings", () => {
 it("a mentorship's reschedule request leaves a delivered cycle's stamped tranche on its date, open or withdrawn", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 3, 30);
   const booking = await seedOneToOne(
     "subscription",

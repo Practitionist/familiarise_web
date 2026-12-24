@@ -79,7 +79,7 @@ beforeEach(() => {
       method,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
-    if (url.startsWith("/api/profiles/consultee")) {
+    if (url.startsWith("/api/profiles/learner")) {
       return json(404, { error: "Learner profile not found" });
     }
     if (url === "/api/trials" && method === "POST") {

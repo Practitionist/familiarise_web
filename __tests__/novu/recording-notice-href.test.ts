@@ -18,7 +18,7 @@ function goTarget(href: string): { facet: string; path: string[] } {
 
 function landing(
   viewer: GoViewer,
-  sides: { asConsultant: boolean; asConsultee: boolean },
+  sides: { asConsultant: boolean; asLearner: boolean },
 ): string {
   const { facet, path } = goTarget(appointmentRecordingsHref(APPOINTMENT));
   return resolveGoHref(facet, path, viewer, {
@@ -27,8 +27,8 @@ function landing(
   });
 }
 
-const HOST = { asConsultant: true, asConsultee: false };
-const ATTENDEE = { asConsultant: false, asConsultee: true };
+const HOST = { asConsultant: true, asLearner: false };
+const ATTENDEE = { asConsultant: false, asLearner: true };
 
 describe("recording notice deep link", () => {
   it("names the booking, not the Library", () => {
@@ -61,7 +61,7 @@ describe("recording notice deep link", () => {
   it("sends an attendee to their learner side", () => {
     expect(
       landing({ role: "LEARNER", learnerProfileId: "ce-2" }, ATTENDEE),
-    ).toBe(`/dashboard/consultee/ce-2/appointments/${APPOINTMENT}/recordings`);
+    ).toBe(`/dashboard/learner/ce-2/appointments/${APPOINTMENT}/recordings`);
   });
 
   it("sends a dual-profile attendee to the learner side", () => {
@@ -74,7 +74,7 @@ describe("recording notice deep link", () => {
         },
         ATTENDEE,
       ),
-    ).toBe(`/dashboard/consultee/ce-3/appointments/${APPOINTMENT}/recordings`);
+    ).toBe(`/dashboard/learner/ce-3/appointments/${APPOINTMENT}/recordings`);
   });
 
   it("opens an organisation's booking on its recordings tab for a member, and on the hosted side for a host outside it", () => {

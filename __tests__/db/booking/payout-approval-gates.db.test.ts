@@ -21,7 +21,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 vi.mock("../../../lib/redis", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/redis")>(
@@ -238,8 +238,8 @@ beforeAll(async () => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
-  buyerId = (await seedConsultee()).userId;
-  adminId = (await seedConsultee()).userId;
+  buyerId = (await seedLearner()).userId;
+  adminId = (await seedLearner()).userId;
 });
 afterAll(async () => {
   await prisma.platformPayoutConfig.deleteMany();

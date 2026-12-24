@@ -52,7 +52,7 @@ const appointmentRow = vi.hoisted(() => ({
   mentorshipId: null,
   consultation: {
     id: "cons-1",
-    requestedById: "consultee-profile",
+    requestedById: "learner-profile",
     consultationPlan: {
       id: "plan-1",
       title: "Plan",
@@ -87,7 +87,7 @@ vi.mock("../../../lib/auth-helpers", () => ({
       user: {
         id: "u-consultee",
         role: "LEARNER",
-        learnerProfileId: "consultee-profile",
+        learnerProfileId: "learner-profile",
         expertProfileId: null,
         name: "E",
       },

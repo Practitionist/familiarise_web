@@ -73,20 +73,20 @@ async function fetchWindow(
   endUtc: Date,
   timezone: string,
   noStore: boolean,
-  consulteeUserId?: string,
+  learnerUserId?: string,
   etagCacheRef?: MutableRefObject<EtagCacheEntry | null>,
   subscriptionId?: string,
   releasing?: string,
   eventQuery = "",
   leadQuery = "",
 ): Promise<AvailabilityAnswer> {
-  const consulteeParam = consulteeUserId
-    ? `&consulteeUserId=${encodeURIComponent(consulteeUserId)}`
+  const learnerParam = learnerUserId
+    ? `&learnerUserId=${encodeURIComponent(learnerUserId)}`
     : "";
   const subscriptionParam = subscriptionId
     ? `&mentorshipId=${encodeURIComponent(subscriptionId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
     : "";
-  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${consulteeParam}${subscriptionParam}${eventQuery}${leadQuery}`;
+  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${learnerParam}${subscriptionParam}${eventQuery}${leadQuery}`;
 
   const cachedEntry =
     !noStore && etagCacheRef?.current?.key === url
@@ -110,7 +110,7 @@ async function fetchWindow(
 
   let response = await fetch(url, init);
   // An operator may not read the learner's calendar: fall back to the expert's alone.
-  if (response.status === 403 && consulteeUserId) {
+  if (response.status === 403 && learnerUserId) {
     return fetchWindow(
       consultantId,
       startUtc,
@@ -214,20 +214,20 @@ export function availabilityQueryKey(
   startUtc: Date,
   endUtc: Date,
   timezone: string,
-  consulteeUserId?: string,
+  learnerUserId?: string,
   subscriptionId?: string,
   releasing?: string,
   eventQuery?: string,
   leadQuery?: string,
 ) {
-  const base = consulteeUserId
+  const base = learnerUserId
     ? [
         "availability",
         consultantId,
         startUtc.toISOString(),
         endUtc.toISOString(),
         timezone,
-        consulteeUserId,
+        learnerUserId,
       ]
     : [
         "availability",
@@ -251,7 +251,7 @@ export function availabilityQueryKey(
 /**
  * Shared availability-with-allocation reader: the expert page, its booking
  * dialog and the learner's mobile day list. `timezone` is the display
- * zone the days are keyed in; `consulteeUserId` scopes the overlay to the
+ * zone the days are keyed in; `learnerUserId` scopes the overlay to the
  * buyer (their own holds, their plan limits).
  *
  * The pricing panel (1-day slice) and the overview panel (7-day week) used to
@@ -280,7 +280,7 @@ interface AvailabilityWindowArgs {
   startUtc: Date | null;
   endUtc: Date | null;
   timezone: string | null;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** Adds the plan's weekly/day limit overlay (`limitReached` cells). */
   mentorshipId?: string;
   /** Sessions a reschedule is moving; the overlay counts them as free. */
@@ -301,7 +301,7 @@ function useWindowQuery<T>(
     startUtc,
     endUtc,
     timezone,
-    consulteeUserId,
+    learnerUserId,
     mentorshipId: subscriptionId,
     releasingIds,
     event,
@@ -329,7 +329,7 @@ function useWindowQuery<T>(
             startUtc,
             endUtc,
             timezone,
-            consulteeUserId,
+            learnerUserId,
             subscriptionId,
             releasing,
             eventQuery,
@@ -345,7 +345,7 @@ function useWindowQuery<T>(
         endUtc as Date,
         timezone as string,
         noStore,
-        consulteeUserId,
+        learnerUserId,
         etagCacheRef,
         subscriptionId,
         releasing,
@@ -403,7 +403,7 @@ export function useAvailabilityMonth({
   consultantId,
   monthStart,
   timezone,
-  consulteeUserId,
+  learnerUserId,
   event,
   lead,
   bypassRef,
@@ -412,7 +412,7 @@ export function useAvailabilityMonth({
   consultantId: string | undefined;
   monthStart: Date;
   timezone: string | null;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** The event being placed or moved. */
   event?: AvailabilityEvent;
   /** The writer the pick goes to, when the route's default (a plain booking) is wrong for it. */
@@ -426,8 +426,8 @@ export function useAvailabilityMonth({
   const ready = enabled && !!consultantId && !!timezone;
   const monthKey = monthKeyOf(monthStart);
   const eventQuery = eventQueryOf(event);
-  const baseKey = consulteeUserId
-    ? ["availability-month", consultantId, monthKey, timezone, consulteeUserId]
+  const baseKey = learnerUserId
+    ? ["availability-month", consultantId, monthKey, timezone, learnerUserId]
     : ["availability-month", consultantId, monthKey, timezone];
   const leadQuery = event?.moving ? "" : leadQueryOf(lead);
   const eventKey = eventQuery ? [...baseKey, `event:${eventQuery}`] : baseKey;
@@ -446,7 +446,7 @@ export function useAvailabilityMonth({
         new Date(end.getTime() + MONTH_READ_TAIL_MS),
         zone,
         noStore,
-        consulteeUserId,
+        learnerUserId,
         etagCacheRef,
         undefined,
         undefined,

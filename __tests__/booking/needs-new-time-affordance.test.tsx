@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const mockPush = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
-  useParams: () => ({ consulteeId: "ce-learner" }),
+  useParams: () => ({ learnerId: "ce-learner" }),
 }));
 let mockSession: Record<string, unknown> | null = vi.hoisted(() => null);
 vi.mock("../../lib/auth-client", () => ({
@@ -23,7 +23,7 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
-vi.mock("../../components/appointments/consultee/useEventActions", () => ({
+vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
@@ -37,7 +37,7 @@ vi.mock(
   }),
 );
 vi.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
 vi.mock("../../components/appointments/RetimeDialog", () => ({
@@ -48,7 +48,7 @@ import type {
   AppointmentVM,
   OccurrenceLike,
 } from "../../lib/appointments/view-model";
-import { useConsulteeAppointmentsAdapter } from "../../components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
 import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
 import { AppointmentSheet } from "../../components/appointments/AppointmentSheet";
 import { newTimeDoor } from "../../lib/appointments/new-time-door";
@@ -115,9 +115,8 @@ function wrapper({ children }: Readonly<{ children: React.ReactNode }>) {
 }
 
 const keys = (items: { key: string }[]) => items.map((item) => item.key);
-const consulteeAdapter = () =>
-  renderHook(() => useConsulteeAppointmentsAdapter(), { wrapper }).result
-    .current;
+const learnerAdapter = () =>
+  renderHook(() => useLearnerAppointmentsAdapter(), { wrapper }).result.current;
 const consultantAdapter = () =>
   renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), { wrapper })
     .result.current;
@@ -189,18 +188,18 @@ describe("learner overflow", () => {
   });
 
   it("offers Reschedule for a confirmed session 24h+ out", () => {
-    const items = consulteeAdapter().overflowItems(vm([row(72, "SCHEDULED")]));
+    const items = learnerAdapter().overflowItems(vm([row(72, "SCHEDULED")]));
     expect(items.find((i) => i.key === "reschedule")?.label).toBe("Reschedule");
   });
 
   it("offers Reschedule inside 24 hours: a 1:1 move there is agreed, not refused", () => {
     expect(
-      keys(consulteeAdapter().overflowItems(vm([row(5, "SCHEDULED")]))),
+      keys(learnerAdapter().overflowItems(vm([row(5, "SCHEDULED")]))),
     ).toContain("reschedule");
   });
 
   it("offers no Reschedule on a booking whose sessions were all cancelled", () => {
-    const items = consulteeAdapter().overflowItems(
+    const items = learnerAdapter().overflowItems(
       vm([row(72, "CANCELLED")], { needsActionReason: "NEEDS_RESCHEDULING" }),
     );
     expect(keys(items)).not.toContain("reschedule");
@@ -238,7 +237,7 @@ describe("expert overflow", () => {
 });
 
 describe("sheet note for a booking with no session left", () => {
-  const sheet = (role: "consultee" | "consultant", status = "APPROVED") =>
+  const sheet = (role: "learner" | "consultant", status = "APPROVED") =>
     render(
       <AppointmentSheet
         vm={vm([], { status, needsActionReason: "NEEDS_RESCHEDULING" })}
@@ -254,7 +253,7 @@ describe("sheet note for a booking with no session left", () => {
     );
 
   it("tells the learner the expert places the new time, with support", () => {
-    sheet("consultee");
+    sheet("learner");
     expect(screen.getByText(/Priya will place a new time\./)).toBeTruthy();
     expect(
       screen

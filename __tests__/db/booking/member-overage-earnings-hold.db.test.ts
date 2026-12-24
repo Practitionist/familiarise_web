@@ -12,7 +12,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   seedPaidSubscription,
@@ -238,7 +238,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
 
 it("a gateway capture writes its earnings held while a member overage on the payment is unpaid", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(4, 9);
   const booking = await seedOneToOne(
     "consultation",
@@ -273,7 +273,7 @@ it("a gateway capture writes its earnings held while a member overage on the pay
  */
 async function mintSubscription(held: boolean) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
   const { mentorshipId: subscriptionId, appointmentId } =
     await seedPaidSubscription(host, buyer, periodStart, {

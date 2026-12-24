@@ -31,24 +31,24 @@ vi.mock("@/lib/auth-helpers", () => ({
 vi.mock("@/lib/api/scope/parse", () => ({
   resolveOrgScope: () => ({ ok: true, scope: { kind: "personal" } }),
 }));
-vi.mock("@/lib/data/consultee-payments", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/data/consultee-payments")>(
-    "@/lib/data/consultee-payments",
+vi.mock("@/lib/data/learner-payments", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/data/learner-payments")>(
+    "@/lib/data/learner-payments",
   )),
-  readConsulteePayments: (...a: unknown[]) => mockRead(...a),
+  readLearnerPayments: (...a: unknown[]) => mockRead(...a),
 }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as listUsers } from "@/app/api/user/route";
-import { GET as consulteePayments } from "@/app/api/dashboard/consultee/[consulteeId]/payments/route";
+import { GET as learnerPayments } from "@/app/api/dashboard/learner/[learnerId]/payments/route";
 
 const usersAt = (q: string) =>
   listUsers(new NextRequest(`http://localhost/api/user?${q}`));
 const paymentsAt = (q: string) =>
-  consulteePayments(
-    new Request(`http://localhost/api/dashboard/consultee/ce-1/payments?${q}`),
-    { params: Promise.resolve({ consulteeId: "ce-1" }) },
+  learnerPayments(
+    new Request(`http://localhost/api/dashboard/learner/ce-1/payments?${q}`),
+    { params: Promise.resolve({ learnerId: "ce-1" }) },
   );
 
 beforeEach(() => vi.clearAllMocks());

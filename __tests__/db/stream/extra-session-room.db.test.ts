@@ -7,7 +7,7 @@ import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -116,7 +116,7 @@ it("opens a class room for an extra of a class, capped by the class's seats", as
 
 it("opens a 1:1 room for an extra of a mentorship, with its learner", async () => {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const mentorship = await seedOneToOne(
     "subscription",

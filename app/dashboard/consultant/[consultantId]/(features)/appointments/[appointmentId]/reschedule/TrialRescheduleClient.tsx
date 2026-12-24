@@ -27,16 +27,16 @@ import { useConsultantEventActions } from "../../components/useConsultantEventAc
 export function TrialRescheduleClient({
   consultantId,
   appointmentId,
-  consulteeUserId,
-  consulteeName,
+  learnerUserId,
+  learnerName,
   trialDurationMinutes,
   title,
   backHref,
 }: Readonly<{
   consultantId: string;
   appointmentId: string;
-  consulteeUserId: string;
-  consulteeName?: string;
+  learnerUserId: string;
+  learnerName?: string;
   trialDurationMinutes: number;
   title: string;
   backHref: string;
@@ -84,8 +84,8 @@ export function TrialRescheduleClient({
       <div>
         <h2 className="text-xl font-semibold">Propose a new trial time</h2>
         <p className="text-sm text-muted-foreground">
-          {consulteeName
-            ? `Pick a ${trialDurationMinutes}-minute time for the trial with ${consulteeName}. They accept it before it moves.`
+          {learnerName
+            ? `Pick a ${trialDurationMinutes}-minute time for the trial with ${learnerName}. They accept it before it moves.`
             : `Pick a ${trialDurationMinutes}-minute time for the trial. The learner accepts it before it moves.`}
         </p>
         <ZoneSwitch
@@ -99,7 +99,7 @@ export function TrialRescheduleClient({
       </div>
       <SingleTimePicker
         consultantId={consultantId}
-        consulteeUserId={consulteeUserId}
+        learnerUserId={learnerUserId}
         sessionMinutes={trialDurationMinutes}
         zone={zone.zone}
         theme="light"

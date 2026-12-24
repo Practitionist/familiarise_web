@@ -10,7 +10,7 @@ import { recordingKeys } from "@/lib/documents/query-keys";
 import type { RecordingBookingView } from "@/lib/stream/recording-slots";
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/c_1/appointments/apt_1/recordings",
+  usePathname: () => "/dashboard/learner/c_1/appointments/apt_1/recordings",
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));

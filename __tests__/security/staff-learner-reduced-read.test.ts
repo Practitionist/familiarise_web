@@ -54,7 +54,7 @@ vi.mock("../../lib/novu", () => ({}));
 vi.mock("../../lib/email/senders/booking", () => ({}));
 vi.mock("../../lib/novu/stage-then-attempt", () => ({}));
 
-import { GET as listLearners } from "../../app/api/user/consultees/route";
+import { GET as listLearners } from "../../app/api/user/learners/route";
 import { GET as readTrial } from "../../app/api/trials/[trialId]/route";
 import { withPublicRequesterForStaff } from "../../lib/data/consultant-appointments";
 import { publicProfileUserSelect } from "../../lib/data/consultant-public";
@@ -88,7 +88,7 @@ beforeEach(() => {
 
 describe("the learner list", () => {
   const list = () =>
-    listLearners(new NextRequest("http://localhost/api/user/consultees"));
+    listLearners(new NextRequest("http://localhost/api/user/learners"));
 
   it("gives STAFF the public profile shape only", async () => {
     as("STAFF");

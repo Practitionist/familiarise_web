@@ -53,7 +53,7 @@ export async function notifySeatRemoved(args: {
         appointmentId: args.appointmentId,
         appointmentType: appointment.appointmentType,
         consultantName,
-        consulteeName: attendee?.name || "Attendee",
+        learnerName: attendee?.name || "Attendee",
         planTitle: planTitleOrSessionLabel(
           plan?.title,
           appointment.appointmentType,

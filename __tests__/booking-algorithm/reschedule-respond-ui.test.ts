@@ -29,10 +29,10 @@ const detailClient = read(
   "components/appointments/detail/AppointmentDetailClient.tsx",
 );
 const adapter = read(
-  "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+  "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
 );
 const eventActions = read(
-  "components/appointments/consultee/useEventActions.tsx",
+  "components/appointments/learner/useEventActions.tsx",
 );
 // #1775 — the Requests tab became the inbox: the row decides, the inbox calls.
 const inbox = read("components/dashboard/shared/requests/RequestsInbox.tsx");
@@ -43,7 +43,7 @@ const requestDecision = read(
   "components/dashboard/shared/requests/request-decision.ts",
 );
 const reschedulePage = read(
-  "app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page.tsx",
+  "app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page.tsx",
 );
 
 describe("#1163 — the proposal card answers through the lifecycle endpoints", () => {
@@ -68,7 +68,7 @@ describe("#1163 — the proposal card answers through the lifecycle endpoints", 
 
   it("invalidates the detail and events caches and relays the server message", () => {
     expect(proposalCard).toContain('["appointment-detail", appointmentId]');
-    expect(proposalCard).toContain('["consultee-events"]');
+    expect(proposalCard).toContain('["learner-events"]');
     expect(proposalCard).toContain("description: data.message");
   });
 
@@ -91,11 +91,11 @@ describe("#1163 — cancel/reschedule invalidation reaches the detail hub", () =
     expect(eventActions).toContain('["appointment-detail", appointmentId]');
   });
 
-  it("the adapter threads its resolved consulteeId instead of trusting useParams", () => {
-    expect(eventActions).toContain("consulteeIdOverride");
+  it("the adapter threads its resolved learnerId instead of trusting useParams", () => {
+    expect(eventActions).toContain("learnerIdOverride");
     // The adapter passes the id it resolved (options → params → session).
     expect(adapter).toMatch(
-      /useEventActions\(\{[\s\S]*?consulteeId,[\s\S]*?\}\)/,
+      /useEventActions\(\{[\s\S]*?learnerId,[\s\S]*?\}\)/,
     );
   });
 });

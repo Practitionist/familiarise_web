@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
 vi.mock("../../../lib/novu", async () =>
@@ -38,12 +38,12 @@ async function seedParked(opts: {
   initiator: "LEARNER" | "EXPERT";
 }) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + opts.startsInHours * HOUR_MS);
   const booking = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED",
@@ -57,8 +57,7 @@ async function seedParked(opts: {
     data: {
       appointmentId: booking.appointmentId,
       initiatorRole: opts.initiator,
-      initiatedById:
-        opts.initiator === "EXPERT" ? host.userId : consultee.userId,
+      initiatedById: opts.initiator === "EXPERT" ? host.userId : learner.userId,
       status: "DECLINED",
       releasedOccurrenceIds: [booking.occurrenceId],
       releasedSessions: [{ ordinal: 1, startsAt: startsAt.toISOString() }],
@@ -68,7 +67,7 @@ async function seedParked(opts: {
       reason: `db tier ${randomUUID().slice(0, 6)}`,
     },
   });
-  return { host, consultee, booking };
+  return { host, learner, booking };
 }
 
 async function strikesFor(consultantProfileId: string) {
@@ -189,7 +188,7 @@ describe("the parked-consultation sweep", () => {
   });
 
   it("leaves a park whose newest failed restore is recent, whatever older ones exist", async () => {
-    const { consultee, booking } = await seedParked({
+    const { learner, booking } = await seedParked({
       startsInHours: 24 * 10,
       resolvedHoursAgo: 24 * 8,
       initiator: "LEARNER",
@@ -200,7 +199,7 @@ describe("the parked-consultation sweep", () => {
       data: {
         appointmentId: booking.appointmentId,
         initiatorRole: "LEARNER",
-        initiatedById: consultee.userId,
+        initiatedById: learner.userId,
         status: "EXPIRED",
         releasedOccurrenceIds: [booking.occurrenceId],
         releasedSessions: [],

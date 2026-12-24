@@ -36,8 +36,8 @@ describe("resolveDashboardLanding", () => {
   it.each([
     ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
     ["CONSULTANT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
-    ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1/home"],
-    ["CONSULTANT", null, "ce-1", "/dashboard/consultee/ce-1/home"],
+    ["LEARNER", null, "ce-1", "/dashboard/learner/ce-1/home"],
+    ["CONSULTANT", null, "ce-1", "/dashboard/learner/ce-1/home"],
     ["LEARNER", "cp-1", null, "/dashboard/consultant/cp-1/home"],
     ["LEARNER", null, null, "/form/onboarding"],
   ])(
@@ -46,7 +46,7 @@ describe("resolveDashboardLanding", () => {
       const user = { role, expertProfileId, learnerProfileId };
       expect(resolveDashboardLanding(user)).toBe(home);
       const tree = home.replace(/\/home$/, "");
-      const personal = tree.startsWith("/dashboard/consult");
+      const personal = /^\/dashboard\/(learner|consultant)\//.test(tree);
       expect(supportRequestsHref(user)).toBe(
         personal ? `${tree}/support` : null,
       );
@@ -90,7 +90,7 @@ describe("resolveGoHref", () => {
       "/dashboard/consultant/cp-1/earnings",
     );
     expect(resolveGoHref("client", ["payments"], dual)).toBe(
-      "/dashboard/consultee/ce-1/payments",
+      "/dashboard/learner/ce-1/payments",
     );
     expect(resolveGoHref("client", [], { role: "USER" })).toBe("/dashboard");
   });
@@ -99,11 +99,11 @@ describe("resolveGoHref", () => {
     const path = ["appointments", "a1"];
     const side = (
       asConsultant: boolean,
-      asConsultee: boolean,
+      asLearner: boolean,
       organizationId: string | null = "o2",
-    ) => ({ asConsultant, asConsultee, organizationId });
+    ) => ({ asConsultant, asLearner, organizationId });
     expect(resolveGoHref("auto", path, dual, side(false, true))).toBe(
-      "/dashboard/consultee/ce-1/appointments/a1",
+      "/dashboard/learner/ce-1/appointments/a1",
     );
     expect(resolveGoHref("auto", path, dual, side(true, false))).toBe(
       "/dashboard/consultant/cp-1/appointments/a1",
@@ -114,9 +114,9 @@ describe("resolveGoHref", () => {
   });
 
   it("auto opens a booking of the viewer's organisation there, whichever side they are on", () => {
-    const side = (asConsultant: boolean, asConsultee: boolean) => ({
+    const side = (asConsultant: boolean, asLearner: boolean) => ({
       asConsultant,
-      asConsultee,
+      asLearner,
       organizationId: "o1",
     });
     for (const sides of [
@@ -152,7 +152,7 @@ describe("resolveGoHref", () => {
       "/dashboard/consultant/cp-1/appointments",
     );
     expect(resolveGoHref("auto", ["payments"], { ...dual, role: "USER" })).toBe(
-      "/dashboard/consultee/ce-1/payments",
+      "/dashboard/learner/ce-1/payments",
     );
     // Sell, Products, Collaborations and the editors exist only on the expert side.
     const learnerFirst = { ...dual, role: "LEARNER" };
@@ -179,7 +179,7 @@ describe("go/library", () => {
         expertProfileId: "cp-1",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultee/ce-1/library");
+    ).toBe("/dashboard/learner/ce-1/library");
     expect(
       resolveGoHref("library", [], {
         role: "USER",
@@ -230,10 +230,10 @@ describe("support requests targets", () => {
         role: "LEARNER",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultee/ce-1/support");
+    ).toBe("/dashboard/learner/ce-1/support");
     expect(
       supportRequestsHref({ role: "LEARNER", learnerProfileId: "ce-1" }),
-    ).toBe("/dashboard/consultee/ce-1/support");
+    ).toBe("/dashboard/learner/ce-1/support");
     expect(supportRequestsHref({ role: "STAFF" })).toBeNull();
   });
 });

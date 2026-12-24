@@ -271,9 +271,9 @@ export function evaluateConsultantNoShow(
   intervals: ReadonlyMap<string, readonly PresenceInterval[]>,
 ): NoShowParty | null {
   const consultantUserId = consultation.consultationPlan?.expertProfile?.userId;
-  const consulteeUserId = consultation.requestedBy?.userId;
+  const learnerUserId = consultation.requestedBy?.userId;
   const appointmentId = consultation.appointment?.id;
-  if (!consultantUserId || !consulteeUserId || !appointmentId) {
+  if (!consultantUserId || !learnerUserId || !appointmentId) {
     // Cannot attribute presence without both user ids, and an undefined
     // appointmentId would drop the where-filter on the slot updateMany below
     // (Prisma ignores undefined) — skip, don't guess.

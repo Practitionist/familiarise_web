@@ -50,7 +50,7 @@ import {
   AppointmentBusyError,
   AutoAllocateBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   LockContentionError,
 } from "@/utils/appointmentlock";
 import { SearchTimeoutError } from "@/utils/scheduling-engine/errors";
@@ -81,7 +81,7 @@ describe("classifyError — by class, not substring", () => {
 
   it.each([
     ["auto-allocate busy", new AutoAllocateBusyError()],
-    ["learner busy", new ConsulteeBookingBusyError()],
+    ["learner busy", new LearnerBookingBusyError()],
     ["appointment busy", new AppointmentBusyError("appt-1")],
     ["raw contention", new LockContentionError("slot-booking:x", 3)],
   ])("maps %s to 409 LOCK_CONTENTION", (_label, error) => {
@@ -123,7 +123,7 @@ describe("allocate() — outage reporting and copy", () => {
   });
 
   it.each([
-    ["the learner's calendar", new ConsulteeBookingBusyError(), /learner's/],
+    ["the learner's calendar", new LearnerBookingBusyError(), /learner's/],
     ["this booking", new AppointmentBusyError("appt-1"), /this booking/],
   ])("says %s is what is busy", async (_what, error, copy) => {
     mockAutoAllocate.mockRejectedValue(error);
@@ -181,7 +181,7 @@ describe("allocate() — outage reporting and copy", () => {
   );
 
   it("never tells the expert about 'your account' when the client's key is busy", async () => {
-    mockAutoAllocate.mockRejectedValue(new ConsulteeBookingBusyError());
+    mockAutoAllocate.mockRejectedValue(new LearnerBookingBusyError());
     const result = await allocate({
       eventType: "consultation",
       eventId: "c-1",

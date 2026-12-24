@@ -404,7 +404,7 @@ function resolveDirectBookingTitle(
   planTitle: string | undefined,
   fallbackTitle: string,
   consultantUserId: string | undefined,
-  consulteeUserId: string | undefined,
+  learnerUserId: string | undefined,
   userId: string,
   counterpartyUserId: string,
 ): string | null {
@@ -414,7 +414,7 @@ function resolveDirectBookingTitle(
       userId,
       counterpartyUserId,
       consultantUserId,
-      consulteeUserId,
+      learnerUserId,
     )
   ) {
     return null;

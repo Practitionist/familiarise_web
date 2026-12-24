@@ -158,7 +158,7 @@ type Outcome =
 const SOLD_OUT = new Set(["EVENT_SOLD_OUT", "EVENT_FULL"]);
 const BUSY = new Set([
   "EVENT_CHECKOUT_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   "SERIALIZATION_CONFLICT",
 ]);
 

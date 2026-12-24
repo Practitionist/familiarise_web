@@ -40,7 +40,7 @@ vi.mock("@/hooks/scheduling/useLazyJoinMeeting", async () =>
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
-vi.mock("@/components/appointments/consultee/useEventActions", () => ({
+vi.mock("@/components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
@@ -53,7 +53,7 @@ vi.mock(
     }),
   }),
 );
-vi.mock("@/components/appointments/consultee/CancelConfirmationDialog", () => ({
+vi.mock("@/components/appointments/learner/CancelConfirmationDialog", () => ({
   CancelConfirmationDialog: () => null,
 }));
 vi.mock("@/components/appointments/RetimeDialog", () => ({
@@ -84,14 +84,14 @@ vi.mock("@/lib/appointments/report-anomalies", () => ({
   scheduleAnomalyReport: () => undefined,
 }));
 
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { useConsultantAppointmentsAdapter } from "@/app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
 
 /** Items that change nothing: reading the booking or asking for help. */
@@ -121,9 +121,9 @@ function offered(adapter: AppointmentActionAdapter, vm: AppointmentVM) {
 async function learnerRow(seed: () => void) {
   reset();
   seed();
-  const events = await readConsulteeEvents("cee-1", { kind: "personal" });
-  const [vm] = mapConsulteeEvents(events, NOW);
-  const { result } = renderHook(() => useConsulteeAppointmentsAdapter(), {
+  const events = await readLearnerEvents("cee-1", { kind: "personal" });
+  const [vm] = mapLearnerEvents(events, NOW);
+  const { result } = renderHook(() => useLearnerAppointmentsAdapter(), {
     wrapper,
   });
   return offered(result.current, vm);

@@ -19,7 +19,7 @@ import type {
 } from "@/lib/appointments/adapter";
 import {
   CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
 } from "@/lib/appointments/occurrences";
 import type {
   AppointmentBucket,
@@ -45,7 +45,7 @@ import {
 import { NextUpHero, type HeroStat } from "./NextUpHero";
 
 type TabValue = AppointmentBucket | "all";
-type Viewer = "consultant" | "consultee";
+type Viewer = "consultant" | "learner";
 type View = "list" | "calendar";
 
 /**
@@ -55,7 +55,7 @@ type View = "list" | "calendar";
  * "All" leads where it exists, matching the filter bar's "All types" chip.
  */
 const TABS: Record<Viewer, Array<{ value: TabValue; label: string }>> = {
-  consultee: [
+  learner: [
     { value: "upcoming", label: "Upcoming" },
     { value: "needsAction", label: "Needs you" },
     { value: "waiting", label: "Waiting on expert" },
@@ -77,7 +77,7 @@ type EmptyCopy = { title: string; description: string };
 /** Each tab's empty state, worded for the learner or the expert. */
 const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
   upcoming: {
-    consultee: {
+    learner: {
       title: "No upcoming appointments",
       description: "Sessions you book will show up here.",
     },
@@ -87,7 +87,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
     },
   },
   needsAction: {
-    consultee: {
+    learner: {
       title: "Nothing needs you",
       description: "Payments and scheduling tasks will collect here.",
     },
@@ -98,7 +98,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
     },
   },
   waiting: {
-    consultee: {
+    learner: {
       title: "Nothing waiting on an expert",
       description: "Requests you send stay here until the expert answers.",
     },
@@ -109,7 +109,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
     },
   },
   inRequests: {
-    consultee: {
+    learner: {
       title: "No requests",
       description: "Requests you send stay here until the expert answers.",
     },
@@ -119,7 +119,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
     },
   },
   past: {
-    consultee: {
+    learner: {
       title: "No past appointments",
       description: "Sessions you have attended will appear here.",
     },
@@ -129,7 +129,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
     },
   },
   cancelled: {
-    consultee: {
+    learner: {
       title: "No cancelled appointments",
       description:
         "Bookings that ended without their session, and why, will appear here.",
@@ -141,7 +141,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
     },
   },
   all: {
-    consultee: {
+    learner: {
       title: "No appointments found",
       description:
         "Try clearing the filters, or book a session to get started.",
@@ -183,7 +183,7 @@ function emptyCopyOf(
   operatorView: boolean,
 ): EmptyCopy {
   const operatorCopy =
-    operatorView && viewer === "consultee"
+    operatorView && viewer === "learner"
       ? OPERATOR_LEARNER_EMPTY_COPY[value]
       : undefined;
   return operatorCopy ?? EMPTY_COPY[value][viewer];
@@ -258,7 +258,7 @@ export function AppointmentsShell({
   const searchParams = useSearchParams();
   const { data: session } = useSession();
   const viewer: Viewer =
-    adapter.role === "consultant" ? "consultant" : "consultee";
+    adapter.role === "consultant" ? "consultant" : "learner";
   const tabs = TABS[viewer];
 
   // #1527 — tab and view live in the URL (?tab=, ?view=); they were read once.
@@ -428,7 +428,7 @@ export function AppointmentsShell({
   const joinWindowMs =
     adapter.role === "consultant"
       ? CONSULTANT_JOIN_WINDOW_MS
-      : CONSULTEE_JOIN_WINDOW_MS;
+      : LEARNER_JOIN_WINDOW_MS;
 
   return (
     <div className="space-y-5">

@@ -28,7 +28,7 @@ export function personaHomeHref(
       : null;
   }
   return user.learnerProfileId
-    ? `/dashboard/consultee/${user.learnerProfileId}/home`
+    ? `/dashboard/learner/${user.learnerProfileId}/home`
     : null;
 }
 

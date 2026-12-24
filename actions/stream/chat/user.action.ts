@@ -659,5 +659,5 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
  * booking?" and global PII search to any browser. The rule's one implementation
  * is `canDirectMessage` in `lib/stream/dm-eligibility.ts`; user-facing search
  * goes through the session-scoped `searchUsersWithRelationships` or the
- * `/api/stream/search-consultees` route.
+ * `/api/stream/search-learners` route.
  */

@@ -20,7 +20,7 @@ import { supportsProposals } from "@/lib/booking/reschedule-proposals";
 
 export type TimePickerPolicyKind =
   | "ALLOCATE"
-  | "RESCHEDULE_CONSULTEE"
+  | "RESCHEDULE_LEARNER"
   | "RESCHEDULE_CONSULTANT"
   | "MANAGE_TIMINGS"
   | "REBOOK_INCIDENT";
@@ -176,7 +176,7 @@ export interface TimePickerSubject {
    * Who the task is for (allocate page only) — rendered into the hint line
    * so the page needs no separate heading for it.
    */
-  consulteeName?: string;
+  learnerName?: string;
 }
 
 type PolicyHandlers = Pick<TimePickerPolicy, "onSubmit"> &
@@ -212,12 +212,12 @@ export function allocatePolicy(
  * A learner moving a live booking of theirs. Sessions and new times under
  * 24 hours away are offered: the expert must accept those before the session.
  */
-export function rescheduleConsulteePolicy(
+export function rescheduleLearnerPolicy(
   handlers: PolicyHandlers,
   { settled }: { settled: boolean },
 ): TimePickerPolicy {
   return {
-    kind: "RESCHEDULE_CONSULTEE",
+    kind: "RESCHEDULE_LEARNER",
     minLeadHours: 0,
     // The lead the server's proposal check uses: 2 hours while unpaid.
     lead: { purpose: "allocate", unpaid: !settled },

@@ -358,10 +358,10 @@ describe("room identity for a session longer than 30 minutes", () => {
     // Appointments tab, five minutes in: hands over row A.
     const consultantRoom = await join(a);
     // Home tab, twenty-five minutes in: used to hand over row B.
-    const consulteeRoom = await join(a);
+    const learnerRoom = await join(a);
 
     expect(consultantRoom).toBe("occurrence-A");
-    expect(consulteeRoom).toBe("occurrence-A");
+    expect(learnerRoom).toBe("occurrence-A");
     expect(mockStreamCallsCreated).toEqual(["occurrence-A", "occurrence-A"]);
     expect(sessions).toHaveLength(1);
     expect(sessions[0].slotId).toBe("A");
@@ -503,7 +503,7 @@ describe("the call describes the session it belongs to", () => {
       { user_id: "user-consultee", role: "call_member" },
     ]);
     expect(custom().consultantUserId).toBe("user-consultant");
-    expect(custom().consulteeUserId).toBe("user-consultee");
+    expect(custom().learnerUserId).toBe("user-consultee");
   });
 
   it("makes the server's own user the call's owner, whoever clicked Join, and never a member", async () => {

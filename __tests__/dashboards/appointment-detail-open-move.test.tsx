@@ -155,10 +155,7 @@ function stored(by: "EXPERT" | "LEARNER"): Row {
   });
 }
 
-async function page(
-  by: "EXPERT" | "LEARNER",
-  role: "consultant" | "consultee",
-) {
+async function page(by: "EXPERT" | "LEARNER", role: "consultant" | "learner") {
   mockStored = stored(by);
   mockDetail = await readAppointmentDetail("appt-1");
   mockViewerId = role === "consultant" ? expert.userId : learner.userId;
@@ -197,7 +194,7 @@ describe.each([
   ],
   [
     "EXPERT",
-    "consultee",
+    "learner",
     "Hannah proposed",
     `Answer by ${at(answerBy)}.`,
     ["Accept new times", "Decline…"],
@@ -213,7 +210,7 @@ describe.each([
   ],
   [
     "LEARNER",
-    "consultee",
+    "learner",
     "You proposed",
     `Hannah has until ${at(answerBy)} to answer.`,
     ["Withdraw request"],
@@ -255,7 +252,7 @@ describe("the first paint, before the session loads", () => {
 
   it.each([
     ["EXPERT", "consultant", "You proposed", "Charlotte has until"],
-    ["LEARNER", "consultee", "You proposed", "Hannah has until"],
+    ["LEARNER", "learner", "You proposed", "Hannah has until"],
   ] as const)(
     "a move proposed by the %s never tells the %s to answer it",
     async (by, role, who, waits) => {
@@ -289,9 +286,9 @@ describe("a move the learner's organisation opened, seen by the learner", () => 
       <DisplayZoneProvider zone={ZONE}>
         <AppointmentDetailClient
           appointmentId="appt-1"
-          role="consultee"
+          role="learner"
           adapter={{
-            role: "consultee",
+            role: "learner",
             detailHref: () => null,
             primaryAction: () => ({ kind: "view", label: "View" }),
             overflowItems: () => [],

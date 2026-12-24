@@ -1,6 +1,6 @@
 /**
  * Org appointment detail reuses the learner adapter but its URL has orgId,
- * not consulteeId. Without an override the Reschedule overflow never appears.
+ * not learnerId. Without an override the Reschedule overflow never appears.
  */
 
 import { describe, expect, it } from "vitest";
@@ -10,10 +10,10 @@ import path from "node:path";
 import { safeReturnTo } from "@/lib/navigation/safe-path";
 
 const root = process.cwd();
-const FALLBACK = "/dashboard/consultee/c1/appointments";
+const FALLBACK = "/dashboard/learner/c1/appointments";
 
 describe("org appointment detail Reschedule affordance", () => {
-  it("passes SSR consulteeId into the shared adapter", () => {
+  it("passes SSR learnerId into the shared adapter", () => {
     const client = readFileSync(
       path.join(
         root,
@@ -28,9 +28,9 @@ describe("org appointment detail Reschedule affordance", () => {
       ),
       "utf8",
     );
-    expect(client).toContain("useConsulteeAppointmentsAdapter({");
-    expect(client).toContain("consulteeId,");
-    expect(page).toContain("consulteeId={profile.id}");
+    expect(client).toContain("useLearnerAppointmentsAdapter({");
+    expect(client).toContain("learnerId,");
+    expect(page).toContain("learnerId={profile.id}");
     // Stay under org for detail navigation; reschedule still deep-links out,
     // but carries a returnTo back to this page (#1166).
     expect(client).toContain("detailHref");
@@ -42,20 +42,20 @@ describe("org appointment detail Reschedule affordance", () => {
     );
   });
 
-  it("adapter accepts an optional consulteeId and falls back to params/session", () => {
+  it("adapter accepts an optional learnerId and falls back to params/session", () => {
     const src = readFileSync(
       path.join(
         root,
-        "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+        "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
       ),
       "utf8",
     );
-    expect(src).toContain("options?.consulteeId");
+    expect(src).toContain("options?.learnerId");
     expect(src).toContain("session?.user?.learnerProfileId");
     // #1166 — the reschedule URL gained an optional returnTo, so the template
     // no longer ends at /reschedule; pin the path and the threading instead.
     expect(src).toContain(
-      "/dashboard/consultee/${consulteeId}/appointments/${vm.appointmentId}/reschedule",
+      "/dashboard/learner/${learnerId}/appointments/${vm.appointmentId}/reschedule",
     );
     expect(src).toContain("options?.rescheduleReturnTo");
     expect(src).toContain("encodeURIComponent(options.rescheduleReturnTo)");

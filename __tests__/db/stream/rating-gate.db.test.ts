@@ -5,7 +5,7 @@
 import { expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { heldOccurrence } from "../../../lib/reviews";
-import { seedConsultee, seedHost, seedOneToOne } from "../booking/harness";
+import { seedLearner, seedHost, seedOneToOne } from "../booking/harness";
 
 const HOUR = 3_600_000;
 
@@ -14,7 +14,7 @@ async function seedPastRoom(
   completionStatus: "COMPLETED" | "SCHEDULED" = "COMPLETED",
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const endsAt = new Date(Date.now() - 3 * HOUR);
   endsAt.setUTCMinutes(0, 0, 0);
   const startsAt = new Date(endsAt.getTime() - HOUR);

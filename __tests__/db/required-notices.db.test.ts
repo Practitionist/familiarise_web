@@ -81,7 +81,7 @@ const APPOINTMENT = {
   ...notificationScope(null),
   appointmentType: "CONSULTATION",
   consultantName: "Expert",
-  consulteeName: "Buyer",
+  learnerName: "Buyer",
   planTitle: "Plan",
   dashboardUrl: "/dashboard",
 };

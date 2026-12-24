@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -219,7 +219,7 @@ describe("webinar re-time", () => {
       startsAt: futureAt(6, 9),
     });
     const clash = futureAt(10, 11);
-    const client = await seedConsultee();
+    const client = await seedLearner();
     await seedOneToOne(
       "consultation",
       webinar.host,

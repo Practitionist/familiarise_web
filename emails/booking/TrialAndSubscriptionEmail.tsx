@@ -17,10 +17,10 @@ export type TrialAndSubscriptionEmailKind =
 export interface TrialAndSubscriptionEmailProps {
   kind: TrialAndSubscriptionEmailKind;
   recipientName?: string;
-  recipientRole?: "consultant" | "consultee";
+  recipientRole?: "consultant" | "learner";
   planTitle: string;
   consultantName?: string;
-  consulteeName?: string;
+  learnerName?: string;
   startsAtText?: string;
   nextBatch?: number;
   remainingSessions?: number;
@@ -31,7 +31,7 @@ export interface TrialAndSubscriptionEmailProps {
 export function trialAndSubscriptionSubject(
   args: Pick<
     TrialAndSubscriptionEmailProps,
-    "kind" | "planTitle" | "consulteeName" | "consultantName"
+    "kind" | "planTitle" | "learnerName" | "consultantName"
   >,
 ): string {
   switch (args.kind) {
@@ -62,10 +62,10 @@ function renderNextCycleSummary(
 function renderTrialAndSubscriptionBody(args: {
   kind: TrialAndSubscriptionEmailKind;
   recipientName?: string;
-  recipientRole?: "consultant" | "consultee";
+  recipientRole?: "consultant" | "learner";
   planTitle: string;
   consultantName?: string;
-  consulteeName?: string;
+  learnerName?: string;
   startsAtText?: string;
   nextBatch?: number;
   remainingSessions?: number;
@@ -76,7 +76,7 @@ function renderTrialAndSubscriptionBody(args: {
     recipientRole,
     planTitle,
     consultantName,
-    consulteeName,
+    learnerName,
     startsAtText,
     nextBatch,
     remainingSessions,
@@ -89,14 +89,14 @@ function renderTrialAndSubscriptionBody(args: {
         recipientName &&
         consultantName &&
         recipientName === consultantName &&
-        consulteeName,
+        learnerName,
       ));
 
   switch (kind) {
     case "TRIAL_COMPLETED": {
       const otherParty = isConsultantRecipient
-        ? consulteeName
-        : (consultantName ?? consulteeName);
+        ? learnerName
+        : (consultantName ?? learnerName);
       return (
         <Text style={paragraph}>
           Your trial session for <strong>{planTitle}</strong>
@@ -164,7 +164,7 @@ export function TrialAndSubscriptionEmail({
   recipientRole,
   planTitle,
   consultantName,
-  consulteeName,
+  learnerName,
   startsAtText,
   nextBatch,
   remainingSessions,
@@ -174,7 +174,7 @@ export function TrialAndSubscriptionEmail({
   const subject = trialAndSubscriptionSubject({
     kind,
     planTitle,
-    consulteeName,
+    learnerName,
     consultantName,
   });
 
@@ -189,7 +189,7 @@ export function TrialAndSubscriptionEmail({
         recipientRole,
         planTitle,
         consultantName,
-        consulteeName,
+        learnerName,
         startsAtText,
         nextBatch,
         remainingSessions,

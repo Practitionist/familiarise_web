@@ -33,8 +33,8 @@ export interface AllocationRequest {
   /** Owner of the plan — the page's ownership check. */
   expertProfileId: string;
   /** The buyer, so the grid greys out times they are already booked at. */
-  consulteeUserId?: string;
-  consulteeName?: string;
+  learnerUserId?: string;
+  learnerName?: string;
   durationInHours?: number;
   sessionDurationInHours?: number;
   sessionsPerWeek?: number;
@@ -168,8 +168,8 @@ async function readAllocationRequestOrThrow(
       title: plan.title,
       status: subscription.status,
       expertProfileId: plan.expertProfileId,
-      consulteeUserId: subscription.requestedBy?.userId,
-      consulteeName: subscription.requestedBy?.user?.name,
+      learnerUserId: subscription.requestedBy?.userId,
+      learnerName: subscription.requestedBy?.user?.name,
       sessionDurationInHours: soldSessionMinutes(subscription) / 60,
       sessionsPerWeek: soldSessionsPerWeek(subscription),
       durationInMonths: plan.durationInMonths,
@@ -225,8 +225,8 @@ async function readAllocationRequestOrThrow(
     title: plan.title,
     status: consultation.status,
     expertProfileId: plan.expertProfileId,
-    consulteeUserId: consultation.requestedBy?.userId,
-    consulteeName: consultation.requestedBy?.user?.name,
+    learnerUserId: consultation.requestedBy?.userId,
+    learnerName: consultation.requestedBy?.user?.name,
     durationInHours:
       (bookedSessionMinutes(consultation.appointment?.occurrences ?? []) ??
         plan.durationInHours * 60) / 60,

@@ -9,7 +9,7 @@ import { NextRequest } from "next/server";
 import type { ExpertVerificationStatus } from "@prisma/client";
 import { z } from "zod";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, type SeededHost } from "./harness";
+import { seedLearner, seedHost, type SeededHost } from "./harness";
 
 const mockSession = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -292,7 +292,7 @@ describe("an unverified expert's plans", () => {
         trialPricePaise: BigInt(20_000),
       },
     });
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     viewAs(null);
     mockSession.current = {
       id: learner.userId,
@@ -360,8 +360,8 @@ describe("an unverified expert's plans", () => {
       },
     });
     const [member, outsider] = await Promise.all([
-      seedConsultee(),
-      seedConsultee(),
+      seedLearner(),
+      seedLearner(),
     ]);
     await prisma.orgMembership.create({
       data: {
@@ -403,7 +403,7 @@ describe("an unverified expert's plans", () => {
   it("are not assessed for feasibility for anyone but the expert", async () => {
     const hidden = await seedExpert("UNDER_REVIEW");
     const { mentorship: subscription } = await seedPlans(hidden, null);
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const feasibility = () =>
       checkPlanFeasibility(
         new NextRequest(
@@ -497,7 +497,7 @@ describe("an unverified expert's plans", () => {
         data: { waitlistEnabled: true },
       });
       await seedHeldSeat(webinar, { status: "SUCCEEDED", expiresAt: null });
-      const waiter = await seedConsultee();
+      const waiter = await seedLearner();
       const row = await prisma.appointmentWaitlist.create({
         data: {
           appointmentId: webinar.appointmentId,
@@ -615,7 +615,7 @@ describe("an unverified expert's plans", () => {
           both,
         );
       }
-      const staff = await seedConsultee();
+      const staff = await seedLearner();
       mockSession.current = { id: staff.userId, role: "STAFF" };
       const asStaff = await kind.byId(kind.planId);
       expect(team(((await asStaff.json()) as { data: unknown }).data)).toEqual(

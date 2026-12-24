@@ -91,7 +91,7 @@ const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
     programs: ["sponsorship", "sponsor", "seats"],
     library: ["purchases", "recordings", "documents", "downloads"],
   },
-  consultee: {
+  learner: {
     payments: ["invoice", "receipts", "charges", "credits"],
   },
 };
@@ -103,7 +103,7 @@ const lastSegment = (path: string) =>
   path.split(/[/?#]/).findLast(Boolean) ?? path;
 
 // A personal tree's own Library is the buyer Library that go/library opens.
-const PERSONAL_BASE = /^\/dashboard\/(consultant|consultee)\//;
+const PERSONAL_BASE = /^\/dashboard\/(consultant|learner)\//;
 
 export function buildFindIndex({
   nav,

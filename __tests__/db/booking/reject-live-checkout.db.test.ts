@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -60,7 +60,7 @@ describe.each(["consultation", "subscription"] as const)(
   (kind) => {
     it("answers 409 CHECKOUT_IN_PROGRESS and changes nothing", async () => {
       const host = await seedHost();
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       const startsAt = futureAt(4, 10);
       const booking = await seedOneToOne(
         kind,

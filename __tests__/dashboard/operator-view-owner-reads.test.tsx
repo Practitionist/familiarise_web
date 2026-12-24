@@ -20,7 +20,7 @@ const mockSessionUser: Record<string, unknown> = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultee/cp_learner/home",
+  usePathname: () => "/dashboard/learner/cp_learner/home",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../lib/auth-client", () => ({
@@ -33,16 +33,16 @@ vi.mock("../../components/dashboard/account", () => ({
   AccountSettings: () => <p>operator account form</p>,
 }));
 
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
-import ConsulteeAccountPage from "../../app/dashboard/consultee/[consulteeId]/(features)/settings/account/page";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
+import LearnerAccountPage from "../../app/dashboard/learner/[learnerId]/(features)/settings/account/page";
 import ConsultantAccountPage from "../../app/dashboard/consultant/[consultantId]/(features)/settings/account/page";
 import { useExpertDemand } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-expert-demand";
 import { useExpertShareHref } from "../../hooks/useExpertShareHref";
 import { getPersonalViewerZone } from "../../lib/time/viewer-zone-server";
 import { formatForViewer } from "../../lib/time/viewer-zone";
-import type { TConsulteeEventsResponse } from "../../types/consultee-events";
+import type { TLearnerEventsResponse } from "../../types/learner-events";
 
-const EMPTY_EVENTS: TConsulteeEventsResponse = {
+const EMPTY_EVENTS: TLearnerEventsResponse = {
   consultations: [],
   subscriptions: [],
   webinars: [],
@@ -104,7 +104,7 @@ describe("learner Home in operator view", () => {
           }}
           viewerOwnsProfile={false}
           eventsData={EMPTY_EVENTS}
-          consulteeId="cp_learner"
+          learnerId="cp_learner"
           viewerZone={{ zone: "Pacific/Tarawa", own: false }}
         />
       </QueryClientProvider>,
@@ -130,7 +130,7 @@ const lowSessionSubscription = {
     expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
   appointment: { id: "appt_sub", occurrences: [], payments: [] },
-} as unknown as TConsulteeEventsResponse["subscriptions"][number];
+} as unknown as TLearnerEventsResponse["subscriptions"][number];
 
 describe("learner Home renewal card", () => {
   it.each([
@@ -148,7 +148,7 @@ describe("learner Home renewal card", () => {
               ...EMPTY_EVENTS,
               subscriptions: [lowSessionSubscription],
             }}
-            consulteeId="cp_learner"
+            learnerId="cp_learner"
             viewerZone={{ zone: "Asia/Kolkata", own: viewerOwnsProfile }}
           />
         </QueryClientProvider>,
@@ -163,8 +163,8 @@ describe("self-only settings in operator view", () => {
     [
       "learner",
       () =>
-        ConsulteeAccountPage({
-          params: Promise.resolve({ consulteeId: "cp_learner" }),
+        LearnerAccountPage({
+          params: Promise.resolve({ learnerId: "cp_learner" }),
         }),
     ],
     [
@@ -209,13 +209,13 @@ describe("times in operator view", () => {
   it("names the zone on someone else's dashboard and stays unlabelled for the owner", async () => {
     // 03:30 UTC on 23 Nov 2026 is 3:30 pm in Tarawa (UTC+12).
     const at = "2026-11-23T03:30:00.000Z";
-    const inspecting = await getPersonalViewerZone("consultee", "cp_learner");
+    const inspecting = await getPersonalViewerZone("learner", "cp_learner");
     expect(inspecting).toEqual({ zone: "Pacific/Tarawa", own: false });
     expect(formatForViewer(at, inspecting, "EEE, d MMM · h:mm a")).toMatch(
       /^Mon, 23 Nov · 3:30 PM \S+$/,
     );
     mockSessionUser.learnerProfileId = "cp_learner";
-    const owner = await getPersonalViewerZone("consultee", "cp_learner");
+    const owner = await getPersonalViewerZone("learner", "cp_learner");
     expect(owner.own).toBe(true);
     mockSessionUser.learnerProfileId = null;
   });

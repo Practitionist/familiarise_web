@@ -78,7 +78,7 @@ const answer = (extras: unknown[], over = {}) => ({
   ...over,
 });
 
-const show = (role: "consultant" | "consultee", canAdd = true) =>
+const show = (role: "consultant" | "learner", canAdd = true) =>
   render(
     <QueryClientProvider
       client={
@@ -202,7 +202,7 @@ describe("the host", () => {
 describe("a learner", () => {
   it("sees each extra with its time, a cancelled one as cancelled, and no host controls", async () => {
     mock.answer = answer([extra(1, AHEAD, true), extra(2, AHEAD)]);
-    show("consultee");
+    show("learner");
     expect(await screen.findByText("Extra 2")).toBeTruthy();
     expect(screen.getByText("Cancelled")).toBeTruthy();
     expect(screen.queryByText(/used/)).toBeNull();
@@ -212,7 +212,7 @@ describe("a learner", () => {
   it("joins one that is about to start, by its own booking and session", async () => {
     const soon = extra(1, new Date(Date.now() + 60_000).toISOString());
     mock.answer = answer([soon]);
-    show("consultee");
+    show("learner");
     fireEvent.click(await screen.findByRole("button", { name: "Join" }));
     expect(mock.join).toHaveBeenCalledWith(
       expect.objectContaining({ id: "extra-1" }),
@@ -225,7 +225,7 @@ describe("a learner", () => {
 
   it("sees nothing at all when the class has no extras", async () => {
     mock.answer = answer([]);
-    const { container } = show("consultee");
+    const { container } = show("learner");
     await waitFor(() => expect(mock.fetch).toHaveBeenCalled());
     expect(container.textContent).toBe("");
   });

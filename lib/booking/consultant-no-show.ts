@@ -205,9 +205,9 @@ export interface NoShowClaim {
   windows: { startsAt: Date; endsAt: Date }[];
   expertProfileId: string;
   consultantUserId: string;
-  consulteeUserId: string;
+  learnerUserId: string;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   startsAt: Date;
   payment: { id: string };
@@ -264,9 +264,9 @@ export function judgeNoShowClaim(
   by: "evidence" | "operator",
 ): NoShowJudgement {
   const consultantUserId = row.consultationPlan?.expertProfile?.userId;
-  const consulteeUserId = row.requestedBy?.userId;
+  const learnerUserId = row.requestedBy?.userId;
   const appointment = row.appointment;
-  if (!consultantUserId || !consulteeUserId || !appointment) {
+  if (!consultantUserId || !learnerUserId || !appointment) {
     return { bar: { reason: "BOOKING_MISSING" } };
   }
   const payment = appointment.payments[0];
@@ -336,10 +336,10 @@ export function judgeNoShowClaim(
       })),
       expertProfileId: row.consultationPlan.expertProfileId,
       consultantUserId,
-      consulteeUserId,
+      learnerUserId,
       consultantName:
         row.consultationPlan.expertProfile.user?.name ?? "Consultant",
-      consulteeName: row.requestedBy.user?.name ?? "Consultee",
+      learnerName: row.requestedBy.user?.name ?? "Learner",
       planTitle: row.consultationPlan.title ?? "Consultation",
       startsAt: proposal[0].startsAt,
       payment,
@@ -390,7 +390,7 @@ export interface SessionNoShowRefund {
   consultationId: string;
   occurrenceId: string;
   organizationId: string | null;
-  consulteeUserId: string;
+  learnerUserId: string;
   consultantName: string;
   planTitle: string;
   payment: { id: string };
@@ -413,8 +413,8 @@ export async function readSessionNoShow(
     select: CLAIM_SELECT,
   });
   const appointment = row?.appointment;
-  const consulteeUserId = row?.requestedBy?.userId;
-  if (!row || !appointment || !consulteeUserId) return null;
+  const learnerUserId = row?.requestedBy?.userId;
+  if (!row || !appointment || !learnerUserId) return null;
   const payment = appointment.payments[0];
   return {
     status: row.status,
@@ -426,7 +426,7 @@ export async function readSessionNoShow(
           consultationId: row.id,
           occurrenceId,
           organizationId: appointment.organizationId,
-          consulteeUserId,
+          learnerUserId,
           consultantName:
             row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
           planTitle: row.consultationPlan?.title ?? "Consultation",
@@ -589,7 +589,7 @@ export async function claimNoShowTx(
   const seatRevocation = await persistSeatRevocationInTx(
     tx,
     claim.appointmentId,
-    [claim.consulteeUserId],
+    [claim.learnerUserId],
   );
   return { held, seatRevocation };
 }
@@ -683,13 +683,13 @@ async function notifyNoShowParties(
 ): Promise<void> {
   const { refundedPaise } = refund;
   const dashboardUrl = appointmentItemHref(claim.appointmentId);
-  const recipients = [claim.consultantUserId, claim.consulteeUserId];
+  const recipients = [claim.consultantUserId, claim.learnerUserId];
   await notifyAppointmentCancelled(recipients, {
     ...notificationScope(claim.organizationId),
     appointmentId: claim.appointmentId,
     appointmentType: "consultation",
     consultantName: claim.consultantName,
-    consulteeName: claim.consulteeName,
+    learnerName: claim.learnerName,
     planTitle: claim.planTitle,
     dashboardUrl,
     cancelledBy: "system",
@@ -701,7 +701,7 @@ async function notifyNoShowParties(
     {
       appointmentId: claim.appointmentId,
       userIds: recipients,
-      attendeeUserIds: [claim.consulteeUserId],
+      attendeeUserIds: [claim.learnerUserId],
       startsAt: claim.startsAt,
       cancelledBy: "Familiarise",
       reason: "Expert did not attend the scheduled session.",
@@ -714,7 +714,7 @@ async function notifyNoShowParties(
               refund.rail,
             )
           : undefined,
-      refundUserIds: [claim.consulteeUserId],
+      refundUserIds: [claim.learnerUserId],
       dashboardUrl,
     },
     EMAIL_BUDGET_MS.JOB,
@@ -728,7 +728,7 @@ async function notifyNoShowRefund(
   party: Pick<
     SessionNoShowRefund,
     | "organizationId"
-    | "consulteeUserId"
+    | "learnerUserId"
     | "consultantName"
     | "planTitle"
     | "payment"
@@ -736,7 +736,7 @@ async function notifyNoShowRefund(
   refund: NoShowRefundNotice["unannounced"],
 ): Promise<void> {
   if (!refund || refund.paise <= 0) return;
-  await notifyRefundProcessed(party.consulteeUserId, {
+  await notifyRefundProcessed(party.learnerUserId, {
     ...notificationScope(party.organizationId),
     refundRowId: refund.refundRowId,
     amount: refund.paise,
@@ -748,7 +748,7 @@ async function notifyNoShowRefund(
   }).catch((e) => console.error(`[no-show] refund notify failed:`, e));
   await sendRefundProcessedEmail(
     {
-      userId: party.consulteeUserId,
+      userId: party.learnerUserId,
       paymentId: party.payment.id,
       amountPaise: refund.paise,
       currency: SETTLEMENT_CURRENCY,
@@ -767,7 +767,7 @@ export async function settleClaimedNoShow(
 ): Promise<{ refunded: boolean }> {
   await revokeEndedSeatAccess(
     claim.appointmentId,
-    [claim.consulteeUserId],
+    [claim.learnerUserId],
     seatRevocation,
   );
   if (held) {

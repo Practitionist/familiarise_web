@@ -64,10 +64,10 @@ vi.mock("../../utils/appointmentlock", async () => ({
     .fn()
     .mockResolvedValue({ key: "mock-manual-key", value: "mock-value" }),
   unlockManualAllocate: vi.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: vi
+  lockLearnerBooking: vi
     .fn()
     .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: vi.fn().mockResolvedValue(undefined),
+  unlockLearnerBooking: vi.fn().mockResolvedValue(undefined),
   tryLockSlotBatch: vi.fn().mockResolvedValue({ ok: true, grant: [] }),
   extendSlotInterval: vi.fn().mockResolvedValue(true),
   unlockSlotInterval: vi.fn().mockResolvedValue(undefined),

@@ -15,7 +15,7 @@
  * lives in `lib/enterprise/membership-guards.ts`.
  */
 
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
 import type { PrismaLike } from "@/lib/prisma";
 import type { PayoutRecipient, Persona } from "@prisma/client";
@@ -42,7 +42,7 @@ export async function applyMembershipPersonaEffects(
   if (persona === "LEARNER") {
     return {
       persona,
-      learnerProfileId: await ensureConsulteeProfile(tx, userId),
+      learnerProfileId: await ensureLearnerProfile(tx, userId),
       expertProfileId: null,
       payoutRecipient: "SELF",
     };

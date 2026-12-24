@@ -185,13 +185,13 @@ export class ScheduleValidationService {
     consultantProfileId?: string,
     // B-P1-06 — the requesting learner, so their own overlap on
     // another expert is a conflict here as it is in revalidateConflicts.
-    consulteeUserId?: string,
+    learnerUserId?: string,
   ): Promise<ValidationResult> {
     return await this.validateNoConflicts(
       slots,
       consultantUserId,
       undefined,
-      consulteeUserId,
+      learnerUserId,
       undefined,
       consultantProfileId,
     );
@@ -209,7 +209,7 @@ export class ScheduleValidationService {
     slots: Date[],
     consultantUserId: string,
     excludeAppointmentIds?: string[],
-    consulteeUserId?: string,
+    learnerUserId?: string,
     excludeOccurrenceIds?: string[],
     consultantProfileId?: string,
   ): Promise<ValidationResult> {
@@ -217,7 +217,7 @@ export class ScheduleValidationService {
       slots,
       consultantUserId,
       excludeAppointmentIds,
-      consulteeUserId,
+      learnerUserId,
       excludeOccurrenceIds,
       consultantProfileId,
     );
@@ -249,7 +249,7 @@ export class ScheduleValidationService {
        * #676 AE-1 — when set, the learner's calendar is checked too, so a
        * learner can't be double-booked across event types at the same instant.
        */
-      consulteeUserId?: string;
+      learnerUserId?: string;
       /**
        * The expert explicitly accepting times outside their own published
        * availability. Skips ONLY the availability-window check — conflicts,
@@ -356,7 +356,7 @@ export class ScheduleValidationService {
       slots,
       consultant.userId,
       excludeAppointmentIds,
-      options?.consulteeUserId,
+      options?.learnerUserId,
       options?.excludeOccurrenceIds,
       options?.expertProfileId,
     );
@@ -761,7 +761,7 @@ export class ScheduleValidationService {
     excludeAppointmentIds?: string[],
     // #676 AE-1 — the learner is a participant too; an overlapping slot
     // sharing either party is a real conflict.
-    consulteeUserId?: string,
+    learnerUserId?: string,
     excludeOccurrenceIds?: string[],
     // Co-host arm (AE-2 #784) — see the validate() options field of the same
     // name. Absent keeps the old participant-only behavior.
@@ -798,14 +798,14 @@ export class ScheduleValidationService {
 
     // #676 AE-1 — a slot is a conflict if EITHER the expert or (when
     // present) the learner already holds an overlapping slot. One query.
-    const participantIds = consulteeUserId
-      ? [consultantUserId, consulteeUserId]
+    const participantIds = learnerUserId
+      ? [consultantUserId, learnerUserId]
       : [consultantUserId];
     // A buyer who is an expert too is busy with what they host and co-host,
     // as checkout and the grid read them; their seats are in the arm above.
-    const learnerProfile = consulteeUserId
+    const learnerProfile = learnerUserId
       ? await this.prismaClient.expertProfile.findUnique({
-          where: { userId: consulteeUserId },
+          where: { userId: learnerUserId },
           select: { id: true },
         })
       : null;
@@ -859,11 +859,11 @@ export class ScheduleValidationService {
                       },
                     ]
                   : []),
-                ...(consulteeUserId && learnerProfile
+                ...(learnerUserId && learnerProfile
                   ? [
                       buildConsultantOccupancyWhere(
                         learnerProfile.id,
-                        consulteeUserId,
+                        learnerUserId,
                         now,
                       ),
                     ]

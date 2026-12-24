@@ -54,7 +54,7 @@ vi.mock("../../lib/email", () => ({
 const mockNotifyExpired = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/booking/expiry-notices", () => ({
   PAY_LINK_LAPSED_REASON: "lapsed",
-  notifyConsulteeRequestExpired: (...a: unknown[]) =>
+  notifyLearnerRequestExpired: (...a: unknown[]) =>
     mockNotifyExpired(...(a as [])),
 }));
 
@@ -96,7 +96,7 @@ const db = prisma as unknown as {
 const tx = db.__tx;
 
 const inSixHours = new Date(Date.now() + 6 * 60 * 60 * 1000);
-const consultee = { id: "u_consultee", name: "Sam", email: "sam@x.test" };
+const learner = { id: "u_consultee", name: "Sam", email: "sam@x.test" };
 const consultantUser = { user: { name: "Olivia" } };
 
 function reminderCandidate(id = "cons_1", ageMs = 0) {
@@ -104,7 +104,7 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
     id,
     updatedAt: new Date(Date.now() - ageMs),
     pendingPaymentUrl: "https://pay/1",
-    requestedBy: { user: consultee },
+    requestedBy: { user: learner },
     consultationPlan: { expertProfile: consultantUser },
     appointment: {
       id: `apt_${id}`,
@@ -244,7 +244,7 @@ describe("the 24 h expiry tells the learner", () => {
     db.consultation.findMany.mockResolvedValue([
       {
         id: "cons_1",
-        requestedBy: { user: consultee },
+        requestedBy: { user: learner },
         consultationPlan: { title: "Plan", expertProfile: consultantUser },
         appointment: {
           id: "apt_1",
@@ -269,7 +269,7 @@ describe("the 24 h expiry tells the learner", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_1",
-        consulteeUserId: "u_consultee",
+        learnerUserId: "u_consultee",
         appointmentType: "CONSULTATION",
         reason: "lapsed",
       }),
@@ -284,7 +284,7 @@ describe("the 24 h expiry tells the learner", () => {
     db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub_1",
-        requestedBy: { user: consultee },
+        requestedBy: { user: learner },
         mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
         appointment: {
           id: "apt_s1",
@@ -329,7 +329,7 @@ describe("the 24 h expiry tells the learner", () => {
     db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub_2",
-        requestedBy: { user: consultee },
+        requestedBy: { user: learner },
         mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
         appointment: {
           id: "apt_s2",
@@ -369,7 +369,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
     const consultation = {
       id: "cons_1",
       status,
-      requestedBy: { user: consultee },
+      requestedBy: { user: learner },
       consultationPlan: { title: "Plan", expertProfile: consultantUser },
     };
     const appointment = {
@@ -427,7 +427,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_1",
-        consulteeUserId: "u_consultee",
+        learnerUserId: "u_consultee",
         appointmentType: "CONSULTATION",
         reason: "lapsed",
       }),

@@ -326,15 +326,15 @@ it("a free trial is confirmed with the request: notices staged, nothing minted",
 
 it("a busy learner key answers its retryable 409, not a 500", async () => {
   // The mock's classes take a message, unlike the real ones.
-  const { ConsulteeBookingBusyError } =
+  const { LearnerBookingBusyError } =
     (await import("../../utils/appointmentlock")) as unknown as {
-      ConsulteeBookingBusyError: new (message: string) => Error;
+      LearnerBookingBusyError: new (message: string) => Error;
     };
-  lockPick.mockRejectedValueOnce(new ConsulteeBookingBusyError("busy"));
+  lockPick.mockRejectedValueOnce(new LearnerBookingBusyError("busy"));
   const res = await post();
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({
-    code: "CONSULTEE_BOOKING_BUSY",
+    code: "LEARNER_BOOKING_BUSY",
     retryAfter: 30,
   });
   expect(bookTrial).not.toHaveBeenCalled();

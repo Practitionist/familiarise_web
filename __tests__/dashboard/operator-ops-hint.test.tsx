@@ -12,7 +12,7 @@ vi.mock("react", async () => ({
 const mockPush = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
-  useParams: () => ({ consulteeId: "ce-learner" }),
+  useParams: () => ({ learnerId: "ce-learner" }),
   notFound: () => {
     throw new Error("notFound");
   },
@@ -27,7 +27,7 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
-vi.mock("../../components/appointments/consultee/useEventActions", () => ({
+vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
@@ -41,7 +41,7 @@ vi.mock(
   }),
 );
 vi.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
 vi.mock("../../components/appointments/RetimeDialog", () => ({
@@ -86,18 +86,18 @@ vi.mock("../../lib/scheduling/time-picker-subject", () => ({
   }),
 }));
 vi.mock(
-  "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
+  "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
   () => ({ RescheduleClient: () => <p>time picker</p> }),
 );
 
 import type { AppointmentVM } from "../../lib/appointments/view-model";
 import { OPS_HINT_LABEL } from "../../components/appointments/OperatorOpsHint";
-import { useConsulteeAppointmentsAdapter } from "../../components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
 import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
-import ConsulteeReschedulePage, {
-  generateMetadata as consulteeRescheduleMetadata,
-} from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page";
+import LearnerReschedulePage, {
+  generateMetadata as learnerRescheduleMetadata,
+} from "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 const OPS = `/dashboard/staff/appointments/${APPT}`;
@@ -165,7 +165,7 @@ beforeEach(() => {
 
 describe("learner appointments overflow", () => {
   const overflow = () =>
-    renderHook(() => useConsulteeAppointmentsAdapter(), {
+    renderHook(() => useLearnerAppointmentsAdapter(), {
       wrapper,
     }).result.current.overflowItems(vm());
 
@@ -309,9 +309,9 @@ describe("learner reschedule page", () => {
   async function renderPage() {
     mockReadDetail.mockResolvedValue(detail);
     render(
-      await ConsulteeReschedulePage({
+      await LearnerReschedulePage({
         params: Promise.resolve({
-          consulteeId: "ce-learner",
+          learnerId: "ce-learner",
           appointmentId: APPT,
         }),
         searchParams: Promise.resolve({}),
@@ -352,8 +352,8 @@ describe("reschedule page metadata", () => {
   it("names nothing to a viewer who does not own the profile in the URL", async () => {
     mockOwns.mockResolvedValue(false);
     mockReadDetail.mockClear();
-    const meta = await consulteeRescheduleMetadata({
-      params: Promise.resolve({ consulteeId: "ce-1", appointmentId: "a-1" }),
+    const meta = await learnerRescheduleMetadata({
+      params: Promise.resolve({ learnerId: "ce-1", appointmentId: "a-1" }),
       searchParams: Promise.resolve({}),
     });
     expect(meta).toEqual({ title: "Reschedule — Familiarise" });

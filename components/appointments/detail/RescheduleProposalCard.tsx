@@ -18,7 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
-import { type OpenRescheduleProposal } from "@/lib/appointments/consultee-affordances";
+import { type OpenRescheduleProposal } from "@/lib/appointments/learner-affordances";
 import type { RescheduleRespondCode } from "@/lib/booking/reschedule-proposals";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
@@ -109,7 +109,7 @@ const ANSWER_TOAST_TITLE: Record<RescheduleAnswer, string> = {
  */
 export function useRescheduleAnswer(
   appointmentId: string,
-  role: "consultee" | "consultant",
+  role: "learner" | "consultant",
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -130,8 +130,8 @@ export function useRescheduleAnswer(
       void queryClient.invalidateQueries({
         queryKey: ["appointment-detail", appointmentId],
       });
-      // Prefix match — refreshes the events list for every consulteeId/scope.
-      void queryClient.invalidateQueries({ queryKey: ["consultee-events"] });
+      // Prefix match — refreshes the events list for every learnerId/scope.
+      void queryClient.invalidateQueries({ queryKey: ["learner-events"] });
     },
     onError: (error: Error) => {
       setConfirmDecline(false);
@@ -164,7 +164,7 @@ export function useRescheduleAnswer(
                 the booking.
               </p>
               <p className="text-sm text-muted-foreground">
-                {role === "consultee"
+                {role === "learner"
                   ? "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead."
                   : "The released sessions go back where they were. Any whose original time can no longer be restored stay in your allocate queue to place at new times."}
               </p>
@@ -210,7 +210,7 @@ interface RescheduleProposalCardProps {
   /** `viewerMayWithdraw` is the detail read's answer: the withdraw route accepts this viewer. */
   proposal: OpenRescheduleProposal & { viewerMayWithdraw?: boolean };
   /** Which detail page hosts the card — copy only, never authorization. */
-  role: "consultee" | "consultant";
+  role: "learner" | "consultant";
   /** The answers the routes accept from this viewer (`rescheduleAnswersFor`). */
   answers: RescheduleAnswer[];
   control: RescheduleAnswerControl;
@@ -252,7 +252,7 @@ export function RescheduleProposalCard({
     heading = "Your organisation asked to move this booking";
   } else if (proposal.initiatorRole === "EXPERT") {
     heading =
-      role === "consultee"
+      role === "learner"
         ? "Your expert proposed new times"
         : "New times were proposed for this booking";
   } else {

@@ -46,7 +46,7 @@ import { remindProductReviews } from "../../lib/digital-products/review-reminder
 import { getDigitalProductForViewer } from "../../lib/data/digital-products-public";
 import { readProductReview } from "../../lib/data/digital-product-reviews";
 import { GET as getReviewsPage } from "../../app/api/digital-products/[productId]/reviews/route";
-import { seedConsultee, seedHost } from "./booking/harness";
+import { seedLearner, seedHost } from "./booking/harness";
 import { learnerSeat, seedUser } from "./seed";
 
 vi.mock("server-only", () => ({}));
@@ -129,7 +129,7 @@ async function consultantProductWithBuyer() {
   const product = await seedProduct({
     expertProfileId: host.expertProfileId,
   });
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   await seedPurchase(product.id, buyer.userId);
   return { host, product, buyer };
 }
@@ -225,7 +225,7 @@ describe("a new review rings its seller", () => {
     const learner = await member("MEMBER");
     const suspended = await member("MANAGER", "SUSPENDED");
     const product = await seedProduct({ organizationId: org.id });
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await seedPurchase(product.id, buyer.userId);
 
     await writeOwnReview({
@@ -322,7 +322,7 @@ describe("the review reminder", () => {
     const host = await seedHost();
     const target =
       product ?? (await seedProduct({ expertProfileId: host.expertProfileId }));
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const purchase = await seedPurchase(target.id, buyer.userId, {
       openedDaysAgo: 6,
       ...data,
@@ -445,7 +445,7 @@ describe("the review reminder", () => {
       expertProfileId: host.expertProfileId,
     });
     const openedAt = async (daysBeforeNow: number) => {
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       return prisma.digitalProductPurchase.create({
         data: {
           productId: product.id,
@@ -504,7 +504,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
       productUrl: reviewUrl(product.slug, written.reviewId),
     });
 
-    const stranger = await seedConsultee();
+    const stranger = await seedLearner();
     await expect(
       getDigitalProductForViewer(product.slug, host.userId),
     ).resolves.toMatchObject({ id: product.id });
@@ -570,7 +570,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
         { params: Promise.resolve({ productId: product.id }) },
       );
     };
-    const stranger = await seedConsultee();
+    const stranger = await seedLearner();
     try {
       expect(
         (

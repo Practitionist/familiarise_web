@@ -13,9 +13,9 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { publishEveryHour, seedBuyer } from "./harness-host";
@@ -250,10 +250,10 @@ describe("a priced 1:1 request that waits", () => {
         where: { expertProfileId: host.expertProfileId },
         select: { id: true },
       });
-      const consultee: SeededConsultee = await seedConsultee();
-      sessionUser.current = { id: consultee.userId };
+      const learner: SeededLearner = await seedLearner();
+      sessionUser.current = { id: learner.userId };
       const organizationId = hold.sponsored
-        ? await seedSponsor(consultee.userId)
+        ? await seedSponsor(learner.userId)
         : null;
       const { startsAt, early, granted } = noonAndClocks();
       vi.useFakeTimers({ ...ONLY_DATE, now: early });
@@ -263,7 +263,7 @@ describe("a priced 1:1 request that waits", () => {
         {
           expertProfileId: host.expertProfileId,
           plan: { table: "ConsultationPlan", id: plan.id },
-          learner: consultee,
+          learner,
           organizationId,
         },
         granted,
@@ -302,7 +302,7 @@ describe("a priced 1:1 request that waits", () => {
           where: { consultationPlanId: plan.id },
         }),
         held: await heldOccurrences(host),
-        notices: await stagedNotices([host.userId, consultee.userId]),
+        notices: await stagedNotices([host.userId, learner.userId]),
       }).toEqual({
         status: 409,
         code: "REQUEST_TOO_SOON",

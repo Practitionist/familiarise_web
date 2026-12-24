@@ -705,7 +705,7 @@ describe("a viewer zone that ends its day mid half-hour", () => {
 });
 
 describe("an expert buyer's own calendar", () => {
-  const BUYER_QUERY = `${DAY_QUERY}&consulteeUserId=user-buyer&includeAppointmentDetails=true`;
+  const BUYER_QUERY = `${DAY_QUERY}&learnerUserId=user-buyer&includeAppointmentDetails=true`;
   const hostRow = {
     id: CONSULTANT_ID,
     userId: "user-consultant",
@@ -777,11 +777,11 @@ describe("an expert buyer's own calendar", () => {
     expect(res.status).toBe(200);
     const cells = await cellsOf(res);
     expect(cells.every((c) => c.bookingStatus === "available")).toBe(true);
-    const consulteeWhere = JSON.stringify(
+    const learnerWhere = JSON.stringify(
       mockedAppointments.mock.calls.map(([args]) => args.where),
     );
-    expect(consulteeWhere).toContain('"userId":"user-buyer"');
-    expect(consulteeWhere).not.toContain("buyer-profile");
+    expect(learnerWhere).toContain('"userId":"user-buyer"');
+    expect(learnerWhere).not.toContain("buyer-profile");
   });
 });
 
@@ -1075,7 +1075,7 @@ describe("host-only cell flags", () => {
               ],
       );
       const { cells } = await read(
-        `${DETAIL_QUERY}&consulteeUserId=user-learner`,
+        `${DETAIL_QUERY}&learnerUserId=user-learner`,
       );
 
       expect(at(cells, "13:00")).toMatchObject({
@@ -1251,7 +1251,7 @@ describe("host-only cell flags", () => {
           },
         );
         if (who === "learner") {
-          return `${DETAIL_QUERY}&consulteeUserId=user-learner`;
+          return `${DETAIL_QUERY}&learnerUserId=user-learner`;
         }
         (prisma.class.findFirst as Mock).mockResolvedValue({
           appointment: { id: "appt-class" },
@@ -1478,7 +1478,7 @@ describe("host-only cell flags", () => {
       mockedSession.mockResolvedValue(LEARNER);
 
       expect(
-        (await read(`${DAY_QUERY}&consulteeUserId=user-learner`)).body,
+        (await read(`${DAY_QUERY}&learnerUserId=user-learner`)).body,
       ).toEqual(expected);
     });
 

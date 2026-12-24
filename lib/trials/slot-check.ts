@@ -5,7 +5,7 @@
  * the expert's accept and a trial reschedule all ask it.
  */
 import type { Tx } from "@/lib/prisma";
-import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
+import { learnerHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   findUncoveredAtom,
   loadPublishedCoverage,
@@ -22,7 +22,7 @@ export type TrialWindowRefusal = "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN";
 export interface TrialWindow {
   expertProfileId: string;
   consultantUserId: string;
-  consulteeUserId: string;
+  learnerUserId: string;
   startsAt: Date;
   endsAt: Date;
   /** Appointments whose own rows must not count as a conflict (the trial being moved). */
@@ -37,7 +37,7 @@ export interface TrialWindow {
 export async function validateSlotAvailability(
   db: Tx,
   seller: { expertProfileId: string; userId: string },
-  consulteeUserId: string,
+  learnerUserId: string,
   startTime: Date,
   endTime: Date,
   selfHoldAppointmentIds: string[],
@@ -60,8 +60,8 @@ export async function validateSlotAvailability(
   });
   if (overlapping) return false;
 
-  return !(await consulteeHasOverlappingSession(db, {
-    userId: consulteeUserId,
+  return !(await learnerHasOverlappingSession(db, {
+    userId: learnerUserId,
     startsAt: startTime,
     endsAt: endTime,
     selfHoldAppointmentIds,
@@ -98,7 +98,7 @@ export async function trialWindowRefusal(
       expertProfileId: window.expertProfileId,
       userId: window.consultantUserId,
     },
-    window.consulteeUserId,
+    window.learnerUserId,
     window.startsAt,
     window.endsAt,
     window.selfHoldAppointmentIds,

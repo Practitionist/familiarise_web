@@ -443,10 +443,10 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "business_logic",
     expectedError: "BACKOFFICE_HOLDS_NO_PERSONA",
     execute: async () => {
-      const { ensureConsulteeProfile } =
-        await import("../../../lib/profiles/ensure-consultee-profile");
+      const { ensureLearnerProfile } =
+        await import("../../../lib/profiles/ensure-learner-profile");
       const { user } = await personaFixture("staff-persona", "STAFF");
-      await ensureConsulteeProfile(prisma, user.id);
+      await ensureLearnerProfile(prisma, user.id);
     },
     cleanup: () => cleanupPersonaFixture("staff-persona"),
   },

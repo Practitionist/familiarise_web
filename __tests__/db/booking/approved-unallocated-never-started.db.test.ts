@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
 } from "./harness";
@@ -38,7 +38,7 @@ const DAY_MS = 24 * HOUR_MS;
 /** A paid plan approved 31 days ago with nothing live on it. */
 async function seedStaleApproved() {
   const host = await seedHost();
-  const subscriber = await seedConsultee();
+  const subscriber = await seedLearner();
   const sub = await seedPaidSubscription(
     host,
     subscriber,

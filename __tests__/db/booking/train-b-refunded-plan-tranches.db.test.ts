@@ -6,7 +6,7 @@
  */
 import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
 
 // Static markup stands in for @react-email/render; it is the same tree.
@@ -55,7 +55,7 @@ const PRICE = 120_000;
 /** 12 sessions at 4 a week (tranches of 4, 4, 4), 2 refunded, 10 delivered. */
 async function seedRefundedPlan() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const plan = await prisma.mentorshipPlan.create({
     data: {

@@ -12,20 +12,20 @@ import type { Prisma, User } from "@prisma/client";
 import type { UserProfileIds } from "@/types/user";
 
 import type { publicProfileUserSelect } from "../../lib/data/consultant-public";
-import type { TConsulteeProfile } from "../../types/consultee";
+import type { TLearnerProfile } from "../../types/learner";
 
 const mockHomeTab = vi.hoisted(() =>
   vi.fn((_props: Record<string, unknown>) => null),
 );
 vi.mock(
-  "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab",
+  "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab",
   () => ({
     __esModule: true,
     default: (props: Record<string, unknown>) => mockHomeTab(props),
   }),
 );
 let mockPathname = vi.hoisted(
-  () => "/dashboard/consultee/cp_learner/settings/profile",
+  () => "/dashboard/learner/cp_learner/settings/profile",
 );
 const mockSessionUser = vi.hoisted(() => ({
   id: "u_operator",
@@ -40,22 +40,22 @@ vi.mock("../../lib/auth-client", () => ({
 }));
 vi.mock("../../hooks/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ consulteeId: "cp_learner" }),
+  useParams: () => ({ learnerId: "cp_learner" }),
   usePathname: () => mockPathname,
 }));
 
 import { ContextSwitcher } from "../../components/dashboard/ContextSwitcher";
-import HomePageClient from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomePageClient";
-import ConsulteeSettingsLayout from "../../app/dashboard/consultee/[consulteeId]/(features)/settings/layout";
-import { UserProvider } from "../../app/dashboard/consultee/[consulteeId]/UserContext";
-import { createConsulteeQueries } from "../../lib/dashboard-queries";
+import HomePageClient from "../../app/dashboard/learner/[learnerId]/(features)/home/HomePageClient";
+import LearnerSettingsLayout from "../../app/dashboard/learner/[learnerId]/(features)/settings/layout";
+import { UserProvider } from "../../app/dashboard/learner/[learnerId]/UserContext";
+import { createLearnerQueries } from "../../lib/dashboard-queries";
 import {
   personalHomeTitle,
   personalShellPeople,
   viewedPerson,
 } from "../../lib/dashboard/operator-view";
 
-/** What `/api/user/consultees/[id]` answers STAFF: the public-field select. */
+/** What `/api/user/learners/[id]` answers STAFF: the public-field select. */
 type StaffProfileRead = Prisma.LearnerProfileGetPayload<{
   select: {
     id: true;
@@ -107,8 +107,8 @@ describe("viewed learner", () => {
       name: "Patrick Anderson",
       image: "https://img/patrick.png",
     });
-    const fullRead: Pick<TConsulteeProfile, "userId"> & {
-      user: Pick<TConsulteeProfile["user"], "name" | "image">;
+    const fullRead: Pick<TLearnerProfile, "userId"> & {
+      user: Pick<TLearnerProfile["user"], "name" | "image">;
     } = {
       userId: "u_learner",
       user: { name: "Patrick Anderson", image: null },
@@ -151,7 +151,7 @@ describe("HomePageClient in operator view", () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
-    qc.setQueryData(createConsulteeQueries("cp_learner").eventsHome.queryKey, {
+    qc.setQueryData(createLearnerQueries("cp_learner").eventsHome.queryKey, {
       consultations: [],
       subscriptions: [],
     });
@@ -159,7 +159,7 @@ describe("HomePageClient in operator view", () => {
       <QueryClientProvider client={qc}>
         <UserProvider userDetails={operator} learner={learner}>
           <HomePageClient
-            consulteeId="cp_learner"
+            learnerId="cp_learner"
             viewerZone={{ zone: "Asia/Kolkata", own: true }}
           />
         </UserProvider>
@@ -177,9 +177,9 @@ describe("Learner settings for a non-owner", () => {
   function renderSettings(user: User & UserProfileIds) {
     render(
       <UserProvider userDetails={user} learner={learner}>
-        <ConsulteeSettingsLayout>
+        <LearnerSettingsLayout>
           <p>form</p>
-        </ConsulteeSettingsLayout>
+        </LearnerSettingsLayout>
       </UserProvider>,
     );
   }
@@ -200,19 +200,19 @@ describe("Learner settings for a non-owner", () => {
   });
 
   it("lists no 'Your …' section descriptions on the hub for an operator", () => {
-    mockPathname = "/dashboard/consultee/cp_learner/settings";
+    mockPathname = "/dashboard/learner/cp_learner/settings";
     renderSettings(operator);
     expect(screen.getByText("Learning profile")).toBeInTheDocument();
     expect(screen.queryByText(/^Your /)).toBeNull();
     expect(screen.queryByRole("link", { name: /Account/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Notifications/ })).toBeNull();
-    mockPathname = "/dashboard/consultee/cp_learner/settings/profile";
+    mockPathname = "/dashboard/learner/cp_learner/settings/profile";
   });
 });
 
 describe("ContextSwitcher in operator view", () => {
   it("marks the Staff facet current and says whose dashboard is open", async () => {
-    mockPathname = "/dashboard/consultee/cp_learner/home";
+    mockPathname = "/dashboard/learner/cp_learner/home";
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ContextSwitcher viewing={{ ownerName: "Samantha Anderson" }} />
@@ -224,7 +224,7 @@ describe("ContextSwitcher in operator view", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
     const staff = await screen.findByRole("menuitem", { name: /Staff/ });
     expect(staff).toHaveAttribute("aria-current", "page");
-    mockPathname = "/dashboard/consultee/cp_learner/settings/profile";
+    mockPathname = "/dashboard/learner/cp_learner/settings/profile";
   });
 
   it("holds a skeleton, never a stand-in name, until the owner's name loads", () => {

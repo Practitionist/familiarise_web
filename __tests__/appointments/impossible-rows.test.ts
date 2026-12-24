@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   bookingEntitlement,
@@ -21,7 +21,7 @@ import {
 } from "@/lib/appointments/presentation-input";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -59,7 +59,7 @@ const plan = {
   expertProfileId: CONSULTANT,
   expertProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
 };
-const consultee = { user: { name: "Buyer", image: null } };
+const learner = { user: { name: "Buyer", image: null } };
 
 const bigClass = Array.from({ length: 10_000 }, (_, i) =>
   session(`class-${i}`, inFuture(i * 24), inFuture(i * 24 + 1)),
@@ -73,7 +73,7 @@ const consultantRows = [
     consultation: {
       status: "APPROVED",
       consultationPlan: plan,
-      requestedBy: consultee,
+      requestedBy: learner,
     },
   },
   // An orphan: the type says consultation, the relation is gone.
@@ -91,7 +91,7 @@ const consultantRows = [
     mentorship: {
       status: "APPROVED",
       mentorshipPlan: { ...plan, title: "Weekly coaching" },
-      requestedBy: consultee,
+      requestedBy: learner,
     },
   },
   {
@@ -101,7 +101,7 @@ const consultantRows = [
     consultation: {
       status: "APPROVED",
       consultationPlan: plan,
-      requestedBy: consultee,
+      requestedBy: learner,
     },
   },
   {
@@ -162,9 +162,9 @@ describe("learner list mapper", () => {
       webinars: [],
       classes: [],
       trials: [],
-    } as unknown as TConsulteeEventsResponse;
+    } as unknown as TLearnerEventsResponse;
 
-    const [consultation, subscription] = mapConsulteeEvents(data, NOW);
+    const [consultation, subscription] = mapLearnerEvents(data, NOW);
     expect(consultation.occurrences.map((o) => o.occurrenceId)).toEqual([
       "off-grid",
     ]);
@@ -211,10 +211,10 @@ describe("detail mapper and presentation input", () => {
           pricePaise: 100_000,
           priceCurrency: "INR",
         },
-        requestedBy: consultee,
+        requestedBy: learner,
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+    const { vm } = mapAppointmentDetail(detail, "learner", NOW);
     expect(vm.needsActionReason).toBe("NEEDS_RESCHEDULING");
     expect(() =>
       toPresentationInput(detail, {
@@ -239,7 +239,7 @@ describe("detail mapper and presentation input", () => {
           pricePaise: 100_000,
           priceCurrency: "INR",
         },
-        requestedBy: consultee,
+        requestedBy: learner,
       },
     });
     const { vm } = mapAppointmentDetail(detail, "consultant", NOW);
@@ -265,10 +265,10 @@ describe("detail mapper and presentation input", () => {
         requestedAt: NOW,
         pendingPaymentUrl: null,
         mentorshipPlan: null,
-        requestedBy: consultee,
+        requestedBy: learner,
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+    const { vm } = mapAppointmentDetail(detail, "learner", NOW);
     expect(vm.title).toBe("Subscription");
     expect(vm.needsActionReason).toBe("AWAITING_SCHEDULING");
     expect(bookingEntitlement(detail.appointment, NOW)).toBeNull();
@@ -313,7 +313,7 @@ describe("detail mapper and presentation input", () => {
         },
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+    const { vm } = mapAppointmentDetail(detail, "learner", NOW);
     const input = toPresentationInput(detail, {
       viewerId: null,
       names,

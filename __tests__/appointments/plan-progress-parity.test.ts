@@ -13,14 +13,14 @@ import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { calculateSessionProgress } from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { toPresentationInput } from "@/lib/appointments/presentation-input";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -116,8 +116,8 @@ it("the learner's list row", () => {
     webinars: [],
     classes: [],
     trials: [],
-  } as unknown as TConsulteeEventsResponse;
-  expect(mapConsulteeEvents(data, NOW)[0].group).toEqual(EXPECTED);
+  } as unknown as TLearnerEventsResponse;
+  expect(mapLearnerEvents(data, NOW)[0].group).toEqual(EXPECTED);
 });
 
 it("the host's list row", () => {
@@ -168,7 +168,7 @@ const detail = {
 } as unknown as TAppointmentDetail;
 
 it("the booking page's progress", () => {
-  const { vm } = mapAppointmentDetail(detail, "consultee", NOW, "cp-1", "u-l");
+  const { vm } = mapAppointmentDetail(detail, "learner", NOW, "cp-1", "u-l");
   expect(vm.group).toEqual(EXPECTED);
 });
 

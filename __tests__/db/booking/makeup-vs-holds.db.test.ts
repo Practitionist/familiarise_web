@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -143,7 +143,7 @@ describe("make-up × every hold kind on the host's time", () => {
       await seedOneToOne(
         "consultation",
         host,
-        await seedConsultee(),
+        await seedLearner(),
         WINDOW(),
         shape,
       );
@@ -166,7 +166,7 @@ describe("make-up × every hold kind on the host's time", () => {
 
   it("is allowed once a checkout hold has lapsed", async () => {
     const host = await seedHost();
-    await seedOneToOne("consultation", host, await seedConsultee(), WINDOW(), {
+    await seedOneToOne("consultation", host, await seedLearner(), WINDOW(), {
       status: "PENDING",
       bookingSource: "DIRECT_CHECKOUT",
       isTentative: true,

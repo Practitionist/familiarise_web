@@ -185,7 +185,7 @@ function consultation(
       title: "Career strategy",
       expertProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
     },
-    requestedBy: { userId: LEARNER, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER, user: { name: "Learner" } },
     appointment: {
       id: "apt-1",
       organizationId: null,

@@ -157,7 +157,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
-        consulteeUserId: "u-buyer",
+        learnerUserId: "u-buyer",
         appointmentType: "CONSULTATION",
       }),
     );

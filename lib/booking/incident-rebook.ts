@@ -32,10 +32,10 @@ import type { OpenIncidentRemedySchema } from "@/schemas/appointments";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
-  lockConsulteeBooking,
+  lockLearnerBooking,
   lockSlotBatch,
   requestLockBudget,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   withAppointmentLock,
 } from "@/utils/appointmentlock";
@@ -255,7 +255,7 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     },
     undefined,
     {
-      consulteeUserId: ctx.userId,
+      learnerUserId: ctx.userId,
       expertProfileId: ctx.expertProfileId,
     },
   );
@@ -441,7 +441,7 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
         appointmentId,
         appointmentType,
         consultantName: booking.expert.name ?? "Consultant",
-        consulteeName: booking.learnerName ?? "Participant",
+        learnerName: booking.learnerName ?? "Participant",
         planTitle: planTitleOrSessionLabel(booking.title, appointmentType),
         dashboardUrl,
       },
@@ -515,7 +515,7 @@ export async function rebookIncidentRemedy(args: {
   const committed = await withAppointmentLock(
     voided.appointmentId,
     async () => {
-      const consulteeLock = await lockConsulteeBooking(
+      const learnerLock = await lockLearnerBooking(
         args.userId,
         undefined,
         lockBudget,
@@ -569,7 +569,7 @@ export async function rebookIncidentRemedy(args: {
           await unlockSlotInterval(slotLocks);
         }
       } finally {
-        await unlockConsulteeBooking(consulteeLock);
+        await unlockLearnerBooking(learnerLock);
       }
     },
     lockBudget,

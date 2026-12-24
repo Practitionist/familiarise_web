@@ -163,7 +163,7 @@ async function settleTrial(args: {
   const owed = trialRefundOwed({
     trialId: args.trialId,
     quote,
-    side: args.isConsultantInitiated ? "consultant" : "consultee",
+    side: args.isConsultantInitiated ? "consultant" : "learner",
   });
   return refundCancelledTrial({
     trialId: args.trialId,

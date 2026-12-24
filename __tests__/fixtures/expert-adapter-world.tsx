@@ -63,10 +63,10 @@ vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 vi.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
-vi.mock("../../components/appointments/consultee/useEventActions", async () =>
+vi.mock("../../components/appointments/learner/useEventActions", async () =>
   (
     await vi.importActual<typeof import("./learner-adapter-mocks")>(
       "./learner-adapter-mocks",

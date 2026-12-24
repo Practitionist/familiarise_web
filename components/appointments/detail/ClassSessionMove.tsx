@@ -91,7 +91,7 @@ export function useClassSessionMoves({
   classId: string | null;
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
-  role: "consultant" | "consultee";
+  role: "consultant" | "learner";
   /** With no live learner seat the class is re-planned with Timings instead. */
   liveSeats: number;
   schedulingZone: string | null;

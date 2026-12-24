@@ -33,7 +33,7 @@ export interface StagedRequestNotices {
 export async function prepareNewRequestNotices(args: {
   consultantUserId: string;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   organizationId: string | null;
   startsAt: Date;
@@ -42,7 +42,7 @@ export async function prepareNewRequestNotices(args: {
 }): Promise<PreparedRequestNotices> {
   const bells = await prepareNewBookingRequestBell(args.consultantUserId, {
     ...notificationScope(args.organizationId),
-    consulteeName: args.consulteeName,
+    learnerName: args.learnerName,
     planTitle: args.planTitle,
     appointmentType: "CONSULTATION",
     requestedDateTime: args.startsAt.toISOString(),
@@ -53,7 +53,7 @@ export async function prepareNewRequestNotices(args: {
     requestId: "pending",
     consultantUserId: args.consultantUserId,
     consultantName: args.consultantName,
-    consulteeName: args.consulteeName,
+    learnerName: args.learnerName,
     planTitle: args.planTitle,
     appointmentType: "CONSULTATION",
     requestedAt: args.startsAt,

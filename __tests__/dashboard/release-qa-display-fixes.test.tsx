@@ -64,9 +64,9 @@ vi.mock(
 );
 
 import { ShareProfilePrompt } from "../../app/dashboard/consultant/[consultantId]/(features)/home/ThisMonthCard";
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 import OrgCatalogPage from "../../app/dashboard/organization/[orgId]/catalog/page";
-import type { TConsulteeEventsResponse } from "../../types/consultee-events";
+import type { TLearnerEventsResponse } from "../../types/learner-events";
 
 const originalFetch = global.fetch;
 afterEach(() => {
@@ -256,7 +256,7 @@ describe("Delivered by picker", () => {
   });
 });
 
-const NO_EVENTS: TConsulteeEventsResponse = {
+const NO_EVENTS: TLearnerEventsResponse = {
   trials: [],
   classes: [],
   webinars: [],
@@ -272,7 +272,7 @@ describe("learner Home empty state", () => {
           learner={{ userId: "u_learner", name: "Daniel Brown", image: null }}
           viewerOwnsProfile={viewerOwnsProfile}
           eventsData={NO_EVENTS}
-          consulteeId="cp_learner"
+          learnerId="cp_learner"
           viewerZone={{ zone: "Asia/Kolkata", own: viewerOwnsProfile }}
         />
       </QueryClientProvider>,

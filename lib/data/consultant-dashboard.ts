@@ -542,7 +542,7 @@ export async function getConsultantDashboard(
     endsAt: row.endsAt,
     expertName: expertNameOf(row.appointment) ?? "another expert",
     href: learnerId
-      ? `/dashboard/consultee/${learnerId}/appointments/${row.appointmentId}`
+      ? `/dashboard/learner/${learnerId}/appointments/${row.appointmentId}`
       : null,
   }));
   const orgSessions = orgSessionRows.map((row) => ({

@@ -200,7 +200,7 @@ describe("stagePaymentSuccessBells", () => {
     expect(booked[0].create.recipients).toEqual(["host-1"]);
     expect(booked[0].create.payload).toMatchObject({
       subscribed: true,
-      consulteeName: "Riya",
+      learnerName: "Riya",
       planTitle: "Weekly coaching",
     });
     // One key per payment: the commit that confirms a no-gateway rail stages this same row.
