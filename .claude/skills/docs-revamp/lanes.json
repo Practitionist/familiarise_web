@@ -198,11 +198,7 @@
         "docs/enterprise/40-compliance-and-data/",
         "docs/enterprise/50-operations/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/09-webhook-rotation-grace.md",
-        "docs/decisions/2026-11-19-org-billing-drafts-and-account-pages.md",
-        "docs/decisions/2026-12-12-org-tax-country-and-address-country-unchecked-at-launch.md"
-      ]
+      "decisions": []
     },
     {
       "id": "stream",

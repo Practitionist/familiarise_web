@@ -55,8 +55,8 @@ export function verifyRazorpaySignature(
  * events permanently because there is no self-serve replay. So a routine
  * hygiene action could silently take payment confirmation offline.
  *
- * `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` closes that gap the same way ADR 09
- * closes it for our OUTBOUND webhooks: both secrets are honoured across the
+ * `RAZORPAY_WEBHOOK_SECRET_PREVIOUS` closes that gap as our OUTBOUND webhooks do
+ * (docs/enterprise/40-compliance-and-data/04-outbound-webhooks.md): both secrets are honoured across the
  * cutover, and the old one is retired afterwards. The window here is
  * operational rather than timestamped — the variable IS the window — so every
  * delivery that actually lands on the previous secret is reported by the

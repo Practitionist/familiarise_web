@@ -1,480 +1,251 @@
 ---
-title: Load gate runbook — chaos scenarios 6, 14c and 17
+title: Load gate runbook
+type: how-to
 band: 50-operations
-audience: sde3
+audience: engineers running the k6 load and storm drills against a deployed build
 status: built-not-executed
-last-reviewed: 2026-09-03
+last-reviewed: 2026-12-24
 ---
 
 # Load gate runbook
 
-This runbook covers the k6 harness under `load-tests/booking/`, which is the
-exit gate for the B2C hardening train (#837) and the booking-journey train
-(#1169), tracked on #874. The chaos test runbook
-(`06-chaos-test-runbook.md`) lists seventeen scenarios and records three of
-them as never having been executed: scenario 6, the load ramp to twice the
-expected peak; scenario 14c, the enterprise allocation races; and scenario 17,
-the flash-sale hot-slot and hot-event storm. This harness exists to run those
-three.
+How do I run the k6 gate without damaging anything, and how do I read what it says? The harness under `load-tests/booking/` runs drills 6 (load ramp to twice the expected peak), 14c (organisation allocation race) and 17 (flash-sale storm) of [the chaos test runbook](06-chaos-test-runbook.md). The separate read-traffic test is [the load test plan](10-load-test-plan.md).
 
-The harness is built and has not been executed. Every number in the result
-table below is blank on purpose, and the first person to dispatch the workflow
-fills them in.
+It is the gate before launch for concurrent booking. It has never been run, so no number here is a measurement.
 
-The site-wide staged read-traffic test (100, 300 and 1,000 virtual users) is a different exercise, planned in [the load test plan](11-load-test-plan.md). It runs only after the database split.
+## 1. Do not dispatch it yet
 
-## The warning that comes before everything else
+The scripts have fallen behind the application. A run today could report a pass while testing nothing.
 
-**A run writes real rows into the database of the deployment it targets.** The
-workflow admits only Netlify preview and branch-deploy hosts, which are set up to
-use `familiarise-dev`; production has its own project, `familiarise-prod`. That
-setting lives in Netlify, so confirm it before a run. Every appointment this
-harness creates is a real appointment on an expert's calendar in that
-database, every event seat it takes is a real seat, and, because a mock purchase
-commits as `SUCCEEDED` inside the request rather than waiting for a webhook,
-every mock consultation also writes a real `ExpertEarnings` row.
+| Fault                                                                                                                                      | What a run would show                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `checkout-consultation.js` sends `slotOfAvailabilityWeeklyId` or `…CustomId`. Checkout expects `availabilityWindowWeeklyId` or `…CustomId` | Every consultation checkout gets 400, which the harness counts as an honest loss. The hot-slot storm passes with no booking at all |
+| `cleanup.js` looks for `slotsOfAppointment` on each row. `GET /api/appointments` returns `occurrences`                                     | Cleanup finds nothing and reports `CLEAN`                                                                                          |
+| `verify-integrity.js` calls `GET /api/slots/appointments`, a route that does not exist (the route is `/api/scheduling/appointments`)       | The expert-time check fails whenever `EXPERT_PROFILE_IDS` is set                                                                   |
+| Sign-in by e-mail looks for the cookie `better-auth.session_token`. The app sets `__Secure-better-auth.session_token`                      | Setup stops with an error. Cookies supplied in advance are not affected                                                            |
+| `verify-integrity.js` also reads `slotsOfAppointment`, but that route returns `occurrences`                                                | With only the address repaired, the double-booking check passes having seen nothing                                                |
 
-Three consequences follow, and none of them is optional.
+Fix the first two together, because repairing checkout alone would create consultations that cleanup cannot find. Fix the address and the field in `verify-integrity.js` together too.
 
-The first is that the run must use fixtures nobody minds being disturbed: a
-seeded expert, a seeded event, seeded buyer accounts. Pointing the harness
-at a real expert's calendar is a customer incident.
+## 2. What a run writes, and where
 
-The second is that cleanup is part of the run, not a courtesy afterwards. The
-workflow runs it on every path, including after a failed storm, and treats its
-failure as a workflow failure.
+A run writes real rows into the database of the deploy it targets: appointments on an expert's calendar, event seats and, on a development server, `SUCCEEDED` payments with `ExpertEarnings` rows.
 
-The third is that the run should be scheduled for a quiet window. The load is
-real load against real infrastructure, and the Netlify function concurrency
-budget, the Supavisor pooler and the Upstash quota are shared with whoever is
-using the site at that moment.
+Run it only against this project's own preview or `dev` site, and check the address twice. A `k6 run` by hand checks no address at all (default `http://localhost:3000`), and the workflow cannot tell which database a deploy uses.
 
-## Prerequisites
+So, before every run:
 
-### k6
+1. Use a deploy-preview URL, and confirm in Netlify that its context points at `familiarise-dev`.
+2. Use only seeded experts, events and buyers. A real expert's calendar makes this a customer incident.
+3. Pick a quiet time. Function concurrency, the database pooler and the Redis budget are shared with everyone else using them.
 
-Version 0.52 or newer. The scripts use optional chaining and nullish
-coalescing, and the workflow's `grafana/setup-k6-action` installs a current
-build. Locally, `brew install k6`.
+## 3. The run
 
-### A target
+Look at what still happens after the storm fails: the check and the cleanup run anyway.
 
-A Netlify deploy preview URL. The workflow validates `base_url` before it does
-anything else, and it validates by allowlist rather than by denylist. The host
-must be `https://`, it must carry the `<context>--<site>.netlify.app` double
-dash that a deploy preview or a branch deploy has and the bare production alias
-does not, and it must not end in the production hostname. The reason the
-allowlist is not merely a refusal of the production name is that every request
-this harness sends carries a pre-minted production session cookie, so any host
-the input names can collect those cookies. A typo is the ordinary failure this
-guard catches; a deliberately hostile target is the one it is shaped for.
-Widening the allowlist is therefore a deliberate edit to the workflow, not a
-dispatch-time choice — although, as the warning above says, the database is
-shared either way.
-
-`peak_vus` is validated in the same step and must be digits only. It is
-evaluated arithmetically when the job writes its summary, and bash arithmetic
-re-expands its operands, so a non-numeric value is a command-execution path
-rather than a bad number.
-
-There is a second, subtler consideration in choosing the target, and it decides
-what the run is actually measuring.
-
-### The mock-payment flag, and why a deploy preview changes the run
-
-`POST /api/checkout` honours `isMockPayment` only when the server is running
-with `NODE_ENV=development`:
-
-```ts
-const isMockPayment =
-  body.isMockPayment === true && process.env.NODE_ENV === "development";
+```mermaid
+sequenceDiagram
+  accTitle: One dispatch of the load gate
+  accDescr: The operator dispatches the workflow, which validates the target, pins the booking window, runs the storm, then the integrity check, then cleanup, and fails the run if any of the three failed or cleanup was skipped.
+  actor Op as Operator
+  participant WF as Load Gate workflow
+  participant K6 as k6
+  participant App as Target deploy
+  Op->>WF: base_url, peak_vus, scenario
+  alt target or peak_vus refused
+    WF-->>Op: fail before any request
+  else accepted
+    WF->>WF: pin WINDOW_START
+    WF->>K6: scenarios.js
+    K6->>App: sign in, then the storm
+    WF->>K6: verify-integrity.js (always)
+    K6->>App: read slots and event roster
+    WF->>K6: cleanup.js (unless skip_cleanup)
+    K6->>App: cancel, release seats, drop holds
+    WF-->>Op: summary and artifacts, red if anything failed
+  end
 ```
 
-A Netlify deploy preview is a production build, so on a preview the flag is
-silently ignored. No error is raised; the checkout simply proceeds as a real
-gateway order. No environment variable can switch mock payments on
-outside `next dev`: `shouldEnableMockPayments` in
-`lib/payments/operations/mock.ts` also checks `NODE_ENV` is `development`.
+| What happens                    | Result                                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A k6 threshold is breached      | The run fails, after the check and cleanup have run                                                |
+| The check finds an over-booking | The run fails. Treat it as an incident, not as a slow run                                          |
+| Cleanup fails                   | The run fails and rows remain. Run `cleanup.js` by hand                                            |
+| `skip_cleanup` is set           | The run fails on purpose, because its rows are still in the database. Use it only to debug cleanup |
+| Two dispatches at once          | The second waits. Two storms on the same fixtures would make every count unreadable                |
+| The job passes 45 minutes       | GitHub stops it                                                                                    |
 
-The two targets therefore measure different things, and the runbook records
-both because both are legitimate.
+## 4. Choose the target mode
 
-Against a **development-mode server** the flag is honoured, and one
-`POST /api/checkout` is the entire purchase: the slots are written with
-`isTentative: false`, the payment is written `SUCCEEDED` with a null
-`expiresAt`, the participant rows are `CONFIRMED`, and the earnings are created
-in the same request. No webhook, no verify call. This is the configuration that
-exercises the full confirm path, and it is what scenario 17's "exactly one
-confirmed consultation slot" invariant literally means. Note that the mock
-gateway sleeps 500 ms on purpose, so subtract that from every checkout latency
-figure before comparing against the budgets below.
+`POST /api/checkout` honours `isMockPayment` only when the server runs with `NODE_ENV=development`. A deploy preview is a production build, so it silently ignores the flag and creates a Razorpay test-key order. No setting turns mock payments on elsewhere.
 
-Against a **deploy preview** the checkout stops at a tentative hold: a real
-gateway order, a `PENDING` payment with a thirty-minute `expiresAt`, and slots
-written `isTentative: true`. The concurrency guards under test — the event
-mutex, the learner lock, the tentative-inclusive capacity recount, the
-Serializable transaction — all run identically, because they run before the
-payment resolves. What is _not_ exercised is the confirm-time recheck. A
-preview run is a valid measurement of the lock and capacity stack and an
-invalid measurement of the confirmation stack. Say which one was run when the
-numbers are recorded.
+| Target             | What one checkout leaves behind                                                      | What the run measures                                        |
+| ------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Development server | A confirmed booking and a `SUCCEEDED` payment in one request. The mock sleeps 500 ms | The whole path. Subtract 500 ms from checkout latency        |
+| Deploy preview     | A `PENDING` payment with a deadline and held sessions                                | Locks, capacity checks and the transaction, not confirmation |
 
-### Seed users
+Record which one you ran. A development server on your machine means running k6 by hand.
 
-The harness takes the seed suite's password from `LOAD_GATE_BUYER_PASSWORD` (see `prisma/seedFiles/1a-create-users.ts` for the seed default; operator accounts use `SEED_OPERATOR_PASSWORD` from your local `.env`, ask the lead). The harness needs three kinds of
-credential:
+## 5. Prepare
 
-- **Buyers.** The accounts that check out, cancel and reschedule. More is
-  better, for a reason given under "the limiters" below.
-- **Org admins.** For scenario 14c, the accounts that race each other to
-  allocate. One admin retrying ten times is not the race; ten admins racing
-  once is.
-- **A verifier.** The expert who owns the fixtures, or an `ADMIN`/`STAFF`
-  account. Both integrity oracles are self-scoped routes and will answer 403 to
-  anyone else.
+Install k6 0.52 or newer. The workflow installs its own.
 
-### The auth method, and why it is a cookie
+### 5.1 Credentials
 
-The harness reuses the race-condition suite's approach — a Better Auth session
-cookie from `POST /api/auth/sign-in/email`, replayed on every subsequent
-request. This is not a preference. The codebase has no machine-token rail:
-`requireApiAuth` and `getSession` both read the Better Auth session, so a
-session cookie is the only credential the write routes accept. There is no API
-key to issue.
+The write routes accept only a signed-in session, so every virtual user replays a session cookie. Supply cookies in advance: the sign-in limit is 30 per 15 minutes per IP and a whole run comes from one runner. Each value is a full cookie pair, `__Secure-better-auth.session_token=…`, and several are separated by `|`.
 
-Two things about that cookie decide how the run is set up.
+Drill 14c needs several different organisation administrators. `ORG_ADMIN_RACERS` virtual users (default 10) share the cookies you supply, and one administrator retrying is not the race. The e-mail fallback signs in at most four.
 
-**Origin.** Better Auth validates the request `Origin` against
-`BETTER_AUTH_TRUSTED_ORIGINS`, and that variable holds the production URL in
-every Netlify context. A sign-in against a deploy preview that sends the
-preview's own origin is answered 403 `INVALID_ORIGIN`. The harness therefore
-sends `AUTH_ORIGIN` — the trusted production URL — while the requests
-themselves go to `BASE_URL`. Set `LOAD_GATE_AUTH_ORIGIN` to the production URL
-whenever the target is a preview.
+The seeded password is `SEED_PASSWORD` as it was when the project was seeded, else `DEFAULT_SEED_PASSWORD` in `prisma/seedFiles/config.ts`. Operator accounts use `SEED_OPERATOR_PASSWORD` instead (ask the lead).
 
-**The sign-in limiter.** `/sign-in/email` allows thirty requests per fifteen
-minutes per IP, enforced by Better Auth's own limiter on an Upstash store
-(`lib/auth/rate-limit.ts`). A k6 run comes from one runner address, so the
-whole run may sign in at most thirty times — and a failed run cannot be
-retried inside the same window. The harness therefore signs in only inside
-`setup()`, caps itself at four buyers and four org admins to leave headroom,
-and prefers **pre-minted session cookies** supplied through
-`LOAD_GATE_AUTH_TOKEN`. For any serious run, mint the cookies out of band and
-pass them in; signing in from the harness is the convenience path for a small
-local run, not the gate path.
+A deploy preview trusts its own origin (`next.config.mjs` adds it at build), so leave `LOAD_GATE_AUTH_ORIGIN` unset unless sign-in answers 403 `INVALID_ORIGIN`.
 
-### Fixtures
+| Repository secret                                                                  | Holds                                                                                                 | Needed                    |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------- |
+| `LOAD_GATE_AUTH_TOKEN`                                                             | Buyer cookies                                                                                         | Yes, or the e-mail pair   |
+| `LOAD_GATE_VERIFY_TOKEN`                                                           | One cookie for the expert who owns the fixtures, or an operator account. The check reads only its own | Yes                       |
+| `LOAD_GATE_ORG_ADMIN_TOKEN`                                                        | Organisation admin cookies                                                                            | Drill 14c                 |
+| `LOAD_GATE_CONSULTANT_TOKEN`                                                       | Cookies of the experts who own the reschedule fixtures. Only the other party may answer a proposal    | For the reschedule answer |
+| `LOAD_GATE_BUYER_EMAILS`, `LOAD_GATE_ORG_ADMIN_EMAILS`, `LOAD_GATE_BUYER_PASSWORD` | Seeded accounts, used when no cookie is given. At most four of each sign in                           | Fallback                  |
+| `LOAD_GATE_AUTH_ORIGIN`                                                            | The origin to send instead of `base_url`                                                              | Rarely                    |
 
-The identifiers below are repository variables rather than secrets, because an
-id is not a secret and hiding it makes the run log unreadable. Each one is
-listed with what it must point at.
+### 5.2 Fixtures
 
-| Variable                                    | What it is                                                                                                                                                                                                                                    |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOAD_GATE_CONSULTANT_IDS`                  | `expertProfile` ids the browse mix reads availability for.                                                                                                                                                                                    |
-| `LOAD_GATE_CONSULTANT_PROFILE_IDS`          | The profiles the integrity check sweeps for double-booked minutes.                                                                                                                                                                            |
-| `LOAD_GATE_PLAN_IDS`                        | `ConsultationPlan` ids, positionally paired with the expert ids.                                                                                                                                                                              |
-| `LOAD_GATE_SLOT_AVAILABILITY_WEEKLY_ID`     | A published weekly availability row for the target expert. Exactly one of this and the custom id may be set.                                                                                                                                  |
-| `LOAD_GATE_SLOT_AVAILABILITY_CUSTOM_ID`     | The custom-schedule alternative.                                                                                                                                                                                                              |
-| `LOAD_GATE_EVENT_ID`                        | The webinar or class instance the hot-event storm attacks.                                                                                                                                                                                    |
-| `LOAD_GATE_EVENT_PLAN_ID`                   | Its plan.                                                                                                                                                                                                                                     |
-| `LOAD_GATE_EVENT_TYPE`                      | `WEBINAR` or `CLASS`.                                                                                                                                                                                                                         |
-| `LOAD_GATE_CLASS_SESSIONS_SHOWN`            | For a class only: the session numbers its checkout page shows now, comma-separated and ascending (`3,4,5`). Checkout sells exactly these or refuses with `CLASS_PRICE_CHANGED`, so reset it when a session starts.                            |
-| `LOAD_GATE_EVENT_CAPACITY`                  | The effective seat count — the instance's `maxParticipants` when it overrides, otherwise the plan's.                                                                                                                                          |
-| `LOAD_GATE_EVENT_EXCLUDE_USER_IDS`          | The host's user id. See "what the API cannot tell you".                                                                                                                                                                                       |
-| `LOAD_GATE_HOT_PLAN_ID`                     | The plan for the single contested expert-minute.                                                                                                                                                                                              |
-| `LOAD_GATE_HOT_SLOT_STARTS_AT` / `_ENDS_AT` | That minute, as ISO-8601 instants exactly thirty minutes apart.                                                                                                                                                                               |
-| `LOAD_GATE_ALLOCATE_EVENT_IDS`              | Consultation, mentorship, webinar or class ids for the allocation race. The first is the one every racer targets.                                                                                                                             |
-| `LOAD_GATE_ALLOCATE_EVENT_KIND`             | The route family: `consultations`, `mentorships`, `webinars` or `classes`.                                                                                                                                                                    |
-| `LOAD_GATE_CANCEL_APPOINTMENT_IDS`          | Cancellable appointments the buyer pool owns. A run consumes them.                                                                                                                                                                            |
-| `LOAD_GATE_RESCHEDULE_APPOINTMENT_IDS`      | Reschedulable appointments the buyer pool owns, and whose expert is in the `LOAD_GATE_CONSULTANT_TOKEN` pool — the respond leg answers the counterparty only, so an expert who does not own the appointment is refused 404 and the run fails. |
-| `LOAD_GATE_CONSULTEE_PROFILE_IDS`           | Optional, positionally paired with the buyer credentials; only cleanup's third pass uses them.                                                                                                                                                |
-| `LOAD_GATE_WINDOW_START`                    | Optional. The start of the marked booking window. When it is unset the workflow resolves 04:00 UTC tomorrow ONCE and hands the same instant to all three k6 processes; set it here rather than through `fixture_overrides`.                   |
+These are repository variables, not secrets, because an id is not a secret. Every name starts `LOAD_GATE_`.
 
-The slot times must sit inside the expert's published availability. Since
-#1320 checkout validates the booking window as interval containment against the
-union of the expert's published rows, and the named availability row only
-proves ownership — but a window the expert does not publish is still
-refused, with a 400 rather than the 409 a lost race earns.
+| Variable after `LOAD_GATE_`                      | What it points at                                                                                                      |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `CONSULTANT_IDS`, `PLAN_IDS`                     | Expert profiles to browse and their consultation plans, paired by position                                             |
+| `CONSULTANT_PROFILE_IDS`                         | Profiles the check sweeps for double-booked times                                                                      |
+| `SLOT_AVAILABILITY_WEEKLY_ID` or `…_CUSTOM_ID`   | A published availability row of the target expert. Set exactly one                                                     |
+| `HOT_PLAN_ID`, `HOT_SLOT_STARTS_AT`, `…_ENDS_AT` | The one contested time: ISO instants 30 minutes apart, inside published availability                                   |
+| `EVENT_ID`, `EVENT_PLAN_ID`, `EVENT_TYPE`        | The webinar or class for the event storm (`WEBINAR` or `CLASS`)                                                        |
+| `CLASS_SESSIONS_SHOWN`                           | Class only: the session numbers its checkout page shows now, such as `3,4,5`. Reset it when a session starts           |
+| `EVENT_CAPACITY`                                 | Its seat limit                                                                                                         |
+| `EVENT_EXCLUDE_USER_IDS`                         | The host's user id, or the roster reads one seat over                                                                  |
+| `ALLOCATE_EVENT_IDS`, `ALLOCATE_EVENT_KIND`      | What the admins race over, and `consultations`, `mentorships`, `webinars` or `classes`. Every racer takes the first id |
+| `CANCEL_APPOINTMENT_IDS`                         | Cancellable appointments of the buyers. A run uses them up                                                             |
+| `RESCHEDULE_APPOINTMENT_IDS`                     | The buyers' appointments, owned by experts whose cookies are supplied                                                  |
+| `CONSULTEE_PROFILE_IDS`                          | Optional learner profiles, paired with the buyers, for dropping unpaid holds                                           |
+| `WINDOW_START`                                   | Optional start of the booking window. Set it here, not through `fixture_overrides`                                     |
 
-### Secrets
+The availability row id only proves ownership: the time itself must be published. Outside it, checkout answers 400, which also counts as a loss. Check the fixtures before reading a result.
 
-These must exist as repository secrets before the workflow can run.
+## 6. Run it
 
-| Secret                       | Required                         | What it holds                                                                                                                                                                                              |
-| ---------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOAD_GATE_AUTH_TOKEN`       | Yes (or the e-mail pair)         | Pre-minted buyer session cookies, `\|`-separated. Each entry is a full cookie header value, e.g. `__Secure-better-auth.session_token=...` (the cookie cache is off, so there is no `session_data` cookie). |
-| `LOAD_GATE_VERIFY_TOKEN`     | Yes                              | One pre-minted cookie for the expert who owns the fixtures, or an `ADMIN`/`STAFF` account. Both integrity oracles are self-scoped.                                                                         |
-| `LOAD_GATE_ORG_ADMIN_TOKEN`  | For scenario 14c                 | Pre-minted org-admin cookies, same format.                                                                                                                                                                 |
-| `LOAD_GATE_CONSULTANT_TOKEN` | For the reschedule respond leg   | Pre-minted cookies for the experts that own the reschedule fixtures, same format. The respond route answers the counterparty only.                                                                         |
-| `LOAD_GATE_AUTH_ORIGIN`      | Yes when the target is a preview | The production URL, which is what `BETTER_AUTH_TRUSTED_ORIGINS` contains.                                                                                                                                  |
-| `LOAD_GATE_BUYER_EMAILS`     | Fallback                         | Comma-separated seed e-mails, used only when no cookies are supplied.                                                                                                                                      |
-| `LOAD_GATE_ORG_ADMIN_EMAILS` | Fallback                         | The same for org admins.                                                                                                                                                                                   |
-| `LOAD_GATE_BUYER_PASSWORD`   | Fallback                         | Empty when unset; set it to the seed password.                                                                                                                                                             |
+In GitHub, open Actions, choose **Load Gate (chaos 6 / 14c / 17)** and press Run workflow.
 
-## How to dispatch
+| Input               | Meaning                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `base_url`          | The deploy to hit                                                                                        |
+| `peak_vus`          | The **expected** peak, default 25. Drill 6 ramps to twice it. Digits only, because a shell calculates it |
+| `duration`          | Time held at each plateau, default `3m`                                                                  |
+| `scenario`          | `6`, `14c`, `17` (default) or `all`                                                                      |
+| `skip_cleanup`      | Debugging only                                                                                           |
+| `fixture_overrides` | `KEY=VALUE` lines laid over the variables for this run, named as the scripts name them (`EXPERT_IDS`)    |
 
-Actions → **Load Gate (chaos 6 / 14c / 17)** → Run workflow. The inputs are the
-deploy preview URL, the expected peak concurrency, the plateau duration, and
-which scenario to run.
+Naming one scenario is a claim about what was measured, so a missing fixture stops the run. `all` skips what it cannot run.
 
-`peak_vus` is the **expected** peak, not the ceiling. Scenario 6 ramps to twice
-it, which is what the chaos runbook asks for; entering the ceiling there halves
-the test.
-
-`skip_cleanup` leaves the rows this run created in the shared
-database, and the workflow therefore **fails on purpose** when it is used. That
-is not a bug to be worked around: the red X is the record that a human still
-owes the database a manual cleanup. Use it only to debug a cleanup that is
-itself broken, and run `load-tests/booking/cleanup.js` by hand afterwards.
-
-Naming one scenario is a claim about what the run measured, so a scenario
-dispatched without its full fixture set fails at init with the list of missing
-variables rather than running a subset. `SCENARIO=all` is the survey and skips
-what it cannot execute — scenario 14c without an org-admin credential, the
-hot-event storm without `LOAD_GATE_EVENT_ID`, the mutation ramp without
-appointment ids.
-
-The three scenarios can also be run locally, which is the right way to shake
-out a fixture problem before spending a gate run:
+To shake out fixtures on a development server:
 
 ```bash
-k6 run \
-  --summary-trend-stats "avg,med,p(95),p(99),max" \
-  --env BASE_URL=http://localhost:3000 \
-  --env SCENARIO=17 \
-  --env BUYER_COOKIES='better-auth.session_token=...|better-auth.session_token=...' \
-  --env PLAN_IDS=... --env EVENT_ID=... --env EVENT_PLAN_ID=... \
+k6 run --summary-trend-stats "avg,med,p(95),p(99),max" \
+  --env BASE_URL=http://localhost:3000 --env SCENARIO=17 \
+  --env BUYER_COOKIES='__Secure-better-auth.session_token=…' \
+  --env PLAN_IDS=… --env HOT_PLAN_ID=… --env EVENT_ID=… --env EVENT_PLAN_ID=… \
+  --env SLOT_AVAILABILITY_WEEKLY_ID=… \
   load-tests/booking/scenarios.js
 ```
 
-The `--summary-trend-stats` flag is what puts the p99 column in the report; k6
-does not compute it by default, and without the flag that column reads as a
-dash.
+Without `--summary-trend-stats` the report has no p99. `checkout-consultation.js`, `checkout-event.js`, `allocate.js`, `cancel.js` and `reschedule.js` run one write path alone.
 
-Each write path also has its own runnable script — `checkout-consultation.js`,
-`checkout-event.js`, `allocate.js`, `cancel.js` and `reschedule.js` — for
-isolating one path when a composed run points at it.
+## 7. What passes
 
-## What "pass" means
+The verdict is the k6 exit code (`load-tests/booking/lib/thresholds.js`). The 26 s figure is the edge's receive limit: a buyer past it gets a 504.
 
-Every criterion below is encoded as a k6 threshold in
-`load-tests/booking/lib/thresholds.js`, so the run's exit code is the verdict
-rather than a human reading a report. The table records where each number comes
-from: a platform _ceiling_, a criterion already _published_ in the chaos
-runbook, or a _budget_ this harness sets for the first run and which should be
-revisited once #874 has a real measurement.
+| Measure                             | Pass when                          |
+| ----------------------------------- | ---------------------------------- |
+| Timeouts (502, 504 or no answer)    | None                               |
+| Server errors, except 503           | None, and a rate under 5 %         |
+| 503 from an unreachable lock store  | None                               |
+| k6 checks                           | Over 99 %                          |
+| Hot-time winners, hot-event winners | At most 1, at most the seats       |
+| Browse reads                        | p95 under 2 s                      |
+| Checkout                            | p95 under 8 s, and never over 26 s |
+| Allocate, cancel                    | p95 under 10 s and 8 s             |
+| Reschedule and its answer           | p95 under 6 s                      |
+| Every request                       | p99 under 26 s                     |
+| Integrity violations                | None                               |
 
-| Threshold                               | Value                                  | Source           |
-| --------------------------------------- | -------------------------------------- | ---------------- |
-| `booking_gateway_timeouts_504`          | `count == 0`                           | published (17)   |
-| `booking_timeout_rate`                  | `rate == 0`                            | published (17)   |
-| `booking_server_errors_5xx`             | `count == 0`                           | published (17)   |
-| `booking_server_error_rate`             | `rate < 0.05`                          | published (6)    |
-| `booking_lock_unavailable_503`          | `count == 0`                           | budget           |
-| `booking_winners{path_group:hot_slot}`  | `count <= 1`                           | published (17)   |
-| `booking_winners{path_group:hot_event}` | `count <= EVENT_CAPACITY`              | published (17)   |
-| `path_read_duration`                    | `p(95) < 2000 ms`                      | published (6)    |
-| `path_checkout_duration`                | `p(95) < 8000 ms`, `max < 26000 ms`    | budget + ceiling |
-| `path_allocate_duration`                | `p(95) < 10000 ms`, `p(95) < 26000 ms` | budget + ceiling |
-| `path_cancel_duration`                  | `p(95) < 8000 ms`                      | budget           |
-| `path_reschedule_duration`              | `p(95) < 6000 ms`                      | budget           |
-| `path_respond_duration`                 | `p(95) < 6000 ms`                      | budget           |
-| `http_req_duration`                     | `p(99) < 26000 ms`                     | ceiling          |
-| `checks`                                | `rate > 0.99`                          | budget           |
-| `integrity_violations`                  | `count == 0`                           | published (17)   |
+The latency numbers, other than the browse read and the 26 s limit, are first guesses. Tighten them after a real run.
 
-The twenty-six second figure is the Netlify function ceiling. Anything at or
-past it is a 504 to the buyer regardless of what the application intended.
+A losing racer is supposed to fail. What is graded is how:
 
-### How a losing racer is graded
+| Answer                           | Graded as                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 2xx                              | A winner                                                                                                |
+| 409, including busy and sold out | Pass. A `SERIALIZATION_CONFLICT` 409 is counted on its own: the retries ran out and nothing was charged |
+| 400                              | Pass, as a slot refusal                                                                                 |
+| 429                              | Pass for the check, but the run met a limiter and not the booking path                                  |
+| 401, 403, 404, 405, 422          | Fail: the request never reached the guard                                                               |
+| 503                              | Fail: the run measured the lock store                                                                   |
+| 502, 504, no answer, other 5xx   | Fail. A 504 means a lock or its retries outlived the platform limit                                     |
 
-This is the point most easily got wrong. In a hot-slot storm, fifty of the
-fifty-one requests are _supposed_ to fail — only one buyer may hold a
-expert-minute. Counting those as errors would make a correct system look
-broken. What the gate grades is _how_ a loser is turned away.
+Drill 6 records four gauges. The summary gives function duration, as latency, and the retry-exhaustion count (`p2034Conflicts`). Watch pooler connections in Supabase and lock retries in Upstash while it runs. Exhaustion is the launch metric.
 
-A structured 409 is a pass: the guard did its job and said so. That covers
-`EVENT_CHECKOUT_BUSY` and `LEARNER_BOOKING_BUSY`, which carry a `retryAfter`
-and are the client's cue to auto-retry once, and `SERIALIZATION_CONFLICT`,
-which is an exhausted P2034 retry meaning the transaction never committed and
-nothing was charged. A sold-out 4xx is a pass: the optimistic capacity
-pre-check answered before the mutex was even requested, which is the cheapest
-possible refusal. A 400 from the slot validator is a pass for a consultation
-racer, because "time slot is already booked" is a true and useful answer.
+**Worked example** (once the faults in section 1 are fixed). On Monday 11 January 2027 at 15:00 IST you dispatch `17` against a preview, with 200 buyer cookies. The window is pinned to 04:00 UTC (09:30 IST) on Tuesday. Fifty buyers ask for the same 30 minutes of Hannah's time: one gets 200 and holds it with a `PENDING` payment, and 49 get 409 or 400. Two hundred ask for a 20-seat webinar: 20 get seats and 180 are told it is sold out or busy.
 
-A 401, 403, 404, 405 or 422 is a failure, and it is a different kind of failure
-from the ones above: it means the request never reached the guard under test at
-all. The credential was wrong, the fixture does not exist for that caller, or
-the body was the wrong shape. These are counted in `booking_unexpected_4xx` and
-they fail the `checks` threshold, because a run in which every request was
-answered 401 would otherwise read as a clean sweep of honest refusals and pass
-a gate that measured nothing.
+## 8. Limiters
 
-A 502 or a 504 is a failure, and it is the single most important line in the
-gate. It means a lock, or a lock's retry budget, outlived the function ceiling —
-exactly the class of defect #1328 fixed and exactly what this gate exists to
-catch a regression of. Any other 5xx is a failure: an unhandled path.
+These shape every run (`lib/rate-limit.ts`, `lib/auth/rate-limit.ts`).
 
-A typed 503 is counted separately, in its own metric with its own threshold.
-Both lock rails fail _closed_ with a 503 when Redis is unreachable. That is the
-designed answer rather than a crash, so it does not contaminate the 5xx rate —
-but it does mean the run measured Upstash rather than the booking path, so the
-gate fails on it all the same.
+| Limit                  | Budget                                | Effect                                                        |
+| ---------------------- | ------------------------------------- | ------------------------------------------------------------- |
+| Sign-in                | 30 per 15 minutes per IP              | Supply cookies                                                |
+| Availability grid      | 120 per minute per IP                 | Browse reads run at their own rate, `BROWSE_RPM` (default 25) |
+| Expert search          | 60 per minute per IP                  | `SEARCH_RPM`, default 50                                      |
+| Checkout               | 5 per minute per user                 | Sustained load needs many buyers                              |
+| Event changes          | 10 per minute per user                | Caps cancel, reschedule, allocate and cleanup                 |
+| Reschedule             | 5 per 10 minutes per booking and user | A short fixture list soon measures 429                        |
+| Participant roster     | 30 per minute per user                | Caps the integrity check                                      |
+| Cancel unpaid checkout | 10 per minute per user                | Paces cleanup pass 3                                          |
 
-### Per scenario
+Virtual users share the cookies you supply. With only a few, most answers in a storm are 429 from the checkout limit, the k6 checks still pass and little was measured, so read the rate-limited count. One runner also cannot measure read capacity beyond the per-IP limits.
 
-**Scenario 6 passes** when the 5xx rate stays under five percent, the browse
-read p95 stays under two seconds, no request approaches the function ceiling,
-and the run completes without pool exhaustion. Two of the runbook's four gauges
-are read directly from the summary — function duration and the
-serializable-retry exhaustion rate, which appears as `p2034Conflicts`. The
-other two are watched live while the run is in flight: `pg_stat_activity`
-against the pooler limit in the Supabase dashboard, and the lock-acquisition
-retry rate in Upstash. Record all four.
+## 9. Check and clean up
 
-The serializable-retry exhaustion rate is the launch metric. PostgreSQL's SSI
-predicts a five to twenty percent conflict rate under contention, so conflicts
-themselves are expected; what matters is how often `withSerializableRetry`
-gives up, because that is a booking a buyer did not get.
+**The integrity check** reads through public routes, so it is limited:
 
-**Scenario 14c passes** when the concurrent allocations produce no 5xx, no
-timeouts, and no over-allocation. The CAS guards shipped with #825 and #826 and
-are exercised at the service level; this is the first time they are exercised
-through the API.
+- No endpoint reports capacity. It counts the distinct users on the roster (`GET /api/participants/{webinar,class}/[id]`) and compares that with the instance's or plan's `maxParticipants`, else `EVENT_CAPACITY`.
+- Every seat counts, unpaid holds included.
+- The public availability route lists only free times, so it cannot prove a double booking.
 
-**Scenario 17 passes** when exactly one buyer holds the contested
-expert-minute, the event holds no more registrations than it has seats,
-there are no raw 502 or 504 responses, and every non-winner received either an
-honest sold-out or busy 4xx or a successful auto-retry. The storm's own
-thresholds assert the first two from the request side; `verify-integrity.js`
-asserts them again from the database side, because a 2xx is a claim and a
-confirmed slot is a fact, and the two have diverged before — the #827
-confirm-time recheck exists precisely because they did.
+The check exists because a 2xx is only a claim. The storm's thresholds count winners from the request side, and this check is meant to read what was written (today it cannot, see section 1).
 
-## What the API cannot tell you
+**Cleanup** finds its own rows by time, because checkout returns no appointment id. Every consultation is booked inside one window of 48 half-hours. The workflow pins its start once, to 04:00 UTC the next day, so a run that crosses midnight cleans what it booked. A run by hand must set `WINDOW_START` itself, the same for all three scripts.
 
-The integrity check reads through public routes rather than the database, which
-is the right constraint and also a real limitation. Three gaps are worth
-knowing before reading its output.
+| Pass | What it does                                                                | Notes                                                                                                                   |
+| ---- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 1    | Cancels each buyer's consultations and mentorships that start in the window | Safe to repeat. 6.5 s between cancels, for the 10-a-minute limit                                                        |
+| 2    | Releases each buyer's event seat                                            | A started event refuses, and a person must undo that seat                                                               |
+| 3    | Drops unpaid holds, when `LEARNER_PROFILE_IDS` is set                       | Previews only: a mock purchase is `SUCCEEDED`, so this route answers 409 for it. Skipping is safe, because holds expire |
 
-**There is no capacity endpoint.** `readEventCapacity` is module-private to the
-checkout operation, and `getWebinarCapacity` and `getClassCapacity` are
-server-only. Nothing over HTTP returns `{max, registered, remaining, isFull}`.
-The verifier therefore re-derives the registered count by de-duplicating
-participant ids from `GET /api/participants/{webinar,class}/[id]`, and takes
-the ceiling from `EVENT_CAPACITY` unless the roster response carries the
-instance or plan `maxParticipants`. That roster does _not_ exclude the host,
-while the server's own capacity arithmetic does, so the host's user id must be
-listed in `LOAD_GATE_EVENT_EXCLUDE_USER_IDS` or the event will read as one seat
-over-booked.
-
-**The public availability route reports only free slots.** A booked minute
-simply vanishes from `GET /api/scheduling/availability-with-allocation/[expertId]`
-(the bespoke `GET /api/scheduling/availability/[expertId]` route it replaced
-was deleted in #1583 B-P0-05/E-P0-01 for painting weekly rows with `getUTCDay()`/`Date.UTC`
-instead of the frozen-offset projection); there is no
-field distinguishing free from tentative from confirmed, and the response is
-CDN-cached for fifteen seconds. It is useless as a double-booking oracle. The
-verifier uses `GET /api/scheduling/appointments` instead, which returns full slot
-scalars including `isTentative`, `completionStatus` and `deletedAt` — and which
-answers 403 to anyone not filtering by their own profile, which is why
-`LOAD_GATE_VERIFY_TOKEN` must belong to the expert or to `ADMIN`/`STAFF`.
-
-**Every seat counts, including unpaid holds.** A user connected to a slot
-occupies a seat whether or not their payment has landed. So the capacity
-assertion is `registered <= max` _including_ live tentative holds, which is the
-correct invariant, but it means a preview run's number includes buyers who
-never paid.
-
-## The limiters, and what they do to a run
-
-Every limiter below is Upstash-backed and **fails open** on a Redis error, so
-an unreachable Redis silently disables all of them. These are the numbers that
-decide how a run must be shaped.
-
-| Limiter           | Budget      | Keyed on | Effect on the run                                                                                                                                                                                    |
-| ----------------- | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| sign-in           | 30 / 15 min | IP       | The whole run may sign in thirty times. Pre-mint cookies.                                                                                                                                            |
-| availability read | 30 / min    | IP       | About 0.5 requests per second of browse from one runner. The browse mix runs on its own arrival-rate executor below this ceiling; raising `BROWSE_RPM` without raising the limiter measures Upstash. |
-| expert search     | 60 / min    | IP       | Same shape, twice the room.                                                                                                                                                                          |
-| checkout          | 5 / min     | user     | N distinct buyers is a ceiling of 5N checkouts per minute _sustained_. An instantaneous burst of two hundred is fine; two hundred sustained needs forty accounts.                                    |
-| event mutation    | 10 / min    | user     | Caps cancels and reschedules, and therefore caps cleanup.                                                                                                                                            |
-| cancel pending    | 10 / min    | user     | Caps cleanup's optional third pass.                                                                                                                                                                  |
-| participant read  | 30 / min    | user     | Caps the integrity check's roster reads.                                                                                                                                                             |
-
-The practical reading: this harness measures the _write_ paths honestly and the
-_read_ paths only up to the limiter. A genuine browse-capacity measurement
-needs either a raised limiter or a distributed run across several egress
-addresses, and that is a known limitation of running the gate from one GitHub
-runner.
-
-## Cleanup
-
-The workflow runs `cleanup.js` on every path, including after a failed storm,
-and its failure fails the workflow. Run it manually if a local run is
-interrupted:
+Cleanup reads at most five pages of 100 appointments per buyer and cancels at most `CLEANUP_MAX_PER_USER` (40). Reaching either limit reports `NEEDS ATTENTION`: raise the number and run it again.
 
 ```bash
-k6 run --env BASE_URL=... --env BUYER_COOKIES=... load-tests/booking/cleanup.js
+k6 run --env BASE_URL=… --env BUYER_COOKIES=… --env WINDOW_START=… \
+  --env EVENT_ID=… --env EVENT_TYPE=WEBINAR load-tests/booking/cleanup.js
 ```
 
-Discovery is by window rather than by id. The checkout response carries neither
-an appointment id nor a payment id — only the gateway order id — and no route
-lists a user's payments by order id. So the harness books every consultation
-into one declared window and cleanup cancels anything of the buyer pool's that
-starts inside it. Do not change `WINDOW_START` between a run and its cleanup.
+For a class fixture set `EVENT_TYPE=CLASS`, or its seats are not released. `CLEAN` means only that no call failed. It covers the supplied buyers and that window, so look at the fixtures' calendar afterwards.
 
-The storm, the integrity check and the cleanup are three separate k6 processes,
-so each of them would derive its own "04:00 UTC tomorrow" if left to. A run that
-crossed midnight UTC would then book into one day's window and clean the next
-one, leaving rows behind. The workflow resolves the window once,
-before k6 is even installed, and passes that instant to all three steps. A
-standalone run must set `WINDOW_START` explicitly for the same reason.
+## 10. Record the result
 
-Discovery is also bounded, and the bound is a failure rather than a ceiling.
-Cleanup reads at most five pages of a hundred appointments per credential and
-cancels at most `CLEANUP_MAX_PER_USER` of them; reaching either limit records a
-cleanup failure, so the verdict reads `NEEDS ATTENTION` instead of `CLEAN`.
-Raise `CLEANUP_MAX_PER_USER` and run the script again until it comes back clean.
+Post one block per drill on issue #874, with the link to the workflow run. The run summary and artifacts hold most of the figures. The artifacts are kept for 7 days, so download them.
 
-Three passes run in order. The first cancels the consultations and
-mentorships in the window through `POST /api/appointments/[id]/cancel`; the
-CAS refuses a second cancel, so re-running the script is safe. The second
-releases event seats through `DELETE /api/participants/{webinar,class}/[id]`,
-which is idempotent and answers 200 with `removed: false` when the seat is
-already gone. The third, which only matters for a preview run, cancels the
-pending gateway holds through `DELETE /api/checkout/pending/[paymentId]`; it
-needs `LEARNER_PROFILE_IDS` and is safe to skip, because those holds carry a
-thirty-minute `expiresAt` and the abandoned-payment sweep expires them anyway.
-
-That third route is useless against a development-mode run, and knowing why
-saves a confused half-hour: a mock purchase commits as `SUCCEEDED`, never
-`PENDING`, so the route answers 409 for it permanently. Mock purchases are
-undone by cancelling the appointment, which is what the first pass does.
-
-Cleanup is slow on purpose. The event-mutation limiter is ten per minute per
-user, so the script pauses six and a half seconds between cancels for each
-credential. A loop that does not pause measures the limiter and leaves
-rows behind.
-
-## Recording the result on #874
-
-Paste this table into #874 with the numbers filled in, one block per scenario
-run. The artifacts — `load-gate-summary.json`, `load-gate-summary.html`,
-`integrity-result.json` and `cleanup-result.json` — are attached to the
-workflow run and retained for ninety days; link the run alongside the table.
-
-```markdown
-### Load gate — scenario <6 | 14c | 17> — <YYYY-MM-DD>
-
-|               |                                                                                |
-| ------------- | ------------------------------------------------------------------------------ |
-| Target        | <deploy preview URL>                                                           |
-| Target mode   | <development (mock payments honoured) / production build (real gateway holds)> |
-| Expected peak | <PEAK_VUS> VUs (ramped to <2x>)                                                |
-| Plateau       | <DURATION>                                                                     |
-| Workflow run  | <link>                                                                         |
+| Target and mode | Expected peak | Plateau | Workflow run |
+| --------------- | ------------- | ------- | ------------ |
+|                 |               |         |              |
 
 | Path               |   n | p50 | p95 | p99 | max |
 | ------------------ | --: | --: | --: | --: | --: |
@@ -485,35 +256,30 @@ workflow run and retained for ninety days; link the run alongside the table.
 | reschedule/respond |     |     |     |     |     |
 | reads (browse)     |     |     |     |     |     |
 
-| Outcome                         | Count |
-| ------------------------------- | ----: |
-| winners (2xx)                   |       |
-| conflicts (409)                 |       |
-| busy (409 + retryAfter)         |       |
-| serialization conflicts (P2034) |       |
-| sold out                        |       |
-| rate limited (429)              |       |
-| lock unavailable (503)          |       |
-| timeouts (502/504)              |       |
-| server errors (other 5xx)       |       |
+| Result                            | Value |
+| --------------------------------- | ----- |
+| Winners (2xx)                     |       |
+| Conflicts (409), and busy         |       |
+| Serialization conflicts (`P2034`) |       |
+| Sold out                          |       |
+| Rate limited (429)                |       |
+| Lock unavailable (503)            |       |
+| Timeouts (502/504)                |       |
+| Other 5xx                         |       |
+| Pooler connections at peak        |       |
+| Redis lock retries at peak        |       |
+| Integrity (`PASS` or `FAIL`)      |       |
+| Cleanup (`CLEAN` or not)          |       |
+| Thresholds breached               |       |
+| Verdict and notes                 |       |
 
-| Gauge                                           | Value                   |
-| ----------------------------------------------- | ----------------------- |
-| 409 rate (conflicts / total writes)             |                         |
-| P2034 retry-exhaustion count                    |                         |
-| 504 count                                       |                         |
-| Pooler connections at peak (`pg_stat_activity`) |                         |
-| Redis lock-acquisition retries at peak          |                         |
-| Integrity check                                 | PASS / FAIL             |
-| Cleanup                                         | CLEAN / NEEDS ATTENTION |
-| Thresholds breached                             |                         |
+## Where in code
 
-Verdict: PASS / FAIL. Notes:
-```
+- Workflow: `.github/workflows/load-gate.yml`.
+- Harness: `load-tests/booking/scenarios.js`, `verify-integrity.js`, `cleanup.js`, and `lib/` (`config.js`, `metrics.js`, `session.js`, `thresholds.js`, `window.js`).
+- Checkout body: `schemas/checkout.ts`, `app/api/checkout/route.ts`.
 
-## Status
+## Deprecated & Superseded Approaches
 
-Built, not executed. Nothing in this document has been measured; the harness
-has never been pointed at any environment. The budget thresholds are first
-guesses and should be tightened once there is a real distribution to tighten
-them against.
+- A deploy preview once refused sign-in from its own origin, so the production URL had to be sent. Previews now trust their own.
+- The availability read the harness uses was limited to 30 a minute. It is the grid route, at 120.
