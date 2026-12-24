@@ -296,7 +296,7 @@ describe("a session parked for ops holds its booking's status", () => {
         "EXPERT",
       ).line,
     ).toBe(
-      "Week done. Schedule the next 2. 2 sessions are waiting on a decision.",
+      "Week done. Set times for the next 2. 2 sessions are waiting on a decision.",
     );
     // A booking being moved keeps its move prompt first.
     const moving = bookingStatus(

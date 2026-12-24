@@ -5,7 +5,11 @@
  */
 import type { OccurrenceOutcome } from "@prisma/client";
 
-import { MAKEUP_WINDOW_DAYS, type NegativeMoneyOutcome } from "./misses";
+import {
+  MAKEUP_WINDOW_DAYS,
+  WEBINAR_NEW_DATE_DAYS,
+  type NegativeMoneyOutcome,
+} from "./misses";
 
 export type NoticeSide = "host" | "learner";
 
@@ -48,6 +52,8 @@ export interface ProposedNoticeInput {
   planReopens?: boolean;
   /** The class was cancelled after this session, so no make-up or lapse refund follows. */
   classCancelled?: boolean;
+  /** The webinar's one new date is this very session, so its absence refunds everyone at once. */
+  newDateUsed?: boolean;
 }
 
 const SUBJECT: Record<NegativeMoneyOutcome, Record<NoticeSide, string>> = {
@@ -104,7 +110,27 @@ const PRIOR_REFUND: Record<PriorRefund, string> = {
 const LATER = `${MAKEUP_WINDOW_DAYS} days later`;
 
 /** The host's webinar promise, under the conditions each seat's own notice is computed from (`seatSessionClaim`, `sessionRefundSpent`) and the dispute that sends the verdict to ops. */
-const WEBINAR_SEATS_REFUNDED = `each seat booked before the session started is refunded automatically ${LATER}. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead`;
+const webinarSeatsRefunded = (tail: string) =>
+  `each seat booked before the session started is refunded automatically${tail}. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead`;
+
+/** A webinar its host missed: 3 days to offer a new date while any buyer may leave with a full refund; missed twice, everyone is refunded. */
+function webinarAbsenceRemedy(
+  input: ProposedNoticeInput,
+  side: NoticeSide,
+): string {
+  const lead = "it counts as a missed session";
+  if (side === "host") {
+    return input.newDateUsed
+      ? `${lead} again, and ${webinarSeatsRefunded("")}`
+      : `${lead}: you then have ${WEBINAR_NEW_DATE_DAYS} days to set a new date, and anyone may leave with a full refund. Without one, ${webinarSeatsRefunded("")}`;
+  }
+  if (!input.refund) {
+    return input.priorRefund ? PRIOR_REFUND[input.priorRefund] : lead;
+  }
+  return input.newDateUsed
+    ? `${lead} again, and we'll ${refundClause(input.refund, "automatically")}`
+    : `${lead}: you may then leave with a full refund, or wait for a new date. If the expert sets none within ${WEBINAR_NEW_DATE_DAYS} days, we'll ${refundClause(input.refund, "automatically")}`;
+}
 
 /** What a void does once its verdict is confirmed, by the kind of booking; only a class has a make-up. */
 function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
@@ -119,10 +145,13 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
         : "the session won't count as held";
     case "consultation":
     case "webinar":
+      if (input.booking === "webinar" && input.outcome === "HOST_ABSENT") {
+        return webinarAbsenceRemedy(input, side);
+      }
       if (side === "host") {
         return input.booking === "consultation"
           ? `it counts as a missed session, and the booking is refunded in full automatically ${LATER}`
-          : `it counts as a missed session, and ${WEBINAR_SEATS_REFUNDED}`;
+          : `it counts as a missed session, and ${webinarSeatsRefunded(` ${LATER}`)}`;
       }
       if (input.refund) {
         return `it counts as a missed session, and we'll ${refundClause(input.refund, `automatically ${LATER}`)}`;

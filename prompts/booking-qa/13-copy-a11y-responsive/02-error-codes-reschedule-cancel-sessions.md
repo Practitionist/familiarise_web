@@ -143,7 +143,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "Move a class session by cancelling it and scheduling a make-up."
 
-**Probe further:** addressed to a host; a learner calling it gets host advice. For a sold class, "Move upcoming sessions" exists too; should the sentence mention it?
+**Probe further:** addressed to a host; a learner calling it gets host advice. For a sold class, "Move" exists too; should the sentence mention it?
 
 ## UX-31 — `TRIAL_PARTY_ONLY` (403)
 
@@ -197,7 +197,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** PATCH a consultation's status to CANCELLED (`/api/bookings/consultations/[id]`), and a trial's (`/api/trials/[id]`), and approve an already-confirmed request.
 
-**Expect:** trial: "Cancel a scheduled trial from its cancel dialog, which shows the refund first."; confirmed request: "This booking was already confirmed. Place a new time, or cancel it to refund the client."
+**Expect:** trial: "Cancel a scheduled trial from its cancel dialog, which shows the refund first."; confirmed request: "This booking was already confirmed. Set times, or cancel it to refund the client."
 
 **Probe further:** the consultation path's sentence is "Cancelling bookings via status PATCH is not supported. Use POST /api/appointments/{appointmentId}/cancel instead." Developer text. If any UI can show it, **COPY** (P2); otherwise note it as API-only.
 

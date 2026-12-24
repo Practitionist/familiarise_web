@@ -71,7 +71,7 @@ export async function stageRecordingExpiringNotice(args: {
     ? { appointment: { webinarId: appointment.webinar.id } }
     : appointment.class
       ? { appointment: { classId: appointment.class.id } }
-      : { appointmentId: appointment.id };
+      : { appointmentId: appointment.extraOf?.id ?? appointment.id };
   const hosts = await prisma.appointmentParticipant.findMany({
     where: {
       ...scope,

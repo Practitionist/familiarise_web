@@ -45,8 +45,6 @@ export interface AppointmentWithOwnership {
     expertProfileId?: string | null;
     mentorshipPlan?: OwnedPlan | null;
   } | null;
-  /** The class or mentorship an extra session follows. */
-  extraOf?: unknown;
 }
 
 /**
@@ -112,14 +110,11 @@ export function isAppointmentOwner(
   );
 }
 
-/** Whether the session's room can be recorded: its plan allows it, and it is not an extra session, which nothing records. */
+/** Whether the session's room can be recorded: its plan allows it. An extra session is read with its parent's plan (`withParentPlan`). */
 export function isRecordingEnabledForAppointment(
   appointment: AppointmentWithOwnership | null | undefined,
 ): boolean {
-  return (
-    !appointment?.extraOf &&
-    resolveAppointmentPlan(appointment)?.recordingEnabled === true
-  );
+  return resolveAppointmentPlan(appointment)?.recordingEnabled === true;
 }
 
 /**
@@ -169,6 +164,8 @@ interface AppointmentWithTitles {
   consultation?: { consultationPlan?: { title?: string } | null } | null;
   mentorship?: { mentorshipPlan?: { title?: string } | null } | null;
   trial?: { mentorshipPlan?: { title?: string } | null } | null;
+  /** Set on an extra session, whose plan above is its parent's. */
+  extraOf?: unknown;
 }
 
 /**
@@ -193,6 +190,8 @@ export function generateRecordingTitle(
     title = `Trial: ${appointment.trial.mentorshipPlan.title}`;
   }
 
+  if (appointment?.extraOf) title += " (extra session)";
+
   const dateStr = recordedAt.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -202,8 +201,15 @@ export function generateRecordingTitle(
   return `${title} - ${dateStr}`;
 }
 
-/** The class session that dates slot `ordinal`, when the class hides past sessions from late joiners; else null. */
-async function sessionHiddenFromLateJoiners(classId: string, ordinal: number) {
+/**
+ * The session that dates slot `ordinal`, when the class hides past sessions from late joiners; else null.
+ * An extra is dated by its own session: it shares its number with one the class sold.
+ */
+async function sessionHiddenFromLateJoiners(
+  classId: string,
+  ordinal: number,
+  extraId: string | null,
+) {
   const run = await prisma.class.findUnique({
     relationLoadStrategy: "join",
     where: { id: classId },
@@ -221,13 +227,21 @@ async function sessionHiddenFromLateJoiners(classId: string, ordinal: number) {
     },
   });
   if (!run || run.classPlan.lateJoinersGetPastRecordings) return null;
-  return slotSession(run.appointment?.occurrences ?? []) ?? null;
+  const sessions = extraId
+    ? await prisma.appointmentOccurrence.findMany({
+        where: { appointmentId: extraId, ordinal, deletedAt: null },
+        orderBy: { startsAt: "asc" },
+        select: { startsAt: true, completionStatus: true },
+      })
+    : (run.appointment?.occurrences ?? []);
+  return slotSession(sessions) ?? null;
 }
 
 /**
  * The live seat holders of the meeting's booking who may play its recordings: the two sides of a 1:1,
  * or a run's hosts and the learners playback admits by seat, payment and refund. With the recorded session's
  * `ordinal`, a class that hides past sessions from late joiners leaves out the seats its slot is hidden from.
+ * An extra session's seats are those of the class or mentorship it follows.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -235,6 +249,7 @@ export async function getEventAttendeeIds(
         id: string;
         webinar?: { id: string } | null;
         class?: { id: string } | null;
+        extraOf?: { id: string } | null;
       }
     | null
     | undefined,
@@ -246,7 +261,7 @@ export async function getEventAttendeeIds(
     ? { appointment: { webinarId: appointment.webinar.id } }
     : appointment.class
       ? { appointment: { classId: appointment.class.id } }
-      : { appointmentId: appointment.id };
+      : { appointmentId: appointment.extraOf?.id ?? appointment.id };
 
   const seats = await prisma.appointmentParticipant.findMany({
     where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
@@ -312,7 +327,11 @@ export async function getEventAttendeeIds(
   );
   const slot =
     appointment.class && ordinal !== undefined
-      ? await sessionHiddenFromLateJoiners(appointment.class.id, ordinal)
+      ? await sessionHiddenFromLateJoiners(
+          appointment.class.id,
+          ordinal,
+          appointment.extraOf ? appointment.id : null,
+        )
       : null;
   const entitled = seats.filter((seat) => {
     const own = payments.filter(

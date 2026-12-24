@@ -34,6 +34,7 @@ import {
 import { caseKeyOf } from "@/lib/support/case-key";
 import { getAppUrl } from "@/lib/url";
 import {
+  hadNewDate,
   OUTCOME_REPORT_WINDOW_HOURS,
   type NegativeMoneyOutcome,
 } from "./misses";
@@ -423,6 +424,10 @@ export async function prepareProposedOutcomeNotices(
         status: { in: ["READY", "AVAILABLE"] },
       },
     })) > 0;
+  const newDateUsed =
+    booking === "webinar" &&
+    session.outcome === "HOST_ABSENT" &&
+    (await hadNewDate(prisma, session.appointmentId));
   const build = (party: Party, zone: string): Built => ({
     copy: proposedNoticeCopy({
       outcome: session.outcome,
@@ -436,6 +441,7 @@ export async function prepareProposedOutcomeNotices(
       hasRecording,
       planReopens,
       classCancelled: read.row.class?.status === "CANCELLED",
+      newDateUsed,
     }),
     href: reportHref(party, session.appointmentId, session.occurrenceId),
   });

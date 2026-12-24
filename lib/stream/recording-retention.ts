@@ -667,6 +667,7 @@ async function warnExpiringRecordings(
                       organizationId: true,
                       webinarId: true,
                       classId: true,
+                      extraOf: { select: { id: true, classId: true } },
                     },
                   },
                 },
@@ -678,6 +679,7 @@ async function warnExpiringRecordings(
       const occurrence = row?.meeting?.occurrence;
       const appointment = occurrence?.appointment;
       if (!row || !occurrence || !appointment) continue;
+      const classId = appointment.extraOf?.classId ?? appointment.classId;
       await stageRecordingExpiringNotice({
         recordingId: candidate.id,
         recordingTitle: row.title,
@@ -687,7 +689,8 @@ async function warnExpiringRecordings(
           id: appointment.id,
           organizationId: appointment.organizationId,
           webinar: appointment.webinarId ? { id: appointment.webinarId } : null,
-          class: appointment.classId ? { id: appointment.classId } : null,
+          class: classId ? { id: classId } : null,
+          extraOf: appointment.extraOf,
         },
       });
       result.expiringNoticed++;
