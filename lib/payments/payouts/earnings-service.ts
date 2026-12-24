@@ -303,8 +303,8 @@ async function resolveSettlementContractId(
  * Org A first. That was unreachable until the org catalog could set
  * `Plan.organizationId`; it is reachable now.
  *
- * With no owning org (a personal B2C plan) the previous rule stands: the
- * oldest active canHost membership. It is known to be crude, and it
+ * With no owning org (a personal plan) the split goes to the oldest active
+ * canHost membership. It is known to be crude, and it
  * remains the fallback rather than the primary rule.
  */
 async function resolveOrgSplit(
@@ -317,24 +317,25 @@ async function resolveOrgSplit(
    *  would silently rewrite what the expert was owed for bookings
    *  made before the bump. */
   at: Date = new Date(),
-  /** The booked plan, when it is one of the two org-ownable kinds. Read
+  /** The booked webinar or class plan. Its owner is read
    *  inside this transaction rather than by the caller, so plan ownership and
    *  the earnings rows it decides are read and written under one snapshot. */
   plan: { id: string; kind: "webinar" | "class" } | null = null,
-  /** #1335 — the booking this split settles, used only to widen the rate-card
-   *  lookup beyond org scope when `RATE_CARD_SCOPED_RESOLUTION` is on. Null on
-   *  the collaborator leg: collaborations are org-blind, so the
-   *  seller's contract and plan must not reach a collaborator's own org card. */
+  /** The booking this split settles: it names a 1:1 plan's owner and widens a
+   *  scoped rate-card lookup. Null on the collaborator leg: collaborations are
+   *  org-blind, so the seller's org and cards must not reach a collaborator. */
   booking: {
     paymentId: string;
+    appointmentId: string | null;
     appointmentType: AppointmentType;
   } | null = null,
 ): Promise<OrgEarningsSplit | null> {
   if (!ENABLE_HOST_ORGS) return null;
 
-  // Only Webinar and Class can be org-owned — Consultation and Mentorship
-  // require an expertProfileId, so an org can never solely own one.
-  const ownerOrgId = await resolveScopeOrganizationId(tx, plan);
+  // Webinar and class pass their plan; a 1:1 plan is read from the booking.
+  const ownerOrgId = plan
+    ? await resolveScopeOrganizationId(tx, plan)
+    : await resolveOneToOneOwnerOrgId(tx, booking);
 
   // Arch-4: OrgMembership where role=EXPERT and parent org canHost=true.
   // Rate card resolved via the time-scoped resolver at the booking instant.
@@ -509,6 +510,44 @@ async function resolveScopeOrganizationId(
         select: { organizationId: true },
       })
     )?.organizationId ?? null
+  );
+}
+
+/** The organisation that owns a consultation, mentorship or trial booking's plan. */
+async function resolveOneToOneOwnerOrgId(
+  db: Tx | typeof prisma,
+  booking: {
+    appointmentId: string | null;
+    appointmentType: AppointmentType;
+  } | null,
+): Promise<string | null> {
+  if (
+    !booking?.appointmentId ||
+    (booking.appointmentType !== "CONSULTATION" &&
+      booking.appointmentType !== "MENTORSHIP")
+  ) {
+    return null;
+  }
+  const appointment = await db.appointment.findUnique({
+    where: { id: booking.appointmentId },
+    relationLoadStrategy: "join",
+    select: {
+      consultation: {
+        select: { consultationPlan: { select: { organizationId: true } } },
+      },
+      mentorship: {
+        select: { mentorshipPlan: { select: { organizationId: true } } },
+      },
+      trial: {
+        select: { mentorshipPlan: { select: { organizationId: true } } },
+      },
+    },
+  });
+  return (
+    appointment?.consultation?.consultationPlan?.organizationId ??
+    appointment?.mentorship?.mentorshipPlan?.organizationId ??
+    appointment?.trial?.mentorshipPlan?.organizationId ??
+    null
   );
 }
 
@@ -937,7 +976,11 @@ async function settleExpertParty(
   } = params;
   const ownerScope = isOwner ? scope : null;
   const ownerBooking = isOwner
-    ? { paymentId: payment.id, appointmentType }
+    ? {
+        paymentId: payment.id,
+        appointmentId: payment.appointmentId,
+        appointmentType,
+      }
     : null;
   const partyOrgSplit =
     split.share > 0
@@ -1227,7 +1270,11 @@ export async function planEarningsForPayment(
           grossAmount,
           payment.createdAt,
           scope,
-          { paymentId: payment.id, appointmentType },
+          {
+            paymentId: payment.id,
+            appointmentId: payment.appointmentId,
+            appointmentType,
+          },
         )
       : null;
 
@@ -1947,7 +1994,11 @@ async function settleSingleOwnerEarningsInTx(
         grossAmount,
         payment.createdAt,
         scope,
-        { paymentId: payment.id, appointmentType },
+        {
+          paymentId: payment.id,
+          appointmentId: payment.appointmentId,
+          appointmentType,
+        },
       );
   const platformFeePaise = orgSplit
     ? orgSplit.platformFeePaise

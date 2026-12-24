@@ -59,7 +59,7 @@ An expert cannot become a learner on the same membership, or the reverse (409 `R
 
 With `ORGANIZATION` the organisation pays its own person, through its own payroll. Only an `OWNER` or `BILLING_ADMIN` changes the value (`members.payoutRecipient.change`), from the member page or the Payouts page, and each change writes a `PAYOUT_RECIPIENT_CHANGED` audit row. The value is read when a booking's earnings are written and kept on them, so a later change rewrites no sale.
 
-**Which organisation earns.** For a webinar or class plan, the organisation that owns it comes first, if the expert is its member. Otherwise it is the expert's oldest active membership at an active host, so an expert's own plans also split with that organisation. No split happens while `ENABLE_HOST_ORGS` is off.
+**Which organisation earns.** For a plan an organisation owns, 1:1 or group, that organisation comes first, if the expert is its member. Otherwise it is the expert's oldest active membership at an active host, so an expert's own plans also split with that organisation. No split happens while `ENABLE_HOST_ORGS` is off.
 
 **Example.** A booking listed at ₹1,000.00 (100,000 paise) by a LearnPro Academy expert uses LearnPro's card of 10 % platform, 10 % organisation and 80 % expert. With `SELF`, the platform takes ₹100.00, LearnPro ₹100.00 and the expert ₹800.00. With `ORGANIZATION`, the platform takes ₹100.00, LearnPro ₹900.00 (90,000 paise) and the expert nothing. In the seed, IIT Madras's professors Andrew and Angela Anderson are `ORGANIZATION`, and Arjun Anderson on its external panel is `SELF`.
 

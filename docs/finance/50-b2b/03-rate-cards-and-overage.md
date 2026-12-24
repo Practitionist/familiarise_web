@@ -74,7 +74,7 @@ The earnings rows cache the journal. `ExpertEarnings` and `OrganizationEarnings`
 
 ## Which organisation is the host
 
-A webinar or class owned by an organisation pays that organisation, if the expert is an `ACTIVE` `EXPERT` member there. **A consultation or mentorship owned by an organisation pays the expert's oldest host organisation instead**, because settlement looks up the owning organisation only for webinar and class plans. This is a fault in current behaviour. `Payment.hostOrganizationId` does prefer the plan's owner, so the two can name different organisations. Example: the seed puts Arjun Anderson on the IIT Madras panel before it creates his own coaching organisation, so a consultation listed under the coaching organisation would still credit `ORG_PAYABLE(iit-madras)`. A collaborator on an event is also settled through their oldest host.
+A plan an organisation owns (consultation, mentorship, webinar or class) pays that organisation, if the expert is an `ACTIVE` `EXPERT` member there, which is also what `Payment.hostOrganizationId` records. A personal plan pays the expert's oldest host organisation, as does an owned plan whose expert is not a member of its owner. Example: the seed puts Arjun Anderson on the IIT Madras panel before it creates his own coaching organisation, so a consultation listed under the coaching organisation credits `ORG_PAYABLE` of the coaching organisation, and his personal plans credit `ORG_PAYABLE(iit-madras)`. A collaborator on an event is settled through their oldest host.
 
 ## Overage: when a booking passes the cap
 

@@ -147,13 +147,13 @@ For a salaried expert, the shape a consulting firm wants, `ORG_PAYABLE` would be
 - A platform-funded discount code is refused on a hosted expert's sale (`DISCOUNT_NOT_APPLICABLE`), because the host split leaves nothing to fund it from.
 - Changing the rate card does not move money already earned. The split is resolved as of the booking time and stamped on the earnings row.
 - A webinar or class co-hosted by experts at two hosts splits the expert pool by each collaborator's share, and writes one organisation earnings row per host in the same journal.
-- An expert at two hosts earns through the one that owns the webinar or class sold, and otherwise through the oldest membership. The next section shows the effect.
+- An expert at two hosts earns through the one that owns the plan sold, and otherwise through the oldest membership. The next section shows the effect.
 
 ## Grace and Arjun: when the organisation layer does nothing
 
 **Grace** belongs to no organisation. Sarah's ₹2,000.00 booking with her has no sponsor, host, seat or organisation earnings. At the 20 % fallback platform fee, with no waiver and no approved fee schedule, the journal is `Dr GATEWAY_CLEARING` ₹2,360.00 (236,000 paise) against `PLATFORM_FEE` ₹400.00 (40,000), `EXPERT_PAYABLE(grace)` ₹1,600.00 (160,000) and `GST_PAYABLE` ₹360.00 (36,000). `resolveOrgSplit` returns nothing, so the organisation code changes nothing here.
 
-**Arjun** looks like a solo expert, and has his own one-person organisation, but the seed also made him an outside expert of IIT Madras, and did so first. A consultation's split does not look for an owning organisation, so the oldest host membership wins. The same ₹2,000.00 booking with Arjun therefore credits `ORG_PAYABLE(iit-madras)` with ₹200.00 (20,000 paise), the platform with ₹200.00 and Arjun with ₹1,600.00 (160,000 paise). His own organisation earns nothing from it.
+**Arjun** looks like a solo expert, and has his own one-person organisation, but the seed also made him an outside expert of IIT Madras, and did so first. A personal plan has no owning organisation, so the oldest host membership wins. The same ₹2,000.00 booking with Arjun therefore credits `ORG_PAYABLE(iit-madras)` with ₹200.00 (20,000 paise), the platform with ₹200.00 and Arjun with ₹1,600.00 (160,000 paise). His own organisation earns from it only when the plan sold is one it owns.
 
 ## What happens later
 
