@@ -31,7 +31,7 @@ export const FINANCIAL_JOB_NAMES = new Set([
   // refundBookingPayment; every job that calls the refund front door belongs
   // here so DEGRADED maintenance holds it with the other refunding jobs.
   "detect-consultant-no-shows",
-  // #1506 — expirePaymentPendingRequests/expireApprovedUnallocatedMentorships
+  // expirePaymentPendingRequests/expireApprovedUnallocatedMentorships
   // in this job call refundPaymentsForExpired, another refund front-door
   // caller that must be held with the rest of the money jobs.
   "expire-stale-requests",

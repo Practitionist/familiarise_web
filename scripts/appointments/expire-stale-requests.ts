@@ -1264,7 +1264,7 @@ async function expireApprovedUnallocatedMentorships(
       `Found ${stale.length} APPROVED mentorships never scheduled for >${PENDING_EXPIRATION_DAYS} days`,
     );
 
-    // #1423 — the bulk write bypassed transitionMentorshipRequest, so a
+    // the bulk write bypassed transitionMentorshipRequest, so a
     // refunded expiry left no bookingStatusHistory row, and `result.count`
     // could fall short of `staleIds` while every read id was refunded anyway —
     // a refund against a mentorship this run never expired. Each row now

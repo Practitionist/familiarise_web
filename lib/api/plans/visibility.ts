@@ -78,7 +78,7 @@ export function eventPlanDiscoverableWhere() {
 }
 
 /**
- * #1527 Q4 — the discovery filter for ConsultationPlan and MentorshipPlan,
+ * the discovery filter for ConsultationPlan and MentorshipPlan,
  * the only plan models with a draft state. Webinar and class drafts live on
  * `Webinar.status` / `Class.status`, which is why `eventPlanDiscoverableWhere()`
  * stays unchanged for them.

@@ -357,7 +357,7 @@ export async function PATCH(
     let lock: ApprovalLock | null = null;
     if (status === AppointmentStatus.APPROVED) {
       try {
-        lock = await lockMentorshipApproval(mentorshipId, APPROVAL_LOCK_TTL_MS); // #1319 — must outlive the 30 s tx
+        lock = await lockMentorshipApproval(mentorshipId, APPROVAL_LOCK_TTL_MS); // must outlive the 30 s tx
       } catch (error) {
         return approvalLockRefusal(error);
       }
