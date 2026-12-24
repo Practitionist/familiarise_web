@@ -33,8 +33,6 @@ export const NO_CHROME_PREFIXES = [
  */
 export const TRANSPARENT_HERO_ROUTES = [
   "/",
-  "/explore/experts",
-  "/explore/programs",
   "/explore/enterprise/organisations",
 ] as const;
 
@@ -58,13 +56,12 @@ export function isChromeHidden(pathname: string): boolean {
 }
 
 /**
- * Exact match, not prefix: `/explore/experts` has a dark hero but its detail
- * page `/explore/experts/[expertId]` does not. Query strings never reach
+ * Exact match, not prefix: the partner organisations list has a dark hero but
+ * an organisation's own page does not. Query strings never reach
  * here — callers pass `usePathname()`.
  */
 export function hasDarkHero(pathname: string): boolean {
-  // Tolerate a trailing slash; still an exact-route match otherwise, because
-  // `/explore/experts` has a dark hero but `/explore/experts/[id]` does not.
+  // Tolerate a trailing slash; still an exact-route match otherwise.
   const normalised =
     pathname.length > 1 && pathname.endsWith("/")
       ? pathname.slice(0, -1)
