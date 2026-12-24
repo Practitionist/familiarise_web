@@ -193,6 +193,7 @@ export function isMaintenanceExempt(pathname: string): boolean {
 const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/checkout",
   "/api/appointments/*/cancel",
+  "/api/appointments/*/end-early",
   "/api/appointments/*/reschedule",
   "/api/appointments/*/retime",
   "/api/appointments/*/retime-series",

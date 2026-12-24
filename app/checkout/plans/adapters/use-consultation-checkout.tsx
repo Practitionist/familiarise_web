@@ -43,6 +43,8 @@ import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import { readOwnOpenOrder } from "../useOwnOpenOrderCredits";
 import { reportPaymentsError, type CheckoutApiError } from "../utils";
@@ -271,12 +273,16 @@ export function useConsultationCheckout(
     [validatedSearchParams, planId],
   );
 
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
   const chooseAnotherTime = useChooseAnotherTime(expertProfileId, planId);
   // A time that can never be bought as picked (taken, too soon, off the grid) sends the
   // buyer back to the plan's refreshed grid; contention and payment failures toast in place.
   const onCheckoutRefusal = useCallback(
     (errorData: CheckoutApiError) => {
-      if (!isTerminalSlotRefusal(errorData.code)) return false;
+      if (!isTerminalSlotRefusal(errorData.code)) {
+        readAgain();
+        return false;
+      }
       chooseAnotherTime(
         getErrorToast(
           errorData.errorType ?? ErrorTypes.AVAILABILITY,
@@ -286,7 +292,7 @@ export function useConsultationCheckout(
       );
       return true;
     },
-    [chooseAnotherTime],
+    [chooseAnotherTime, readAgain],
   );
 
   // The checkout page can be reached from a stale grid, so it re-asks the grid once before Pay.
@@ -435,6 +441,18 @@ export function useConsultationCheckout(
               )
             : "—"}
         </CheckoutDetailRow>
+        <BuyerBusyNotice
+          clashes={clashes}
+          zone={viewer.zone}
+          another={
+            expertProfileId
+              ? {
+                  label: "Choose another time",
+                  href: chooseAnotherTimeHref(expertProfileId, planId),
+                }
+              : null
+          }
+        />
         <CheckoutDetailRow label="Duration">
           {eventData?.data?.durationInHours || 1} hours
         </CheckoutDetailRow>

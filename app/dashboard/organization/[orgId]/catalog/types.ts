@@ -23,7 +23,7 @@ export interface CatalogRow {
   isDraft?: boolean;
   status?: string | null;
   webinars?: Array<{ status?: string | null }>;
-  classes?: Array<{ status?: string | null }>;
+  classes?: Array<{ id?: string; status?: string | null; sold?: boolean }>;
   archivedAt: string | null;
 }
 

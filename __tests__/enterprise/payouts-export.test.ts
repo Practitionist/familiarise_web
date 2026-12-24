@@ -107,6 +107,14 @@ describe("GET /payouts/export", () => {
     );
   });
 
+  it("ends a failed export with a notice row, because a plain link has no other signal", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    m.organizationPayout.findMany.mockRejectedValue(new Error("timeout"));
+    const lines = (await (await drive()).text()).trim().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/^EXPORT ERROR: /);
+  });
+
   it("escapes commas/quotes in identifiers", async () => {
     m.organizationPayout.findMany
       .mockResolvedValueOnce([{ ...ROW, id: 'po,"x"' }])

@@ -24,6 +24,7 @@ const mockExpert = vi.hoisted(() => ({
   payoutAccounts: [],
 }));
 const mockPlan = vi.hoisted(() => ({
+  classes: [],
   id: "plan-1",
   title: "Plan",
   pricePaise: 50_000,

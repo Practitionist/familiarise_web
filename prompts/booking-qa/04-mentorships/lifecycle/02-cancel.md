@@ -188,4 +188,4 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 - Step 5: the extra is cancelled with the plan and B1's cancel notice says so. The refund counts sold sessions only.
 - Step 6: day 14 is accepted, day 15 is refused. The plan completing did not cancel an extra already added.
 
-**Probe further:** open a bank dispute on the plan's payment: no extra can be added, and one already there stays. Lose it: the extra is cancelled. A strike, a refund or an earning for an extra is a **BUG** (P1).
+**Probe further:** open a bank dispute on the plan's payment: no extra can be added, and one already there stays. Lose it, or have support refund the payment in full after the plan completed: the extra is cancelled, B1 gets a bell and an email and H1 a bell. A strike, a refund or an earning for an extra is a **BUG** (P1).

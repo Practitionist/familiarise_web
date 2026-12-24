@@ -10,10 +10,7 @@ vi.mock("../../components/planner/services/events/class-service", () => ({
 }));
 
 import { OFFERING_ADAPTERS } from "../../components/offerings/editor/adapters";
-import {
-  OFFERING_MANIFESTS,
-  withFirstSession,
-} from "../../components/offerings/editor/manifests";
+import { OFFERING_MANIFESTS } from "../../components/offerings/editor/manifests";
 import { nextStepAfterSave } from "../../components/offerings/editor/next-step";
 
 const fieldsOf = (type: "class" | "webinar") =>
@@ -41,44 +38,22 @@ describe("the class editor", () => {
   });
 });
 
-describe("an organisation's class form", () => {
-  it("asks for the first session, as the organisation has no page to set times on", () => {
-    const own = withFirstSession(OFFERING_MANIFESTS.class);
-    const sessions = own.sections.find((s) => s.id === "sessions");
-    expect(sessions?.fields[0]).toMatchObject({
-      name: "schedulingStartDate",
-      label: "First session",
-      required: true,
-    });
-    expect(sessions?.description).toBe(
-      "Pick the first session; the rest follow the cadence above.",
-    );
-    expect(fieldsOf("class")).not.toContain("schedulingStartDate");
-  });
-
-  it("saves the picked session, on the half hour", async () => {
+describe("an organisation's class", () => {
+  it("is saved without a date too, for the organisation", async () => {
     await OFFERING_ADAPTERS.class.save(
-      {
-        title: "Spanish B1",
-        status: "SCHEDULED",
-        schedulingStartDate: new Date("2031-04-05T10:10:00.000Z"),
-      },
+      { title: "Spanish B1", status: "SCHEDULED" },
       "ep-1",
       { organizationId: "org-1" },
     );
     expect(saveClass).toHaveBeenCalledWith(
-      expect.objectContaining({
-        classPlan: expect.not.objectContaining({
-          schedulingStartDate: expect.anything(),
-        }),
-      }),
+      expect.objectContaining({ status: "SCHEDULED" }),
       "ep-1",
-      "2031-04-05T10:30:00.000Z",
+      undefined,
       "org-1",
     );
   });
 
-  it("never leads to the expert's timings page, even with no session", () => {
+  it("goes on to the organisation's own page, never the expert's", () => {
     expect(
       nextStepAfterSave({
         type: "class",
@@ -86,7 +61,9 @@ describe("an organisation's class form", () => {
         saved: { id: "cls-1", appointment: null },
         organizationId: "org-1",
       }),
-    ).toBeNull();
+    ).toBe(
+      "/dashboard/organization/org-1/catalog/class/cls-1/timings?from=editor",
+    );
   });
 });
 

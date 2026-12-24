@@ -32,7 +32,10 @@ import {
 } from "@/lib/payments/payouts/cancel-open-payouts";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
-import { isSessionRefundKey } from "@/lib/booking/class-series";
+import {
+  CLASS_END_REFUND_KEY_PREFIX,
+  isSessionRefundKey,
+} from "@/lib/booking/class-series";
 import {
   SESSION_ALREADY_REFUNDED_MESSAGE,
   sessionKeyAlreadyReturned,
@@ -1272,9 +1275,11 @@ async function refundUpToBalance(
         : {}),
       reason: marker.reason,
       initiatedByUserId: opts.initiatedByUserId ?? null,
-      // One session's refund never ends the seat, however it is sent; an incident's ends it only when it returns everything left.
+      // One session's refund never ends the seat, however it is sent; an incident's, or the refund of a class that is over,
+      // ends it only when it returns everything left.
       ...(isSessionRefundKey(marker.key) ? { keepSeat: true } : {}),
-      ...(marker.key.startsWith(INCIDENT_REFUND_KEY_PREFIX)
+      ...(marker.key.startsWith(INCIDENT_REFUND_KEY_PREFIX) ||
+      marker.key.startsWith(CLASS_END_REFUND_KEY_PREFIX)
         ? { keepSeatIfPartial: true }
         : {}),
     });

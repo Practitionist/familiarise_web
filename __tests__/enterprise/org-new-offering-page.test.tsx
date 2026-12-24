@@ -52,19 +52,24 @@ beforeEach(() => {
   }));
 });
 
-it.each(["webinar", "class"] as const)(
-  "a new %s of an organisation can only be published, at a time the expert has published",
-  (type) => {
-    open(<NewOrgOfferingClient orgId="org_1" type={type} />);
+it("a new webinar of an organisation can only be published, at a time the expert has published", () => {
+  open(<NewOrgOfferingClient orgId="org_1" type="webinar" />);
 
-    expect(button("Publish")).toBeDisabled();
-    expect(screen.getByRole("status").textContent).toMatch(
-      /before publishing\.$/,
-    );
-    expect(button("Save draft")).toBeNull();
-    expect(screen.getByText("published hours only")).toBeInTheDocument();
-  },
-);
+  expect(button("Publish")).toBeDisabled();
+  expect(screen.getByRole("status").textContent).toMatch(
+    /before publishing\.$/,
+  );
+  expect(button("Save draft")).toBeNull();
+  expect(screen.getByText("published hours only")).toBeInTheDocument();
+});
+
+it("a new class of an organisation asks for no session time; its times are set on the next page", () => {
+  open(<NewOrgOfferingClient orgId="org_1" type="class" />);
+
+  expect(screen.queryByText("First session")).toBeNull();
+  expect(button("Publish")).toBeEnabled();
+  expect(button("Save draft")).toBeNull();
+});
 
 it("an expert's own new webinar can be kept as a draft, at any hour", () => {
   open(<OfferingEditorContainer type="webinar" expertId="exp_1" />);

@@ -41,6 +41,7 @@ import {
   CLASS_SESSION_REFUND_REASON,
   STAFF_CANCEL_REFUND_REASON,
   cancelRefundReason,
+  classEndedEarlyRefundReason,
   creditCancelRefundReason,
   refundNoticeKind,
   rejectionRefundReason,
@@ -156,6 +157,9 @@ describe("refund cause", () => {
     expect(refundNoticeKind(cancelRefundReason(50, "learner"))).toBeNull();
     expect(
       refundNoticeKind(wholeEventCancelRefundReason("class", "host ill")),
+    ).toBe("REFUND_FROM_HOST_CANCEL");
+    expect(
+      refundNoticeKind(classEndedEarlyRefundReason({ held: 3, sold: 8 })),
     ).toBe("REFUND_FROM_HOST_CANCEL");
     expect(
       refundNoticeKind(seatRemovalRefundReason("webinar", "w1", true, 100)),

@@ -192,15 +192,15 @@ async function expireOneProposal(
         let parkedStatus: string | null = null;
         await prisma.$transaction(async (tx) => {
           await expireProposal(tx, row.id, now);
-          try {
-            parkedStatus = await parkParentForUnrestoredEnding(tx, row, {
-              actorUserId: null,
-              reason: `${EXPIRY_REASON}; original time no longer available`,
-              op: "reschedule-expiry-park",
-            });
-          } catch (parkError) {
-            if (!isRestoreMiss(parkError)) throw parkError;
-            reportSentryError(parkError, {
+          const park = await parkParentForUnrestoredEnding(tx, row, {
+            actorUserId: null,
+            reason: `${EXPIRY_REASON}; original time no longer available`,
+            op: "reschedule-expiry-park",
+          });
+          parkedStatus = park.parkedStatus;
+          if (park.parkError !== undefined) {
+            if (!isRestoreMiss(park.parkError)) throw park.parkError;
+            reportSentryError(park.parkError, {
               subsystem: "jobs",
               op: "reschedule-expiry-park-miss",
               expected: true,

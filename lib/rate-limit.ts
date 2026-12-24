@@ -46,6 +46,12 @@ export const gstRegisterDownloadLimiter = makeLimiter(
   "1 m",
   "rl:gst-register-download",
 );
+/** 10 per minute per expert — GET /api/expert/earnings/export */
+export const earningsExportLimiter = makeLimiter(
+  10,
+  "1 m",
+  "rl:earnings-export",
+);
 /** 10 per minute — admin pipeline mutations */
 export const adminMutationLimiter = makeLimiter(10, "1 m", "rl:admin-mutation");
 /** 3 per hour — POST /api/newsletter signup (IP-based) */
