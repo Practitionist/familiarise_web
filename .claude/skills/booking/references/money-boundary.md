@@ -383,7 +383,8 @@ gate a concurrent writer walked through:
 - A class payment the gateway took after the hold lapsed keeps the seat and owes
   back one share per sold session that had started by then, in the capture's
   transaction, under `occ:<session>:pay:<payment>` with the seat kept
-  (`lib/payments/webhooks/late-class-sessions.ts`). Inside the hold nothing
+  (`lib/payments/webhooks/late-class-sessions.ts`). The class is read as it stood
+  at the capture: a session voided afterwards still counts. Inside the hold nothing
   changes. When every sold session had started, the seat is released and the
   payment refunded in full. Rules: `docs/booking/24-late-joiners.md`.
 - The lock grant, renewed at the top of every Serializable attempt; lost
@@ -923,8 +924,8 @@ batches stays `SCHEDULED` and nothing is refunded
 (`completeClasses` in `scripts/appointments/auto-complete-appointments.ts`), and
 the same transaction that moves it to COMPLETED stamps class-end settlement
 (`stampClassEndRefundsOwed` in `lib/payments/operations/event-refunds.ts`).
-Every live paid seat is owed `floor(paid × unplaced / heldCount)` less any
-class-end refund already sent, clamped to the refundable balance. `heldCount` is
+Every live paid seat is owed the prices of its unplaced sessions
+(`SeatLedger.unplacedPaise`) less any class-end refund already sent, clamped to the refundable balance. `heldCount` is
 the sessions the seat bought (`sessionsPurchased`, so N for an on-time seat and
 fewer for a late joiner), and `unplaced` is the bought sessions with no row at
 all: `SeatLedger.unplaced` in `lib/booking/class-series.ts` counts distinct
@@ -946,16 +947,22 @@ and reverses the refunded share.
 **A class session the learner took back is not charged again.** When a seat ends,
 that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
 (`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at
-most one unit per session number, inside the sizing every releasing door shares.
+most that session's price, inside the sizing every releasing door shares.
 
 **One session's share, one key, one item.** A skipped make-up, a moved session
 given up and the 14-day job all refund `occ:<session>:pay:<payment>`
-(`refundSeatSession`, `lib/booking/seat-session-refund.ts`). For a credit seat
+(`refundSeatSession`, `lib/booking/seat-session-refund.ts`), for what the session
+still owes (`sessionOutstandingPaise`): its price from `sessionPrices`, whose
+highest number carries the seat's rounding remainder, less the parts a person
+returned (`metadata.paysSession`, under a key of their own). For a credit seat
 all three write one item per session number through `queueCreditSessionTx`
 (`lib/booking/credit-session-item.ts`).
 
 ## Deprecated & Superseded Approaches
 
+- **A session priced at the plain floor, and a part refunded under the session's
+  own key.** Sessions refunded one by one left the rounding remainder with the
+  platform, and any part of a session closed it for every other door.
 - **A returned session netted against the others.** The seat's share once
   subtracted a session's own refund even after the class held that session, so
   the learner paid for it twice.

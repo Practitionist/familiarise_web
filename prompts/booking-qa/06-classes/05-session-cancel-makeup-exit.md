@@ -102,10 +102,12 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 **Expect:**
 
-- DB: one `Refund` for B3 of one unit (⌊seat paid ÷ sessionsPurchased⌋ = ₹100 for an on-time seat), `dedupeKey = occ:<session 5 occurrence id>:pay:<B3 payment>`; B3 keeps the seat for the rest of the series; B3 is not expected at the make-up (record how attendance shows).
+- DB: one `Refund` for B3 of one unit (seat paid ÷ sessionsPurchased = ₹100 for an on-time seat; the last session sold carries the paise that do not divide), `dedupeKey = occ:<session 5 occurrence id>:pay:<B3 payment>`; B3 keeps the seat for the rest of the series; B3 is not expected at the make-up (record how attendance shows).
 - Step 2 → 409 `MAKEUP_NOT_SKIPPABLE`, "This session has no upcoming make-up to skip, or you do not hold it."
 
 **Cross-check:** B3's Payments shows a partial refund; H2's Earnings reduce by B3's unit share only.
+
+**After a part:** as an admin, refund ₹25 of session 5 before the skip (`POST /api/admin/refunds/issue` with session 5's `occurrenceId`; the dialog names a session only when it opens from a Needs human row). The skip then returns ₹75, ₹100 in all.
 
 **Probe further:** a late joiner (CL-31) skipping a make-up for a session before their seat → 409 "This session was before your seat was bought."
 
