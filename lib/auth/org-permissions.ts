@@ -121,8 +121,10 @@ export type OrgSurface =
   | "appointments.actForOrg.reschedule"
   | "appointments.actForOrg.cancel"
   // #1851 decision 10 — an expert member's busy/free grid, for allocating on
-  // their behalf. The allocate write itself is #1843.
+  // their behalf.
   | "appointments.allocate.calendarRead"
+  // Placing the times of a booking the organisation paid for.
+  | "appointments.allocate"
   // #1851 decision 9 — no org role deletes a learner's upload or a
   // recording. Takedowns go to platform staff in the back office.
   | "memberContent.delete"
@@ -263,9 +265,9 @@ export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<OrgRole>> = {
 
   "appointments.actForOrg.reschedule": OPERATORS,
   "appointments.actForOrg.cancel": GOVERNANCE,
-  // Today's roles. Decision 10 adds MANAGER together with the allocate write
-  // in #1843, so the read never outruns the write.
+  // Keep these two alike: the read must never outrun the write.
   "appointments.allocate.calendarRead": GOVERNANCE,
+  "appointments.allocate": GOVERNANCE,
   // Deliberately empty (#1851 decision 9); a pin keeps it that way.
   "memberContent.delete": NOBODY,
   "appointments.unscheduled.read": OPERATORS,
