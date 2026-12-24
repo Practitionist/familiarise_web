@@ -2,12 +2,15 @@
 
 import { useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { useFreshSeed } from "@/app/explore/hooks/useFreshSeed";
 import type { IExpertCardData } from "@/types/expert";
 import {
   EXPERTS_PER_PAGE,
   filtersToSearchParams,
   type IExpertFilters,
 } from "../utils";
+
+const STALE_MS = 2 * 60 * 1000;
 
 /** One page of `/api/user/experts`. */
 export interface ExpertsPage {
@@ -93,10 +96,8 @@ export function useExperts(filters: IExpertFilters, firstPage?: ExpertsPage) {
     ],
   );
 
-  const initialData =
-    firstPage && filtersToSearchParams(filters) === ""
-      ? { pages: [firstPage], pageParams: [0] }
-      : undefined;
+  const freshFirstPage = useFreshSeed(firstPage, STALE_MS);
+  const isUnfiltered = filtersToSearchParams(filters) === "";
 
   const {
     data,
@@ -130,9 +131,12 @@ export function useExperts(filters: IExpertFilters, firstPage?: ExpertsPage) {
         ? pages.length
         : undefined,
     initialPageParam: 0,
-    initialData,
+    initialData: () => {
+      const page = isUnfiltered ? freshFirstPage() : undefined;
+      return page && { pages: [page], pageParams: [0] };
+    },
     placeholderData: keepPreviousData,
-    staleTime: 2 * 60 * 1000,
+    staleTime: STALE_MS,
     gcTime: 10 * 60 * 1000,
     retry: 3,
     retryDelay: 3000,
