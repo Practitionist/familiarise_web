@@ -180,7 +180,7 @@ No cancel edge leaves `VOIDED`, so a void stays a miss until it is made up or pa
 
 A past session is **parked** when it is `UNVERIFIED` and waits for a person (`AWAITING_HUMAN` in `lib/booking/misses.ts`): its outcome is `INCONCLUSIVE` or `HOST_ABSENT`, its room was cut by maintenance, or nobody joined a paid booking. A free booking's no-join is not parked and completes.
 
-**Every write that completes a booking repeats the guard** (no `AWAITING_HUMAN` session) in its `WHERE`, for webinar, class, consultation, plan and trial, and runs under the appointment lock the operator's outcome door also holds. A session parked between the sweep's read and its write therefore leaves the booking open for the next run, and no completion notice is staged. A busy lock does the same.
+**Every write that completes a booking repeats the guard** (no `AWAITING_HUMAN` session) in its `WHERE`, for webinar, class, consultation, plan and trial, and runs under the appointment lock the operator's outcome door also holds. A session parked between the sweep's read and its write therefore leaves the booking open for the next run, and no completion notice is staged. A busy lock does the same. The staff Completed tab leaves such bookings out (`buildStatusWhere`).
 
 **Why the lock as well as the `WHERE`.** Under READ COMMITTED a compare-and-set reads the snapshot taken when it started, so a park committing while it runs is invisible to it. **Why not a row lock on the sessions:** it would lock sessions before the parent, the reverse of the cancel doors, and a job and a user request could deadlock.
 
@@ -247,7 +247,7 @@ stateDiagram-v2
 - `HELD`, `CONFIRMED` and `ATTENDED` are live (`LIVE_PARTICIPANT_STATUSES`). `ATTENDED` means at least one completed session, and the outcome pass writes it for each learner Stream saw.
 - The helper ANDs the from-set onto the caller's `WHERE` and never merges it, so a sweep cannot rewrite a `REFUNDED` seat back to `CANCELLED`. `REFUNDED` is terminal in the map; `CANCELLED` to `REFUNDED` is legal, because a refund can land after a cancel.
 - A released seat bought again is revived by `recordParticipants`, to `HELD` or, when the purchase settles at once, to `CONFIRMED`. It widens the from-set itself and takes the new payment and payer organisation. A removed seat (`removedByUserId` set) is never revived ([late joiners](./24-late-joiners.md), [leaving](./27-leaving-removal-and-freezes.md)).
-- A webinar or class learner seat writes a `SEAT` history row with a reason (`registered`, `self_leave`, `organiser_removal`, `conduct_removal`, `rejoined`, `refunded` and the rest in `lib/booking/seat-history.ts`). A 1:1 seat writes none.
+- A webinar or class learner seat writes a `SEAT` history row with a reason (`registered`, `self_leave`, `organiser_removal`, `conduct_removal`, `rejoined`, `refunded` and the rest in `lib/booking/seat-history.ts`). A 1:1 seat writes none. `SEAT` rows stay out of booking-level history reads (`BOOKING_HISTORY_ENTITIES`), so one attendee leaving never reads as the booking ending.
 
 ## 8. Waiting lists
 

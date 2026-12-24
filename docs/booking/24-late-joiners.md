@@ -95,7 +95,7 @@ The refund notice says which session had started and that the seat is kept. The 
 - The **cut-off counts sessions that ran**. A miss has not run, so it does not close enrolment.
 - A number no session was ever placed for refuses the whole batch (409 `CLASS_NOT_SCHEDULED`). A closed batch, or one whose every remaining session is a miss with no make-up, answers `ENROLMENT_CLOSED`.
 - The sold numbers are stored on the seat (`sessionsSold`, held to `sessionsPurchased` by the CHECK `participant_sessions_sold_match_count`). Every later refund, notice, report and invoice line reads that list, so a re-time or make-up never changes what a seat holds. A paid class seat with no list is refused by the refund doors (`SEAT_SESSIONS_UNKNOWN`) and listed for an operator, never guessed.
-- A sold number is refunded at most once, whether by the original, its make-up or a later one (`sessionNumberRefunded`). A missed session on a credit seat is queued for a person to return in part.
+- A sold number is refunded at most once, whether by the original, its make-up or a later one (`sessionNumberRefunded`); a later attempt answers `SESSION_ALREADY_REFUNDED`. A missed session on a credit seat is queued for a person to return in part.
 
 **Example.** An ₹8,000.00 class of eight has held sessions 1 and 2, and the host cancels session 5. A buyer before session 3 pays ₹6,000.00 for sessions 3 to 8, and gets ₹1,000.00 back if no make-up is held. Once session 5 has been refunded to the others, a new buyer pays ₹5,000.00 for five sessions.
 
@@ -137,6 +137,8 @@ flowchart TD
 | Free seat its holder left, or lifted by staff | Rejoins                                                                   |
 
 A **rejoin** needs a price-free payment, a latest seat-history reason of `self_leave` or `block_lifted`, and an event that is still price-free. It revives the same participant row on the same payment, writes a `rejoined` history row, re-counts capacity, restores chat and call access, and sends the booked notice again. Every free registration sends that notice, once per join.
+
+Seat changes are kept as a trail that staff, the organiser and the learner can read.
 
 **Lifting a removal.** The organiser's [allow back](./27-leaving-removal-and-freezes.md#3-organiser-removal) covers their own. Staff may lift any through `POST /api/staff/appointments/[appointmentId]/seats/lift` (`appointments.liftSeatRemoval`, step-up and a reason). A lift clears the mark, records `block_lifted` and tells the learner. It never seats anyone and overrides no conduct verdict, and a paid seat lifted this way still needs support. A seat released before seat history existed has no reason on record, so it also waits for a staff lift.
 

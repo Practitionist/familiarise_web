@@ -38,7 +38,7 @@ A held time under an instant expert shows as taken with "Notify me", never as a 
 
 ## 2. Sending a request
 
-`POST /api/scheduling/request-for-approval` takes the plan, the window and, optionally, an `Idempotency-Key`. The same key with the same body returns the original 201, and with another body 422 `IDEMPOTENCY_KEY_REUSED`. A user may send 10 requests an hour.
+`POST /api/scheduling/request-for-approval` takes the plan, the window and, optionally, an `Idempotency-Key`. The same key with the same body returns the original 201, and with another body 422 `IDEMPOTENCY_KEY_REUSED`. The comparison is with what was sent (`requestFingerprint`), so a retry still replays after the expert has placed the time again. A user may send 10 requests an hour.
 
 | Refused because                                         | Answer                                                 |
 | ------------------------------------------------------- | ------------------------------------------------------ |
@@ -125,7 +125,7 @@ A free approval confirms the booking and sends the booked notice in the same com
 
 ## 5. Expiry
 
-A dead request stops holding its time by the clock, before any job runs. The sweep then tidies the row and tells the learner ([booking sweeps](./13-cron-jobs-and-background-tasks.md)).
+A dead request stops holding its time by the clock, before any job runs. The sweep then tidies the row and tells the learner ([booking sweeps](./13-cron-jobs-and-background-tasks.md)). Until it runs, an unanswered request still reads "Requested".
 
 | State waiting                              | Ends after                      | Ends as                                   |
 | ------------------------------------------ | ------------------------------- | ----------------------------------------- |

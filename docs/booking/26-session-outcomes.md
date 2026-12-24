@@ -47,7 +47,7 @@ sequenceDiagram
 | A negative verdict's notices cannot be prepared           | Nothing written. After 6 hours a standing finding names the session                    |
 | The booking's lock is busy (voids and plan verdicts only) | Next run                                                                               |
 
-A declared incident needs no read, and no room means no call to read.
+A declared incident needs no read, and no room means no call to read. Sessions parked because attendance could not be read raise one standing finding, `session-outcome-sweep:attendance-unreadable`.
 
 ### Attendance
 
@@ -107,11 +107,11 @@ stateDiagram-v2
 
 **Reports.** A participant reports from the session's "Report a problem with this session" entry or the booking's "Get help". The report is a support case on that session, and it counts when its reason was answered between the booked end and the window's close (`outcomeAt` plus 48 hours).
 
-| Who                                    | Says                                | Effect                              |
-| -------------------------------------- | ----------------------------------- | ----------------------------------- |
-| The accused side                       | "I couldn't get in" / "I was there" | Dispute: never confirmed by a job   |
-| The learner, on a host-side miss       | "The expert never showed up"        | Agreement: a strong verdict at once |
-| Anyone else, or an organisation's case | Anything                            | None on the verdict                 |
+| Who                                    | Says                                | Effect                                     |
+| -------------------------------------- | ----------------------------------- | ------------------------------------------ |
+| The accused side                       | "I couldn't get in" / "I was there" | Dispute: never confirmed by a job          |
+| The learner, on a host-side miss       | "The expert never showed up"        | Agreement: confirms a strong verdict early |
+| Anyone else, or an organisation's case | Anything                            | None on the verdict                        |
 
 A `HELD` verdict has no dispute door: a learner raises a quality complaint, and an operator can hold the expert's earning.
 
@@ -121,13 +121,27 @@ The window-close pass (`confirmClosedOutcomes`) runs first in each `auto-complet
 
 ### What operators do
 
-| Action on the needs-human list                           | What it does                                                                          |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **Confirm** (`session.confirm-outcome`)                  | Stamps the verdict as it stands                                                       |
-| **Set outcome** (`session.set-outcome`)                  | Writes any outcome on a past, decided session; a negative one is confirmed as written |
-| **Read from Stream again** (`session.reread-attendance`) | Stores the record and suggests a verdict                                              |
+| Action on the needs-human list                           | What it does                                                                     |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Confirm** (`session.confirm-outcome`)                  | Stamps the verdict as it stands                                                  |
+| **Set outcome** (`session.set-outcome`)                  | Gives a past, decided session an outcome; a negative one is confirmed as written |
+| **Read from Stream again** (`session.reread-attendance`) | Stores the record and suggests a verdict                                         |
 
-All three are `classSeries.support` doors, audited with a reason. Voiding a class or webinar session, or confirming its void, also asks for the typed `REFUND`. An un-void is refused once a make-up or refund has happened or is owed (`OUTCOME_SETTLED`), and it cancels a make-up that has not started. On an ended or cancelled plan only an expert absence can still void a session (`PLAN_SETTLED`).
+All three are audited with a reason. Undoing a void also cancels a make-up that has not started. A later `HELD` ruling does not restore a cancelled free trial, remove a strike or undo a plan's extra 7 days.
+
+| Refusal                        | Meaning                                                                                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SESSION_NOT_DECIDED`          | Not a past session the pass has decided                                                                                                              |
+| `TRANSITION_NOT_ALLOWED`       | The status cannot take it: a voided session cannot be given `NOBODY_JOINED`, `INCONCLUSIVE` or `OFFLINE`                                             |
+| `OUTCOME_SETTLED`              | A void already settled, made up, refunded or owed cannot be undone                                                                                   |
+| `PLAN_SETTLED`                 | On an ended or cancelled plan only an expert absence can still void a session                                                                        |
+| `OUTCOME_NOT_CONFIRMABLE`      | Only a negative verdict takes a confirmation                                                                                                         |
+| `SESSION_MOVED`                | The session changed meanwhile: reload                                                                                                                |
+| `NOTICE_UNPREPARED` (503)      | A required notice could not be prepared. Nothing changed                                                                                             |
+| `NO_SHOW_SIBLING_SESSION`      | Another session of the consultation is undecided: decide it first                                                                                    |
+| `NO_SHOW_OTHER_SESSIONS_STAND` | A paid booking's other sessions stand                                                                                                                |
+| `NO_SHOW_DURING_OUTAGE`        | An incident or maintenance overlaps: the miss is not the expert's                                                                                    |
+| `NO_SHOW_NOT_CLAIMABLE`        | On **Confirm**, the booking no longer qualifies: use **Set outcome**. On **Set outcome**, no expert or learner is on record: escalate to engineering |
 
 The list ("Sessions that need a decision") holds parked sessions ([why they hold the booking](./18-state-machines.md#a-parked-session-holds-its-booking)), voided paid trials, verdicts whose window closed unconfirmed and reported ones. Rows older than 72 hours are recorded as a standing finding, and after 7 days a Sentry warning is raised.
 
@@ -156,8 +170,9 @@ flowchart TD
 | Plan         | [The plan reopens 7 days, one strike](#a-plan-session-the-expert-missed)                                                                                                                          | Returns to the allowance                    |
 | Trial        | One strike. A free trial ends `CANCELLED`, so the learner may book again. A paid one keeps its status and a person decides the refund                                                             | Paid: a person decides. Free: a record only |
 
-- A cancelled or voided session not made up in 14 days is refunded by `settle-cancelled-sessions`. The 14 days of a void that waited run **from the confirmation**. Relabelling a void that was still waiting starts them at the relabel.
+- `settle-cancelled-sessions` refunds a cancelled class session, or a voided class, webinar or consultation session, not made up in 14 days. Plan and trial voids follow the table. The 14 days of a void that waited run **from the confirmation**. Relabelling a void that was still waiting starts them at the relabel.
 - Only a class has a make-up door. A plan's void that is never retaken is refunded in the plan-end settlement.
+- Until an expert absence is confirmed a free trial stays `SCHEDULED`, so the learner cannot book that expert's trial again.
 - A consultation's confirmed void that is not yet settled is refunded in full whoever cancels the booking.
 - A `LEARNER_ABSENT` verdict keeps the expert's earning `PENDING` until confirmed. On a plan, every weekly tranche waits.
 - While a void's negative verdict is unconfirmed, the paid cancel of a consultation, plan or class (the platform cancel door included), a paid seat leave, the class exit and a make-up skip refuse (`CANCEL_WAITS_FOR_VERDICT`, `EXIT_WAITS_FOR_VERDICT`, `MAKEUP_SKIP_WAITS_FOR_VERDICT`). A moderation cancel still runs.
@@ -168,7 +183,7 @@ flowchart TD
 
 `detect-expert-no-shows` looks two hours after the end at paid, `APPROVED` consultations. It proposes only when every judged session reads `HOST_ABSENT` and the expert has no stay on any: the sessions become `UNVERIFIED`. Four hours after the end (longer after an outage or a late record) the outcome pass parks the same proposal itself.
 
-Confirming the proposal is one claim: the booking moves to `CANCELLED`, the refund is recorded as owed and the strike is written, together. The refund is sent after the commit and retried if it fails. By **Set outcome**, an expert absence on a consultation records the strike and refunds paid money at once; a booking already cancelled keeps what its cancel paid. It refuses while another session is undecided (`NO_SHOW_SIBLING_SESSION`), when a paid booking's other sessions stand (`NO_SHOW_OTHER_SESSIONS_STAND`), and inside an outage (`NO_SHOW_DURING_OUTAGE`).
+Confirming the proposal is one claim: the booking moves to `CANCELLED`, the refund is recorded as owed and the strike is written, together. The refund is sent after the commit and retried if it fails. By **Set outcome**, an expert absence on a consultation records the strike and returns paid money; a booking already cancelled keeps what its cancel paid.
 
 **Example.** Priya pays ₹1,500.00 (150,000 paise) and waits the whole hour; Hannah never joins. At 17:15 IST on Monday the proposal is written. Priya is told the refund follows after Wednesday 17:15, or sooner if she confirms. If Hannah writes "I was there" on Tuesday, nothing moves until an operator decides.
 
@@ -196,7 +211,8 @@ flowchart TD
 ```
 
 - The pass voids `COMPLETED`, `UNVERIFIED` and past `SCHEDULED` sessions, and relabels an earlier void. A session still `SCHEDULED` is voided only an hour past its end, and only a seat that held a session is owed.
-- What already came back is not paid again. A plan that can no longer be extended, and a cancelled class, are owed the session's share in cash; referral credit cannot be split, so a person handles it. A session repaid in cash [leaves the plan](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
+- It skips `RESCHEDULED` and `CANCELLED` sessions, except one a plan's cancel ended before any verdict, which takes the outage outcome and is owed what the cancel left short. A free extra session is never voided.
+- What already came back is not paid again. On a class, a seat already refunded for the session gets no second remedy, and each released seat is priced on its own payment. A plan that can no longer be extended, and a cancelled class, are owed the session's share in cash; referral credit cannot be split, so a person handles it. A session repaid in cash [leaves the plan](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
 - The database keeps one window per start and end (`platform_incident_time_order` orders them) and one remedy per session and person. A remedy that fails 3 times waits for an operator's **Settle now**.
 - No strike counts inside the window, including one claimed before the declaration. Such a claim is listed for operators to check.
 
@@ -208,7 +224,7 @@ While a one-to-one refund is not yet due, the learner may rebook the same expert
 
 ### Why a negative verdict waits for a confirmation
 
-**Decided** 23 November 2026 by the owner. **Enforced by** `confirmClosedOutcomes`, the earning gate and `SETTLEABLE_VOID_VERDICT`. A record Stream has not finished listing can only lose presence, never invent it, so a mistake lands on the negative side and would move money that cannot be taken back. The window is 48 hours, matching the consultation earnings hold.
+**Decided** 23 November 2026 by the owner. **Enforced by** `confirmClosedOutcomes`, the earning gate and `SETTLEABLE_VOID_VERDICT`. A record Stream has not finished listing can only lose presence, never invent it, so a mistake lands on the negative side and would move money that cannot be taken back. The window is 48 hours and must not exceed the consultation earnings hold (`HOLD_PERIOD_HOURS.CONSULTATION`), so lengthen the hold in the same change. Look again, and freeze an earning on a report, if learners lose disputes to the weekly payout.
 
 | Considered                        | Why not                                                     |
 | --------------------------------- | ----------------------------------------------------------- |
@@ -219,11 +235,11 @@ While a one-to-one refund is not yet due, the learner may rebook the same expert
 
 ### Why attendance is read once from Stream
 
-**Decided** 22 November 2026, and the six hours on 23 November, by the owner. Stream promises neither order nor delivery of join and leave webhooks, so a copy built from them was wrong whenever one was lost. A 30-minute wait was rejected: a camera check before the start could stand in for a session not yet listed. Look again if Stream offers a final-record signal that covers every session.
+**Decided** 22 November 2026, and the six hours on 23 November, by the owner. Stream promises neither order nor delivery of join and leave webhooks, so a copy built from them was wrong whenever one was lost. A 30-minute wait, and settling before six hours on signs of readiness, were rejected: a camera check before the start could stand in for a session not yet listed. Keeping the webhook mirror and adding new snapshot tables were rejected too. Look again if Stream offers a final-record signal that covers every session.
 
 ### Why there is no recording instead of a refund
 
-A voided session's recording is empty or partial.
+A voided session's recording is empty or partial. **(planned)**, after launch: crediting a voided session to a wallet instead of refunding cash (#1828).
 
 ## Where in code
 
