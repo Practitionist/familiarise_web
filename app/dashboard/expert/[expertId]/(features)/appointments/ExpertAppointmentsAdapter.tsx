@@ -4,13 +4,14 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isGroupKind } from "@/lib/appointments/kind-capabilities";
 import {
+  blockedItem,
   destructiveLast,
   SERIES_MOVE_KEY,
   type AppointmentActionAdapter,
   type OverflowItem,
   type PrimaryAction,
 } from "@/lib/appointments/adapter";
-import { classSeriesMovable } from "@/lib/appointments/class-series-move";
+import { moveState } from "@/lib/appointments/move-state";
 import {
   allowsManageTimings,
   EXPERT_JOIN_WINDOW_MS,
@@ -19,10 +20,10 @@ import {
   upcomingOccurrences,
 } from "@/lib/appointments/occurrences";
 import {
-  allowsRetime,
   allowsAgreedShortNotice,
   rescheduleReleasable,
 } from "@/lib/booking/reschedule-proposals";
+import { openNewDateWindow } from "@/lib/booking/misses";
 import {
   allocatePageHref,
   newTimeDoor,
@@ -121,7 +122,7 @@ function canOfferTimings(vm: AppointmentVM, timingsOk: boolean): boolean {
 }
 
 /**
- * "Schedule remaining sessions": an approved mentorship whose open plan week
+ * "Set times" on a plan that has some: an approved mentorship whose open plan week
  * has room, for the plan's own expert, as the allocate page admits it.
  */
 function canPlaceRemaining(vm: AppointmentVM, expertId: string): boolean {
@@ -157,19 +158,20 @@ function canOfferReschedule(
   );
 }
 
-function canOfferRetime(
+/** The window a host who missed their webinar has to set a new date, from every row of its one appointment. */
+function newDateOffer(
   vm: AppointmentVM,
   lifecycleOk: boolean,
   inactive: boolean,
-  rawOccurrences: ReturnType<typeof actionableRawSlots>,
-): boolean {
-  return Boolean(
+  now: Date,
+) {
+  return vm.kind === "WEBINAR" &&
     vm.appointmentId &&
     lifecycleOk &&
     !inactive &&
-    isConfirmedStatus(vm.status) &&
-    allowsRetime(vm.kind, rawOccurrences),
-  );
+    isConfirmedStatus(vm.status)
+    ? openNewDateWindow(vm.raw.appointment?.occurrences ?? [], now)
+    : null;
 }
 
 function canOfferDocuments(vm: AppointmentVM): boolean {
@@ -347,7 +349,7 @@ export function useExpertAppointmentsAdapter(
   };
 
   /**
-   * Where Timings leads: the timings page plans a webinar or class; a
+   * Where "Set times" leads: the timings page plans a webinar or class; a
    * consultation or mentorship gets its times on the allocate page.
    */
   const timingsHref = (vm: AppointmentVM): string | null => {
@@ -395,7 +397,10 @@ export function useExpertAppointmentsAdapter(
     // A webinar or class with no session, whether or not it has a booking row yet.
     const noTimesYet =
       vm.needsActionReason === "UNSCHEDULED" ||
-      (isGroupKind(vm.kind) && vm.needsActionReason === "AWAITING_SCHEDULING");
+      (isGroupKind(vm.kind) &&
+        (vm.raw.liveSeats ?? 0) === 0 &&
+        (vm.needsActionReason === "AWAITING_SCHEDULING" ||
+          vm.needsActionReason === "NEEDS_RESCHEDULING"));
     if (noTimesYet && canManageBookingLifecycle(vm, expertId)) {
       const href = timingsHref(vm);
       if (href) {
@@ -432,15 +437,10 @@ export function useExpertAppointmentsAdapter(
 
     const timingsTarget =
       lifecycleOk && canOfferTimings(vm, timingsOk) ? timingsHref(vm) : null;
-    // A partly scheduled class says what is left to plan.
-    const remaining =
-      vm.kind === "CLASS" && vm.group?.scheduled
-        ? vm.group.total - vm.group.scheduled
-        : 0;
     if (timingsTarget) {
       items.push({
         key: "timings",
-        label: remaining > 0 ? `Plan remaining ${remaining}` : "Timings",
+        label: "Set times",
         href: timingsTarget,
         onClick: () => router.push(timingsTarget),
       });
@@ -495,8 +495,29 @@ export function useExpertAppointmentsAdapter(
           ),
       });
     }
+    // A trial inside its notice keeps the entry, greyed with the reason.
+    const trialMove =
+      vm.kind === "TRIAL" &&
+      !mayReschedule &&
+      !opsHref &&
+      !inactive &&
+      rescheduleStatusOk(vm.kind, vm.status)
+        ? moveState(
+            "TRIAL",
+            trialSlotsOf(vm).map((o) => ({
+              ...o,
+              isTentative: o.isTentative ?? false,
+            })),
+            now,
+          )
+        : null;
+    if (trialMove?.blockedBecause) {
+      items.push(blockedItem("reschedule", "Reschedule", trialMove));
+    }
+    // An unsold webinar or class sets its times again instead.
     if (
       vm.needsActionReason === "NEEDS_RESCHEDULING" &&
+      !(timingsTarget && isGroupKind(vm.kind)) &&
       vm.appointmentId &&
       lifecycleOk &&
       !inactive &&
@@ -515,7 +536,7 @@ export function useExpertAppointmentsAdapter(
         onClick: () => router.push(next.href),
       });
     }
-    // Never beside Timings, which leads a mentorship to the same page.
+    // Never beside the entry above, which leads a mentorship to the same page.
     const placeHref =
       !timingsTarget && !opsHref && canPlaceRemaining(vm, expertId)
         ? allocatePageHref({
@@ -526,33 +547,52 @@ export function useExpertAppointmentsAdapter(
     if (placeHref) {
       items.push({
         key: "place-remaining",
-        label: "Schedule remaining sessions",
+        label: "Set times",
         href: placeHref,
         onClick: () => router.push(placeHref),
       });
     }
-    if (canOfferRetime(vm, lifecycleOk, inactive, rawOccurrences)) {
-      items.push({
-        key: "retime",
-        label: "Move to a new date",
-        onClick: () => openDialog(vm, "retime"),
-      });
-    }
-    // The move itself is on the class's own page.
-    if (
+    // Only a sold event moves; an unsold one has "Set times".
+    const move =
+      (vm.kind === "WEBINAR" || vm.kind === "CLASS") &&
       vm.appointmentId &&
       lifecycleOk &&
       !inactive &&
-      !opsHref &&
-      classSeriesMovable(vm, rawOccurrences, now)
-    ) {
-      const seriesHref = `/dashboard/expert/${expertId}/appointments/${vm.appointmentId}`;
+      isConfirmedStatus(vm.status) &&
+      (vm.raw.liveSeats ?? 0) > 0 &&
+      vm.bucket !== "past"
+        ? moveState(vm.kind, rawOccurrences, now)
+        : null;
+    if (move && vm.kind === "WEBINAR") {
+      items.push(
+        move.blockedBecause
+          ? blockedItem("retime", "Move", move)
+          : {
+              key: "retime",
+              label: "Move",
+              onClick: () => openDialog(vm, "retime"),
+            },
+      );
+    } else if (newDateOffer(vm, lifecycleOk, inactive, now)) {
       items.push({
-        key: SERIES_MOVE_KEY,
-        label: "Move upcoming sessions",
-        href: seriesHref,
-        onClick: () => router.push(seriesHref),
+        key: "retime",
+        label: "Set a new date",
+        onClick: () => openDialog(vm, "retime"),
       });
+    }
+    if (move && vm.kind === "CLASS" && !opsHref) {
+      // The move itself is on the class's own page.
+      const seriesHref = `/dashboard/expert/${expertId}/appointments/${vm.appointmentId}`;
+      items.push(
+        move.blockedBecause
+          ? blockedItem(SERIES_MOVE_KEY, "Move", move)
+          : {
+              key: SERIES_MOVE_KEY,
+              label: "Move",
+              href: seriesHref,
+              onClick: () => router.push(seriesHref),
+            },
+      );
     }
     if (opsHref && (mayReschedule || mayCancel)) {
       items.push({
@@ -639,6 +679,10 @@ export function useExpertAppointmentsAdapter(
             title={activeVm.title}
             expertId={expertId}
             sessionMinutes={sessionMinutesOf(activeVm)}
+            newDate={openNewDateWindow(
+              activeVm.raw.appointment?.occurrences ?? [],
+              now,
+            )}
             webinarId={activeVm.raw.appointment?.webinarId ?? undefined}
             appointmentId={activeVm.appointmentId ?? undefined}
             isLoading={actions.isLoading}

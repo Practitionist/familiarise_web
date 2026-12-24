@@ -24,7 +24,6 @@ import {
   LEARNER_JOIN_WINDOW_MS,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
-import type { AppointmentKind } from "@/lib/appointments/view-model";
 import {
   isShortNotice,
   leadMsFor,
@@ -63,15 +62,6 @@ export function rescheduleReleasable(
 /** The 1:1 kinds whose parties may agree a move inside 24 hours. */
 export function allowsAgreedShortNotice(kind: string): boolean {
   return kind === "CONSULTATION" || kind === "MENTORSHIP";
-}
-
-/** A published webinar moves to a new date only while its session is confirmed and the lead time out. */
-export function allowsRetime(
-  kind: AppointmentKind,
-  rows: ReadonlyArray<ReleasableRow>,
-  now: Date = new Date(),
-): boolean {
-  return kind === "WEBINAR" && rescheduleReleasable(rows, now);
 }
 
 /** Ceiling on how long an unanswered proposal may sit. */

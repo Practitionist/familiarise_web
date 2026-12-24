@@ -118,6 +118,8 @@ export interface ExpertActionInput {
   documentsAwaitingReview?: number;
   /** a learner proposed new times; the expert answers. */
   rescheduleReplies?: { appointmentId: string; counterpartName: string }[];
+  /** Webinars this expert missed, each with the last moment to set its new date. */
+  missedWebinars?: { appointmentId: string; title: string; deadline: string }[];
   /** #1569 — missed class sessions still owed a make-up, with the deadline. */
   owedMakeUps?: {
     appointmentId: string;
@@ -142,6 +144,7 @@ export function deriveExpertActionItems({
   documentsAwaitingReview = 0,
   rescheduleReplies = [],
   owedMakeUps = [],
+  missedWebinars = [],
   collabInvites = 0,
   reviewsToReply = 0,
   upcomingSessions,
@@ -195,6 +198,24 @@ export function deriveExpertActionItems({
       body: "Accept one of their times or decline to keep the booking as it is.",
       ctaLabel: "Reply",
       ctaHref: `${basePath}/appointments/${reply.appointmentId}`,
+    });
+  }
+
+  for (const missed of missedWebinars) {
+    const by = new Date(missed.deadline).toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: viewerTimezone || "Asia/Kolkata",
+    });
+    items.push({
+      key: `missed-webinar:${missed.appointmentId}`,
+      severity: "warning",
+      title: `Set a new date for ${missed.title}`,
+      body: `Set it by ${by}, or everyone who bought a seat is refunded in full.`,
+      ctaLabel: "Set a date",
+      ctaHref: `${basePath}/appointments/${missed.appointmentId}`,
     });
   }
 

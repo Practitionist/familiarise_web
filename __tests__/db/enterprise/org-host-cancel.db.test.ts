@@ -101,7 +101,7 @@ it("opens a trial on its plan to a catalog manager only, with Cancel until the t
   const props = await pageProps(org, appointmentId, "MANAGER");
   expect(props).toMatchObject({
     canCancel: true,
-    canReschedule: false,
+    reschedule: null,
     trialId,
   });
   expect(Object.keys(props.meta).sort()).toEqual([

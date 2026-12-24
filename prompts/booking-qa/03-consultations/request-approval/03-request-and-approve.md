@@ -196,7 +196,7 @@ Switch H1 back to "Review requests first".
 2. As H1, `PATCH … { status: "APPROVED" }` on CO-29's already-approved booking.
 3. On a booking with an open reschedule (from 03-e), `PATCH … { status: "REJECTED" }`.
 
-**Expect:** 1: 4xx `SELF_APPROVAL` "You cannot approve your own request" (or BLOCKED if DR isn't dual-role). 2: a typed 409 ("This booking was already confirmed. Place a new time, or cancel it to refund the client." or `ILLEGAL_TRANSITION`). 3: 409 `USE_RESCHEDULE_RESPOND` "This booking is being moved, not requested. …".
+**Expect:** 1: 4xx `SELF_APPROVAL` "You cannot approve your own request" (or BLOCKED if DR isn't dual-role). 2: a typed 409 ("This booking was already confirmed. Set times, or cancel it to refund the client." or `ILLEGAL_TRANSITION`). 3: 409 `USE_RESCHEDULE_RESPOND` "This booking is being moved, not requested. …".
 
 **Probe further:** these are API-level; does any UI button lead to them? Hidden buttons are the right fix; quote any visible one.
 

@@ -20,6 +20,10 @@ import {
   type LoadedRecordingView,
   type RecordingBookingView,
 } from "@/lib/stream/recording-slots";
+import {
+  withExtraSessions,
+  withParentPlan,
+} from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
 import {
   slotHasMedia,
@@ -81,16 +85,21 @@ function scopeWhere(
     return {
       organizationId: null,
       deletedAt: null,
-      OR: owner.side === "learner" ? learnerArms(userId) : hostArms(userId),
+      ...withExtraSessions({
+        OR: owner.side === "learner" ? learnerArms(userId) : hostArms(userId),
+      }),
     };
   }
   if (owner.everyone) {
+    // An extra session carries its class's organisation, so it is one of these bookings itself.
     return { ...orgOwnedAppointmentWhere(owner.orgId), deletedAt: null };
   }
   return {
     organizationId: owner.orgId,
     deletedAt: null,
-    OR: [...learnerArms(userId), ...hostArms(userId)],
+    ...withExtraSessions({
+      OR: [...learnerArms(userId), ...hostArms(userId)],
+    }),
   };
 }
 
@@ -154,8 +163,10 @@ function sessionsWhere(
     scopeWhere(userId, owner),
     { OR: hasMedia },
   ];
-  if (query.kind) and.push({ appointmentType: query.kind });
-  if (query.person) and.push(personWhere(query.person, owner));
+  if (query.kind) and.push(withExtraSessions({ appointmentType: query.kind }));
+  if (query.person) {
+    and.push(withExtraSessions(personWhere(query.person, owner)));
+  }
   if (query.from || query.to) {
     const startsAt: Prisma.DateTimeFilter = {};
     if (query.from) startsAt.gte = new Date(`${query.from}T00:00:00Z`);
@@ -171,6 +182,23 @@ function sessionsWhere(
 
 const userName = { select: { user: { select: { name: true, id: true } } } };
 
+const soldSelect = {
+  mentorship: {
+    select: {
+      schedulingPeriodStartsAt: true,
+      requestedBy: userName,
+      mentorshipPlan: {
+        select: { title: true, expertProfile: userName },
+      },
+    },
+  },
+  class: {
+    select: {
+      classPlan: { select: { title: true, expertProfile: userName } },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
 const sessionSelect = {
   id: true,
   appointmentType: true,
@@ -179,15 +207,6 @@ const sessionSelect = {
     select: {
       requestedBy: userName,
       consultationPlan: {
-        select: { title: true, expertProfile: userName },
-      },
-    },
-  },
-  mentorship: {
-    select: {
-      schedulingPeriodStartsAt: true,
-      requestedBy: userName,
-      mentorshipPlan: {
         select: { title: true, expertProfile: userName },
       },
     },
@@ -204,11 +223,8 @@ const sessionSelect = {
       webinarPlan: { select: { title: true, expertProfile: userName } },
     },
   },
-  class: {
-    select: {
-      classPlan: { select: { title: true, expertProfile: userName } },
-    },
-  },
+  ...soldSelect,
+  extraOf: { select: soldSelect },
   occurrences: {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" as const },
@@ -221,7 +237,8 @@ type SessionRow = Prisma.AppointmentGetPayload<{
   select: typeof sessionSelect;
 }>;
 
-function toSession(row: SessionRow, learnerSide: boolean): LibrarySession {
+function toSession(stored: SessionRow, learnerSide: boolean): LibrarySession {
+  const row = withParentPlan(stored);
   const plan =
     row.consultation?.consultationPlan ??
     row.mentorship?.mentorshipPlan ??
@@ -240,7 +257,11 @@ function toSession(row: SessionRow, learnerSide: boolean): LibrarySession {
     null;
   return {
     appointmentId: row.id,
-    kind: row.appointmentType as LibraryKind,
+    kind: (row.extraOf
+      ? row.class
+        ? "CLASS"
+        : "MENTORSHIP"
+      : row.appointmentType) as LibraryKind,
     title,
     startsAt:
       (
@@ -324,7 +345,8 @@ function librarySession(
 ): LibrarySession {
   return {
     appointmentId: booking.id,
-    kind: booking.appointmentType as LibraryKind,
+    bookingId: view.pageAppointmentId,
+    kind: view.kind as LibraryKind,
     title: view.title,
     startsAt:
       (

@@ -100,7 +100,7 @@ Grid-level "Just taken" painting is HM-27; the checkout bounce copy is CO-04; a 
 
 **Steps:** H2 saves.
 
-**Expect:** `409` `USE_RETIME` with copy pointing to "Move upcoming sessions"; sessions unchanged; B3's seat intact. CL-26 covers the stop panel on a fresh load.
+**Expect:** `409` `USE_RETIME` with copy pointing to "Move"; sessions unchanged; B3's seat intact. CL-26 covers the stop panel on a fresh load.
 
 **Probe further:** does the scheduler show the stop panel on its next refetch without a reload?
 

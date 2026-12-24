@@ -73,11 +73,11 @@ export async function generateMetadata({
     !target.planOwnerIds.includes(expertId) ||
     isSold(target)
   ) {
-    return { title: "Manage timings — Familiarise" };
+    return { title: "Set times — Familiarise" };
   }
 
   const resolved = buildManageTimingsSubject(expertId, target.appointment);
-  return { title: `Manage timings: ${resolved.title} — Familiarise` };
+  return { title: `Set times: ${resolved.title} — Familiarise` };
 }
 
 export default async function ManageTimingsPage({
