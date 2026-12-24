@@ -79,9 +79,13 @@ export function AppointmentRow({
           named: !viewerZone.own,
         })
       : null;
+  // A seat given back has no time of its own; its line says when it ended.
+  const noTimeLabel = vm.seatReleasedAt
+    ? null
+    : noSessionLabel(vm.needsActionReason);
   const timeLabel = shownAt
     ? (hours?.from ?? formatForViewer(shownAt, viewerZone, "h:mm a"))
-    : noSessionLabel(vm.needsActionReason);
+    : noTimeLabel;
 
   const open = onOpen ? () => onOpen(vm) : undefined;
   const opensRow = action.kind === "view" && !action.onClick && !action.href;
