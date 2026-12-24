@@ -14,7 +14,7 @@ import { Marquee } from "./Marquee";
 function TestimonialCard({ review }: { review: PublicReviewCard }) {
   if (!review.reviewDescription?.trim()) return null;
   return (
-    <Card className="w-[350px] flex-shrink-0 mx-3 border border-zinc-800 bg-zinc-900/50 backdrop-blur-sm">
+    <Card className="w-[350px] flex-shrink-0 mx-3 border border-zinc-800 bg-zinc-900">
       <CardContent className="p-6">
         <div className="flex items-center gap-1 mb-4">
           {Array.from({ length: 5 }).map((_, i) => (
