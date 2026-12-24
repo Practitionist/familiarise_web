@@ -11,7 +11,6 @@ const world = vi.hoisted(() => ({
   organizationId: "org-1",
   appointmentId: null as string | null,
   liveSeats: 0,
-  asked: [] as string[],
   client: null as Record<string, unknown> | null,
 }));
 vi.mock("next/navigation", () => ({
@@ -28,29 +27,10 @@ vi.mock("@/lib/auth-helpers", () => ({
       ? { error: world.error }
       : { member: { role: world.role }, org: { name: "LearnPro" } },
 }));
-vi.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    class: {
-      findFirst: async ({
-        where,
-      }: {
-        where: { id: string; classPlan: { organizationId: string } };
-      }) =>
-        where.classPlan.organizationId === world.organizationId
-          ? {
-              id: where.id,
-              appointment: world.appointmentId && { id: world.appointmentId },
-            }
-          : null,
-    },
-  },
-}));
 vi.mock("@/lib/data/manage-timings-target", () => ({
-  UNSCHEDULED_CLASS_PREFIX: "unscheduled-class-",
-  readManageTimingsTarget: async (id: string) => {
-    world.asked.push(id);
-    return {
+  readOrgClassTimings: async (organizationId: string) => {
+    if (organizationId !== world.organizationId) return null;
+    const target = {
       door: "timings",
       planOwnerIds: ["ep-1"],
       liveSeats: world.liveSeats,
@@ -71,6 +51,7 @@ vi.mock("@/lib/data/manage-timings-target", () => ({
         },
       },
     };
+    return { target, appointmentId: world.appointmentId };
   },
 }));
 vi.mock(
@@ -101,7 +82,6 @@ beforeEach(() => {
     organizationId: "org-1",
     appointmentId: null,
     liveSeats: 0,
-    asked: [],
     client: null,
   });
 });
@@ -109,7 +89,6 @@ beforeEach(() => {
 it("opens a class with no session yet, for the expert's calendar and hours only", async () => {
   await open("editor");
   expect(screen.getByText("set the times")).toBeInTheDocument();
-  expect(world.asked).toEqual([`unscheduled-class-${CLASS_ID}`]);
   expect(world.client).toMatchObject({
     actsForHost: true,
     backHref: "/dashboard/organization/org-1/catalog",
@@ -118,10 +97,8 @@ it("opens a class with no session yet, for the expert's calendar and hours only"
   });
 });
 
-it("reads a part-scheduled class through its booking, so its sessions are kept", async () => {
-  world.appointmentId = "apt-9";
+it("opened from the Catalog it has no Do this later", async () => {
   await open();
-  expect(world.asked).toEqual(["apt-9"]);
   expect(world.client?.laterHref).toBeUndefined();
 });
 

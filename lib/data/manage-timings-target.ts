@@ -24,7 +24,7 @@ import type { ManageTimingsAppointmentLike } from "@/lib/scheduling/manage-timin
  * prefix the expert appointments list gives such a row.
  */
 
-export const UNSCHEDULED_CLASS_PREFIX = "unscheduled-class-";
+const UNSCHEDULED_CLASS_PREFIX = "unscheduled-class-";
 const UNSCHEDULED_WEBINAR_PREFIX = "unscheduled-webinar-";
 
 const collaboratorsInclude = {
@@ -173,5 +173,31 @@ export async function readManageTimingsTarget(
       appointment.appointmentType === "CLASS"
         ? (appointment.class?.classPlan?.totalSessions ?? undefined)
         : undefined,
+  };
+}
+
+/**
+ * The same read for the organisation that owns a class, by the class's id: null
+ * for another organisation's class. Through its booking when it has one, so the
+ * sessions already placed are kept.
+ */
+export async function readOrgClassTimings(
+  organizationId: string,
+  classId: string,
+): Promise<{
+  target: ManageTimingsTarget | null;
+  appointmentId: string | null;
+} | null> {
+  const owned = await prisma.class.findFirst({
+    where: { id: classId, classPlan: { organizationId } },
+    select: { id: true, appointment: { select: { id: true } } },
+  });
+  if (!owned) return null;
+  const appointmentId = owned.appointment?.id ?? null;
+  return {
+    appointmentId,
+    target: await readManageTimingsTarget(
+      appointmentId ?? `${UNSCHEDULED_CLASS_PREFIX}${owned.id}`,
+    ),
   };
 }

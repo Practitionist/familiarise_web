@@ -31,6 +31,7 @@ vi.mock("../../../lib/api/after-safe", () => ({
 import { POST as createWebinar } from "../../../app/api/bookings/webinars/crud-with-plan/route";
 import { POST as createClass } from "../../../app/api/bookings/classes/crud-with-plan/route";
 import { GET as listCatalog } from "../../../app/api/organizations/[orgId]/catalog/route";
+import { readOrgClassTimings } from "@/lib/data/manage-timings-target";
 import { ClassService } from "@/components/planner/services/events/class-service";
 import { OFFERING_ADAPTERS } from "../../../components/offerings/editor/adapters";
 
@@ -263,6 +264,32 @@ describe("an organisation creates an offering its expert delivers", () => {
       classes: [{ status: "SCHEDULED" }],
     });
     expect(plan.classes[0].appointment?.occurrences ?? []).toEqual([]);
+
+    const { id: classId } = await prisma.class.findFirstOrThrow({
+      where: { classPlan: { organizationId: org.orgId } },
+      select: { id: true },
+    });
+    const listed = await listCatalog(
+      new NextRequest(
+        `http://localhost/api/organizations/${org.orgId}/catalog`,
+      ),
+      { params: Promise.resolve({ orgId: org.orgId }) },
+    );
+    expect(await listed.json()).toMatchObject({
+      classes: [
+        { classes: [{ id: classId, status: "SCHEDULED", sold: false }] },
+      ],
+    });
+    // The organisation's own page plans it; another organisation's finds nothing.
+    expect(await readOrgClassTimings(org.orgId, classId)).toMatchObject({
+      target: {
+        door: "timings",
+        liveSeats: 0,
+        planOwnerIds: [org.host.expertProfileId],
+      },
+    });
+    const other = await readyOrg();
+    expect(await readOrgClassTimings(other.orgId, classId)).toBeNull();
   });
 
   it("refuses a time the expert is booked at, and stores nothing", async () => {

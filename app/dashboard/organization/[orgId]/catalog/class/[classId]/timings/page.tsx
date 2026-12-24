@@ -8,12 +8,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
-import {
-  readManageTimingsTarget,
-  UNSCHEDULED_CLASS_PREFIX,
-} from "@/lib/data/manage-timings-target";
+import { readOrgClassTimings } from "@/lib/data/manage-timings-target";
 import { RESCHEDULE_MIN_LEAD_HOURS } from "@/lib/booking/lead-time";
-import prisma from "@/lib/prisma";
 import { soldEventMoveCopy } from "@/lib/scheduling/allocationMessages";
 import { buildManageTimingsSubject } from "@/lib/scheduling/manage-timings-subject";
 
@@ -43,19 +39,14 @@ export default async function OrgClassTimingsPage({
     notFound();
   }
 
-  const owned = await prisma.class.findFirst({
-    where: { id: classId, classPlan: { organizationId: orgId } },
-    select: { id: true, appointment: { select: { id: true } } },
-  });
-  if (!owned) notFound();
-  const target = await readManageTimingsTarget(
-    owned.appointment?.id ?? `${UNSCHEDULED_CLASS_PREFIX}${owned.id}`,
-  );
+  const read = await readOrgClassTimings(orgId, classId);
+  if (!read) notFound();
+  const { target, appointmentId } = read;
   // A class whose expert has left has nobody's calendar to plan on.
   const expertId = target?.planOwnerIds[0];
   if (target?.door !== "timings" || !expertId) notFound();
 
-  if (target.liveSeats > 0 && owned.appointment) {
+  if (target.liveSeats > 0 && appointmentId) {
     return (
       <DashboardViewportFill className="gap-4">
         <Alert className="max-w-2xl">
@@ -64,7 +55,7 @@ export default async function OrgClassTimingsPage({
             <p>{soldEventMoveCopy("class", RESCHEDULE_MIN_LEAD_HOURS)}</p>
             <Button asChild size="sm">
               <Link
-                href={`/dashboard/organization/${orgId}/appointments/${owned.appointment.id}`}
+                href={`/dashboard/organization/${orgId}/appointments/${appointmentId}`}
               >
                 Open the event
               </Link>
