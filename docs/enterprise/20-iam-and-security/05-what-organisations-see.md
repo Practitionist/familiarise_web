@@ -14,15 +14,15 @@ A person sees content because they took part, never because of their role. An ow
 
 ## Metadata and content
 
-| About a member's session  | An organisation can see                                                                                                        | It never gets                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| The booking               | Names and email addresses, type, plan title, times, status, an open reschedule, when booked                                    | Request notes, cancellation reason, the plan's long description                         |
-| Feedback and rating       | Only the aggregate below                                                                                                       | Anyone's rating or comment                                                              |
-| Recording                 | That it exists: title, status, length, date                                                                                    | Anything that plays it: no URL, storage path, thumbnail, preview or Stream recording id |
-| Session documents         | How many threads there are, open and done                                                                                      | The file, a link to it, its storage path, the uploader's description                    |
-| Chat                      | With `messaging.read`: channel names, member counts, last activity, and a log of calls with each recording's status and length | A message. The Messages page shows only the channels the viewer belongs to              |
-| Support case              | Type of problem, status, channel, times, the member's name, the plan title                                                     | The transcript, or a preview of it                                                      |
-| Calendar, when allocating | Which times of the expert are taken                                                                                            | What the taken blocks are                                                               |
+| About a member's session  | An organisation can see                                                                                                        | It never gets                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| The booking               | Names and email addresses, type, plan title, times, status, an open reschedule, when booked                                    | Request notes, cancellation reason, the plan's long description                                 |
+| Feedback and rating       | Only the aggregate below                                                                                                       | Anyone's rating or comment                                                                      |
+| Recording                 | That it exists: title, status, length, date                                                                                    | Anything that plays it: no URL, storage path, thumbnail, preview or Stream recording id         |
+| Session documents         | How many threads there are, open and done                                                                                      | The file, its name, the review note, a link to it, its storage path, the uploader's description |
+| Chat                      | With `messaging.read`: channel names, member counts, last activity, and a log of calls with each recording's status and length | A message. The Messages page shows only the channels the viewer belongs to                      |
+| Support case              | Type of problem, status, channel, times, the member's name, the plan title                                                     | The transcript, or a preview of it                                                              |
+| Calendar, when allocating | Which times of the expert are taken                                                                                            | What the taken blocks are                                                                       |
 
 - **Money is not on the session.** Lists and the session page carry no price; only the person about to cancel is shown the refund estimate. Money is on Billing, invoices and reimbursements, behind keys that `SUPPORT` does not hold.
 - **The plan title crosses.** It is free text by the expert and could reveal a topic. A roster with no session names is not usable, and the title is already public listing copy.
@@ -62,7 +62,7 @@ flowchart TB
   O --> M
 ```
 
-A member without `operations.read` who names the organisation gets `orgMember`, their own rows ([scope](../00-foundations/04-roles-and-permissions.md#which-rows-a-list-returns)). The metadata and participant selects are explicit allowlists in `lib/api/scope/list-recordings.ts` and `list-documents.ts`; content fields are optional in the result type, so a caller has to handle their absence. Playing a recording goes through `GET /api/stream/recordings/[recordingId]`, which answers an organisation role with metadata only.
+A member without `operations.read` who names the organisation gets `orgMember`, their own rows ([scope](../00-foundations/04-roles-and-permissions.md#which-rows-a-list-returns)). The metadata and participant selects are explicit allowlists in `lib/api/scope/list-recordings.ts` and `list-documents.ts`. For documents the organisation-wide scope has a narrower select still, without the file name or the review note, which only the back office's platform scope adds; content fields are optional in the result type, so a caller has to handle their absence. Playing a recording goes through `GET /api/stream/recordings/[recordingId]`, which answers an organisation role with metadata only.
 
 ## Which bookings are the organisation's
 
