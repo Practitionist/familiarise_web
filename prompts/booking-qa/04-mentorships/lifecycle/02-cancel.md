@@ -163,3 +163,29 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 - DB: nothing changed.
 
 **Probe further:** after the session ends (shift it into the past), cancel works and that session counts as delivered (or `UNVERIFIED`) in the quote, never refunded.
+
+## SU-77b — The expert adds and cancels a free extra session
+
+**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`. The class twin is CL-50d.
+
+**Setup:** B1's approved plan of 10 one-hour sessions with H1, some placed. Give B1 another booking with someone else inside H1's published hours, next week.
+
+**Steps:**
+
+1. As H1, open the plan and find **Extra sessions**. Choose **Add an extra session**, read the box, and try the time B1 is booked elsewhere. Then add a free time.
+2. As B1, open the plan. Fifteen minutes before the extra, join as both.
+3. As H1, add two more, then try a fourth. Cancel one still ahead.
+4. As support, refund two of B1's sessions, then read the "used" line again.
+5. As H1, cancel the whole plan while an extra is ahead.
+6. On another plan that has completed, add an extra within 14 days of its end, then try day 15.
+
+**Expect:**
+
+- Step 1: "0 of 3 used". The box says it is free, for your learner, and that they are told now. B1's busy time answers 409 `SCHEDULE_CONFLICT`: "Your learner already has another booking at that time", with no detail of it. The other time is added and B1 gets one bell that opens the plan.
+- Step 2: B1 sees **Extra 1** with its time and no host control. Both enter the same 1:1 room.
+- Step 3: the fourth is greyed ("You've used all 3"). The cancel sends B1 a bell and an email saying the plan itself goes ahead, and gives the place back.
+- Step 4: eight sessions left allow 2.
+- Step 5: the extra is cancelled with the plan and B1's cancel notice says so. The refund counts sold sessions only.
+- Step 6: day 14 is accepted, day 15 is refused. The plan completing did not cancel an extra already added.
+
+**Probe further:** open a bank dispute on the plan's payment: no extra can be added, and one already there stays. Lose it: the extra is cancelled. A strike, a refund or an earning for an extra is a **BUG** (P1).

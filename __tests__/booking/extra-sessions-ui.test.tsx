@@ -1,5 +1,5 @@
 /**
- * "Extra sessions" on a sold class: the host sees what is used, adds one after reading what it means, and cancels one
+ * "Extra sessions" on a sold class or mentorship: the host sees what is used, adds one after reading what it means, and cancels one
  * still ahead; a learner sees when it is and joins it from the same page.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +58,7 @@ vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   },
 }));
 
-import { ClassExtraSessions } from "../../components/appointments/detail/ClassExtraSessions";
+import { ExtraSessions } from "../../components/appointments/detail/ExtraSessions";
 
 const extra = (ordinal: number, startsAt: string, cancelled = false) => ({
   id: `extra-${ordinal}`,
@@ -79,16 +79,20 @@ const answer = (extras: unknown[], over = {}) => ({
   ...over,
 });
 
-const show = (role: "expert" | "learner", canAdd = true) =>
+const show = (
+  role: "expert" | "learner",
+  canAdd = true,
+  classId: string | null = "class-1",
+) =>
   render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ClassExtraSessions
+      <ExtraSessions
         appointmentId="apt-1"
-        classId="class-1"
+        classId={classId}
         expertProfileId="profile-1"
         role={role}
         canManage={canAdd}
@@ -198,6 +202,33 @@ describe("the host", () => {
       screen.queryByRole("button", { name: "Add an extra session" }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /^Cancel/ })).toBeNull();
+  });
+});
+
+describe("the expert of a mentorship", () => {
+  it("adds one told that it is for their learner and counts from the plan's end, and the grid names no class", async () => {
+    show("expert", true, null);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add an extra session" }),
+    );
+    fireEvent.click(await screen.findByText("pick"));
+    expect(mock.picker).toMatchObject({ ownHoursOnly: true });
+    expect(mock.picker?.event).toBeUndefined();
+    const dialog = screen.getByRole("dialog").textContent;
+    expect(dialog).toMatch(/for your learner/);
+    expect(dialog).toMatch(/14 days after the plan ends/);
+    expect(dialog).toMatch(/Your learner is told now/);
+    expect(dialog).not.toMatch(/class/);
+  });
+
+  it("reads a plan's own words when all are used and on a cancel", async () => {
+    mock.answer = answer([extra(1, AHEAD)], { used: 4 });
+    show("expert", true, null);
+    expect(await screen.findByText(/A plan gets one/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Extra 1" }));
+    const dialog = (await screen.findByRole("alertdialog")).textContent;
+    expect(dialog).toMatch(/Your learner is told/);
+    expect(dialog).toMatch(/The plan itself goes ahead/);
   });
 });
 

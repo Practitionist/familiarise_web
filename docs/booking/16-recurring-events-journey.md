@@ -565,7 +565,7 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | Cancellation flow                        | `docs/booking/08-cancellation-flow.md`              |
 | Trial sessions (mentorship-only)         | `docs/booking/09-trials.md`                         |
 | Event capacity (class/webinar-only)      | `docs/booking/02-event-types-and-validation.md`     |
-| Payout architecture                      | `docs/finance/40-payouts/03-consultant-payouts.md`  |
+| Payout architecture                      | `docs/finance/40-payouts/03-expert-payouts.md`      |
 | Earnings lifecycle                       | `docs/finance/40-payouts/02-earnings-lifecycle.md`  |
 | Collaborator revenue sharing             | `docs/collaborators/03-revenue-sharing.md`          |
 | Cron jobs overview                       | `docs/booking/13-cron-jobs-and-background-tasks.md` |

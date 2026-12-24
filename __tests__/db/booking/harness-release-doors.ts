@@ -59,6 +59,14 @@ export async function openTwentyDaysAhead(
   host: SeededHost,
   cls: { appointmentId: string },
 ) {
+  const startsAt = await publishTwentyDaysAhead(host);
+  const hosted = await readHostedClass(cls.appointmentId);
+  if (!hosted.found) throw new Error("class not seeded");
+  return { hosted, startsAt };
+}
+
+/** The host's only published hours: 09:00 to noon UTC, twenty days ahead. Answers when they start. */
+export async function publishTwentyDaysAhead(host: SeededHost) {
   const startsAt = futureAt(20, 9);
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },
@@ -71,9 +79,7 @@ export async function openTwentyDaysAhead(
       endsAt: futureAt(20, 12),
     },
   });
-  const hosted = await readHostedClass(cls.appointmentId);
-  if (!hosted.found) throw new Error("class not seeded");
-  return { hosted, startsAt };
+  return startsAt;
 }
 
 /** The plain refund door: money out with no record of what it paid for. */

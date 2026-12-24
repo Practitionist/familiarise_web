@@ -58,13 +58,34 @@ const ExtrasSchema = z.object({
 });
 type Extras = z.infer<typeof ExtrasSchema>;
 type Extra = Extras["extras"][number];
+
+const WORDS = {
+  class: {
+    booking: "class",
+    allowance: "A class gets one for every four sessions it sold.",
+    empty: "Add a free doubt session or revision for the whole class.",
+    audience: "the whole class",
+    windowFrom: "the class's last session",
+    everyone: "Every learner in the class is",
+    told: "Your learners have been told.",
+  },
+  mentorship: {
+    booking: "plan",
+    allowance: "A plan gets one for every four sessions it sold.",
+    empty: "Add a free doubt session or revision for your learner.",
+    audience: "your learner",
+    windowFrom: "the plan ends",
+    everyone: "Your learner is",
+    told: "Your learner has been told.",
+  },
+} as const;
 const AddedSchema = z.object({ attendeesWithClash: z.number() });
 
 /**
- * A sold class's free extra sessions. The host adds one and cancels one still ahead; everybody in the class sees when
- * they are and joins from here, because an extra has no page of its own.
+ * The free extra sessions of a sold class or mentorship. The host adds one and cancels one still ahead; everybody in it
+ * sees when they are and joins from here, because an extra has no page of its own.
  */
-export function ClassExtraSessions({
+export function ExtraSessions({
   appointmentId,
   classId,
   expertProfileId,
@@ -74,15 +95,17 @@ export function ClassExtraSessions({
   recordingsHref,
 }: Readonly<{
   appointmentId: string;
-  classId: string;
+  /** The class, or null on a mentorship. */
+  classId: string | null;
   expertProfileId: string | null;
   role: "expert" | "learner";
-  /** The viewer acts for the class's host, not a co-host. */
+  /** The viewer acts for the host, not a co-host. */
   canManage: boolean;
   joinWindowMs?: number;
   /** The recordings page of one booking, on this viewer's side. */
   recordingsHref: (appointmentId: string) => string;
 }>) {
+  const words = WORDS[classId ? "class" : "mentorship"];
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const viewer = useViewerZone();
@@ -91,7 +114,7 @@ export function ClassExtraSessions({
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const url = `/api/appointments/${appointmentId}/extra-sessions`;
-  const queryKey = ["class-extra-sessions", appointmentId];
+  const queryKey = ["extra-sessions", appointmentId];
   const read = useQuery({
     queryKey,
     queryFn: async () => {
@@ -190,14 +213,11 @@ export function ClassExtraSessions({
       )}
       {manages && usedUp && (
         <p className="mb-3 text-sm text-muted-foreground">
-          You&apos;ve used all {data.allowed}. A class gets one for every four
-          sessions it sold.
+          You&apos;ve used all {data.allowed}. {words.allowance}
         </p>
       )}
       {data?.extras.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          Add a free doubt session or revision for the whole class.
-        </p>
+        <p className="text-sm text-muted-foreground">{words.empty}</p>
       )}
       <ul className="divide-y divide-border">
         {data?.extras.map((extra) => {
@@ -257,7 +277,7 @@ export function ClassExtraSessions({
                     onClick={() =>
                       setPending({
                         title: `Cancel Extra ${extra.ordinal}?`,
-                        body: `Every learner in the class is told that the session on ${when(extra.startsAt)} is off. The class itself goes ahead, and you can add another extra session instead.`,
+                        body: `${words.everyone} told that the session on ${when(extra.startsAt)} is off. The ${words.booking} itself goes ahead, and you can add another extra session instead.`,
                         confirmLabel: "Cancel this extra session",
                         onConfirm: () => cancel.mutate(extra),
                       })
@@ -301,13 +321,14 @@ function AddExtraDialog({
   onClose,
 }: Readonly<{
   url: string;
-  classId: string;
+  classId: string | null;
   expertProfileId: string;
   longestMinutes: number;
   latestStart: Date;
   onChanged: () => void;
   onClose: () => void;
 }>) {
+  const words = WORDS[classId ? "class" : "mentorship"];
   const { toast } = useToast();
   const viewer = useViewerZone();
   const [keyFor] = useState(createSubmissionKeys);
@@ -327,8 +348,8 @@ function AddExtraDialog({
         title: "Extra session added",
         description:
           busy === 0
-            ? "Your learners have been told."
-            : `Your learners have been told. ${busy === 1 ? "1 learner has" : `${busy} learners have`} another booking at that time.`,
+            ? words.told
+            : `${words.told} ${busy === 1 ? "1 learner has" : `${busy} learners have`} another booking at that time.`,
       });
       onClose();
     },
@@ -348,9 +369,9 @@ function AddExtraDialog({
         <DialogHeader>
           <DialogTitle>Add an extra session</DialogTitle>
           <DialogDescription>
-            A free session for the whole class. Pick a time at least 24 hours
-            away, and at most {EXTRA_SESSION_WINDOW_DAYS} days after the
-            class&apos;s last session.
+            A free session for {words.audience}. Pick a time at least 24 hours
+            away, and at most {EXTRA_SESSION_WINDOW_DAYS} days after{" "}
+            {words.windowFrom}.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
@@ -379,7 +400,7 @@ function AddExtraDialog({
             audience="host"
             sessionMinutes={minutes}
             purpose="retime"
-            event={{ classId }}
+            event={classId ? { classId } : undefined}
             latestStart={latestStart}
             ownHoursOnly
             value={picked}
@@ -399,8 +420,8 @@ function AddExtraDialog({
               </p>
               <p className="text-muted-foreground">
                 It&apos;s free: you aren&apos;t paid for it, and no price,
-                refund or session of the class changes. Every learner in the
-                class is told now.
+                refund or session of the {words.booking} changes.{" "}
+                {words.everyone} told now.
               </p>
             </div>
           )}
