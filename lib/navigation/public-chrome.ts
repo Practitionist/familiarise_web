@@ -36,13 +36,6 @@ export const TRANSPARENT_HERO_ROUTES = [
   "/explore/experts",
   "/explore/programs",
   "/explore/enterprise/organisations",
-  // Enterprise marketing pages share the dark-hero chrome.
-  "/enterprise",
-  "/enterprise/team-training",
-  "/enterprise/corporate-mentorship",
-  "/enterprise/funding",
-  "/enterprise/institutions",
-  "/enterprise/security",
 ] as const;
 
 /**
