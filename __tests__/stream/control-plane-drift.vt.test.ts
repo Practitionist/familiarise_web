@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockReportMessage = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockReportMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReportMessage(...a),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
-  getStreamVideoClient: jest.fn(),
+  getStreamVideoClient: vi.fn(),
 }));
 
 import {
@@ -121,7 +122,7 @@ async function detect(state: ReturnType<typeof compliantState>) {
   });
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("detectStreamControlPlaneDrift", () => {
   it("reports nothing and stays silent when Stream matches the contract", async () => {
@@ -379,7 +380,7 @@ describe("detectStreamControlPlaneDrift", () => {
 
   it("never calls a Stream write", async () => {
     const reader = readerFor(compliantState());
-    const writes = jest.fn();
+    const writes = vi.fn();
     const guarded = new Proxy(reader, {
       get: (t, k) =>
         typeof k === "string" && /^(update|create|delete)/.test(k)
