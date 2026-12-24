@@ -5,13 +5,13 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
+import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { apiError } from "@/lib/errors/api-error";
 import { readOfferingStats } from "@/lib/data/offering-stats";
 
 export async function GET() {
   try {
-    const { profileId, error } = await requireOwnConsultantProfile();
+    const { profileId, error } = await requireOwnExpertProfile();
     if (error) return error;
     const data = await readOfferingStats(profileId);
     // Money figures for one person: never shared, never stored.

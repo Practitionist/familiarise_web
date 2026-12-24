@@ -52,7 +52,7 @@ vi.mock("../../lib/novu/service", () => ({
   notifyRefundProcessed: vi.fn(async () => undefined),
 }));
 
-// #1493 — claimConsultantNoShow now runs the cancel through
+// #1493 — claimExpertNoShow now runs the cancel through
 // transitionConsultationRequest inside prisma.$transaction, so the mock needs
 // $transaction (running its callback against this same client),
 // consultation.findUnique (the helper's pre-read of the from-status), and
@@ -188,20 +188,20 @@ vi.mock("../../lib/cron/with-cron-lock", async () => ({
 import prisma from "../../lib/prisma";
 import { sendRefundProcessedEmail } from "../../lib/email";
 import { notifyRefundProcessed } from "../../lib/novu/service";
-import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
 import {
-  confirmConsultantNoShow,
+  confirmExpertNoShow,
   noShowRefundOwed,
   oweSessionNoShowRefundTx,
   readNoShowClaim,
   readOperatorNoShowClaim,
   readSessionNoShow,
   settleSessionNoShowRefund,
-} from "../../lib/booking/consultant-no-show";
+} from "../../lib/booking/expert-no-show";
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 import { SWEEP_START_DEADLINE_MS } from "../../lib/cron/run-deadline";
 import {
-  CONSULTANT_USER,
+  EXPERT_USER,
   LEARNER_USER,
   noShowOccurrence,
   rebookedOccurrences,
@@ -222,8 +222,8 @@ function noShowCandidate(payment: {
       title: "Career strategy",
       expertProfileId: "cp-1",
       expertProfile: {
-        userId: CONSULTANT_USER,
-        user: { name: "Consultant" },
+        userId: EXPERT_USER,
+        user: { name: "Expert" },
       },
     },
     requestedBy: { userId: LEARNER_USER, user: { name: "Learner" } },
@@ -241,7 +241,7 @@ function noShowCandidate(payment: {
   };
 }
 
-type NoShowRun = Awaited<ReturnType<typeof detectConsultantNoShows>>;
+type NoShowRun = Awaited<ReturnType<typeof detectExpertNoShows>>;
 
 function mockIncident(startsAt: string, endsAt: string) {
   (prisma.platformIncident.findMany as Mock).mockResolvedValueOnce([
@@ -274,8 +274,8 @@ function proposedClaimRow(payment: { id: string }) {
       title: "Career strategy",
       expertProfileId: "cp-1",
       expertProfile: {
-        userId: CONSULTANT_USER,
-        user: { name: "Consultant" },
+        userId: EXPERT_USER,
+        user: { name: "Expert" },
       },
     },
     requestedBy: { userId: LEARNER_USER, user: { name: "Learner" } },
@@ -305,7 +305,7 @@ const confirmOcc1 = (
   errors: string[] = [],
   siblingGuard: (id: string) => { id: string } | null = () => null,
 ) =>
-  confirmConsultantNoShow("occ-1", {
+  confirmExpertNoShow("occ-1", {
     now: new Date("2026-09-04T12:00:00Z"),
     guard: { id: "the-pass-guard" },
     siblingGuard,
@@ -350,7 +350,7 @@ describe("expert no-show refunds", () => {
           .slice(0, args.take),
     );
 
-    const result = await detectConsultantNoShows({ maxCandidates: 10 });
+    const result = await detectExpertNoShows({ maxCandidates: 10 });
 
     expect(result.detected).toBe(30);
     expect(proposalWrites()).toHaveLength(30);
@@ -362,7 +362,7 @@ describe("expert no-show refunds", () => {
     ]);
     const startedAt = Date.now();
 
-    await detectConsultantNoShows({ startedAt });
+    await detectExpertNoShows({ startedAt });
 
     expect(mockSettle).toHaveBeenCalledWith(expect.anything(), {
       failures: expect.anything(),
@@ -375,7 +375,7 @@ describe("expert no-show refunds", () => {
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(1);
     expect(proposalWrites()).toEqual([
@@ -401,7 +401,7 @@ describe("expert no-show refunds", () => {
     const candidate = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-    await detectConsultantNoShows();
+    await detectExpertNoShows();
 
     const [session] = candidate.appointment.occurrences;
     expect(mockPrepareNotices).toHaveBeenCalledTimes(1);
@@ -440,13 +440,13 @@ describe("expert no-show refunds", () => {
     ]);
     mockPrepareNotices.mockRejectedValueOnce(new Error("renderer down"));
 
-    const first = await detectConsultantNoShows();
+    const first = await detectExpertNoShows();
 
     expect(first.detected).toBe(0);
     expect(proposalWrites()).toEqual([]);
     expect(mockStageNotices).not.toHaveBeenCalled();
 
-    const next = await detectConsultantNoShows();
+    const next = await detectExpertNoShows();
 
     expect(next.detected).toBe(1);
     expect(proposalWrites()).toHaveLength(1);
@@ -461,7 +461,7 @@ describe("expert no-show refunds", () => {
       prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mockResolvedValueOnce([]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expect(mockStageNotices).not.toHaveBeenCalled();
@@ -531,7 +531,7 @@ describe("expert no-show refunds", () => {
     (prisma.consultation.findMany as Mock).mockResolvedValue([
       noShowCandidate({ id: "pay-1", amountPaise: 150000 }),
     ]);
-    await detectConsultantNoShows();
+    await detectExpertNoShows();
 
     const slot = {
       deletedAt: null,
@@ -579,7 +579,7 @@ describe("expert no-show refunds", () => {
     Object.assign(candidate.appointment.occurrences[0], patch);
     (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
   });
@@ -592,7 +592,7 @@ describe("expert no-show refunds", () => {
       prisma.appointmentOccurrence.updateManyAndReturn as Mock
     ).mockResolvedValue([{ id: "occ-new", appointmentId: "apt-1" }]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(1);
     // Only the live rebooked session is judged, so only its record is settled and proposed.
@@ -607,7 +607,7 @@ describe("expert no-show refunds", () => {
     (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
     mockIncident("2026-09-08T10:30:00Z", "2026-09-08T12:00:00Z");
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
@@ -626,7 +626,7 @@ describe("expert no-show refunds", () => {
       ];
       (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-      const result = await detectConsultantNoShows();
+      const result = await detectExpertNoShows();
 
       expect(result.detected).toBe(0);
       expectNoShowSkipped(result);
@@ -650,7 +650,7 @@ describe("expert no-show refunds", () => {
     ];
     (prisma.consultation.findMany as Mock).mockResolvedValue([candidate]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
@@ -721,7 +721,7 @@ describe("expert no-show refunds", () => {
   });
 
   it("does not filter the candidate query on a positive amount", async () => {
-    await detectConsultantNoShows();
+    await detectExpertNoShows();
 
     const [args] = (prisma.consultation.findMany as Mock).mock.calls[0];
     const paymentFilter = args.where.appointment.payments.some;
@@ -866,7 +866,7 @@ describe("expert no-show refunds", () => {
       const row = proposedClaimRow({ id: "pay-1" });
       Object.assign(row.appointment.occurrences[0], {
         outcome: "INCONCLUSIVE",
-        meeting: { presences: [{ userId: CONSULTANT_USER }] },
+        meeting: { presences: [{ userId: EXPERT_USER }] },
       });
 
       expect(await judge(row)).toMatchObject({
@@ -982,7 +982,7 @@ describe("expert no-show refunds", () => {
     ]);
     mockIncident("2026-09-01T10:30:00Z", "2026-09-01T12:00:00Z");
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
@@ -991,13 +991,13 @@ describe("expert no-show refunds", () => {
   it("leaves a session the expert actually attended alone", async () => {
     const attended = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     attended.appointment.occurrences[0].meeting.stays.push({
-      userId: CONSULTANT_USER,
+      userId: EXPERT_USER,
       joinedAt: new Date("2026-09-01T10:00:00Z"),
       leftAt: new Date("2026-09-01T11:00:00Z"),
     });
     (prisma.consultation.findMany as Mock).mockResolvedValue([attended]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);
@@ -1007,13 +1007,13 @@ describe("expert no-show refunds", () => {
     // The learner waited the whole hour; the expert arrived at 11:05, inside the rejoin grace.
     const late = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     late.appointment.occurrences[0].meeting.stays.push({
-      userId: CONSULTANT_USER,
+      userId: EXPERT_USER,
       joinedAt: new Date("2026-09-01T11:05:00Z"),
       leftAt: new Date("2026-09-01T11:20:00Z"),
     });
     (prisma.consultation.findMany as Mock).mockResolvedValue([late]);
 
-    const result = await detectConsultantNoShows();
+    const result = await detectExpertNoShows();
 
     expect(result.detected).toBe(0);
     expectNoShowSkipped(result);

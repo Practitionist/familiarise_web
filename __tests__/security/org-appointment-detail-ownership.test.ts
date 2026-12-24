@@ -71,9 +71,7 @@ describe("org appointment detail binds both ids", () => {
   });
 
   it("gives the delivering expert the expert detail, not a 404", () => {
-    expect(src).toContain(
-      "appointmentViewerSides(userId, detail).asConsultant",
-    );
+    expect(src).toContain("appointmentViewerSides(userId, detail).asExpert");
     expect(src).toContain("<DelivererDetailClient");
   });
 

@@ -244,7 +244,7 @@ export async function GET(req: NextRequest) {
     const formattedMentorships = mentorships.map((s) => {
       const mentorship = s.appointment?.mentorship;
       const plan = mentorship?.mentorshipPlan;
-      const consultantUser = plan?.expertProfile?.user;
+      const expertUser = plan?.expertProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
         (o) => o.completionStatus === "COMPLETED",
@@ -279,9 +279,9 @@ export async function GET(req: NextRequest) {
         userId: s.user?.id ?? s.userId,
         userName: s.user?.name || "Unknown",
         userEmail: s.user?.email || "",
-        consultantUserId: consultantUser?.id ?? null,
-        consultantName: consultantUser?.name,
-        consultantEmail: consultantUser?.email ?? null,
+        expertUserId: expertUser?.id ?? null,
+        expertName: expertUser?.name,
+        expertEmail: expertUser?.email ?? null,
         planTitle: plan?.title ?? "Mentorship plan",
         durationInMonths: plan?.durationInMonths ?? 1,
         sessionsPerWeek:

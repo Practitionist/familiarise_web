@@ -21,7 +21,7 @@ const TermsAndPrivacyAgreement: React.FC<TermsAndPrivacyAgreementProps> = ({
   marketingChecked,
 }) => (
   <div className="space-y-4">
-    <DataProtectionNotice audience="consultant" />
+    <DataProtectionNotice audience="expert" />
     <SignupConsentCheckboxes
       termsChecked={termsChecked}
       privacyChecked={privacyChecked}

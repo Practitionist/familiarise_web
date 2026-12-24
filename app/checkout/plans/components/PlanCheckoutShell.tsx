@@ -264,7 +264,7 @@ function CheckoutHeader({
         <Avatar className="w-12 h-12 border shrink-0">
           <AvatarImage
             src={user?.image || "/placeholder-user.jpg"}
-            alt={user?.name || "Consultant"}
+            alt={user?.name || "Expert"}
           />
           <AvatarFallback>
             {user?.name ? user.name.charAt(0) : "C"}

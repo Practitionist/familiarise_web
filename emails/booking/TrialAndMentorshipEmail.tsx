@@ -17,9 +17,9 @@ export type TrialAndMentorshipEmailKind =
 export interface TrialAndMentorshipEmailProps {
   kind: TrialAndMentorshipEmailKind;
   recipientName?: string;
-  recipientRole?: "consultant" | "learner";
+  recipientRole?: "expert" | "learner";
   planTitle: string;
-  consultantName?: string;
+  expertName?: string;
   learnerName?: string;
   startsAtText?: string;
   nextBatch?: number;
@@ -31,12 +31,12 @@ export interface TrialAndMentorshipEmailProps {
 export function trialAndMentorshipSubject(
   args: Pick<
     TrialAndMentorshipEmailProps,
-    "kind" | "planTitle" | "learnerName" | "consultantName"
+    "kind" | "planTitle" | "learnerName" | "expertName"
   >,
 ): string {
   switch (args.kind) {
     case "TRIAL_COMPLETED":
-      return `Continue with ${args.consultantName ?? "your expert"}: ${args.planTitle}`;
+      return `Continue with ${args.expertName ?? "your expert"}: ${args.planTitle}`;
     case "TRIAL_CANCELLED":
       return `Trial cancelled: ${args.planTitle}`;
     case "SUBSCRIPTION_STARTED":
@@ -47,7 +47,7 @@ export function trialAndMentorshipSubject(
 }
 
 function renderNextCycleSummary(
-  consultantName: string | undefined,
+  expertName: string | undefined,
   nextBatch: number,
   remainingSessions: number | undefined,
 ): string {
@@ -56,15 +56,15 @@ function renderNextCycleSummary(
     typeof remainingSessions === "number"
       ? ` (${remainingSessions} remaining)`
       : "";
-  return `: ${consultantName ?? "your expert"} can now schedule your next ${batchText}${remainingSuffix}`;
+  return `: ${expertName ?? "your expert"} can now schedule your next ${batchText}${remainingSuffix}`;
 }
 
 function renderTrialAndMentorshipBody(args: {
   kind: TrialAndMentorshipEmailKind;
   recipientName?: string;
-  recipientRole?: "consultant" | "learner";
+  recipientRole?: "expert" | "learner";
   planTitle: string;
-  consultantName?: string;
+  expertName?: string;
   learnerName?: string;
   startsAtText?: string;
   nextBatch?: number;
@@ -75,28 +75,28 @@ function renderTrialAndMentorshipBody(args: {
     recipientName,
     recipientRole,
     planTitle,
-    consultantName,
+    expertName,
     learnerName,
     startsAtText,
     nextBatch,
     remainingSessions,
   } = args;
 
-  const isConsultantRecipient =
-    recipientRole === "consultant" ||
+  const isExpertRecipient =
+    recipientRole === "expert" ||
     (!recipientRole &&
       Boolean(
         recipientName &&
-        consultantName &&
-        recipientName === consultantName &&
+        expertName &&
+        recipientName === expertName &&
         learnerName,
       ));
 
   switch (kind) {
     case "TRIAL_COMPLETED": {
-      const otherParty = isConsultantRecipient
+      const otherParty = isExpertRecipient
         ? learnerName
-        : (consultantName ?? learnerName);
+        : (expertName ?? learnerName);
       return (
         <Text style={paragraph}>
           Your trial session for <strong>{planTitle}</strong>
@@ -107,9 +107,9 @@ function renderTrialAndMentorshipBody(args: {
             </>
           ) : null}{" "}
           has concluded.{" "}
-          {isConsultantRecipient
+          {isExpertRecipient
             ? "Open your dashboard to review session notes or follow up with your client."
-            : `Pick a plan to keep working with ${consultantName ?? "your expert"}.`}
+            : `Pick a plan to keep working with ${expertName ?? "your expert"}.`}
         </Text>
       );
     }
@@ -130,10 +130,10 @@ function renderTrialAndMentorshipBody(args: {
       return (
         <Text style={paragraph}>
           Your mentorship <strong>{planTitle}</strong>
-          {consultantName ? (
+          {expertName ? (
             <>
               {" "}
-              with <strong>{consultantName}</strong>
+              with <strong>{expertName}</strong>
             </>
           ) : null}{" "}
           is active. View your scheduled sessions and shared resources from your
@@ -146,11 +146,7 @@ function renderTrialAndMentorshipBody(args: {
           {/* True whether or not the last session is verified yet: it names what can be booked, never what was delivered. */}
           <strong>{planTitle}</strong> is ready for its next sessions
           {typeof nextBatch === "number"
-            ? renderNextCycleSummary(
-                consultantName,
-                nextBatch,
-                remainingSessions,
-              )
+            ? renderNextCycleSummary(expertName, nextBatch, remainingSessions)
             : null}
           .
         </Text>
@@ -163,7 +159,7 @@ export function TrialAndMentorshipEmail({
   recipientName = "there",
   recipientRole,
   planTitle,
-  consultantName,
+  expertName,
   learnerName,
   startsAtText,
   nextBatch,
@@ -175,7 +171,7 @@ export function TrialAndMentorshipEmail({
     kind,
     planTitle,
     learnerName,
-    consultantName,
+    expertName,
   });
 
   return (
@@ -188,7 +184,7 @@ export function TrialAndMentorshipEmail({
         recipientName,
         recipientRole,
         planTitle,
-        consultantName,
+        expertName,
         learnerName,
         startsAtText,
         nextBatch,
@@ -197,8 +193,8 @@ export function TrialAndMentorshipEmail({
 
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>
-          {kind === "TRIAL_COMPLETED" && recipientRole !== "consultant"
-            ? `Continue with ${consultantName ?? "your expert"}`
+          {kind === "TRIAL_COMPLETED" && recipientRole !== "expert"
+            ? `Continue with ${expertName ?? "your expert"}`
             : "Open dashboard"}
         </Button>
       </Section>

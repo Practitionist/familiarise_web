@@ -23,7 +23,7 @@ import { selectFallbackOrgMembership } from "@/lib/labels/org-labels";
  * #1102's Suspense boundaries and #1103's StreamProvider scoping — both real
  * fixes, both invisible until this one moves.
  *
- * Their guard is `(...loading) && !consultantData && !userDetails`, so seeding
+ * Their guard is `(...loading) && !expertData && !userDetails`, so seeding
  * EITHER query opens it. Seeding `user-details` here is deliberate on two
  * counts:
  *

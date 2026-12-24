@@ -51,7 +51,7 @@ import {
 } from "@/lib/booking/allocation/refusal-copy";
 import {
   getLearnerUserId,
-  getConsultantProfileId,
+  getExpertProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
   updateEventStatus,
@@ -145,9 +145,9 @@ export async function autoAllocate(
   );
   if (replay) return replay;
 
-  // Pre-fetch consultantProfileId for lock key (lightweight, outside transaction)
-  const consultantProfileId = await getConsultantProfileId(eventType, eventId);
-  if (!consultantProfileId) {
+  // Pre-fetch expertProfileId for lock key (lightweight, outside transaction)
+  const expertProfileId = await getExpertProfileId(eventType, eventId);
+  if (!expertProfileId) {
     return {
       success: false,
       error: `${eventType} not found or has no expert`,
@@ -160,7 +160,7 @@ export async function autoAllocate(
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
-    consultantProfileId,
+    expertProfileId,
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
@@ -203,14 +203,8 @@ export async function autoAllocate(
       throw new AllocationNotFoundError(`${eventType} not found`);
     }
 
-    const {
-      consultant,
-      config,
-      learnerUserId,
-      organizationId,
-      planId,
-      settled,
-    } = eventData;
+    const { expert, config, learnerUserId, organizationId, planId, settled } =
+      eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
 
     // CRITICAL FIX: Check for existing appointments to detect reschedule scenario
@@ -415,14 +409,14 @@ export async function autoAllocate(
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       learnerUserId,
     });
     // The plan has a co-host exactly when the batch of a webinar or class holds
     // a second profile, so a plan without one reads nothing more.
     const hasCohosts =
       (eventType === "webinar" || eventType === "class") &&
-      batchProfiles.some((id) => id !== consultantProfileId);
+      batchProfiles.some((id) => id !== expertProfileId);
     // One search budget for the co-hosts' time, the first search and every
     // re-search, cut from what the request has left, so no re-search starts
     // the write could not follow.
@@ -455,7 +449,7 @@ export async function autoAllocate(
       try {
         selectedSlots = await findAvailableSlots(
           prisma,
-          consultant,
+          expert,
           requiredSlots,
           slotsPerCall,
           eventType,
@@ -463,7 +457,7 @@ export async function autoAllocate(
           appointmentIdsToExclude,
           existingAppointments,
           learnerUserId, // #898 — pick slots free for the consultee too
-          consultantProfileId,
+          expertProfileId,
           preference,
           eventId, // #1194 — names the event in the row-truncation warning
           // #1206 — never on a reschedule: its tentative rows ARE the sessions
@@ -500,7 +494,7 @@ export async function autoAllocate(
         eventType,
         eventId,
         selectedSlots,
-        consultant,
+        expert,
         config,
         appointmentIdsToExclude,
         // #676 AE-1 — also check the learner's calendar
@@ -508,7 +502,7 @@ export async function autoAllocate(
           learnerUserId,
           excludeOccurrenceIds: occurrenceIdsToExclude,
           // Co-host arm: the expert's own ACCEPTED seats occupy too.
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           leadTimeMs,
         },
       );
@@ -620,16 +614,16 @@ export async function autoAllocate(
           tx,
         ).revalidateConflicts(
           selectedSlots,
-          consultant.userId,
+          expert.userId,
           appointmentIdsToExclude,
           learnerUserId,
           occurrenceIdsToExclude,
-          consultantProfileId,
+          expertProfileId,
         );
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
         }
-        await assertSlotsStillPublished(tx, consultantProfileId, selectedSlots);
+        await assertSlotsStillPublished(tx, expertProfileId, selectedSlots);
 
         // AE-2 (#784) — a webinar/class co-host is not a slot participant, so
         // nothing else here can see their clash. Checked in-txn, next to the
@@ -704,7 +698,7 @@ export async function autoAllocate(
           eventType,
           eventId,
           selectedSlots,
-          consultant.userId,
+          expert.userId,
           learnerUserId,
           config,
           organizationId,
@@ -726,7 +720,7 @@ export async function autoAllocate(
             tx,
             appointments,
             enrolledUserIds,
-            consultant.userId,
+            expert.userId,
             organizationId,
           );
         }
@@ -752,7 +746,7 @@ export async function autoAllocate(
           excludeRescheduleRequestId,
         );
         await txOptions.inTx?.(tx, {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           freedWindows: isReschedule ? freedWindows : [],
           placed: appointments.flatMap((a) => a.occurrences ?? []),
         });

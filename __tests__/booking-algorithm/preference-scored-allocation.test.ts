@@ -44,7 +44,7 @@ import {
   type AllocationPreference,
 } from "../../utils/scheduling-engine/preferenceScoring";
 import type {
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
   EventType,
 } from "../../utils/scheduling-engine/types";
@@ -62,7 +62,7 @@ const istToUtcMinutes = (hour: number, minute = 0) =>
 
 /** The search is the unit under test; this keeps the positional call in one place. */
 const findAvailableSlots = (
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   totalSlotsNeeded: number,
   slotsPerCall: number,
   eventType: EventType,
@@ -71,7 +71,7 @@ const findAvailableSlots = (
 ): Promise<Date[]> =>
   searchSlots(
     emptySearchDb(),
-    consultant,
+    expert,
     totalSlotsNeeded,
     slotsPerCall,
     eventType,
@@ -83,9 +83,9 @@ const findAvailableSlots = (
     preference,
   );
 
-function weeklyConsultant(
+function weeklyExpert(
   rows: Array<{ day: DayOfWeek; startUtc: number; endUtc: number }>,
-): ConsultantAllocationData {
+): ExpertAllocationData {
   return {
     userId: "consultant-user",
     scheduleType: "WEEKLY",
@@ -138,7 +138,7 @@ afterAll(() => {
 describe("an unsatisfiable preference still allocates", () => {
   // IST 13:00-17:00 on Mondays and nothing else. There is no morning here at
   // all, which is precisely the case the deleted filter answered with an error.
-  const afternoonOnly = weeklyConsultant([
+  const afternoonOnly = weeklyExpert([
     {
       day: "MONDAY",
       startUtc: istToUtcMinutes(13),
@@ -239,7 +239,7 @@ describe("an unsatisfiable preference still allocates", () => {
 describe("among equally-valid candidates the preferred one wins", () => {
   // Both windows are free, both are legal, and the morning one comes first —
   // so anything other than first-fit has to be the preference talking.
-  const morningAndAfternoon = weeklyConsultant([
+  const morningAndAfternoon = weeklyExpert([
     {
       day: "MONDAY",
       startUtc: istToUtcMinutes(9),
@@ -281,7 +281,7 @@ describe("among equally-valid candidates the preferred one wins", () => {
   it("passes over an earlier weekend for the preferred weekday", async () => {
     // From the pinned Wednesday, Saturday arrives before Monday — so choosing
     // Monday can only be the day preference outranking chronological order.
-    const weekendAndWeekday = weeklyConsultant([
+    const weekendAndWeekday = weeklyExpert([
       {
         day: "SATURDAY",
         startUtc: istToUtcMinutes(10),
@@ -316,7 +316,7 @@ describe("among equally-valid candidates the preferred one wins", () => {
   });
 
   it("puts every recurring session on the preferred part of the week", async () => {
-    const weekendAndWeekday = weeklyConsultant([
+    const weekendAndWeekday = weeklyExpert([
       {
         day: "SATURDAY",
         startUtc: istToUtcMinutes(10),
@@ -343,7 +343,7 @@ describe("among equally-valid candidates the preferred one wins", () => {
   });
 
   it("keeps the per-week cap while honouring the preference", async () => {
-    const weekendAndWeekday = weeklyConsultant([
+    const weekendAndWeekday = weeklyExpert([
       {
         day: "SATURDAY",
         startUtc: istToUtcMinutes(10),
@@ -387,7 +387,7 @@ describe("a partly satisfiable day preference tops itself up", () => {
    * weekly: Saturdays in the first two weeks only, Mondays in all four. A
    * weekly row cannot express "some weeks and not others".
    */
-  function customConsultant(days: Date[]): ConsultantAllocationData {
+  function customExpert(days: Date[]): ExpertAllocationData {
     return {
       userId: "consultant-user",
       scheduleType: "CUSTOM",
@@ -423,7 +423,7 @@ describe("a partly satisfiable day preference tops itself up", () => {
   const UTC_MONDAY = 1;
 
   it("places the preferred days it can and fills the rest from anywhere", async () => {
-    const consultant = customConsultant([
+    const expert = customExpert([
       ...weekdayRuns(UTC_SATURDAY, 2), // weekends exist in weeks 1-2 only
       ...weekdayRuns(UTC_MONDAY, 4), // weekdays exist throughout
     ]);
@@ -431,7 +431,7 @@ describe("a partly satisfiable day preference tops itself up", () => {
     // A class: its calendar-week cap is what the two sweeps must both honour
     // (a mentorship's weekly limit is its rolling cycle window instead).
     const slots = await findAvailableSlots(
-      consultant,
+      expert,
       4,
       1,
       "class",
@@ -460,7 +460,7 @@ describe("a partly satisfiable day preference tops itself up", () => {
 // ─── No preference changes nothing ──────────────────────────────────────────
 
 describe("a null preference leaves selection where it was", () => {
-  const consultant = weeklyConsultant([
+  const expert = weeklyExpert([
     {
       day: "MONDAY",
       startUtc: istToUtcMinutes(9),
@@ -475,14 +475,14 @@ describe("a null preference leaves selection where it was", () => {
 
   it("still takes the chronologically first consultation block", async () => {
     const absent = await findAvailableSlots(
-      consultant,
+      expert,
       2,
       2,
       "consultation",
       consultationConfig,
     );
     const nulled = await findAvailableSlots(
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -498,15 +498,9 @@ describe("a null preference leaves selection where it was", () => {
 
   it("still distributes a mentorship the same way", async () => {
     const config = recurringConfig(4);
-    const absent = await findAvailableSlots(
-      consultant,
-      4,
-      1,
-      "mentorship",
-      config,
-    );
+    const absent = await findAvailableSlots(expert, 4, 1, "mentorship", config);
     const nulled = await findAvailableSlots(
-      consultant,
+      expert,
       4,
       1,
       "mentorship",
@@ -534,7 +528,7 @@ describe("bands are read in the event's scheduling timezone", () => {
   // Thursday, and so does any implementation reading the hour off the UTC (or
   // server-local) clock — which is exactly what the deleted `getHours()` code
   // did, making "morning" mean different things on different hosts.
-  const consultant = weeklyConsultant([
+  const expert = weeklyExpert([
     {
       day: "THURSDAY",
       startUtc: istToUtcMinutes(14, 30),
@@ -549,7 +543,7 @@ describe("bands are read in the event's scheduling timezone", () => {
 
   it("takes the chronologically first row when nothing is preferred", async () => {
     const slots = await findAvailableSlots(
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -562,7 +556,7 @@ describe("bands are read in the event's scheduling timezone", () => {
 
   it("prefers the row that is morning in IST, not the one that is morning in UTC", async () => {
     const slots = await findAvailableSlots(
-      consultant,
+      expert,
       2,
       2,
       "consultation",
@@ -699,7 +693,7 @@ describe("scoreCandidateStart", () => {
   it("gives an evening-preferring learner 7 PM over an earlier 2 AM", () => {
     // Both rows are legal and 02:00 comes first, so a band that scored the two
     // alike would hand out the 2 AM slot on the chronological tie-break.
-    const consultant = weeklyConsultant([
+    const expert = weeklyExpert([
       {
         day: "MONDAY",
         startUtc: istToUtcMinutes(2),
@@ -713,7 +707,7 @@ describe("scoreCandidateStart", () => {
     ]);
 
     return findAvailableSlots(
-      consultant,
+      expert,
       2,
       2,
       "consultation",

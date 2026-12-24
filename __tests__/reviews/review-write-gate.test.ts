@@ -27,7 +27,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/reviews", () => ({
-  recomputeConsultantRating: vi.fn(),
+  recomputeExpertRating: vi.fn(),
 }));
 vi.mock("@/lib/data/public-cache", () => ({
   purgeReviewSurfaces: vi.fn(),

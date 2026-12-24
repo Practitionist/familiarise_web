@@ -65,8 +65,7 @@ export function classifyReceivableJournal(
   if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
   if (key.startsWith(EXPERT_DEBT_REPAYMENT_KEY_PREFIX)) return "REPAID";
   if (key.startsWith(EXPERT_DEBT_WRITE_OFF_KEY_PREFIX)) return "WRITTEN_OFF";
-  if (rail === "CONSULTANT")
-    return direction === "DEBIT" ? "OWED" : "RECOVERED";
+  if (rail === "EXPERT") return direction === "DEBIT" ? "OWED" : "RECOVERED";
   return direction === "CREDIT" ? "OWED" : "RECOVERED";
 }
 
@@ -89,7 +88,7 @@ export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [
 ];
 
 export type ClawbackPayee =
-  | { rail: "CONSULTANT"; expertProfileId: string }
+  | { rail: "EXPERT"; expertProfileId: string }
   | { rail: "ORG"; organizationId: string };
 
 export function clawbackRecoveryKey(payoutId: string): string {
@@ -126,7 +125,7 @@ function recoveryJournalKeys(payoutId: string): string[] {
 }
 
 function payableAccount(payee: ClawbackPayee): AccountRef {
-  return payee.rail === "CONSULTANT"
+  return payee.rail === "EXPERT"
     ? {
         kind: "EXPERT_PAYABLE",
         expertProfileId: payee.expertProfileId,
@@ -136,7 +135,7 @@ function payableAccount(payee: ClawbackPayee): AccountRef {
 
 /** The account a recovery credits: the payee's receivable the clawback debited. */
 function receivableAccount(payee: ClawbackPayee): AccountRef {
-  return payee.rail === "CONSULTANT"
+  return payee.rail === "EXPERT"
     ? {
         kind: "EXPERT_RECEIVABLE",
         expertProfileId: payee.expertProfileId,
@@ -160,7 +159,7 @@ export async function outstandingClawbackPaise(
   db: PrismaLike,
   payee: ClawbackPayee,
 ): Promise<number> {
-  if (payee.rail === "CONSULTANT") {
+  if (payee.rail === "EXPERT") {
     return Math.max(0, await ledgerBalancePaise(db, receivableAccount(payee)));
   }
   const rows = await db.ledgerEntry.groupBy({
@@ -397,7 +396,7 @@ function payeeOf(txn: MirroredTxn): ClawbackPayee | null {
   for (const { account } of txn.entries) {
     if (account.expertProfileId) {
       return {
-        rail: "CONSULTANT",
+        rail: "EXPERT",
         expertProfileId: account.expertProfileId,
       };
     }
@@ -410,7 +409,7 @@ function payeeOf(txn: MirroredTxn): ClawbackPayee | null {
 
 /** Entries that raise what the payee owes: receivable debits, or clawback-journal credits on ORG_PAYABLE. */
 function owedRaisingEntries(payee: ClawbackPayee) {
-  return payee.rail === "CONSULTANT"
+  return payee.rail === "EXPERT"
     ? {
         accountId: ledgerAccountId(receivableAccount(payee)),
         direction: "DEBIT" as const,
@@ -446,7 +445,7 @@ export async function voidClawbacksRaisedOnPayout(
 
   const payee: ClawbackPayee =
     "expertProfileId" in input
-      ? { rail: "CONSULTANT", expertProfileId: input.expertProfileId }
+      ? { rail: "EXPERT", expertProfileId: input.expertProfileId }
       : { rail: "ORG", organizationId: input.organizationId };
   const balance = await outstandingClawbackPaise(tx, payee);
   const debits = await tx.ledgerEntry.findMany({
@@ -516,7 +515,7 @@ export async function recoverClawbackOnPayout(
   if (recovered <= 0) return 0;
   const posted = await postLedgerTxn(tx, {
     idempotencyKey: clawbackRecoveryKey(input.payoutId),
-    kind: input.payee.rail === "CONSULTANT" ? "PAYOUT" : "ORG_PAYOUT",
+    kind: input.payee.rail === "EXPERT" ? "PAYOUT" : "ORG_PAYOUT",
     payoutId: input.payoutId,
     description: `Clawback recovered from payout ${input.payoutId}`,
     postings: [

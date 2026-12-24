@@ -88,7 +88,7 @@ export function answersAsPlanExpert(
     | { organizationId: string | null; expertProfile: { id: string } | null }
     | null
     | undefined,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): Promise<boolean> {
   return isNamedExpertOfPlan(
     db,
@@ -96,7 +96,7 @@ export function answersAsPlanExpert(
       expertProfileId: plan.expertProfile?.id ?? null,
       organizationId: plan.organizationId,
     },
-    consultantProfileId,
+    expertProfileId,
   );
 }
 
@@ -117,7 +117,7 @@ export function refuseApprovalOnListRoute(
  */
 export function validateListRequestStatusPatch(
   status: AppointmentStatus,
-  isConsultant: boolean,
+  isExpert: boolean,
   isPrivilegedActor: boolean,
 ): NextResponse | null {
   const approvalRefusal = refuseApprovalOnListRoute(status);
@@ -125,7 +125,7 @@ export function validateListRequestStatusPatch(
 
   if (
     status === AppointmentStatus.REJECTED &&
-    !isConsultant &&
+    !isExpert &&
     !isPrivilegedActor
   ) {
     return forbiddenResponse(
@@ -165,7 +165,7 @@ export function validateListRequestStatusPatch(
  */
 export function validateDetailRequestStatusPatch(
   status: AppointmentStatus,
-  isConsultant: boolean,
+  isExpert: boolean,
   isPrivilegedActor: boolean,
   isSelfApproval: boolean,
 ): NextResponse | null {
@@ -182,7 +182,7 @@ export function validateDetailRequestStatusPatch(
 
   if (
     status === AppointmentStatus.REJECTED &&
-    !isConsultant &&
+    !isExpert &&
     !isPrivilegedActor
   ) {
     return forbiddenResponse(
@@ -192,7 +192,7 @@ export function validateDetailRequestStatusPatch(
 
   if (
     status === AppointmentStatus.APPROVED &&
-    !isConsultant &&
+    !isExpert &&
     !isPrivilegedActor
   ) {
     return forbiddenResponse("Only the expert can approve a request.");

@@ -39,7 +39,7 @@ export function RescheduleClient({
     appointmentId,
     rawOccurrences: [],
     title,
-    consultant: "",
+    expert: "",
     type: typeLabel,
   });
 

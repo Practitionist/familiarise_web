@@ -14,7 +14,7 @@ import { MAX_OUTSTANDING_UPLOADS } from "@/lib/verification/documents";
 import {
   WeeklySlotSchema,
   CustomSlotSchema,
-  ConsultantProfileSchema,
+  ExpertProfileSchema,
   LearnerProfileSchema,
   WorkExperienceSchema,
   EducationSchema,
@@ -45,7 +45,7 @@ export const AchievementCreateInputSchema = z.object({
 });
 
 // Scalar expert fields — picked from the single source of truth
-const consultantScalarFields = ConsultantProfileSchema.pick({
+const expertScalarFields = ExpertProfileSchema.pick({
   description: true,
   experience: true,
   headline: true,
@@ -102,15 +102,16 @@ const prismaRelationsSchema = z.object({
 // SERVER INPUT SCHEMAS (Prisma-shaped, used by server processing)
 // ============================================================================
 
-export const BaseConsultantProfileCreateInputSchema =
-  consultantScalarFields.merge(prismaRelationsSchema);
+export const BaseExpertProfileCreateInputSchema = expertScalarFields.merge(
+  prismaRelationsSchema,
+);
 
 // The wizard's "at least one window" rule lived only in the client; the
 // server now refuses an EXPERT payload whose chosen schedule type carries no
 // windows (the same rule the settings PUT and lib/scheduling/availability-contract
 // enforce), so a direct caller cannot onboard an unbookable expert.
-export const ConsultantProfileCreateObjectSchema = z.object({
-  create: BaseConsultantProfileCreateInputSchema.superRefine((data, ctx) => {
+export const ExpertProfileCreateObjectSchema = z.object({
+  create: BaseExpertProfileCreateInputSchema.superRefine((data, ctx) => {
     const weekly = data.availabilityWindowsWeekly?.create?.length ?? 0;
     const custom = data.availabilityWindowsCustom?.create?.length ?? 0;
     const count = data.scheduleType === ScheduleType.CUSTOM ? custom : weekly;
@@ -233,7 +234,7 @@ const OnboardingSubmitBaseSchema = OnboardingBaseSchema.merge(
 export const OnboardingDataSchema = z.discriminatedUnion("path", [
   OnboardingSubmitBaseSchema.extend({
     path: z.literal(OnboardingPath.EXPERT),
-    expertProfile: ConsultantProfileCreateObjectSchema,
+    expertProfile: ExpertProfileCreateObjectSchema,
     learnerProfile: z.undefined().optional(),
   }),
   OnboardingSubmitBaseSchema.extend({
@@ -264,9 +265,9 @@ export const PersonalInfoAndRoleFormSchema = z.object({
 });
 
 // Expert form: scalar fields from source + frontend relational fields + stricter description
-export const ConsultantProfileFormSchema = consultantScalarFields.extend({
+export const ExpertProfileFormSchema = expertScalarFields.extend({
   // Re-stated to add the required-ness, so the cap inherited from
-  // ConsultantProfileSchema has to be re-stated with it.
+  // ExpertProfileSchema has to be re-stated with it.
   description: z
     .string()
     .min(1, "Description is required")
@@ -302,10 +303,10 @@ const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
   marketingConsent: z.boolean().optional(),
 });
 
-const consultantFormFields = sharedFormFields.extend({
+const expertFormFields = sharedFormFields.extend({
   path: z.literal(OnboardingPath.EXPERT),
   // Expert profile fields (from single source)
-  ...consultantScalarFields.shape,
+  ...expertScalarFields.shape,
   // Loosened to optional for progressive step state; the cap still applies.
   description: z
     .string()
@@ -319,7 +320,7 @@ const consultantFormFields = sharedFormFields.extend({
   // Frontend-shaped relations
   // domain is optional in step-state (progressive form fill) but required at
   // submission time — OnboardingDataSchema (server payload) enforces this via
-  // ConsultantProfileCreateObjectSchema which requires domain.connect.id.
+  // ExpertProfileCreateObjectSchema which requires domain.connect.id.
   domain: domainRefSchema.optional(),
   subDomains: z.array(subDomainRefSchema).optional(),
   tags: z.array(tagRefSchema).optional(),
@@ -354,7 +355,7 @@ const orgWorkspaceFormFields = sharedFormFields.extend({
 // Combined mega-schema: discriminated union on path to prevent
 // z.union from matching the wrong schema and stripping path-specific fields
 export const OnboardingFormDataSchema = z.discriminatedUnion("path", [
-  consultantFormFields,
+  expertFormFields,
   learnerFormFields,
   orgWorkspaceFormFields,
 ]);
@@ -372,8 +373,8 @@ type WithConsentBooleans<T> = T extends unknown
   : never;
 /** The wire payload the wizard sends: consent is a boolean the server checks. */
 export type OnboardingSubmitPayload = WithConsentBooleans<OnboardingData>;
-export type ConsultantProfileCreateData = z.infer<
-  typeof BaseConsultantProfileCreateInputSchema
+export type ExpertProfileCreateData = z.infer<
+  typeof BaseExpertProfileCreateInputSchema
 >;
 export type LearnerProfileCreateData = z.infer<
   typeof BaseLearnerProfileCreateInputSchema
@@ -384,7 +385,7 @@ export type LearnerProfileCreateData = z.infer<
 // Omit `path` from each branch before intersecting, then add it back as OnboardingPath,
 // because the literal path types ("EXPERT" & "LEARNER" & ...) would collapse to `never`.
 export type OnboardingFormData = Omit<
-  z.infer<typeof consultantFormFields>,
+  z.infer<typeof expertFormFields>,
   "path"
 > &
   Partial<Omit<z.infer<typeof learnerFormFields>, "path">> &
@@ -425,7 +426,7 @@ function pickUserFields(formData: OnboardingFormData) {
 }
 
 /** Transform frontend domain/relations to Prisma connect syntax */
-function buildConsultantServerProfile(formData: OnboardingFormData) {
+function buildExpertServerProfile(formData: OnboardingFormData) {
   if (!formData.domain?.id) {
     throw new Error("Domain is required for expert profile");
   }
@@ -481,7 +482,7 @@ export function transformOnboardingFormToServerData(
       return {
         ...base,
         path: OnboardingPath.EXPERT,
-        expertProfile: { create: buildConsultantServerProfile(formData) },
+        expertProfile: { create: buildExpertServerProfile(formData) },
         learnerProfile: undefined,
       };
 

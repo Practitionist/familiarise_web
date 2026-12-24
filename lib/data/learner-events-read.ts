@@ -37,8 +37,8 @@ import {
 } from "@/lib/booking/awaiting-decision";
 import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
 import { historyActorSide } from "@/lib/data/appointment-detail";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
-import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
+import { expertPublicScalars } from "@/lib/data/expert-public";
+import { planCollaboratorScalars } from "@/lib/api/plans/expert-projection";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 /**
@@ -235,7 +235,7 @@ export async function readLearnerEvents(
             include: {
               expertProfile: {
                 select: {
-                  ...consultantPublicScalars,
+                  ...expertPublicScalars,
                   user: {
                     select: {
                       id: true,
@@ -282,7 +282,7 @@ export async function readLearnerEvents(
             include: {
               expertProfile: {
                 select: {
-                  ...consultantPublicScalars,
+                  ...expertPublicScalars,
                   user: {
                     select: {
                       id: true,
@@ -331,7 +331,7 @@ export async function readLearnerEvents(
             include: {
               expertProfile: {
                 select: {
-                  ...consultantPublicScalars,
+                  ...expertPublicScalars,
                   user: {
                     select: {
                       id: true,
@@ -348,7 +348,7 @@ export async function readLearnerEvents(
                   ...planCollaboratorScalars,
                   expertProfile: {
                     select: {
-                      ...consultantPublicScalars,
+                      ...expertPublicScalars,
                       user: {
                         select: {
                           id: true,
@@ -402,7 +402,7 @@ export async function readLearnerEvents(
             include: {
               expertProfile: {
                 select: {
-                  ...consultantPublicScalars,
+                  ...expertPublicScalars,
                   user: {
                     select: {
                       id: true,
@@ -419,7 +419,7 @@ export async function readLearnerEvents(
                   ...planCollaboratorScalars,
                   expertProfile: {
                     select: {
-                      ...consultantPublicScalars,
+                      ...expertPublicScalars,
                       user: {
                         select: {
                           id: true,
@@ -473,7 +473,7 @@ export async function readLearnerEvents(
             include: {
               expertProfile: {
                 select: {
-                  ...consultantPublicScalars,
+                  ...expertPublicScalars,
                   user: {
                     select: {
                       id: true,

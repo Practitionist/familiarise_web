@@ -241,9 +241,9 @@ import { notifyAppointmentCancelled } from "@/lib/novu";
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
-const CONSULTANT_USER = "consultant-1";
+const EXPERT_USER = "consultant-1";
 const LEARNER_USER = "consultee-1";
-const CONSULTANT_PROFILE = "cp-1";
+const EXPERT_PROFILE = "cp-1";
 const LEARNER_PROFILE = "ce-1";
 
 /** ₹5,000. */
@@ -279,8 +279,8 @@ function consultationAppointment() {
       requestedById: LEARNER_PROFILE,
       consultationPlan: {
         title: "Strategy call",
-        expertProfileId: CONSULTANT_PROFILE,
-        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: EXPERT_PROFILE,
+        expertProfile: { user: { id: EXPERT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: LEARNER_USER, name: "Ada" } },
     },
@@ -302,8 +302,8 @@ function mentorshipAppointment() {
       requestedById: LEARNER_PROFILE,
       mentorshipPlan: {
         title: "Monthly plan",
-        expertProfileId: CONSULTANT_PROFILE,
-        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: EXPERT_PROFILE,
+        expertProfile: { user: { id: EXPERT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: LEARNER_USER, name: "Ada" } },
     },
@@ -321,8 +321,8 @@ function webinarAppointment() {
       webinarPlan: {
         id: "plan-1",
         title: "Talk",
-        expertProfileId: CONSULTANT_PROFILE,
-        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: EXPERT_PROFILE,
+        expertProfile: { user: { id: EXPERT_USER, name: "Dr Who" } },
       },
     },
   };
@@ -403,7 +403,7 @@ function bookingRows(opts: {
   ];
 }
 
-function sessionAs(role: "consultant" | "learner" | "admin") {
+function sessionAs(role: "expert" | "learner" | "admin") {
   if (role === "admin") {
     return {
       user: {
@@ -418,11 +418,11 @@ function sessionAs(role: "consultant" | "learner" | "admin") {
   }
   return {
     user:
-      role === "consultant"
+      role === "expert"
         ? {
-            id: CONSULTANT_USER,
+            id: EXPERT_USER,
             name: "Dr Who",
-            expertProfileId: CONSULTANT_PROFILE,
+            expertProfileId: EXPERT_PROFILE,
             learnerProfileId: null,
           }
         : {
@@ -555,7 +555,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
 
 describe("an expert cancelling always refunds in full", () => {
   it("ignores the clock", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockGetSession.mockResolvedValue(sessionAs("expert"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
@@ -573,7 +573,7 @@ describe("an expert cancelling always refunds in full", () => {
     expect(txStub.systemEvent.create).toHaveBeenCalledTimes(1);
     expect(txStub.systemEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        correlationId: `expert-reliability:${CONSULTANT_PROFILE}`,
+        correlationId: `expert-reliability:${EXPERT_PROFILE}`,
         context: expect.objectContaining({ strike: "EXPERT_CANCEL" }),
       }),
     });
@@ -582,7 +582,7 @@ describe("an expert cancelling always refunds in full", () => {
 
 describe("an expert's cancel of a free confirmed booking", () => {
   it("records a strike though no payment exists", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockGetSession.mockResolvedValue(sessionAs("expert"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [48], noPayment: true }),
@@ -596,7 +596,7 @@ describe("an expert's cancel of a free confirmed booking", () => {
   });
 
   it("writes no refund record for a free checkout booking and still strikes", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockGetSession.mockResolvedValue(sessionAs("expert"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
@@ -617,7 +617,7 @@ describe("an expert's cancel of a free confirmed booking", () => {
     expect(txStub.systemEvent.create).toHaveBeenCalledTimes(1);
     // Both sides still hear about the cancellation; only the refund notice is dropped.
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
-      expect.arrayContaining([CONSULTANT_USER]),
+      expect.arrayContaining([EXPERT_USER]),
       expect.objectContaining({ appointmentId: APPT }),
       expect.objectContaining({
         required: expect.objectContaining({ kind: "CANCELLED_BY_HOST" }),
@@ -660,7 +660,7 @@ describe("a platform cancellation is not the buyer's choice", () => {
       required: { kind: "CANCELLED_BY_STAFF", recipients },
     });
     expect(recipients).toEqual(
-      expect.arrayContaining([CONSULTANT_USER, LEARNER_USER]),
+      expect.arrayContaining([EXPERT_USER, LEARNER_USER]),
     );
   });
 
@@ -912,7 +912,7 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
   });
 
   it("an expert's cancel of a credit-funded booking announces a required refund", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockGetSession.mockResolvedValue(sessionAs("expert"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120], ...freeFunded }),
@@ -1464,7 +1464,7 @@ describe("a cancel leaves an audit trail", () => {
 
 describe("a cancelled webinar's bell", () => {
   it("opens the list for attendees and the booking for the host side", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockGetSession.mockResolvedValue(sessionAs("expert"));
     mockAppointmentFindUnique.mockResolvedValue(webinarAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [48], noPayment: true }),
@@ -1482,7 +1482,7 @@ describe("a cancelled webinar's bell", () => {
     );
     expect(bells).toEqual([
       {
-        recipients: [CONSULTANT_USER, "collaborator-1"],
+        recipients: [EXPERT_USER, "collaborator-1"],
         appointmentId: APPT,
         dashboardUrl: expect.stringContaining(`/appointments/${APPT}`),
       },

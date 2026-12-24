@@ -88,7 +88,7 @@ export interface OpenOrder {
 
 /** The PENDING orders on every sale of the expert's that the ending could close. */
 export function openSaleOrdersWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Prisma.PaymentWhereInput {
   return {
     paymentStatus: PaymentStatus.PENDING,
@@ -96,17 +96,17 @@ export function openSaleOrdersWhere(
       OR: [
         {
           consultation: {
-            consultationPlan: { expertProfileId: consultantProfileId },
+            consultationPlan: { expertProfileId },
           },
         },
         {
           mentorship: {
-            mentorshipPlan: { expertProfileId: consultantProfileId },
+            mentorshipPlan: { expertProfileId },
           },
         },
-        { trial: { expertProfileId: consultantProfileId } },
-        { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
-        { class: { classPlan: { expertProfileId: consultantProfileId } } },
+        { trial: { expertProfileId } },
+        { webinar: { webinarPlan: { expertProfileId } } },
+        { class: { classPlan: { expertProfileId } } },
       ],
     },
   };
@@ -189,7 +189,7 @@ function saleOf(
     organizationId: booking?.organizationId ?? null,
     learnerUserId: party.user.id,
     learnerName: party.user.name || "User",
-    expertName: plan.expertProfile?.user.name || "Consultant",
+    expertName: plan.expertProfile?.user.name || "Expert",
     planTitle: plan.title,
     startsAt: booking?.occurrences[0]?.startsAt ?? null,
     orderExisted,
@@ -255,20 +255,20 @@ async function expireOrders(
 /** The expert's 1:1 and mentorship bookings matching `where`, each with its kind and plan. */
 async function oneOnOneSales(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
   where: Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput,
 ) {
   const consultations = await ctx.tx.consultation.findMany({
     where: {
       ...where,
-      consultationPlan: { expertProfileId: consultantProfileId },
+      consultationPlan: { expertProfileId },
     },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
   const mentorships = await ctx.tx.mentorship.findMany({
     where: {
       ...where,
-      mentorshipPlan: { expertProfileId: consultantProfileId },
+      mentorshipPlan: { expertProfileId },
     },
     select: { ...PARTIES, mentorshipPlan: PLAN },
   });
@@ -288,10 +288,10 @@ async function oneOnOneSales(
 
 async function closeApprovedLinks(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const linked = { status: AppointmentStatus.APPROVED_PENDING_PAYMENT };
-  const rows = await oneOnOneSales(ctx, consultantProfileId, linked);
+  const rows = await oneOnOneSales(ctx, expertProfileId, linked);
   for (const { kind, row, plan } of rows) {
     const orders = await clearedOrders(ctx, row.appointment?.id ?? null);
     if (!orders.closable) {
@@ -324,10 +324,10 @@ async function closeApprovedLinks(
 
 async function declineOpenRequests(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const open = { status: AppointmentStatus.PENDING, ...UNPAID_REQUEST };
-  const rows = await oneOnOneSales(ctx, consultantProfileId, open);
+  const rows = await oneOnOneSales(ctx, expertProfileId, open);
   for (const { kind, row, plan } of rows) {
     const orders = await clearedOrders(ctx, row.appointment?.id ?? null);
     if (!orders.closable) {
@@ -385,11 +385,11 @@ async function declineOpenRequests(
 
 async function releaseTrialHolds(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const trials = await ctx.tx.trial.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: TrialStatus.AWAITING_PAYMENT,
       paymentId: null,
     },
@@ -459,7 +459,7 @@ async function releaseTrialHolds(
 /** A buyer's unpaid seat on the expert's own webinar or class; the event and its paid seats stay. */
 async function releaseUnpaidSeats(
   ctx: EndingContext,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const seats = await ctx.tx.appointmentParticipant.findMany({
     where: {
@@ -470,9 +470,9 @@ async function releaseUnpaidSeats(
         deletedAt: null,
         OR: [
           {
-            webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
+            webinar: { webinarPlan: { expertProfileId } },
           },
-          { class: { classPlan: { expertProfileId: consultantProfileId } } },
+          { class: { classPlan: { expertProfileId } } },
         ],
       },
     },

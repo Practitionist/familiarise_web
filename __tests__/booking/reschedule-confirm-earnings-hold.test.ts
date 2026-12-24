@@ -126,7 +126,7 @@ function earningsTable(rows: EarningRow[]) {
 
 /** The confirming transaction after the allocator placed the new session. */
 function confirmingTx() {
-  const consultant = earningsTable(
+  const expert = earningsTable(
     (["PENDING", "READY", "PAID", "HELD"] as const).map((status) => ({
       id: `ce-${status}`,
       status,
@@ -196,7 +196,7 @@ function confirmingTx() {
       }),
     },
     expertEarnings: {
-      ...consultant,
+      ...expert,
       // An established expert: no new-expert days on top.
       findFirst: vi.fn(async function () {
         return {
@@ -211,7 +211,7 @@ function confirmingTx() {
     },
     organizationEarnings: org,
   };
-  return { tx, consultant: consultant.rows, org: org.rows };
+  return { tx, expert: expert.rows, org: org.rows };
 }
 
 function holds(rows: EarningRow[]) {
@@ -266,7 +266,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(holds(state.consultant)).toEqual(settled);
+    expect(holds(state.expert)).toEqual(settled);
     expect(holds(state.org)).toEqual({
       "oe-PENDING": confirmed,
       "oe-READY": buffered,
@@ -290,7 +290,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
         heldAppointmentLock: { key: "lock" } as ApprovalLock,
       }),
     ).toEqual({ done: true });
-    expect(holds(state.consultant)).toEqual(settled);
+    expect(holds(state.expert)).toEqual(settled);
     expect(holds(state.org)).toEqual({
       "oe-PENDING": confirmed,
       "oe-READY": buffered,
@@ -306,7 +306,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
         data: expect.objectContaining({ status: "ACCEPTED" }),
       }),
     );
-    expect(holds(state.consultant)).toEqual(settled);
+    expect(holds(state.expert)).toEqual(settled);
     expect(holds(state.org)).toEqual({
       "oe-PENDING": confirmed,
       "oe-READY": buffered,
@@ -336,9 +336,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
       vi.useRealTimers();
     }
     expect(mockAllocate).not.toHaveBeenCalled();
-    expect(state.consultant.every((r) => r.holdUntilAt === buffered)).toBe(
-      true,
-    );
+    expect(state.expert.every((r) => r.holdUntilAt === buffered)).toBe(true);
     expect(state.org.every((r) => r.holdUntilAt === buffered)).toBe(true);
   });
 });

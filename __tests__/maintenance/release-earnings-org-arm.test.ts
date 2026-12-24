@@ -6,7 +6,7 @@
  * #1471 — `scripts/earnings/release-earnings.ts` is the module every scheduled
  * entry point imports (the GitHub Actions job, the `/api/cleanup` twin, the
  * admin system-jobs runner), and until this change its queries touched only
- * `consultantEarnings`. `OrganizationEarnings` rows therefore never left
+ * `expertEarnings`. `OrganizationEarnings` rows therefore never left
  * PENDING, and `createOrgPayoutBatch` — which selects READY rows only — could
  * never pick up a host organisation's retained share through any scheduled
  * path.
@@ -165,7 +165,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     // `holdUntilAt <= now` is NULL-safe in SQL: a NULL never compares true. The
     // table stub applies the same three-valued rule so the pin fails the day
     // the predicate is rewritten in a way that matches an unstamped tranche.
-    const consultantRows = [
+    const expertRows = [
       {
         id: "ce_stamped_past",
         status: "PENDING",
@@ -184,17 +184,17 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
       },
     ];
     const claimed: string[] = [];
-    const consultantMocks = mockedPrisma.expertEarnings;
-    consultantMocks.findMany.mockImplementation(
+    const expertMocks = mockedPrisma.expertEarnings;
+    expertMocks.findMany.mockImplementation(
       async (args: { where: { status: string; holdUntilAt: { lte: Date } } }) =>
-        consultantRows.filter(
+        expertRows.filter(
           (r) =>
             r.status === args.where.status &&
             r.holdUntilAt !== null &&
             r.holdUntilAt.getTime() <= args.where.holdUntilAt.lte.getTime(),
         ),
     );
-    consultantMocks.updateMany.mockImplementation(
+    expertMocks.updateMany.mockImplementation(
       async (args: { where: { id: { in: string[] } } }) => {
         claimed.push(...args.where.id.in);
         return { count: args.where.id.in.length };

@@ -212,7 +212,7 @@ function classSeatPricing(
   const next = ledger.remaining[0];
   return quoteClassSeatRefund({
     policy: PLATFORM_DEFAULT_TERMS,
-    isConsultantInitiated: false,
+    isExpertInitiated: false,
     ...pricedSessions(ledger),
     movedStartsMs:
       movesForgive && next && movedAfter(next.movedAt, joinedAt)
@@ -395,7 +395,7 @@ function fullUndeliveredQuote(
 ): number {
   const quote = quoteClassSeatRefund({
     policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
-    isConsultantInitiated: true,
+    isExpertInitiated: true,
     ...pricedSessions(ledger),
     refundablePaise: Number(payment.amountPaise),
     nowMs: now.getTime(),

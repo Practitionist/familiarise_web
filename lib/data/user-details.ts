@@ -77,7 +77,7 @@ function withProfileIds<T extends ProfileRows>(row: T): T & UserProfileIds {
  * loading — always true during SSR — so no dashboard markup reached the HTML
  * at all (measured on #1103: no `<h1`, no nav, FCP ~6s). Hydrating this query
  * is enough to open that gate, because the guard is
- * `(...loading) && !consultantData && !userDetails`.
+ * `(...loading) && !expertData && !userDetails`.
  *
  * Deliberately NOT the consultant-details query, which carries public/private
  * access levels, #726 plan-visibility filtering and PII narrowing — replicating

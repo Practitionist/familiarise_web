@@ -33,11 +33,11 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Capability, not PlatformRole (#org-appts): gate on owning a consultantProfile.
+    // Capability, not PlatformRole (#org-appts): gate on owning a expertProfile.
     // An org EXPERT (whose top-level role may be LEARNER) legitimately searches
     // the learners they're delivering to; the old `role !== "EXPERT"` half
     // wrongly blocked them. The query is already scoped to their own profile id.
-    // consultantProfileId is already on the session (customSession) — no re-query.
+    // expertProfileId is already on the session (customSession) — no re-query.
     if (!session.user.expertProfileId) {
       return NextResponse.json(
         { error: "Only experts can search learners" },
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const consultantProfileId = session.user.expertProfileId;
+    const expertProfileId = session.user.expertProfileId;
     const searchParams =
       req.nextUrl?.searchParams ?? new URL(req.url).searchParams;
     const searchTerm = searchParams.get("term")?.trim().toLowerCase() || "";
@@ -95,7 +95,7 @@ export async function GET(req: NextRequest) {
     const consultations = await prisma.consultation.findMany({
       where: {
         consultationPlan: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         },
         status: {
           ...dmEligibleStatusFilter(),
@@ -146,7 +146,7 @@ export async function GET(req: NextRequest) {
     const mentorships = await prisma.mentorship.findMany({
       where: {
         mentorshipPlan: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         },
         status: {
           ...dmEligibleStatusFilter(),
@@ -255,7 +255,7 @@ export async function GET(req: NextRequest) {
     // 3. Get attendees from webinars — everyone connected to a session slot.
     const webinars = await prisma.webinar.findMany({
       where: {
-        webinarPlan: { expertProfileId: consultantProfileId },
+        webinarPlan: { expertProfileId },
         status: { in: ["SCHEDULED", "COMPLETED"] },
         ...(userSearchWhere
           ? { appointment: { participants: { some: participantFilter } } }
@@ -271,7 +271,7 @@ export async function GET(req: NextRequest) {
     // 4. Get attendees from classes — everyone connected to a session slot.
     const classes = await prisma.class.findMany({
       where: {
-        classPlan: { expertProfileId: consultantProfileId },
+        classPlan: { expertProfileId },
         status: { in: ["SCHEDULED", "COMPLETED"] },
         ...(userSearchWhere
           ? { appointment: { participants: { some: participantFilter } } }

@@ -38,7 +38,7 @@ it.each([
       <QueryClientProvider client={new QueryClient()}>
         <ReviewComposer
           appointmentId="appt_held"
-          consultantName="Michael Anderson"
+          expertName="Michael Anderson"
           existing={null}
           profileIsPublic={profileIsPublic}
           invalidateKeys={[]}

@@ -12,7 +12,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const caller = vi.hoisted(() => ({
-  current: { id: "u-ops", role: "CONSULTANT", expertProfileId: null } as {
+  current: { id: "u-ops", role: "EXPERT", expertProfileId: null } as {
     id: string;
     role: string;
     expertProfileId: string | null;
@@ -53,7 +53,7 @@ const mockHostActor = vi.hoisted(() =>
       const privileged =
         session.user.role === "ADMIN" || session.user.role === "STAFF";
       if (privileged && !options.asParty) return "staff";
-      if (session.user.expertProfileId === "cp-1") return "consultant";
+      if (session.user.expertProfileId === "cp-1") return "expert";
       return hostOrgOperators.has(session.user.id) ? "host-org" : null;
     },
   ),
@@ -118,7 +118,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   caller.current = {
     id: "u-ops",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: null,
   };
   open.current = {
@@ -205,7 +205,7 @@ describe("a move an organisation actor opened", () => {
   const BUYER = { id: "u-buyer", role: "LEARNER", expertProfileId: null };
   const EXPERT = {
     id: "u-expert",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-1",
   };
   const sponsorMove = () => {

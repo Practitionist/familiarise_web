@@ -68,7 +68,7 @@ export function inWakingHours(now: Date, zone: string): boolean {
 export function weekNudgeFor(
   input: MentorshipEntitlementInput,
   now: Date,
-  consultantZone: string,
+  expertZone: string,
 ): WeekNudge | null {
   const entitlement = mentorshipEntitlement({ ...input, now });
   const { nextBatch, ordinal, count, windowEnd } = entitlement.cycle;
@@ -79,19 +79,19 @@ export function weekNudgeFor(
   const morningOf = (day: string) =>
     fromZonedTime(
       `${day}T${String(LADDER_START_HOUR).padStart(2, "0")}:00:00`,
-      consultantZone,
+      expertZone,
     );
-  let firstDay = formatInTimeZone(weekStartsAt, consultantZone, "yyyy-MM-dd");
+  let firstDay = formatInTimeZone(weekStartsAt, expertZone, "yyyy-MM-dd");
   if (morningOf(firstDay) < weekStartsAt) {
     firstDay = formatInTimeZone(
       new Date(weekStartsAt.getTime() + 86_400_000),
-      consultantZone,
+      expertZone,
       "yyyy-MM-dd",
     );
   }
   const ladderStart = morningOf(firstDay);
   if (now < ladderStart) return null;
-  const today = formatInTimeZone(now, consultantZone, "yyyy-MM-dd");
+  const today = formatInTimeZone(now, expertZone, "yyyy-MM-dd");
   const daysIn = Math.round(
     (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) /
       86_400_000,
@@ -99,7 +99,7 @@ export function weekNudgeFor(
   if (!(WEEK_NUDGE_DAYS as readonly number[]).includes(daysIn)) return null;
   // Every ladder day starts at the same local hour, so one expert's plans
   // due today are all due in the same run and one daily batch carries them.
-  if (localHour(now, consultantZone) < LADDER_START_HOUR) return null;
+  if (localHour(now, expertZone) < LADDER_START_HOUR) return null;
   return {
     weekNumber: ordinal + 1,
     weekCount: count,
@@ -111,10 +111,10 @@ export function weekNudgeFor(
 
 /** The outbox key for one expert's reminder on one local day. */
 export function weekNudgeDedupeKey(
-  consultantProfileId: string,
+  expertProfileId: string,
   localDay: string,
 ): string {
-  return `subscription-weeks:${consultantProfileId}:${localDay}`;
+  return `subscription-weeks:${expertProfileId}:${localDay}`;
 }
 
 interface DuePlan {
@@ -223,11 +223,11 @@ async function readNudgeablePlans(
   const segments: Prisma.ExpertProfileWhereInput[] = pivot
     ? [{ id: { gte: pivot } }, { id: { lt: pivot } }]
     : [{}];
-  const consultantIds: string[] = [];
+  const expertIds: string[] = [];
   for (const segment of segments) {
     let cursor: string | undefined;
-    while (consultantIds.length < budget) {
-      const take = Math.min(NUDGE_PAGE, budget - consultantIds.length);
+    while (expertIds.length < budget) {
+      const take = Math.min(NUDGE_PAGE, budget - expertIds.length);
       const page = await prisma.expertProfile.findMany({
         where: {
           AND: [where, segment, ...(cursor ? [{ id: { gt: cursor } }] : [])],
@@ -236,18 +236,15 @@ async function readNudgeablePlans(
         orderBy: { id: "asc" },
         take,
       });
-      consultantIds.push(...page.map((row) => row.id));
+      expertIds.push(...page.map((row) => row.id));
       if (page.length < take) break;
       cursor = page[page.length - 1].id;
     }
   }
-  if (consultantIds.length === 0) return [];
+  if (expertIds.length === 0) return [];
   return prisma.mentorship.findMany({
     where: {
-      AND: [
-        plans,
-        { mentorshipPlan: { expertProfileId: { in: consultantIds } } },
-      ],
+      AND: [plans, { mentorshipPlan: { expertProfileId: { in: expertIds } } }],
     },
     select: NUDGE_PLAN_SELECT,
     orderBy: { id: "asc" },
@@ -265,8 +262,8 @@ function dueNudgeFor(
   plan: DuePlan;
 } | null {
   const plan = sub.mentorshipPlan;
-  const consultant = plan.expertProfile;
-  const zone = consultant.user.timezone ?? sub.schedulingTimezone;
+  const expert = plan.expertProfile;
+  const zone = expert.user.timezone ?? sub.schedulingTimezone;
   if (!inWakingHours(now, zone)) return null;
   const nudge = weekNudgeFor(
     {
@@ -281,14 +278,14 @@ function dueNudgeFor(
   );
   if (!nudge) return null;
   return {
-    expertProfileId: consultant.id,
-    userId: consultant.user.id,
+    expertProfileId: expert.id,
+    userId: expert.user.id,
     zone,
     plan: {
       learnerName: sub.requestedBy.user.name ?? "Your client",
       planTitle: plan.title,
       // The allocate page, where "Auto-schedule this week" is one tap.
-      url: `${getAppUrl()}/dashboard/consultant/${consultant.id}/requests/${encodeURIComponent(sub.id)}/allocate?type=subscription`,
+      url: `${getAppUrl()}/dashboard/consultant/${expert.id}/requests/${encodeURIComponent(sub.id)}/allocate?type=subscription`,
       nudge,
       zone: sub.schedulingTimezone,
     },
@@ -349,7 +346,7 @@ async function usersInQuietHours(
   return quiet;
 }
 
-interface DueConsultant {
+interface DueExpert {
   expertProfileId: string;
   userId: string;
   zone: string;
@@ -360,8 +357,8 @@ interface DueConsultant {
 }
 
 /** One expert's bell and email; each arm skipped when already staged. */
-async function sendConsultantNudge(
-  d: DueConsultant,
+async function sendExpertNudge(
+  d: DueExpert,
   now: Date,
   staged: { bell: boolean; email: boolean },
 ): Promise<void> {
@@ -399,7 +396,7 @@ async function sendConsultantNudge(
     const mailed = await sendUnplacedWeekNudgeEmail(
       {
         expertProfileId: d.expertProfileId,
-        consultantUserId: d.userId,
+        expertUserId: d.userId,
         localDay: formatInTimeZone(now, d.zone, "yyyy-MM-dd"),
         weeks,
       },
@@ -440,7 +437,7 @@ async function runWeekNudges(
       NUDGE_PAGES,
       Math.max(1, Math.ceil(limits.maxRequests / NUDGE_PAGE)),
     ) * NUDGE_PAGE;
-  const byConsultant = new Map<
+  const byExpert = new Map<
     string,
     { userId: string; zone: string; plans: DuePlan[] }
   >();
@@ -449,46 +446,44 @@ async function runWeekNudges(
     for (const sub of plans) {
       const due = dueNudgeFor(sub, now);
       if (!due) continue;
-      const entry = byConsultant.get(due.expertProfileId) ?? {
+      const entry = byExpert.get(due.expertProfileId) ?? {
         userId: due.userId,
         zone: due.zone,
         plans: [],
       };
       entry.plans.push(due.plan);
-      byConsultant.set(due.expertProfileId, entry);
+      byExpert.set(due.expertProfileId, entry);
     }
   } catch (error) {
     errors.push(`Failed to read plan weeks: ${error}`);
     return { nudged: 0, errors };
   }
-  if (byConsultant.size === 0) return { nudged: 0, errors };
+  if (byExpert.size === 0) return { nudged: 0, errors };
 
   // Quiet hours on top of the waking window, for the email as for the bell.
   const quiet = await usersInQuietHours(
-    [...byConsultant.values()].map((c) => c.userId),
+    [...byExpert.values()].map((c) => c.userId),
     now,
   );
-  const due: DueConsultant[] = [...byConsultant].flatMap(
-    ([consultantProfileId, c]) => {
-      if (quiet.has(c.userId)) return [];
-      const localDay = formatInTimeZone(now, c.zone, "yyyy-MM-dd");
-      const dedupeKey = weekNudgeDedupeKey(consultantProfileId, localDay);
-      return [
-        {
-          ...c,
-          expertProfileId: consultantProfileId,
+  const due: DueExpert[] = [...byExpert].flatMap(([expertProfileId, c]) => {
+    if (quiet.has(c.userId)) return [];
+    const localDay = formatInTimeZone(now, c.zone, "yyyy-MM-dd");
+    const dedupeKey = weekNudgeDedupeKey(expertProfileId, localDay);
+    return [
+      {
+        ...c,
+        expertProfileId,
+        dedupeKey,
+        transactionId: deriveTransactionId(
+          NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+          [c.userId],
+          {},
           dedupeKey,
-          transactionId: deriveTransactionId(
-            NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            [c.userId],
-            {},
-            dedupeKey,
-          ),
-          entityRef: unplacedWeekNudgeEntityRef(consultantProfileId, localDay),
-        },
-      ];
-    },
-  );
+        ),
+        entityRef: unplacedWeekNudgeEntityRef(expertProfileId, localDay),
+      },
+    ];
+  });
   if (due.length === 0) return { nudged: 0, errors };
 
   // Two outboxes, two guards, so one arm's lapse never silences the other.
@@ -519,7 +514,7 @@ async function runWeekNudges(
     if (staged.bell && staged.email) continue;
     try {
       // Sequential, so the sends stay within the job's email budget.
-      await sendConsultantNudge(d, now, staged);
+      await sendExpertNudge(d, now, staged);
       nudged += 1;
     } catch (error) {
       errors.push(

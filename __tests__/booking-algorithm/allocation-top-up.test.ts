@@ -117,7 +117,7 @@ function makeMentorship(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
       sessionDurationInHours: 1,
       totalSessions: 4,
       expertProfile: {
-        user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
+        user: { id: "consultant-1", name: "Expert", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
           morningOn(DayOfWeek.MONDAY),

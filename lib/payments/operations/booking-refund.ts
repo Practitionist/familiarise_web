@@ -25,7 +25,7 @@
  * settles here: no gateway leg, and no card money to move — but not nothing.
  * The booking-time posting debited PLATFORM_PROMO for the credit funding and
  * credited the consultant/org payables, GST and the platform fee, and
- * ConsultantEarnings accrued on the gross, so cancellation mirrors that
+ * ExpertEarnings accrued on the gross, so cancellation mirrors that
  * journal in-ledger (payables debited, earnings netted, PLATFORM_PROMO back
  * to credit), reverses BookingUtilization (a defensive no-op for personal
  * bookings — credits are refused on org-funded checkouts), and restores the
@@ -102,10 +102,10 @@ import {
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { applyReversal, clawBackCompletedOrgPayout } from "./reversal-engine";
 import {
-  accumulatePaidConsultantClawback,
-  applyPaidConsultantClawbacks,
-  type PendingConsultantClawback,
-} from "@/lib/payments/payouts/paid-consultant-clawback";
+  accumulatePaidExpertClawback,
+  applyPaidExpertClawbacks,
+  type PendingExpertClawback,
+} from "@/lib/payments/payouts/paid-expert-clawback";
 import {
   findDedupedRefund,
   isDedupeKeyConflict,
@@ -450,7 +450,7 @@ async function withDedupe(
  * There is no card money to move: `Payment.amountPaise` is 0 and the value lives in
  * the consumed `ReferralCreditUsage` rows. But the booking was not free — the
  * booking-time posting debited PLATFORM_PROMO and credited the payables, and
- * ConsultantEarnings accrued on the gross. So alongside the credit restoration
+ * ExpertEarnings accrued on the gross. So alongside the credit restoration
  * this runs the same in-ledger reversal the org rail gets, minus the gateway
  * phases. A zero-amount Refund row is minted so the cancellation leaves the
  * same audit shape as every other rail, and its existence doubles as the
@@ -1196,7 +1196,7 @@ async function reverseFreeCreditSettlement(
   // `appliedByEarning` is what each row ACTUALLY absorbed (<= request); the TDS
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
-  const consultantClawbacks = new Map<string, PendingConsultantClawback>();
+  const expertClawbacks = new Map<string, PendingExpertClawback>();
   // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
   const trancheRows = payment.earnings.filter(
     (e) => typeof e.cycleOrdinal === "number",
@@ -1245,15 +1245,15 @@ async function reverseFreeCreditSettlement(
           })
         : null;
 
-    accumulatePaidConsultantClawback(
-      consultantClawbacks,
+    accumulatePaidExpertClawback(
+      expertClawbacks,
       earnings,
       reversal.reversedPaise,
       tdsBack?.reversedPaise ?? 0,
     );
   }
 
-  await applyPaidConsultantClawbacks(tx, consultantClawbacks, {
+  await applyPaidExpertClawbacks(tx, expertClawbacks, {
     refundId: input.refundId,
     reason: `credit-funded refund (${input.refundId})`,
   });

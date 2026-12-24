@@ -22,7 +22,7 @@ const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
   otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
-  consultant: { id: "u_cp", role: "USER", expertProfileId: "cp_x" },
+  expert: { id: "u_cp", role: "USER", expertProfileId: "cp_x" },
   operator: { id: "u_admin", role: "ADMIN", expertProfileId: null },
 }));
 // null is a signed-out caller.
@@ -315,7 +315,7 @@ describe("the owner doors of an organisation's product", () => {
   });
 
   it.each(
-    ["member", "otherOrg", "consultant", "operator"].flatMap((who) =>
+    ["member", "otherOrg", "expert", "operator"].flatMap((who) =>
       OWNER_DOORS.map(([name, call]) => [who, name, call] as const),
     ),
   )("%s is refused %s with 404 and nothing written", async (who, _n, call) => {
@@ -338,7 +338,7 @@ describe("the owner doors of an organisation's product", () => {
   );
 
   it.each(
-    [null, "member", "otherOrg", "consultant", "operator"].flatMap((who) =>
+    [null, "member", "otherOrg", "expert", "operator"].flatMap((who) =>
       WRITE_DOORS.map(([name, call]) => [who, name, call] as const),
     ),
   )(
@@ -385,7 +385,7 @@ describe("the owner view and the owner arm of download", () => {
       await getProduct(new Request("http://x"), params)
     ).json();
     expect(owner.data.buyerCount).toBe(0);
-    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+    for (const who of ["member", "otherOrg", "expert", "operator"]) {
       mockActor = ACTORS[who];
       const res = await getProduct(new Request("http://x"), params);
       // A draft is not public, so anyone but its manager is told it is not found.
@@ -411,7 +411,7 @@ describe("the owner view and the owner arm of download", () => {
         302,
       );
     }
-    for (const who of ["member", "otherOrg", "consultant"]) {
+    for (const who of ["member", "otherOrg", "expert"]) {
       mockActor = ACTORS[who];
       const res = await download(new Request("http://x"), fileParams);
       expect(res.status).toBe(403);
@@ -435,7 +435,7 @@ describe("the owner view and the owner arm of download", () => {
   it("the cover authoriser's check admits only a catalog manager", async () => {
     mockActor = ACTORS.manager;
     await expect(managesOrgProducts("org_a", "write")).resolves.toBe(true);
-    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+    for (const who of ["member", "otherOrg", "expert", "operator"]) {
       mockActor = ACTORS[who];
       await expect(managesOrgProducts("org_a", "write")).resolves.toBe(false);
     }
@@ -443,7 +443,7 @@ describe("the owner view and the owner arm of download", () => {
 });
 
 describe("the public answer of a published organisation product", () => {
-  const PUBLIC_VIEWERS = [null, "member", "otherOrg", "consultant", "operator"];
+  const PUBLIC_VIEWERS = [null, "member", "otherOrg", "expert", "operator"];
 
   it("is the public listing while its organisation may sell", async () => {
     mockProduct.status = "PUBLISHED";
@@ -553,7 +553,7 @@ describe("/api/organizations/[orgId]/digital-products", () => {
   });
 
   it("refuses everyone but a catalog manager, and the operator may only list", async () => {
-    for (const who of ["member", "otherOrg", "consultant", "operator"]) {
+    for (const who of ["member", "otherOrg", "expert", "operator"]) {
       mockActor = ACTORS[who];
       const res = await createOrgProduct(
         json({
@@ -567,7 +567,7 @@ describe("/api/organizations/[orgId]/digital-products", () => {
       expect(res.status).toBe(403);
     }
     expect(mockCreated).toEqual([]);
-    for (const who of ["member", "otherOrg", "consultant"]) {
+    for (const who of ["member", "otherOrg", "expert"]) {
       mockActor = ACTORS[who];
       expect(
         (await listOrgProducts(new Request("http://x"), orgParams)).status,

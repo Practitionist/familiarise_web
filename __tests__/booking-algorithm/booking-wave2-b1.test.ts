@@ -23,7 +23,7 @@ import { getSlotLimits } from "@/lib/scheduling/intervalSelectionValidation";
 import { checkoutSchema } from "@/schemas/checkout";
 import { allocationRequestSchema } from "@/schemas/slotAllocation/validationSchemas";
 import { THIRTY_MIN_MS } from "@/utils/scheduling-engine/intervals";
-import { buildConsultantOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
+import { buildExpertOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { MentorshipValidationService } from "@/utils/mentorshipValidation";
@@ -40,22 +40,21 @@ describe("#1693 — Unified SCHEDULING_INTERVAL_MS", () => {
   });
 });
 
-describe("#1688 — buildConsultantOccupancyWhere includes co-host commitments", () => {
-  it("includes collaborator filters when consultantProfileId is provided", () => {
+describe("#1688 — buildExpertOccupancyWhere includes co-host commitments", () => {
+  it("includes collaborator filters when expertProfileId is provided", () => {
     const now = new Date("2025-06-01T12:00:00.000Z");
-    const where = buildConsultantOccupancyWhere(
+    const where = buildExpertOccupancyWhere(
       "consultant-profile-1",
       "consultant-user-1",
       now,
     ) as { AND: Array<{ OR?: Array<Record<string, unknown>> }> };
 
     expect(Array.isArray(where.AND)).toBe(true);
-    const reachesConsultant = where.AND[1]?.OR ?? [];
+    const reachesExpert = where.AND[1]?.OR ?? [];
     // 1 participant branch + 1 primary host OR branch + 1 cohost commitment OR branch = 3
-    expect(reachesConsultant).toHaveLength(3);
+    expect(reachesExpert).toHaveLength(3);
     const cohostOr =
-      (reachesConsultant[2] as { OR?: Array<Record<string, unknown>> })?.OR ??
-      [];
+      (reachesExpert[2] as { OR?: Array<Record<string, unknown>> })?.OR ?? [];
     expect(cohostOr).toHaveLength(3);
     expect(
       cohostOr.some(
@@ -80,7 +79,7 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
   it("distinguishes ETag keys by webinarId and classId (#1689)", () => {
     const marker: AvailabilityGridMarker = {
       profileUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
-      consultantDeletedAt: null,
+      expertDeletedAt: null,
       availabilityUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
       availabilityRowCount: 4,
       slotsUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
@@ -92,7 +91,7 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
     };
 
     const baseKey: AvailabilityGridEtagKey = {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       startIso: "2027-06-01T00:00:00.000Z",
       endIso: "2027-06-08T00:00:00.000Z",
       timezone: "Asia/Kolkata",

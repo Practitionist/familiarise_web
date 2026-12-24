@@ -7,15 +7,13 @@ import { RequestsInbox } from "@/components/dashboard/shared/requests/RequestsIn
  * organization via `?orgScope=<orgId>` — personal bookings reads exclude
  * org-funded rows when that param is absent.
  *
- * `consultantProfileId` is the VIEWER's delivering profile: allocation is a
+ * `expertProfileId` is the VIEWER's delivering profile: allocation is a
  * delivery act, so the allocate links stay in the expert tree. No RSC
  * seed here — this is already a client boundary and keeps its own loading.
  */
 export function RequestsClient({
   orgId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
 }: Readonly<{ orgId: string; expertProfileId: string }>) {
-  return (
-    <RequestsInbox expertProfileId={consultantProfileId} orgScope={orgId} />
-  );
+  return <RequestsInbox expertProfileId={expertProfileId} orgScope={orgId} />;
 }

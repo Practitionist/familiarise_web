@@ -122,7 +122,7 @@ describe("dropped columns", () => {
     BookingUtilization: [
       "platformBpsAtBooking",
       "orgBpsAtBooking",
-      "consultantBpsAtBooking",
+      "expertBpsAtBooking",
     ],
     UsageLedgerEntry: ["minutesConsumed"],
     OrgWorkspaceProfile: ["notificationRoutingMode"],

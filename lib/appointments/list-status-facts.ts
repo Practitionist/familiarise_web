@@ -70,9 +70,7 @@ export function paymentsLapsed(
 }
 
 const proposalSide = (p: { initiatorRole: string }) =>
-  p.initiatorRole === "EXPERT"
-    ? ("CONSULTANT" as const)
-    : ("REQUESTER" as const);
+  p.initiatorRole === "EXPERT" ? ("EXPERT" as const) : ("REQUESTER" as const);
 
 /** What a list row knows about payment and an open reschedule, for its status chip. */
 export function listStatusFacts(
@@ -106,7 +104,7 @@ export function listStatusFacts(
     | undefined,
   occurrences: OccurrenceVM[],
   /** The list's side and the signed-in user, so an open move knows whose it is. */
-  viewer?: { side: "CONSULTANT" | "REQUESTER"; userId?: string | null },
+  viewer?: { side: "EXPERT" | "REQUESTER"; userId?: string | null },
 ): Pick<
   AppointmentVM,
   | "paid"

@@ -329,7 +329,7 @@ export function ProfileMediaSection({
 }>) {
   const displaySubject = { target: "DISPLAY_IMAGE" } as const;
   const coverSubject = {
-    target: "CONSULTANT_COVER",
+    target: "EXPERT_COVER",
     expertProfileId: values.expertProfileId,
   } as const;
   return (

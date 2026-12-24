@@ -7,9 +7,9 @@
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readLearnerEvents } from "../../../lib/data/learner-events-read";
-import { getConsultantAppointments } from "../../../lib/data/consultant-appointments";
+import { getExpertAppointments } from "../../../lib/data/expert-appointments";
 import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
-import { mapConsultantAppointments } from "../../../lib/appointments/map-consultant";
+import { mapExpertAppointments } from "../../../lib/appointments/map-expert";
 import { appointmentStatusLine } from "../../../lib/appointments/occurrences";
 import { lapseApprovedRequest } from "../../../lib/booking/lapse-approved-request";
 import {
@@ -81,17 +81,17 @@ async function lines(s: Awaited<ReturnType<typeof seed>>) {
     }),
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
-  const rows = await getConsultantAppointments({
+  const rows = await getExpertAppointments({
     expertProfileId: s.host.expertProfileId,
     scope: { kind: "personal" },
   });
-  const expertRow = mapConsultantAppointments(
-    { appointments: rows, consultantId: s.host.expertProfileId },
+  const expertRow = mapExpertAppointments(
+    { appointments: rows, expertId: s.host.expertProfileId },
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
   return {
     learner: learnerRow && appointmentStatusLine(learnerRow, "learner"),
-    expert: expertRow && appointmentStatusLine(expertRow, "consultant"),
+    expert: expertRow && appointmentStatusLine(expertRow, "expert"),
   };
 }
 

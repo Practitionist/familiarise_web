@@ -5,7 +5,7 @@ import type {
   PlatformRole,
 } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import { recomputeExpertRating } from "@/lib/reviews";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 
 /** A restored review names its expert so the caller can purge public review caches. */
@@ -94,7 +94,7 @@ async function restoreReview(
       sideEffects: { reversedActionId: action.id },
     },
   });
-  await recomputeConsultantRating(tx, review.expertProfileId);
+  await recomputeExpertRating(tx, review.expertProfileId);
   return {
     ok: true as const,
     expertProfileId: review.expertProfileId,

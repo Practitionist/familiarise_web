@@ -345,7 +345,7 @@ export async function returnSessionToPlan(args: {
               payload: {
                 appointmentType: "mentorship session",
                 planTitle: sub.mentorshipPlan.title,
-                consultantName: expert.name ?? "Consultant",
+                expertName: expert.name ?? "Expert",
                 learnerName,
                 cancelledBy: learnerName,
                 reason,

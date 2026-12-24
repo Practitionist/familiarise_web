@@ -80,7 +80,7 @@ export async function handleClassCheckout(
   assertEventPublished(classInstance.status, "This class");
 
   const plan = classInstance.classPlan;
-  const consultantUserId = plan.expertProfile?.userId;
+  const expertUserId = plan.expertProfile?.userId;
   // #1554 — one wrapper per class; its live occurrences are the sessions.
   const wrapper = classInstance.appointment;
   const sessions = wrapper?.occurrences ?? [];
@@ -88,7 +88,7 @@ export async function handleClassCheckout(
   const capacity = getClassCapacity({
     classInstance,
     plan,
-    excludeUserIds: consultantUserId ? [consultantUserId] : [],
+    excludeUserIds: expertUserId ? [expertUserId] : [],
   });
 
   if (capacity.isFull) {

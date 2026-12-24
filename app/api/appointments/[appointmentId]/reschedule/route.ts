@@ -154,10 +154,10 @@ function trialTakenStarts(
 
 function roleOf(
   isLearner: boolean,
-  isConsultant: boolean,
+  isExpert: boolean,
 ): RescheduleInitiatorRole | null {
   if (isLearner) return "LEARNER";
-  if (isConsultant) return "EXPERT";
+  if (isExpert) return "EXPERT";
   return null;
 }
 
@@ -421,7 +421,7 @@ async function requestReschedule(
             throw new AppointmentNotFoundError("appointment", appointmentId);
           }
 
-          const consultantProfileId = session.user.expertProfileId;
+          const expertProfileId = session.user.expertProfileId;
           const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
@@ -430,56 +430,54 @@ async function requestReschedule(
           // On an organisation's plan the named expert, a trial's included,
           // moves the booking only while its active expert.
           if (appointment.consultation) {
-            const isConsultant =
+            const isExpert =
               (await isNamedExpertOfPlan(
                 tx,
                 appointment.consultation.consultationPlan,
-                consultantProfileId,
+                expertProfileId,
               )) || isHostOrgOperator;
             const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.consultation.requestedById;
-            isParticipant = isConsultant || isLearner;
-            initiatorRole = roleOf(isLearner, isConsultant);
+            isParticipant = isExpert || isLearner;
+            initiatorRole = roleOf(isLearner, isExpert);
           } else if (appointment.mentorship) {
-            const isConsultant =
+            const isExpert =
               (await isNamedExpertOfPlan(
                 tx,
                 appointment.mentorship.mentorshipPlan,
-                consultantProfileId,
+                expertProfileId,
               )) || isHostOrgOperator;
             const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.mentorship.requestedById;
-            isParticipant = isConsultant || isLearner;
-            initiatorRole = roleOf(isLearner, isConsultant);
+            isParticipant = isExpert || isLearner;
+            initiatorRole = roleOf(isLearner, isExpert);
           } else if (appointment.webinar) {
-            const webinarConsultantId =
+            const webinarExpertId =
               appointment.webinar.webinarPlan?.expertProfileId;
             isParticipant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === webinarConsultantId) ||
+              (Boolean(expertProfileId) &&
+                expertProfileId === webinarExpertId) ||
               isHostOrgOperator;
           } else if (appointment.class) {
-            const classConsultantId =
-              appointment.class.classPlan?.expertProfileId;
+            const classExpertId = appointment.class.classPlan?.expertProfileId;
             isParticipant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === classConsultantId) ||
+              (Boolean(expertProfileId) && expertProfileId === classExpertId) ||
               isHostOrgOperator;
           } else if (appointment.trial) {
             // Only the trial's own two parties move it, as only they can
             // answer the move or cancel the trial.
-            const isConsultant = await isNamedExpertOfPlan(
+            const isExpert = await isNamedExpertOfPlan(
               tx,
               trialPlanOf(appointment.trial),
-              consultantProfileId,
+              expertProfileId,
             );
             const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.trial.learnerProfileId;
-            isParticipant = isConsultant || isLearner;
-            initiatorRole = roleOf(isLearner, isConsultant);
+            isParticipant = isExpert || isLearner;
+            initiatorRole = roleOf(isLearner, isExpert);
             if (!initiatorRole) {
               throw Object.assign(
                 new Error(
@@ -1154,7 +1152,7 @@ async function requestReschedule(
           autoConfirmReason = outcome.confirmed ? null : outcome.reason;
           // An expert's proposal is checked as the client's Accept would check
           // it; times that Accept would refuse are withdrawn now, not later.
-          if (!outcome.confirmed && outcome.reason === "CONSULTANT_INITIATED") {
+          if (!outcome.confirmed && outcome.reason === "EXPERT_INITIATED") {
             const check = await checkProposalPlaceable(
               result.rescheduleRequestId,
               proposalTarget.type,
@@ -1359,7 +1357,7 @@ async function requestReschedule(
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
                 appointmentType,
-                consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+                expertName: plan?.expertProfile?.user?.name ?? "Expert",
                 learnerName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,

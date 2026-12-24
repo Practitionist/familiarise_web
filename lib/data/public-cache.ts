@@ -85,11 +85,11 @@ export async function purgePlanSurfaces(
  * An expert entered, left, or changed on the public surfaces — verification
  * flips, profile-content edits, soft/hard delete.
  *
- * `consultantProfileId` is the id the public profile route is keyed by; pass it
+ * `expertProfileId` is the id the public profile route is keyed by; pass it
  * whenever the caller has it so that page is refreshed too rather than waiting
  * out its own window.
  */
-export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
+export function purgeExpertSurfaces(expertProfileId?: string | null): void {
   // Landing page reads getHomeExperts (tags: experts, home); the directory reads
   // getExpertsMetadata + getCuratedExperts (tag: experts).
   revalidateTag("experts");
@@ -100,8 +100,8 @@ export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
   revalidatePath("/");
   revalidatePath(EXPERTS_DIRECTORY);
   revalidatePath(PROGRAMS_DIRECTORY);
-  if (consultantProfileId) {
-    revalidatePath(`${EXPERTS_DIRECTORY}/${consultantProfileId}`);
+  if (expertProfileId) {
+    revalidatePath(`${EXPERTS_DIRECTORY}/${expertProfileId}`);
   }
 }
 
@@ -111,12 +111,12 @@ export function purgeExpertSurfaces(consultantProfileId?: string | null): void {
  * `rating` that orders the directory, so both the review tag and the expert
  * surfaces have to go.
  */
-export function purgeReviewSurfaces(consultantProfileId?: string | null): void {
+export function purgeReviewSurfaces(expertProfileId?: string | null): void {
   revalidateTag("reviews");
   // The sign-in and sign-up side panels show a featured review.
   revalidatePath("/auth/signin");
   revalidatePath("/auth/signup");
-  purgeExpertSurfaces(consultantProfileId);
+  purgeExpertSurfaces(expertProfileId);
 }
 
 /**

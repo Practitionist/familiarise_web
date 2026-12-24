@@ -390,7 +390,7 @@ describe("Channel Actions", () => {
 
     it("refuses a non-staff manual add to a Postgres-derived channel", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "host-user", role: "CONSULTANT" },
+        user: { id: "host-user", role: "EXPERT" },
       });
       const { addMemberToChannel } =
         await import("../../actions/stream/chat/member.action");
@@ -477,7 +477,7 @@ describe("Channel Actions", () => {
 
     it("should allow the channel creator without lazy channel creation", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "creator-user", role: "CONSULTANT" },
+        user: { id: "creator-user", role: "EXPERT" },
       });
       mockChannel.query.mockReset();
       mockChannel.query.mockResolvedValue({

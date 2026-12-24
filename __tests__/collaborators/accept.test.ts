@@ -209,10 +209,10 @@ const accept = (
     response: "ACCEPTED",
     seenTerms,
   });
-const decline = (consultantProfileId = "cp-guest") =>
+const decline = (expertProfileId = "cp-guest") =>
   respondToInvitation({
     collaboratorId: "c-1",
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     userId: "u-guest",
     response: "DECLINED",
   });

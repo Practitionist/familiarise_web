@@ -16,7 +16,7 @@ import {
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
-    fetchConsultantData: vi.fn(),
+    fetchExpertData: vi.fn(),
     fetchEventSlots: vi.fn(),
   },
 }));
@@ -39,11 +39,11 @@ import { AVAILABILITY_POLL_INTERVAL_MS } from "../../lib/scheduling/availability
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
 const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "consultant-1",
   eventType: "mentorship",
   eventId: "sub-1",
   view: "week",
@@ -102,7 +102,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
   fetchAvailabilitySlots.mockResolvedValue(body("fully-booked", '"a"'));
   fetchEventSlots.mockResolvedValue(ONE_OWN_SESSION);
   vi.useFakeTimers({

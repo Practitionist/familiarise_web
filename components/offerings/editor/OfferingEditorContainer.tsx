@@ -64,7 +64,7 @@ import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 
 interface OfferingEditorContainerProps {
   type: OfferingType;
-  consultantId: string;
+  expertId: string;
   /** The planner event being edited, or undefined when creating. */
   initialEvent?: unknown;
   /** #1527 Duplicate — a loaded offering to copy into a new, unsaved one. */
@@ -131,7 +131,7 @@ function savedToast({
 
 export function OfferingEditorContainer({
   type,
-  consultantId,
+  expertId,
   initialEvent,
   duplicateOf,
   extraSlots,
@@ -239,7 +239,7 @@ export function OfferingEditorContainer({
   const unpublishCanStrand = !isEvent && status === "PUBLISHED" && !!planId;
   const tracksWaiting = isEvent && !!planId;
   const stats = useQuery({
-    queryKey: offeringStatsQueryKey(consultantId),
+    queryKey: offeringStatsQueryKey(expertId),
     queryFn: fetchOfferingStats,
     enabled: unpublishCanStrand || tracksWaiting,
     staleTime: 60_000,
@@ -336,7 +336,7 @@ export function OfferingEditorContainer({
         status: publish ? "SCHEDULED" : "DRAFT",
       };
 
-      const saved = await adapter.save(payload, consultantId, {
+      const saved = await adapter.save(payload, expertId, {
         ...saveCtx,
         capacityEdited:
           existingPlan?.maxParticipants === undefined ||
@@ -346,12 +346,12 @@ export function OfferingEditorContainer({
       });
       setPersistedStatus(publish ? "PUBLISHED" : "DRAFT");
       // Re-read before the image commit so a failed image still shows the saved status.
-      void invalidateOfferingQueries(queryClient, consultantId);
+      void invalidateOfferingQueries(queryClient, expertId);
       if (!(await commitStagedImage())) return;
 
       const timesHref = nextStepAfterSave({
         type,
-        consultantId,
+        expertId,
         saved,
         organizationId,
       });
@@ -369,7 +369,7 @@ export function OfferingEditorContainer({
             .join(" ") || undefined,
       });
 
-      router.push(timesHref ?? returnHref ?? sellHomeHref(consultantId, type));
+      router.push(timesHref ?? returnHref ?? sellHomeHref(expertId, type));
       router.refresh();
     } catch (error) {
       // A 4xx is the server's answer, not a fault.
@@ -401,12 +401,12 @@ export function OfferingEditorContainer({
       value={{ plan: planWaiting, instance: instanceWaiting }}
     >
       <SessionHostProvider
-        expertProfileId={consultantId}
+        expertProfileId={expertId}
         event={ownEvent}
         // Only the expert may go outside their own hours, as the server decides.
         ownHoursOnly={
           organizationId !== undefined &&
-          session?.user?.expertProfileId !== consultantId
+          session?.user?.expertProfileId !== expertId
         }
       >
         {publishRefusal && (
@@ -459,9 +459,7 @@ export function OfferingEditorContainer({
             !organizationId &&
             (type === "consultation" || type === "mentorship")
               ? {
-                  pricing: (
-                    <OpenHoursNote type={type} consultantId={consultantId} />
-                  ),
+                  pricing: <OpenHoursNote type={type} expertId={expertId} />,
                 }
               : undefined
           }

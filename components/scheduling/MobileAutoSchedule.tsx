@@ -30,7 +30,7 @@ function sessionsToPlace(entitlement: MentorshipEntitlement): number {
 export function MobileAutoSchedule({
   eventType,
   eventId,
-  consultantId,
+  expertId,
   zone,
   entitlement,
   initialAllocation,
@@ -40,7 +40,7 @@ export function MobileAutoSchedule({
 }: Readonly<{
   eventType: "consultation" | "mentorship";
   eventId: string;
-  consultantId: string;
+  expertId: string;
   /** The zone the dates are written in, the same as the grid's. */
   zone: string;
   /** A mentorship's counter: which plan week is placed, and how many sessions. */
@@ -164,7 +164,7 @@ export function MobileAutoSchedule({
       ) : null}
       {nothingFits && (
         <Link
-          href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/availability`}
+          href={`/dashboard/consultant/${encodeURIComponent(expertId)}/availability`}
           className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
         >
           Edit my hours

@@ -96,9 +96,9 @@ const storedPlan = (
         ],
       }
     : null,
-  collaborators: Object.entries(TEAM).map(([consultantProfileId, row]) => ({
+  collaborators: Object.entries(TEAM).map(([expertProfileId, row]) => ({
     ...row,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     expertProfile: { deletedAt: null },
   })),
 });

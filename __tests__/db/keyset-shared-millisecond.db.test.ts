@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";
-import { readConsultantAppointmentsPage } from "../../lib/data/consultant-appointments";
+import { readExpertAppointmentsPage } from "../../lib/data/expert-appointments";
 import { readRequestsInbox } from "../../lib/data/requests-inbox";
 import { encodeInboxCursor } from "../../lib/dashboard/requests-inbox-state";
 import { HOUR_MS, seedLearner, seedHost } from "./booking/harness";
@@ -99,7 +99,7 @@ describe("expert appointments: Load older continues inside a shared millisecond"
       select: { id: true, createdAt: true },
     });
 
-    const page = await readConsultantAppointmentsPage({
+    const page = await readExpertAppointmentsPage({
       expertProfileId: host.expertProfileId,
       scope: { kind: "personal" },
       window: "older",

@@ -29,12 +29,12 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 
-import { GET } from "../../app/api/dashboard/consultant/[consultantId]/open-hours/route";
+import { GET } from "../../app/api/dashboard/consultant/[expertId]/open-hours/route";
 
 const HOUR = 3_600_000;
 const read = (query = "sessionMinutes=60") =>
   GET(new Request(`https://x.test/?${query}`), {
-    params: Promise.resolve({ consultantId: "ep-1" }),
+    params: Promise.resolve({ expertId: "ep-1" }),
   });
 
 beforeEach(() => {

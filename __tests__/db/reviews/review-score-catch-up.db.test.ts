@@ -58,16 +58,16 @@ vi.mock("../../../lib/reviews", async () => {
   );
   return {
     ...actual,
-    recomputeConsultantRating: (
-      ...args: Parameters<typeof actual.recomputeConsultantRating>
+    recomputeExpertRating: (
+      ...args: Parameters<typeof actual.recomputeExpertRating>
     ) =>
       mockFailing.has(args[1])
         ? Promise.reject(new Error(`recompute of ${args[1]} failed`))
-        : actual.recomputeConsultantRating(...args),
+        : actual.recomputeExpertRating(...args),
   };
 });
 
-import { recomputeConsultantRating } from "../../../lib/reviews";
+import { recomputeExpertRating } from "../../../lib/reviews";
 import { catchUpReviewScores } from "../../../lib/reviews-score-catch-up";
 import {
   publicReviewSelect,
@@ -146,7 +146,7 @@ describe("catch-up-review-scores", () => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
       const { paymentId } = await oneToOne(tx, expertId, 1, paid);
-      await recomputeConsultantRating(tx, expertId, SCORED_AT);
+      await recomputeExpertRating(tx, expertId, SCORED_AT);
       const before = await scoreOf(tx, expertId);
       await refundedLater(tx, paymentId);
       const first = await catchUpReviewScores({ now: RUN_AT });
@@ -261,7 +261,7 @@ describe("catch-up-review-scores", () => {
     const out = await inRoutedTransaction(async (tx) => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
-      await recomputeConsultantRating(
+      await recomputeExpertRating(
         tx,
         expertId,
         new Date("2026-12-20T00:00:00Z"),
@@ -278,7 +278,7 @@ describe("catch-up-review-scores", () => {
       await oneToOne(tx, expertId, 5, paid);
       mockRouting.beforeTransaction = async (t) => {
         mockRouting.beforeTransaction = null;
-        await recomputeConsultantRating(t, expertId, reviewedAt);
+        await recomputeExpertRating(t, expertId, reviewedAt);
       };
       const run = await catchUpReviewScores({ now: RUN_AT });
       return { run, scored: await scoreOf(tx, expertId) };
@@ -320,7 +320,7 @@ describe("catch-up-review-scores", () => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 4, paid);
       const org = await oneToOne(tx, expertId, 1, orgFunded);
-      await recomputeConsultantRating(tx, expertId, SCORED_AT);
+      await recomputeExpertRating(tx, expertId, SCORED_AT);
       const before = await scoreOf(tx, expertId);
       await refundedLater(tx, org.paymentId);
       const run = await catchUpReviewScores({ now: RUN_AT });
@@ -351,8 +351,8 @@ describe("catch-up-review-scores", () => {
       const who = await learner(tx);
       const paymentId = await pay(tx, who.userId, event.appointmentId, paid);
       await groupReview(tx, hostId, event, who.id);
-      await recomputeConsultantRating(tx, hostId, SCORED_AT);
-      await recomputeConsultantRating(tx, presenterId, SCORED_AT);
+      await recomputeExpertRating(tx, hostId, SCORED_AT);
+      await recomputeExpertRating(tx, presenterId, SCORED_AT);
       await refundedLater(tx, paymentId);
       const run = await catchUpReviewScores({ now: RUN_AT });
       return {

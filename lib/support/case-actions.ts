@@ -1134,7 +1134,7 @@ async function recordCaseDecisionTx(
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
   await assertRemovalRefundedFirst(tx, supportCase, input.outcome, false);
   await assertNoOpenRecommendation(tx, caseId);
-  const restoredConsultantProfileId = await reverseModerationIfOverturned(
+  const restoredExpertProfileId = await reverseModerationIfOverturned(
     tx,
     supportCase,
     actor,
@@ -1188,7 +1188,7 @@ async function recordCaseDecisionTx(
     selfReviewReason !== null,
   );
   await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
-  return { ...decision, restoredConsultantProfileId };
+  return { ...decision, restoredExpertProfileId };
 }
 
 /** A correction may not orphan what the decision in force already did: a reversed moderation action or a live refund. */
@@ -1279,7 +1279,7 @@ async function supersedeDecisionTx(
   await assertSupersedeKeepsEffects(tx, supportCase, latest, input.outcome);
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
   await assertRemovalRefundedFirst(tx, supportCase, input.outcome, true);
-  const restoredConsultantProfileId =
+  const restoredExpertProfileId =
     latest.outcome === "OVERTURNED"
       ? undefined
       : await reverseModerationIfOverturned(tx, supportCase, actor, input);
@@ -1323,7 +1323,7 @@ async function supersedeDecisionTx(
   );
   if (latest.outcome !== "OVERTURNED")
     await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
-  return { ...decision, restoredConsultantProfileId };
+  return { ...decision, restoredExpertProfileId };
 }
 
 async function requestEvidenceTx(
@@ -1864,7 +1864,7 @@ async function applyHoldTx(
       holdId: active.id,
       paymentId: input.paymentId,
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
       cancelledPayoutIds: [],
     };
@@ -1911,7 +1911,7 @@ async function releaseHoldTx(
       holdId: applied.id,
       paymentId,
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
     };
   await touchCase(tx, caseId, input.expectedUpdatedAt);
@@ -2053,9 +2053,9 @@ export async function performCaseAction(
   if (input.action === "DECIDE" && input.outcome === "OVERTURNED") {
     await settleDecidedRemoval(caseId);
     purgeReviewSurfaces(
-      "restoredConsultantProfileId" in result &&
-        typeof result.restoredConsultantProfileId === "string"
-        ? result.restoredConsultantProfileId
+      "restoredExpertProfileId" in result &&
+        typeof result.restoredExpertProfileId === "string"
+        ? result.restoredExpertProfileId
         : undefined,
     );
   }

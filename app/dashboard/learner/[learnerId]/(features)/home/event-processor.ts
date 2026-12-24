@@ -65,8 +65,8 @@ export interface ProcessedEvent {
   id: string;
   type: "consultation" | "mentorship" | "class" | "webinar" | "trial";
   title: string;
-  consultantName: string;
-  consultantImage?: string | null;
+  expertName: string;
+  expertImage?: string | null;
   /** Null while the request has no occurrence yet (awaiting approval,
    * payment or allocation); the card then reads `needsActionReason`. */
   startsAt: Date | null;
@@ -361,9 +361,9 @@ function processConsultation(
     id: consultation.id,
     type: "consultation",
     title: consultation.consultationPlan?.title ?? "Consultation",
-    consultantName:
+    expertName:
       consultation.consultationPlan?.expertProfile?.user?.name ?? "Expert",
-    consultantImage: consultation.consultationPlan?.expertProfile?.user?.image,
+    expertImage: consultation.consultationPlan?.expertProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: consultation.status ?? "PENDING",
@@ -444,9 +444,9 @@ function processMentorship(
     id: mentorship.id,
     type: "mentorship",
     title: mentorship.mentorshipPlan?.title ?? "Mentorship",
-    consultantName:
+    expertName:
       mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
-    consultantImage: mentorship.mentorshipPlan?.expertProfile?.user?.image,
+    expertImage: mentorship.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: nextSlot?.startsAt ?? null,
     endsAt: nextSlot?.endsAt ?? null,
     status: mentorship.status ?? "PENDING",
@@ -572,8 +572,8 @@ function processWebinar(
     id: webinar.id,
     type: "webinar",
     title: webinar.webinarPlan?.title ?? "Webinar",
-    consultantName: webinar.webinarPlan?.expertProfile?.user?.name ?? "Expert",
-    consultantImage: webinar.webinarPlan?.expertProfile?.user?.image,
+    expertName: webinar.webinarPlan?.expertProfile?.user?.name ?? "Expert",
+    expertImage: webinar.webinarPlan?.expertProfile?.user?.image,
     startsAt: nextSlot.startsAt,
     endsAt: nextSlot.endsAt,
     status: webinar.status ?? "APPROVED",
@@ -654,8 +654,8 @@ function processClass(
     id: classEvent.id,
     type: "class",
     title: classEvent.classPlan?.title ?? "Class",
-    consultantName: classEvent.classPlan?.expertProfile?.user?.name ?? "Expert",
-    consultantImage: classEvent.classPlan?.expertProfile?.user?.image,
+    expertName: classEvent.classPlan?.expertProfile?.user?.name ?? "Expert",
+    expertImage: classEvent.classPlan?.expertProfile?.user?.image,
     startsAt: nextSlot.startsAt,
     endsAt: nextSlot.endsAt,
     status: classEvent.status ?? "APPROVED",
@@ -715,8 +715,8 @@ function processTrial(
     id: trial.id,
     type: "trial",
     title: trial.mentorshipPlan?.title ?? "Trial",
-    consultantName: trial.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
-    consultantImage: trial.mentorshipPlan?.expertProfile?.user?.image,
+    expertName: trial.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
+    expertImage: trial.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: trial.status ?? "PENDING",

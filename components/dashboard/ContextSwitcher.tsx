@@ -36,7 +36,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSidebarCollapsed } from "@/components/dashboard/CollapsibleSidebar";
 import { useSession } from "@/lib/auth-client";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { canAddConsultantIdentity } from "@/utils/onboarding-shared";
+import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import {
   resolveDashboardFacets,
   type DashboardFacet,
@@ -234,7 +234,7 @@ export function ContextSwitcher({
     return resolveDashboardFacets({
       role: user?.role,
       canBecomeExpert: user
-        ? canAddConsultantIdentity({
+        ? canAddExpertIdentity({
             role: user.role,
             onboardingCompleted: user.onboardingCompleted,
             expertProfileId: user.expertProfileId,

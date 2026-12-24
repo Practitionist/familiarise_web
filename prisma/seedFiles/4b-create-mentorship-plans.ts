@@ -11,12 +11,12 @@ import {
   pick,
 } from "./plan-content";
 
-export async function createMentorshipPlans(consultants: UserWithProfiles[]) {
-  console.log(`Creating mentorship plans for ${consultants.length} experts...`);
-  for (let i = 0; i < consultants.length; i++) {
-    const consultant = consultants[i];
-    if (!consultant.expertProfile) {
-      console.warn(`Skipping expert ${consultant.id} - no profile found`);
+export async function createMentorshipPlans(experts: UserWithProfiles[]) {
+  console.log(`Creating mentorship plans for ${experts.length} experts...`);
+  for (let i = 0; i < experts.length; i++) {
+    const expert = experts[i];
+    if (!expert.expertProfile) {
+      console.warn(`Skipping expert ${expert.id} - no profile found`);
       continue;
     }
     // Trials are paid by default (₹100–₹200); the first couple of
@@ -29,7 +29,7 @@ export async function createMentorshipPlans(consultants: UserWithProfiles[]) {
       await prisma.mentorshipPlan.createMany({
         data: [
           {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Basic Mentorship",
             description:
               "Perfect for beginners. Get 1 call per week for 1 month to establish foundational knowledge and skills.",
@@ -62,7 +62,7 @@ export async function createMentorshipPlans(consultants: UserWithProfiles[]) {
             trialPricePaise: basicTrialPriceInPaise,
           },
           {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Extended Mentorship",
             description:
               "Comprehensive learning program with 2 calls per week for 6 months. Ideal for intermediate learners seeking deeper expertise.",
@@ -97,7 +97,7 @@ export async function createMentorshipPlans(consultants: UserWithProfiles[]) {
             trialPricePaise: extendedTrialPriceInPaise,
           },
           {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Comprehensive Mentorship",
             description:
               "Intensive program with 3 calls per week for 12 months. Designed for advanced learners and professionals seeking mastery.",
@@ -139,7 +139,7 @@ export async function createMentorshipPlans(consultants: UserWithProfiles[]) {
       // attached in a second pass. Without this the week-by-week outline the
       // profile page already renders is empty in every local database.
       const created = await prisma.mentorshipPlan.findMany({
-        where: { expertProfileId: consultant.expertProfile.id },
+        where: { expertProfileId: expert.expertProfile.id },
         select: { id: true, durationInMonths: true },
       });
       for (const [planIndex, plan] of created.entries()) {
@@ -171,11 +171,11 @@ export async function createMentorshipPlans(consultants: UserWithProfiles[]) {
       }
     } catch (error) {
       console.error(
-        `Failed to create mentorship plans for expert ${consultant.id}:`,
+        `Failed to create mentorship plans for expert ${expert.id}:`,
         error,
       );
     }
-    if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
+    if ((i + 1) % 10 === 0 || i === experts.length - 1) {
       console.log(`Created mentorship plans for ${i + 1} experts`);
     }
   }

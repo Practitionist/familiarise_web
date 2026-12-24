@@ -27,7 +27,7 @@ let canMuteUsers = vi.hoisted(() => false);
 let callSettings: Record<string, unknown> | undefined;
 const custom: Record<string, unknown> = vi.hoisted(() => ({
   hostUserIds: ["owner", "co-host"],
-  consultantUserId: "owner",
+  expertUserId: "owner",
   learnerUserId: "guest",
   sessionStartsAt: "2026-09-12T17:54:26.718Z",
   sessionEndsAt: "2026-09-12T18:54:26.718Z",
@@ -143,7 +143,7 @@ describe("the room after the call is ended by someone else", () => {
   it("shows a host the ended screen, not an empty stage", async () => {
     // The owner: the host by every definition the room has had. A co-host is
     // one only from #1580 on, and the fix is the same branch for both.
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "left";
     endedAt = new Date("2026-09-12T18:16:30.317Z");
 
@@ -168,7 +168,7 @@ describe("the room after the call is ended by someone else", () => {
 
   it("renders the stage for a host while the call is live", async () => {
     // The control: the same host, same custom data, call not ended.
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
 
@@ -202,7 +202,7 @@ describe("the room after the call is ended by someone else", () => {
   });
 
   it("shows the mute-everyone control to a host who holds the capability only", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
 
@@ -225,7 +225,7 @@ describe("the room after the call is ended by someone else", () => {
   });
 
   it("applies the 480p incoming video cap on mount for 1:1 consultations", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
     custom.appointmentType = "CONSULTATION";
@@ -269,7 +269,7 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
   });
 
   it("keeps CallLayout and Go Live controls visible for the host during backstage prep", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     isCallLive = false;
 
     await render();

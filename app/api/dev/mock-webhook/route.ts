@@ -143,7 +143,7 @@ async function handleMockPaymentCaptured(
   // The pipeline owns the status transition. Leave the row alone.
 
   // Extract expert profile ID from the appointment's plan
-  const getConsultantProfileId = () => {
+  const getExpertProfileId = () => {
     const apt = payment.appointment;
     if (!apt) return "";
     return (
@@ -163,7 +163,7 @@ async function handleMockPaymentCaptured(
     // failed validation and took the manual-recovery branch instead of
     // confirming the booking.
     userId: payment.userId || "",
-    consultantId: getConsultantProfileId(),
+    expertId: getExpertProfileId(),
   };
 
   try {

@@ -382,7 +382,7 @@ const notFound = () =>
 /** The join refusals that depend on the event's current state; returns what the insert needs. */
 function assertJoinable(
   view: EventView,
-  caller: { userId: string; viewerConsultantProfileId: string | null },
+  caller: { userId: string; viewerExpertProfileId: string | null },
   now: Date,
 ): { appointmentId: string; plan: EventPlan; cap: number } {
   const undated = awaitsDates(view, now);
@@ -403,7 +403,7 @@ function assertJoinable(
       "This session is no longer taking sign-ups.",
     );
   }
-  assertNotSelfBooking(caller.viewerConsultantProfileId, {
+  assertNotSelfBooking(caller.viewerExpertProfileId, {
     expertProfileId: view.plan.expertProfileId,
     collaboratorProfileIds: view.plan.collaborators.map(
       (c) => c.expertProfileId,
@@ -440,7 +440,7 @@ function assertJoinable(
 export async function joinEventWaitlist(args: {
   userId: string;
   /** The caller's own expert profile, for the self-booking guard. */
-  viewerConsultantProfileId: string | null;
+  viewerExpertProfileId: string | null;
   session: Parameters<typeof canViewPlanDetail>[1];
   kind: EventWaitlistKind;
   eventId: string;

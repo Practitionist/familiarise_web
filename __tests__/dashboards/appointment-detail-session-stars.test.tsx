@@ -171,7 +171,7 @@ it("a parked session shows no stars; a verifying one the reviews rule allows kee
         recordings: "/back/appt-1/recordings",
       }}
       supportRequestsBase="/support/requests"
-      consultantId="cp-1"
+      expertId="cp-1"
       operatorView={false}
     />,
   );

@@ -1,7 +1,7 @@
 // #1073 — the focus effect itself, which is where all the risk in this change
 // lives: it has to fire exactly once, and it has to fire at all.
 //
-// The week grid does not exist until `consultantDetails` has arrived, and
+// The week grid does not exist until `expertDetails` has arrived, and
 // `useCalendarData` fetches details and availability independently. Keying the
 // effect on anything that settles BEFORE the grid mounts means it runs against
 // a null container, returns, and — a ref being unable to wake an effect —
@@ -91,7 +91,7 @@ const NO_AVAILABILITY: { startTime: Date }[] = [];
 
 function setCalendarData(overrides: Record<string, unknown> = {}) {
   calendarData = {
-    consultantDetails: { id: "consultant-1" },
+    expertDetails: { id: "consultant-1" },
     availableSlots: NO_AVAILABILITY,
     serverCells: PUBLISHED_WEEK,
     // A settled read whose window covers whatever week is shown.
@@ -198,7 +198,7 @@ describe("UnifiedCalendar focus effect", () => {
     act(() => {
       root.render(
         <UnifiedCalendar
-          consultantId="consultant-1"
+          expertId="consultant-1"
           eventType="consultation"
           eventId="event-1"
           mode="allocate"
@@ -219,7 +219,7 @@ describe("UnifiedCalendar focus effect", () => {
   it("fires once the grid appears, even when it appears late", () => {
     // The race: availability settles first, so the effect's other inputs are
     // already final while the grid is still unrendered.
-    setCalendarData({ consultantDetails: null });
+    setCalendarData({ expertDetails: null });
     render();
     expect(host.querySelector(`.${SCROLL_CONTAINER_CLASS}`)).toBeNull();
 
@@ -297,7 +297,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     act(() => {
       root.render(
         <UnifiedCalendar
-          consultantId="consultant-1"
+          expertId="consultant-1"
           eventType="consultation"
           eventId="event-1"
           mode="allocate"
@@ -309,7 +309,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   }
 
   it("shows the grid skeleton, not the empty-week notice, while the fetch is pending", () => {
-    setCalendarData({ loading: true, consultantDetails: null });
+    setCalendarData({ loading: true, expertDetails: null });
     render();
 
     expect(host.textContent).not.toContain("Nothing is published");

@@ -100,13 +100,13 @@ function makeWorld(rail: "CARD" | "WALLET") {
       findFirst: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: object }) => {
         const row = {
-          id: `ce-${holds.consultant.length}`,
+          id: `ce-${holds.expert.length}`,
           refundedSharePaise: 0,
           payoutId: null,
           payout: null,
           ...data,
         };
-        holds.consultant.push({ ...row, paymentId: PAYMENT_ID } as never);
+        holds.expert.push({ ...row, paymentId: PAYMENT_ID } as never);
         return row;
       }),
       updateMany: vi.fn(
@@ -117,7 +117,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
           where: { id: string };
           data: { refundedSharePaise: number; status?: string };
         }) => {
-          const row = holds.consultant.find((e) => e.id === where.id);
+          const row = holds.expert.find((e) => e.id === where.id);
           Object.assign(row ?? {}, data);
           return { count: row ? 1 : 0 };
         },
@@ -164,7 +164,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
         return {
           ...payment,
           legs,
-          earnings: holds.consultant,
+          earnings: holds.expert,
           organizationEarnings: [],
           bookingUtilization: null,
           appointment: null,

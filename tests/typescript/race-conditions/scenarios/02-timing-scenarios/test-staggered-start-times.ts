@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -38,23 +38,23 @@ async function runTest() {
     category: "02-timing-scenarios",
     concurrentUsers: 3,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 2,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 11, 30); // 11:30 AM
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Staggered Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Stagger Delay": "50ms between starts",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
@@ -66,7 +66,7 @@ async function runTest() {
 
   // User 1: Start immediately
   promises.push(
-    simulateBookingAttempt(slot.start, consultantId, generateUserId(1)),
+    simulateBookingAttempt(slot.start, expertId, generateUserId(1)),
   );
 
   // User 2: Start after 50ms
@@ -74,11 +74,7 @@ async function runTest() {
     new Promise<BookingResult>((resolve) => {
       setTimeout(async () => {
         resolve(
-          await simulateBookingAttempt(
-            slot.start,
-            consultantId,
-            generateUserId(2),
-          ),
+          await simulateBookingAttempt(slot.start, expertId, generateUserId(2)),
         );
       }, 50);
     }),
@@ -89,11 +85,7 @@ async function runTest() {
     new Promise<BookingResult>((resolve) => {
       setTimeout(async () => {
         resolve(
-          await simulateBookingAttempt(
-            slot.start,
-            consultantId,
-            generateUserId(3),
-          ),
+          await simulateBookingAttempt(slot.start, expertId, generateUserId(3)),
         );
       }, 100);
     }),

@@ -49,7 +49,7 @@ import {
 /** An authorised image subject; every storage path is derived from it. */
 export type ImageOwner =
   | { target: "AVATAR" | "DISPLAY_IMAGE"; userId: string }
-  | { target: "CONSULTANT_COVER"; expertProfileId: string; userId: string }
+  | { target: "EXPERT_COVER"; expertProfileId: string; userId: string }
   | {
       target: "PLAN_COVER";
       planType: PlanImageType;
@@ -77,7 +77,7 @@ function imageFolder(owner: ImageOwner): string {
       return profileFolder("avatars", owner.userId);
     case "DISPLAY_IMAGE":
       return profileFolder("display", owner.userId);
-    case "CONSULTANT_COVER":
+    case "EXPERT_COVER":
       return profileFolder("covers", owner.expertProfileId);
     case "PLAN_COVER":
       return coverFolder(owner.planType, owner.planId);
@@ -132,7 +132,7 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
         null
       );
     }
-    case "CONSULTANT_COVER": {
+    case "EXPERT_COVER": {
       const profile = await prisma.expertProfile.findUnique({
         where: { id: owner.expertProfileId },
         select: { coverImagePath: true },
@@ -226,7 +226,7 @@ async function swapColumn(
           data: { profileDisplayImage: next },
         }),
       );
-    case "CONSULTANT_COVER": {
+    case "EXPERT_COVER": {
       // The owner predicate rides in the same statement as the swap.
       const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
         tx.expertProfile.updateMany({

@@ -243,7 +243,7 @@ export interface PayoutRequirementsInput {
     taxEntityType: string | null;
   } | null;
   defaultAccount: DefaultAccountState | null;
-  /** ConsultantEarnings rows of any status — the signal that money exists. */
+  /** ExpertEarnings rows of any status — the signal that money exists. */
   earningsCount: number;
   isIndianResident: boolean;
   livePayoutsEnabled: boolean;
@@ -256,9 +256,9 @@ export interface PayoutRequirements {
   blocked: boolean;
 }
 
-export function payoutSettingsHref(consultantProfileId: string): string {
+export function payoutSettingsHref(expertProfileId: string): string {
   // The hub section itself.
-  return `/dashboard/consultant/${encodeURIComponent(consultantProfileId)}/settings/get-paid`;
+  return `/dashboard/consultant/${encodeURIComponent(expertProfileId)}/settings/get-paid`;
 }
 
 const REQUIREMENT_LABEL: Record<RequirementCode, string> = {
@@ -307,12 +307,12 @@ function accountRequirement(
 
 function requirement(
   code: RequirementCode,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Requirement {
   return {
     code,
     label: REQUIREMENT_LABEL[code],
-    href: `${payoutSettingsHref(consultantProfileId)}#${REQUIREMENT_ANCHOR[code]}`,
+    href: `${payoutSettingsHref(expertProfileId)}#${REQUIREMENT_ANCHOR[code]}`,
   };
 }
 
@@ -353,7 +353,7 @@ export function payoutRequirements(
   input: PayoutRequirementsInput,
 ): PayoutRequirements {
   const {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     taxInfo,
     defaultAccount,
     earningsCount,
@@ -370,11 +370,11 @@ export function payoutRequirements(
   const eventuallyDue: Requirement[] = [];
   for (const code of missing) {
     (hasEarnings ? currentlyDue : eventuallyDue).push(
-      requirement(code, consultantProfileId),
+      requirement(code, expertProfileId),
     );
   }
   if (isIndianResident && !taxInfo?.gstin) {
-    eventuallyDue.push(requirement("GSTIN", consultantProfileId));
+    eventuallyDue.push(requirement("GSTIN", expertProfileId));
   }
 
   return {

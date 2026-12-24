@@ -12,7 +12,7 @@ import {
   windowAtoms,
 } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 
@@ -21,7 +21,7 @@ export type TrialWindowRefusal = "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN";
 
 export interface TrialWindow {
   expertProfileId: string;
-  consultantUserId: string;
+  expertUserId: string;
   learnerUserId: string;
   startsAt: Date;
   endsAt: Date;
@@ -48,7 +48,7 @@ export async function validateSlotAvailability(
       ...(selfHoldAppointmentIds.length > 0
         ? { appointmentId: { notIn: selfHoldAppointmentIds } }
         : {}),
-      appointment: buildConsultantOccupancyWhere(
+      appointment: buildExpertOccupancyWhere(
         seller.expertProfileId,
         seller.userId,
         new Date(),
@@ -96,7 +96,7 @@ export async function trialWindowRefusal(
     db,
     {
       expertProfileId: window.expertProfileId,
-      userId: window.consultantUserId,
+      userId: window.expertUserId,
     },
     window.learnerUserId,
     window.startsAt,

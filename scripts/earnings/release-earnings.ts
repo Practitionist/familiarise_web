@@ -154,7 +154,7 @@ export const RELEASABLE_PAYMENT = {
  * tranche does not wait for the plan's later sessions; every other gate holds
  * it. Any other earning waits for every live session of its booking.
  */
-const RELEASABLE_CONSULTANT_EARNING = {
+const RELEASABLE_EXPERT_EARNING = {
   payment: RELEASE_GATES_BESIDE_DELIVERY,
   OR: [{ cycleOrdinal: { not: null } }, { payment: EVERY_SESSION_DELIVERED }],
 } satisfies Prisma.ExpertEarningsWhereInput;
@@ -212,7 +212,7 @@ function releasableEarningsWhere(
   return {
     status: EarningStatus.PENDING,
     holdUntilAt: { lte: now },
-    ...RELEASABLE_CONSULTANT_EARNING,
+    ...RELEASABLE_EXPERT_EARNING,
     ...clearOfIncidents(incidents),
   };
 }
@@ -238,11 +238,11 @@ export async function hasReleasableEarningsWork(
 ): Promise<boolean> {
   if (outOfTime()) return true;
   // The probe skips the incident read: at worst it dispatches a run that an undecided incident then holds.
-  const consultant = await db.expertEarnings.findFirst({
+  const expert = await db.expertEarnings.findFirst({
     where: releasableEarningsWhere(now, []),
     select: { id: true },
   });
-  if (consultant) return true;
+  if (expert) return true;
   if (outOfTime()) return true;
   const org = await db.organizationEarnings.findFirst({
     where: releasableOrgEarningsWhere(now, []),

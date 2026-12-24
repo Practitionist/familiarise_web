@@ -29,12 +29,12 @@ vi.mock("../../lib/data/appointment-detail", () => ({
 }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient",
+  "../../app/dashboard/consultant/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient",
   () => ({ ManageTimingsClient: () => <p>timings grid</p> }),
 );
 
 import { render, screen } from "@testing-library/react";
-import ManageTimingsPage from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/page";
+import ManageTimingsPage from "../../app/dashboard/consultant/[expertId]/(features)/appointments/[appointmentId]/timings/page";
 import { ALREADY_SCHEDULED_COPY } from "../../lib/scheduling/allocationMessages";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
@@ -96,9 +96,9 @@ function detail(
   };
 }
 
-const open = (consultantId = "ca-expert") =>
+const open = (expertId = "ca-expert") =>
   ManageTimingsPage({
-    params: Promise.resolve({ consultantId, appointmentId: APPT }),
+    params: Promise.resolve({ expertId, appointmentId: APPT }),
   });
 
 beforeEach(() => {

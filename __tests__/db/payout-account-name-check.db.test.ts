@@ -127,7 +127,7 @@ import {
   GET as listAccounts,
   POST as addAccount,
 } from "../../app/api/consultant/payout-accounts/route";
-import { readConsultantPayoutSetup } from "../../lib/data/consultant-payout-setup";
+import { readExpertPayoutSetup } from "../../lib/data/expert-payout-setup";
 import { Client } from "pg";
 import { assertDisposableDatabase } from "./guard";
 import { newValidationReservation } from "../../lib/payments/payouts/validation-reservation";
@@ -905,7 +905,7 @@ it("no response or read the expert gets carries the name the bank holds a strang
   const reverified = await reverify(id);
   actAs("expert");
   const listed = await listAccounts();
-  const setup = await readConsultantPayoutSetup(expert.expertProfileId);
+  const setup = await readExpertPayoutSetup(expert.expertProfileId);
   const validationId = `fav_${randomUUID().slice(0, 12)}`;
   mockValidations.set(validationId, {
     id: validationId,
@@ -1178,7 +1178,7 @@ it("the database refuses an approval with neither a document nor the ₹1's proo
 
 /** What the Get-paid page and the account list say about an account, as the expert reads them. */
 async function expertReview(id: string) {
-  const setup = await readConsultantPayoutSetup(expert.expertProfileId);
+  const setup = await readExpertPayoutSetup(expert.expertProfileId);
   actAs("expert");
   const listed = (await (await listAccounts()).json()) as {
     accounts: { id: string; nameReview: string | null }[];

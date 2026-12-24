@@ -267,12 +267,11 @@ async function cancelOneParked(
   appointmentId: string,
   now: Date,
 ): Promise<CancelledParked> {
-  const consultantInitiated =
+  const expertInitiated =
     row.appointment?.rescheduleRequests[0]?.initiatorRole ===
     RescheduleInitiatorRole.EXPERT;
   const learnerUserId = row.requestedBy?.user?.id ?? null;
-  const consultantUserId =
-    row.consultationPlan?.expertProfile?.user?.id ?? null;
+  const expertUserId = row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -284,7 +283,7 @@ async function cancelOneParked(
             data: {
               cancelledAt: now,
               cancelledById: null,
-              cancellationReason: consultantInitiated
+              cancellationReason: expertInitiated
                 ? CancellationReason.EXPERT_UNAVAILABLE
                 : CancellationReason.OTHER,
               cancellationNotes: PARKED_CONSULTATION_REASON,
@@ -304,7 +303,7 @@ async function cancelOneParked(
           await transitionParticipant(tx, { appointmentId }, "CANCELLED");
           const markers = await stampParkedRefunds(tx, row.id, appointmentId);
           // The expert moved the session and never placed it again: their miss.
-          if (consultantInitiated && row.consultationPlan?.expertProfileId) {
+          if (expertInitiated && row.consultationPlan?.expertProfileId) {
             await recordExpertStrike(tx, {
               expertProfileId: row.consultationPlan.expertProfileId,
               cause: "EXPERT_CANCEL",
@@ -319,15 +318,15 @@ async function cancelOneParked(
               appointmentId,
               organizationId: row.appointment?.organizationId ?? null,
               learnerName: row.requestedBy?.user?.name ?? "Learner",
-              consultantName:
-                row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
+              expertName:
+                row.consultationPlan?.expertProfile?.user?.name ?? "Expert",
               planTitle: row.consultationPlan?.title ?? "Consultation",
               appointmentType: "CONSULTATION",
               startsAt: released[0]?.startsAt ?? null,
               reason: PARKED_CONSULTATION_REASON,
             },
             {
-              recipients: [learnerUserId, consultantUserId].flatMap((id) =>
+              recipients: [learnerUserId, expertUserId].flatMap((id) =>
                 id ? [id] : [],
               ),
               attendeeUserIds: learnerUserId ? [learnerUserId] : [],

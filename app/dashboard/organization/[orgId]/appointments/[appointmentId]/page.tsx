@@ -71,7 +71,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     // The live proposal, so the badge reads "Being moved" here as on every page.
     reschedule: open
       ? {
-          by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
+          by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
           expiresAt: open.expiresAt,
@@ -190,13 +190,13 @@ export default async function OrgAppointmentDetailPage({
   }
 
   // 2. The caller delivers it (plan expert or accepted collaborator).
-  if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
+  if (expertProfile && appointmentViewerSides(userId, detail).asExpert) {
     return (
       <SwitchableZoneProvider zone={viewerZone.zone}>
         <DelivererDetailClient
           orgId={orgId}
           appointmentId={appointmentId}
-          consultantId={expertProfile.id}
+          expertId={expertProfile.id}
           readOnly={suspended}
         />
       </SwitchableZoneProvider>

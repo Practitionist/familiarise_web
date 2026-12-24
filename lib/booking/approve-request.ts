@@ -274,7 +274,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         id: row.id,
         learnerUserId: row.requestedBy.user.id,
         learnerName: row.requestedBy.user.name,
-        consultantName: plan.expertProfile.user.name,
+        expertName: plan.expertProfile.user.name,
         planTitle: plan.title,
         organizationId: row.appointment?.organizationId ?? null,
         startsAt: slot?.startsAt ?? null,
@@ -295,7 +295,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
   if (!paymentUrl) return { status: "not_delivered" };
 
   const { expiresAt } = paymentResult;
-  const consultantName = plan.expertProfile.user.name || "Consultant";
+  const expertName = plan.expertProfile.user.name || "Expert";
   await Promise.all([
     notifyPaymentLink(
       row.requestedBy.user.id,
@@ -308,7 +308,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         appointmentId: row.appointment?.id,
         amount: paymentResult.amountPaise,
         currency: SETTLEMENT_CURRENCY,
-        consultantName,
+        expertName,
         appointmentType: "CONSULTATION",
         planTitle: plan.title,
         paymentUrl: email.emailPayUrl(paymentResult.paymentId, paymentUrl),
@@ -327,7 +327,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
       .sendPaymentLinkEmail({
         email: row.requestedBy.user.email || "",
         name: row.requestedBy.user.name || "User",
-        consultantName,
+        expertName,
         appointmentType: args.kind,
         amount: paymentResult.amountPaise,
         currency: SETTLEMENT_CURRENCY,

@@ -20,11 +20,11 @@ vi.mock("@/hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: "America/New_York", isLoading: false }),
 }));
 
-import { customWindowRefusalMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
-import ConsultantReviewForm from "@/app/form/onboarding/components/ConsultantReviewForm";
+import { customWindowRefusalMessage } from "@/app/dashboard/consultant/[expertId]/(features)/settings/settings";
+import ExpertReviewForm from "@/app/form/onboarding/components/ExpertReviewForm";
 import { NextUpHero } from "@/components/appointments/NextUpHero";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 import type { TAppointment } from "@/types/appointment";
 
@@ -46,7 +46,7 @@ afterEach(() => {
 
 describe("the Next up card", () => {
   const adapter: AppointmentActionAdapter = {
-    role: "consultant",
+    role: "expert",
     detailHref: () => null,
     primaryAction: () => ({ kind: "view", label: "View" }),
     overflowItems: () => [],
@@ -74,8 +74,8 @@ describe("the Next up card", () => {
         requestedBy: { user: { name: "Priya Nair", image: null } },
       },
     } as unknown as TAppointment;
-    const [vm] = mapConsultantAppointments(
-      { appointments: [appointment], consultantId: "cp_1" },
+    const [vm] = mapExpertAppointments(
+      { appointments: [appointment], expertId: "cp_1" },
       NOW,
     );
     const { container } = render(
@@ -139,7 +139,7 @@ describe("the refused custom date in Settings", () => {
 describe("the onboarding Review step's custom dates", () => {
   const rowText = ([startsAt, endsAt]: string[], day: string) => {
     render(
-      <ConsultantReviewForm
+      <ExpertReviewForm
         onSubmit={() => undefined}
         onBack={() => undefined}
         formData={{

@@ -26,8 +26,8 @@ const read = (rel: string) =>
 const learnerAdapter = read(
   "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
 );
-const consultantAdapter = read(
-  "app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter.tsx",
+const expertAdapter = read(
+  "app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
 );
 const dialog = read(
   "components/appointments/learner/CancelConfirmationDialog.tsx",
@@ -50,7 +50,7 @@ describe("R13 — the learner adapter forwards appointmentId to the quote", () =
   });
 
   it("matches the expert adapter, which never had the gap", () => {
-    expect(cancelDialogProps(consultantAdapter)).toContain(
+    expect(cancelDialogProps(expertAdapter)).toContain(
       "appointmentId={activeVm.appointmentId}",
     );
   });
@@ -80,19 +80,17 @@ describe("R18 — the quote gives up rather than spinning forever", () => {
 
 describe("the expert cancels someone else's booking", () => {
   it("the expert adapter opens the dialog as the expert", () => {
-    expect(cancelDialogProps(consultantAdapter)).toContain(
-      'viewerRole="consultant"',
-    );
+    expect(cancelDialogProps(expertAdapter)).toContain('viewerRole="expert"');
     expect(cancelDialogProps(learnerAdapter)).not.toContain("viewerRole");
   });
 
   it("names the client's full refund and the reliability cost, never 'You paid'", () => {
-    const consultantArm = dialog.slice(
-      dialog.indexOf("const consultantRefundLine"),
+    const expertArm = dialog.slice(
+      dialog.indexOf("const expertRefundLine"),
       dialog.indexOf("const renderRefundLine"),
     );
-    expect(consultantArm).toContain("gets a full refund");
+    expect(expertArm).toContain("gets a full refund");
     expect(dialog).toContain("{EXPERT_CANCEL_RELIABILITY_LINE}");
-    expect(consultantArm).not.toContain("You paid");
+    expect(expertArm).not.toContain("You paid");
   });
 });

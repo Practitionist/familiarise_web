@@ -28,11 +28,11 @@ import { z } from "zod";
 import { escapeCsvField } from "@/lib/csv/keyset-export";
 
 /** Which rail a deductee sits on. The two never share an identifier space. */
-export type TdsDeducteeType = "CONSULTANT" | "ORGANIZATION";
+export type TdsDeducteeType = "EXPERT" | "ORGANIZATION";
 
 export interface TdsReturnSourceRow {
   deducteeType: TdsDeducteeType;
-  /** ConsultantProfile id or Organization id, per `deducteeType`. */
+  /** ExpertProfile id or Organization id, per `deducteeType`. */
   deducteeId: string;
   /** Name as it should appear against the PAN; null when we hold none. */
   deducteeName: string | null;

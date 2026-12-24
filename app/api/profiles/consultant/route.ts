@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
-  consultantPublicScalars,
-  consultantPublicApiSchema,
-} from "@/lib/data/consultant-public";
+  expertPublicScalars,
+  expertPublicApiSchema,
+} from "@/lib/data/expert-public";
 import { userIdQuerySchema } from "@/schemas/user";
 
 /**
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
         deletedAt: null,
       },
       select: {
-        ...consultantPublicScalars,
+        ...expertPublicScalars,
         user: {
           select: {
             id: true,
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       success: true,
       // Zod output contract: passes the row through, but FAILS CLOSED (throws) if
       // any statutory-PII key is ever present — defense-in-depth over the select. (#946)
-      data: consultantPublicApiSchema.parse(expertProfile),
+      data: expertPublicApiSchema.parse(expertProfile),
     });
   } catch (error) {
     Sentry.captureException(

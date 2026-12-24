@@ -138,7 +138,7 @@ function earning(
 
 function storeWith(rows: Row[]) {
   const store = createEarningsHoldStore<Row>();
-  store.consultant.push(...rows);
+  store.expert.push(...rows);
   const tx = {
     ...store.db,
     user: {
@@ -162,7 +162,7 @@ function storeWith(rows: Row[]) {
 const byId = (
   store: ReturnType<typeof createEarningsHoldStore<Row>>,
   id: string,
-) => store.consultant.find((e) => e.id === id)!;
+) => store.expert.find((e) => e.id === id)!;
 
 describe("a ban hold records the row's prior status", () => {
   it("freezes every holdable row under one MODERATION hold, keeping each prior", async () => {
@@ -175,7 +175,7 @@ describe("a ban hold records the row's prior status", () => {
     const result = await applyTransactionalEffects(tx, banInput);
 
     expect(result.earningsHeld).toBe(3);
-    expect(store.consultant.map((r) => [r.status, r.preHoldStatus])).toEqual([
+    expect(store.expert.map((r) => [r.status, r.preHoldStatus])).toEqual([
       [HELD, EarningStatus.READY],
       [HELD, EarningStatus.PENDING],
       [HELD, EarningStatus.PENDING_TRUST],
@@ -191,7 +191,7 @@ describe("a ban hold records the row's prior status", () => {
     const { store, tx } = storeWith([
       earning("e-disputed", EarningStatus.READY),
     ]);
-    await placeEarningsHolds(store.db as never, "consultant", ["e-disputed"], {
+    await placeEarningsHolds(store.db as never, "expert", ["e-disputed"], {
       reason: EarningsHoldReason.DISPUTE,
       sourceRef: "disp-row-1",
     });
@@ -208,15 +208,10 @@ describe("a ban hold records the row's prior status", () => {
     ]);
 
     // Releasing the dispute leaves the ban's hold, so the money stays frozen.
-    await releaseEarningsHolds(
-      store.db as never,
-      "consultant",
-      ["e-disputed"],
-      {
-        reasons: [EarningsHoldReason.DISPUTE],
-        sourceRef: "disp-row-1",
-      },
-    );
+    await releaseEarningsHolds(store.db as never, "expert", ["e-disputed"], {
+      reasons: [EarningsHoldReason.DISPUTE],
+      sourceRef: "disp-row-1",
+    });
     expect(byId(store, "e-disputed").status).toBe(HELD);
     expect(store.activeReasons("e-disputed")).toEqual(["MODERATION"]);
   });
@@ -226,7 +221,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
   async function opsHeld(rows: Row[]) {
     const ctx = storeWith(rows);
     for (const r of rows) {
-      await placeEarningsHolds(ctx.store.db as never, "consultant", [r.id], {
+      await placeEarningsHolds(ctx.store.db as never, "expert", [r.id], {
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: `ops-${r.id}`,
       });
@@ -248,7 +243,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
 
       const out = await releaseHeldEarnings(tx, "e1", "review clean", "adm-1");
 
-      expect(out).toEqual({ side: "consultant", status: to });
+      expect(out).toEqual({ side: "expert", status: to });
       expect(byId(store, "e1")).toMatchObject({
         status: to,
         preHoldStatus: null,
@@ -263,7 +258,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
       earning("waiting-row", HELD, { holdUntilAt: notYet }),
     ]);
     for (const id of ["matured-row", "waiting-row"]) {
-      await placeEarningsHolds(store.db as never, "consultant", [id], {
+      await placeEarningsHolds(store.db as never, "expert", [id], {
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: "seed",
       });
@@ -272,7 +267,7 @@ describe("releaseHeldEarnings restores the recorded prior", () => {
     await releaseHeldEarnings(tx, "matured-row", "lifted", "adm-1");
     await releaseHeldEarnings(tx, "waiting-row", "lifted", "adm-1");
 
-    expect(store.consultant.map((s) => s.status)).toEqual([
+    expect(store.expert.map((s) => s.status)).toEqual([
       EarningStatus.PENDING,
       EarningStatus.PENDING,
     ]);

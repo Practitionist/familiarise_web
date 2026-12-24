@@ -49,7 +49,7 @@ vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => null,
 }));
 
-import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { allocate } from "../../../lib/booking/allocation";
 import { byCodeUnit } from "../../../lib/scheduling/code-unit-order";
 
@@ -521,7 +521,7 @@ describe("a draft class's saved sessions hold the host's time", () => {
       new NextRequest(
         `https://x.test/api/scheduling/availability-with-allocation/${host.expertProfileId}?${query}`,
       ),
-      { params: Promise.resolve({ consultantId: host.expertProfileId }) },
+      { params: Promise.resolve({ expertId: host.expertProfileId }) },
     );
 
     expect(res.status).toBe(200);

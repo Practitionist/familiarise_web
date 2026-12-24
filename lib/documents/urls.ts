@@ -76,7 +76,7 @@ export function sanitizeContentDispositionFilename(
 export function documentsWorkspacePath(args: {
   appointmentId: string;
   organizationId?: string | null;
-  personal?: { kind: "consultant" | "learner"; profileId: string };
+  personal?: { kind: "expert" | "learner"; profileId: string };
   threadRootId?: string;
 }): string {
   const base = args.organizationId

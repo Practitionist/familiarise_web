@@ -6,7 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
+import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { apiError } from "@/lib/errors/api-error";
 import { settleReversePennyDrop } from "@/lib/payments/payouts/reverse-penny-drop";
 
@@ -16,14 +16,10 @@ interface RouteParams {
 
 export async function GET(_req: NextRequest, { params }: RouteParams) {
   try {
-    const { profileId, error: profileError } =
-      await requireOwnConsultantProfile();
+    const { profileId, error: profileError } = await requireOwnExpertProfile();
     if (profileError) return profileError;
     const { validationId } = await params;
-    const outcome = await settleReversePennyDrop(
-      profileId,
-      validationId,
-    );
+    const outcome = await settleReversePennyDrop(profileId, validationId);
     return NextResponse.json(outcome, {
       headers: { "Cache-Control": "no-store" },
     });

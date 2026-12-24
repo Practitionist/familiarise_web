@@ -57,7 +57,7 @@ import {
   isNegativeMoneyOutcome,
   makeUpWindowStart,
   needsHumanWhere,
-  PROPOSED_CONSULTANT_NO_SHOW,
+  PROPOSED_EXPERT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
@@ -85,7 +85,7 @@ import {
   type NoShowClaimBar,
   type NoShowSibling,
   type SessionNoShowRefund,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 import { applyEventHostMissTx } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { flushPlanSessionNotices } from "@/lib/booking/plan-session-notices";
@@ -661,13 +661,13 @@ async function decideConsultationNoShow(
       refund: SessionNoShowRefund | null;
     }
 > {
-  const consultantProfileId =
+  const expertProfileId =
     occ.appointment.consultation?.consultationPlan.expertProfileId;
-  if (!consultantProfileId) {
+  if (!expertProfileId) {
     throw sessionVoidRefusal({ reason: "BOOKING_MISSING" }, now);
   }
   const strike: SessionStrike = {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     organizationId: occ.appointment.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: occ.appointmentId,
@@ -1066,7 +1066,7 @@ export async function confirmSessionOutcome(
   const proposal =
     outcome === "HOST_ABSENT"
       ? await tx.appointmentOccurrence.findFirst({
-          where: { id: args.occurrenceId, ...PROPOSED_CONSULTANT_NO_SHOW },
+          where: { id: args.occurrenceId, ...PROPOSED_EXPERT_NO_SHOW },
           select: { id: true },
         })
       : null;

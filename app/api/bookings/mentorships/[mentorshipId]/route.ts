@@ -88,8 +88,7 @@ function startedArgs(row: {
     learnerUserId: learner.id,
     learnerName: learner.name,
     planTitle: row.mentorshipPlan?.title || "Mentorship",
-    consultantName:
-      row.mentorshipPlan?.expertProfile?.user?.name || "Consultant",
+    expertName: row.mentorshipPlan?.expertProfile?.user?.name || "Expert",
     organizationId: row.appointment?.organizationId ?? null,
   };
 }
@@ -152,20 +151,20 @@ export async function GET(
     });
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
+    const isExpert =
       !!mentorshipData.mentorshipPlan?.expertProfile?.id &&
       mentorshipData.mentorshipPlan.expertProfile.id ===
         session.user.expertProfileId;
     const isLearner =
       !!mentorshipData.requestedById &&
       mentorshipData.requestedById === session.user.learnerProfileId;
-    if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
+    if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
       return forbiddenResponse(
         "You can only view mentorships you are a participant in",
       );
     }
 
-    const data = isStaffNonParty(session.user.role, isConsultant || isLearner)
+    const data = isStaffNonParty(session.user.role, isExpert || isLearner)
       ? {
           ...mentorshipData,
           requestedBy: publicRequester(mentorshipData.requestedBy),
@@ -282,7 +281,7 @@ export async function PATCH(
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant = await answersAsPlanExpert(
+    const isExpert = await answersAsPlanExpert(
       prisma,
       existingMentorship.mentorshipPlan,
       session.user.expertProfileId,
@@ -290,7 +289,7 @@ export async function PATCH(
     const isLearner =
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
-    if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
+    if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
       return forbiddenResponse(
         "You can only modify mentorships you are a participant in",
       );
@@ -299,7 +298,7 @@ export async function PATCH(
     // An operator who is not a party answers requests only through the staff door.
     const doorRefusal = platformCancelDoorRefusal(request, {
       privileged: isPrivileged(session.user.role),
-      party: isConsultant || isLearner,
+      party: isExpert || isLearner,
     });
     if (doorRefusal) return doorRefusal;
 
@@ -331,13 +330,13 @@ export async function PATCH(
 
     const patchError = validateDetailRequestStatusPatch(
       status,
-      isConsultant,
+      isExpert,
       isPrivileged(session.user.role),
       false,
     );
     if (patchError) return patchError;
 
-    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    const actor = isExpert ? "EXPERT" : "PLATFORM";
     // The decline notice commits with the decline, so its read and render run before it opens.
     const preparedDecline =
       status === AppointmentStatus.REJECTED

@@ -199,12 +199,12 @@ describe("inbox URL state (QA #1783 case 3)", () => {
 });
 
 describe("GET /api/bookings/inbox (A-2)", () => {
-  const session = (consultantProfileId: string) => ({
+  const session = (expertProfileId: string) => ({
     session: {
       user: {
         id: "u-1",
-        role: "CONSULTANT",
-        expertProfileId: consultantProfileId,
+        role: "EXPERT",
+        expertProfileId,
       },
     },
   });
@@ -218,7 +218,7 @@ describe("GET /api/bookings/inbox (A-2)", () => {
     expect((await res.json()).code).toBe("VALIDATION_ERROR");
   });
 
-  it("answers 403 for a foreign consultantProfileId and no-store for its own", async () => {
+  it("answers 403 for a foreign expertProfileId and no-store for its own", async () => {
     (requireApiAuth as Mock).mockResolvedValue(session("cp-other"));
     expect((await call(`expertProfileId=${CP}`)).status).toBe(403);
     (requireApiAuth as Mock).mockResolvedValue(session(CP));

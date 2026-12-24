@@ -80,7 +80,7 @@ vi.mock("@/lib/stream-logger", () => ({ streamLogger: {} }));
 vi.mock("@/lib/stream-utils", () => ({ bookingOrgId: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
+import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
 import { readLearnerEvents } from "@/lib/data/learner-events-read";
 
 /** The currency each payment of `rows` carries, read off the JSON as a client would. */
@@ -96,11 +96,11 @@ beforeEach(() => {
 it("the expert's appointments list names INR on each payment", async () => {
   const { consultation, appointment } = storedConsultation("APPROVED", "paid");
   mockRows.appointment = [{ ...appointment, consultation }];
-  const page = await readConsultantAppointmentsPage({
+  const page = await readExpertAppointmentsPage({
     expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
-  } as Parameters<typeof readConsultantAppointmentsPage>[0]);
+  } as Parameters<typeof readExpertAppointmentsPage>[0]);
   expect(currencies(page.rows[0].payments)).toEqual(["INR"]);
 });
 

@@ -46,9 +46,9 @@ vi.mock("@sentry/nextjs", () => ({
   captureMessage: vi.fn(),
 }));
 
-const CONSULTANT_USER = "consultant-user-1";
+const EXPERT_USER = "consultant-user-1";
 const LEARNER_USER = "user-1";
-const CONSULTANT_PROFILE = "consultant-profile-1";
+const EXPERT_PROFILE = "consultant-profile-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T11:00:00.000Z"); // exactly two hours
 
@@ -236,8 +236,8 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
     },
   });
   webhookTx.consultationPlan.findUnique.mockResolvedValue({
-    expertProfileId: CONSULTANT_PROFILE,
-    expertProfile: { userId: CONSULTANT_USER },
+    expertProfileId: EXPERT_PROFILE,
+    expertProfile: { userId: EXPERT_USER },
   });
   consultationCreate.mockResolvedValue({ id: "cons-1" });
   webhookAppointmentCreate.mockImplementation(async (args: unknown) => {
@@ -283,10 +283,10 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
       findUnique: vi.fn().mockResolvedValue({
         id: "plan-1",
         pricePaise: 10000,
-        expertProfileId: CONSULTANT_PROFILE,
+        expertProfileId: EXPERT_PROFILE,
         expertProfile: {
-          userId: CONSULTANT_USER,
-          user: { id: CONSULTANT_USER },
+          userId: EXPERT_USER,
+          user: { id: EXPERT_USER },
         },
       }),
     },
@@ -346,7 +346,7 @@ function assertTwoHourAtomRun(atoms: SlotAtom[]) {
   expect(occurrence.ordinal).toBe(1);
   expect(occurrence.startsAt.getTime()).toBe(START.getTime());
   expect(occurrence.endsAt.getTime()).toBe(END.getTime());
-  expect(occurrence.expertProfileId).toBe(CONSULTANT_PROFILE);
+  expect(occurrence.expertProfileId).toBe(EXPERT_PROFILE);
   // Who attends is never on the row; the roster is the AppointmentParticipant
   // rows both creators write (asserted below).
   expect("user" in occurrence).toBe(false);
@@ -361,7 +361,7 @@ describe("#1319 — webhook and checkout consultation writers agree", () => {
     };
     expect(
       created.data.participants.create.map((p) => p.userId).sort(),
-    ).toEqual([CONSULTANT_USER, LEARNER_USER].sort());
+    ).toEqual([EXPERT_USER, LEARNER_USER].sort());
   });
 
   it("checkout writes the same occurrence and seats both parties", async () => {
@@ -371,7 +371,7 @@ describe("#1319 — webhook and checkout consultation writers agree", () => {
       data: Array<{ userId: string }>;
     };
     expect(seated.data.map((p) => p.userId).sort()).toEqual(
-      [CONSULTANT_USER, LEARNER_USER].sort(),
+      [EXPERT_USER, LEARNER_USER].sort(),
     );
   });
 

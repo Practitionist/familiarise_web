@@ -18,17 +18,17 @@ async function fetchExpertShareHref() {
 }
 
 /** The signed-in expert's own share link for their own page; otherwise the plain profile path. */
-export function useExpertShareHref(consultantId: string): string {
-  const plain = `/explore/experts/${consultantId}`;
+export function useExpertShareHref(expertId: string): string {
+  const plain = `/explore/experts/${expertId}`;
   // The link is the signed-in viewer's own, so an operator viewing an expert never asks.
-  const ownsPage = useSession().data?.user?.expertProfileId === consultantId;
+  const ownsPage = useSession().data?.user?.expertProfileId === expertId;
   const { data } = useQuery({
-    queryKey: ["expert-share-href", consultantId],
+    queryKey: ["expert-share-href", expertId],
     enabled: ownsPage,
     queryFn: fetchExpertShareHref,
     staleTime: Infinity,
   });
-  return ownsPage && data?.expertProfileId === consultantId ? data.href : plain;
+  return ownsPage && data?.expertProfileId === expertId ? data.href : plain;
 }
 
 export type ExpertShareToken =
@@ -39,18 +39,18 @@ export type ExpertShareToken =
  * The signed-in expert's own `via` token, with no unsigned stand-in: "loading" until it
  * arrives, "error" when it cannot be had. Shares the cached request with useExpertShareHref.
  */
-export function useExpertShareToken(consultantId: string): ExpertShareToken {
+export function useExpertShareToken(expertId: string): ExpertShareToken {
   const session = useSession();
-  const ownsPage = session.data?.user?.expertProfileId === consultantId;
+  const ownsPage = session.data?.user?.expertProfileId === expertId;
   const query = useQuery({
-    queryKey: ["expert-share-href", consultantId],
+    queryKey: ["expert-share-href", expertId],
     enabled: ownsPage,
     queryFn: fetchExpertShareHref,
     staleTime: Infinity,
   });
   const retry = () => void query.refetch();
   const href =
-    ownsPage && query.data?.expertProfileId === consultantId
+    ownsPage && query.data?.expertProfileId === expertId
       ? query.data.href
       : null;
   const via = href

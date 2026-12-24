@@ -38,7 +38,7 @@ vi.mock("../../lib/prisma", () => {
 });
 
 import { GET } from "@/app/api/user/consultants/[id]/can-switch-schedule/route";
-import { scheduleLockReason } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/schedule-lock";
+import { scheduleLockReason } from "@/app/dashboard/consultant/[expertId]/(features)/settings/schedule-lock";
 
 it("turns the switch route's counts into sentences", async () => {
   const res = await GET(

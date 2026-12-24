@@ -119,7 +119,7 @@ async function quoteWholeEventRefund(
  */
 async function quoteIndividualBooking(
   appointment: PreviewAppointment,
-  isConsultantInitiated: boolean,
+  isExpertInitiated: boolean,
   readerUserId: string,
 ) {
   const bookingRef = {
@@ -133,7 +133,7 @@ async function quoteIndividualBooking(
   const windowRefusal = cancelWindowRefusal(
     ctx.windowState,
     { appointmentId: appointment.id },
-    isConsultantInitiated ? "host" : "buyer",
+    isExpertInitiated ? "host" : "buyer",
   );
   if (windowRefusal) throw windowRefusal;
   // The cancel itself refuses while a consultation's or a plan's void waits for its verdict, with the same sentence.
@@ -188,7 +188,7 @@ async function quoteIndividualBooking(
     outageVoids: ctx.outageVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
     isMentorship: !!appointment.mentorshipId,
-    isConsultantInitiated,
+    isExpertInitiated,
     // #1500 — a booking funded entirely by referral credit. The rail alone is not
     // enough: `free_` with a non-zero amount is a mixed payment and settles on the
     // money arm, so both halves of the predicate are load-bearing.
@@ -372,7 +372,7 @@ export async function GET(
           classId: appointment.classId,
         }),
         { appointmentId: appointment.id },
-        actor.isConsultantInitiated ? "host" : "buyer",
+        actor.isExpertInitiated ? "host" : "buyer",
       );
       if (windowRefusal) throw windowRefusal;
       // The cancel itself refuses while a class void's verdict is pending, with the same sentence.
@@ -401,7 +401,7 @@ export async function GET(
     return NextResponse.json(
       await quoteIndividualBooking(
         appointment,
-        actor.isConsultantInitiated,
+        actor.isExpertInitiated,
         session.user.id,
       ),
       NO_STORE,

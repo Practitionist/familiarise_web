@@ -1,7 +1,7 @@
 /**
  * Payment-Earning Sync - Core Logic
  *
- * Syncs ConsultantEarnings records with Payment records.
+ * Syncs ExpertEarnings records with Payment records.
  * Finds all payments where status = SUCCEEDED but no corresponding earnings exists.
  *
  * This catches cases where:
@@ -223,7 +223,7 @@ async function pageUnaccruablePayments(
         message:
           `Payment ${payment.id} has been SUCCEEDED for ${ageHours}h with no ` +
           `expert earnings and no expert to accrue them to; the sync ` +
-          `sweep cannot heal it: EARNINGS_UNACCRUABLE_NO_CONSULTANT`,
+          `sweep cannot heal it: EARNINGS_UNACCRUABLE_NO_EXPERT`,
         context: {
           paymentId: payment.id,
           appointmentId: payment.appointmentId,
@@ -248,7 +248,7 @@ async function pageUnaccruablePayments(
 
   if (newlyPagedIds.length > 0) {
     reportSentryMessage(
-      "EARNINGS_UNACCRUABLE_NO_CONSULTANT: SUCCEEDED payment(s) with no expert to accrue earnings to",
+      "EARNINGS_UNACCRUABLE_NO_EXPERT: SUCCEEDED payment(s) with no expert to accrue earnings to",
       {
         subsystem: "payments",
         op: "sync-payment-earnings.unaccruable",
@@ -286,7 +286,7 @@ async function retireUnaccruablePayments(
         },
         data: {
           description: [
-            `${MANUAL_RECOVERY_PREFIX} EARNINGS_UNACCRUABLE_NO_CONSULTANT; no expert to accrue earnings to.`,
+            `${MANUAL_RECOVERY_PREFIX} EARNINGS_UNACCRUABLE_NO_EXPERT; no expert to accrue earnings to.`,
             payment.description ? `Was: ${payment.description}` : null,
           ]
             .filter(Boolean)
@@ -472,7 +472,7 @@ async function syncPaymentEarningsUnlocked(
       }
 
       const appointment = payment.appointment;
-      const consultantProfileId =
+      const expertProfileId =
         appointment?.consultation?.consultationPlan?.expertProfileId ||
         appointment?.mentorship?.mentorshipPlan?.expertProfileId ||
         appointment?.trial?.mentorshipPlan.expertProfileId ||
@@ -484,11 +484,11 @@ async function syncPaymentEarningsUnlocked(
       const groupPlan =
         appointment?.webinar?.webinarPlan ?? appointment?.class?.classPlan;
       const ownerOrganizationId =
-        consultantProfileId || !groupPlan
+        expertProfileId || !groupPlan
           ? null
           : (groupPlan.organizationId ?? appointment?.organizationId ?? null);
 
-      if (!appointment || (!consultantProfileId && !ownerOrganizationId)) {
+      if (!appointment || (!expertProfileId && !ownerOrganizationId)) {
         // A booking that resolves no expert and no owning organisation
         // will not heal on the next run either, so it is escalated rather
         // than skipped in silence. Fresh payments are left alone: settlement
@@ -528,8 +528,8 @@ async function syncPaymentEarningsUnlocked(
           payment: {
             ...payment,
             appointment: {
-              ...(consultantProfileId
-                ? { expertProfile: { id: consultantProfileId } }
+              ...(expertProfileId
+                ? { expertProfile: { id: expertProfileId } }
                 : {}),
               organizationId: ownerOrganizationId,
               webinar: appointment.webinar

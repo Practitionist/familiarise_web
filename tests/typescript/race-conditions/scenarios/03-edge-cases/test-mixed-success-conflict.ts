@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -38,7 +38,7 @@ async function runTest() {
     category: "03-edge-cases",
     concurrentUsers: 6,
     slotTime: "multiple",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 3, // One per slot
     expectedConflicts: 3, // One conflict per slot
     expectedErrors: 0,
@@ -47,16 +47,16 @@ async function runTest() {
   const slot1 = generateTestSlot(7, 10, 0); // 10:00 AM
   const slot2 = generateTestSlot(7, 11, 0); // 11:00 AM
   const slot3 = generateTestSlot(7, 12, 0); // 12:00 PM
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     Slots: "3 different slots (2 users each)",
     "Slot Times": `${new Date(slot1.start).toLocaleTimeString()}, ${new Date(slot2.start).toLocaleTimeString()}, ${new Date(slot3.start).toLocaleTimeString()}`,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} successes (1 per slot), ${config.expectedConflicts} conflicts`,
   });
 
@@ -64,12 +64,12 @@ async function runTest() {
 
   // 6 users trying to book 3 slots (2 users per slot)
   const results: BookingResult[] = await Promise.all([
-    simulateBookingAttempt(slot1.start, consultantId, generateUserId(1)), // Slot 1, User 1
-    simulateBookingAttempt(slot1.start, consultantId, generateUserId(2)), // Slot 1, User 2
-    simulateBookingAttempt(slot2.start, consultantId, generateUserId(3)), // Slot 2, User 3
-    simulateBookingAttempt(slot2.start, consultantId, generateUserId(4)), // Slot 2, User 4
-    simulateBookingAttempt(slot3.start, consultantId, generateUserId(5)), // Slot 3, User 5
-    simulateBookingAttempt(slot3.start, consultantId, generateUserId(6)), // Slot 3, User 6
+    simulateBookingAttempt(slot1.start, expertId, generateUserId(1)), // Slot 1, User 1
+    simulateBookingAttempt(slot1.start, expertId, generateUserId(2)), // Slot 1, User 2
+    simulateBookingAttempt(slot2.start, expertId, generateUserId(3)), // Slot 2, User 3
+    simulateBookingAttempt(slot2.start, expertId, generateUserId(4)), // Slot 2, User 4
+    simulateBookingAttempt(slot3.start, expertId, generateUserId(5)), // Slot 3, User 5
+    simulateBookingAttempt(slot3.start, expertId, generateUserId(6)), // Slot 3, User 6
   ]);
 
   const duration = Date.now() - startTime;

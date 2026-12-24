@@ -200,7 +200,7 @@ function useInboxUrlState(landingType: InboxType | undefined) {
  * mount/focus refetch — manual Refresh is the truth).
  */
 export function RequestsInbox({
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   orgScope = "personal",
   viewerZone,
   landingType,
@@ -213,7 +213,7 @@ export function RequestsInbox({
 
   const chip = params.chip;
   const queryArgs = {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     scope: orgScope,
     type: params.type,
     chip,
@@ -246,17 +246,17 @@ export function RequestsInbox({
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: ["requests-inbox", consultantProfileId],
+      queryKey: ["requests-inbox", expertProfileId],
     });
     // Home's strips count the same cohort (#1775 A-6).
     void queryClient.invalidateQueries({
-      queryKey: ["consultant-dashboard", consultantProfileId],
+      queryKey: ["consultant-dashboard", expertProfileId],
     });
     // The demand banner and the Settings counts read the same open requests.
     void queryClient.invalidateQueries({
-      queryKey: ["consultant-demand", consultantProfileId],
+      queryKey: ["consultant-demand", expertProfileId],
     });
-  }, [consultantProfileId, queryClient]);
+  }, [expertProfileId, queryClient]);
 
   // "N new · Refresh": a return to the tab (throttled to a stale cache) reads
   // the inbox into a pending slot without touching the rows on screen. A
@@ -347,7 +347,7 @@ export function RequestsInbox({
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = setTimeout(() => {
         const args = {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           scope: orgScope,
           type,
           chip,
@@ -374,7 +374,7 @@ export function RequestsInbox({
           });
       }, 150);
     },
-    [consultantProfileId, orgScope, params.sort, queryClient],
+    [expertProfileId, orgScope, params.sort, queryClient],
   );
 
   // ---- selection + batch -------------------------------------------------
@@ -526,7 +526,7 @@ export function RequestsInbox({
       toast({ title: approvedToast(outcome, { zone: viewer.zone }) });
       setConfirmation({
         appointmentHref: outcome.appointmentId
-          ? `/dashboard/consultant/${consultantProfileId}/appointments/${outcome.appointmentId}`
+          ? `/dashboard/consultant/${expertProfileId}/appointments/${outcome.appointmentId}`
           : null,
         awaitingPayment: outcome.awaitingPayment,
         payExpiresAt: outcome.payExpiresAt,
@@ -1064,10 +1064,10 @@ export function RequestsInbox({
         confirming={approve.isPending}
         allocateHref={
           approveTarget?.hrefs.allocate ??
-          `/dashboard/consultant/${consultantProfileId}/requests`
+          `/dashboard/consultant/${expertProfileId}/requests`
         }
         appointmentHrefFor={(appointmentId) =>
-          `/dashboard/consultant/${consultantProfileId}/appointments/${appointmentId}`
+          `/dashboard/consultant/${expertProfileId}/appointments/${appointmentId}`
         }
         rescheduleNeedsAllocator={
           !!approveTarget &&

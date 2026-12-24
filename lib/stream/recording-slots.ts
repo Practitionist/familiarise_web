@@ -397,11 +397,8 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { expertProfileId: consultantProfileId, learnerProfileId } = identity;
-  if (
-    consultantProfileId &&
-    hostProfileIds(booking).includes(consultantProfileId)
-  ) {
+  const { expertProfileId, learnerProfileId } = identity;
+  if (expertProfileId && hostProfileIds(booking).includes(expertProfileId)) {
     return { role: "host", booking, groupPlan };
   }
   const oneToOneLearner =

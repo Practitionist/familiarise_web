@@ -42,7 +42,7 @@ vi.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   ),
 }));
 
-import { AllocateClient } from "@/app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/AllocateClient";
+import { AllocateClient } from "@/app/dashboard/consultant/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
 const NEXT = "/in-app/requests/r2/allocate?type=subscription";
 

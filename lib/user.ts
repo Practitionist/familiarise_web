@@ -1,6 +1,6 @@
 // Data fetching functions using relative URLs
 // These work in both client and server components
-import { TConsultantProfile } from "@/types/consultant";
+import { TExpertProfile } from "@/types/expert";
 import { TLearnerProfile } from "@/types/learner";
 import { TUserWithProfessionalBackground } from "@/types/user";
 
@@ -20,14 +20,14 @@ export const fetchUserDetails = async (
   return userData.data;
 };
 
-export const fetchConsultantDetails = async (
-  consultantId: string,
-): Promise<TConsultantProfile> => {
-  const response = await fetch(`/api/user/consultants/${consultantId}`);
+export const fetchExpertDetails = async (
+  expertId: string,
+): Promise<TExpertProfile> => {
+  const response = await fetch(`/api/user/consultants/${expertId}`);
   if (!response.ok)
     throw new Error(`Failed to fetch expert details: ${response.statusText}`);
-  const consultantData: { data: TConsultantProfile } = await response.json();
-  return consultantData.data;
+  const expertData: { data: TExpertProfile } = await response.json();
+  return expertData.data;
 };
 
 export const fetchLearnerDetails = async (

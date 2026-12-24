@@ -23,7 +23,7 @@ async function findingsFor(host: SeededHost) {
   const result = await reconcileOccurrenceAvailability();
   expect(result.errors).toEqual([]);
   return result.doubleBookings.filter(
-    (finding) => finding.consultantId === host.userId,
+    (finding) => finding.expertId === host.userId,
   );
 }
 

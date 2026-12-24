@@ -673,7 +673,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Verification documents, review, and how to resubmit after rejection.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/availability-and-pricing", "experts/reviews-feedback"],
     sections: [
       {
@@ -697,7 +697,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Weekly vs custom slots, pricing, and what narrowing availability does.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/booking-requests", "booking/picking-slots"],
     sections: [
       {
@@ -721,7 +721,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Approve, reject, or allocate slots — and what rejection triggers.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/availability-and-pricing", "booking/reschedule"],
     sections: [
       {
@@ -745,7 +745,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Weekly Tuesday payouts, holds, bank setup, TDS, and bank-return errors.",
     updated: "December 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/booking-requests", "payments/gst-invoices"],
     sections: [
       {
@@ -776,7 +776,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Public reviews vs private 1–5 ratings, replies, and low-score handling.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/become-expert", "booking/cancel-and-no-show"],
     sections: [
       {
@@ -800,7 +800,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Your expertise, headline, background, and credentials — and where each one lives.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/become-expert", "experts/create-offerings"],
     sections: [
       {
@@ -824,7 +824,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "The four offering types, drafts, publishing, duplicating, archiving, and deleting.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["booking/session-types", "experts/availability-and-pricing"],
     sections: [
       {
@@ -849,7 +849,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Offering a trial on a subscription, how learners book it, and what happens after.",
     updated: "November 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/booking-requests", "experts/create-offerings"],
     sections: [
       {
@@ -880,7 +880,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Co-delivering webinars and classes with other experts, their roles, and how revenue is split.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/create-offerings", "experts/payouts"],
     sections: [
       {
@@ -910,7 +910,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "The Documents page, review statuses, and sending a response document.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["recordings/uploading-documents", "experts/booking-requests"],
     sections: [
       {

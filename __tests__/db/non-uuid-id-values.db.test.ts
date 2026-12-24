@@ -34,7 +34,7 @@ it("the availability grid of a signed-out visitor, who names no learner and no e
     null,
     { startsAt: new Date(), endsAt: new Date(Date.now() + HOUR_MS) },
   );
-  expect(marker?.consultantUserId).toBe(host.userId);
+  expect(marker?.expertUserId).toBe(host.userId);
 });
 
 it("a room rebuilt under a new call id still opens by it", async () => {

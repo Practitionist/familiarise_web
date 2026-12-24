@@ -4,15 +4,15 @@
  */
 
 import { NextResponse } from "next/server";
-import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
+import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { apiError } from "@/lib/errors/api-error";
-import { readConsultantPayoutSetup } from "@/lib/data/consultant-payout-setup";
+import { readExpertPayoutSetup } from "@/lib/data/expert-payout-setup";
 
 export async function GET() {
   try {
-    const { profileId, error } = await requireOwnConsultantProfile();
+    const { profileId, error } = await requireOwnExpertProfile();
     if (error) return error;
-    const setup = await readConsultantPayoutSetup(profileId);
+    const setup = await readExpertPayoutSetup(profileId);
     // Money-setup truth is never cached (#1675).
     return NextResponse.json(setup, {
       headers: { "Cache-Control": "no-store" },

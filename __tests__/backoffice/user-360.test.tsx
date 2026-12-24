@@ -413,7 +413,7 @@ describe("the overflow menu", () => {
     const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
     expect(sent?.url).toBe("/api/admin/users/u-1/view-dashboard");
     expect(JSON.parse(String(sent?.init?.body))).toEqual({
-      facet: "consultant",
+      facet: "expert",
       reason: "Checking a reported booking",
     });
   });

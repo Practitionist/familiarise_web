@@ -18,7 +18,7 @@ import { supportEmail } from "@/lib/email/config";
 
 interface PaymentFailedEmailProps {
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType:
     "consultation" | "mentorship" | "webinar" | "class" | "trial";
   amount: number;
@@ -30,7 +30,7 @@ interface PaymentFailedEmailProps {
 
 export const PaymentFailedEmail = ({
   name = "Valued User",
-  consultantName = "Sample Expert",
+  expertName = "Sample Expert",
   appointmentType = "consultation",
   amount = 100,
   currency = "USD",
@@ -40,7 +40,7 @@ export const PaymentFailedEmail = ({
   failureReason = "Payment could not be processed",
   expiresAt,
 }: PaymentFailedEmailProps) => {
-  const previewText = `Payment failed for your ${appointmentType} with ${consultantName}`;
+  const previewText = `Payment failed for your ${appointmentType} with ${expertName}`;
   const expiryDate = expiresAt
     ? new Date(expiresAt).toLocaleDateString("en-US", {
         weekday: "long",
@@ -68,7 +68,7 @@ export const PaymentFailedEmail = ({
             <Text style={paragraph}>Hi {name},</Text>
             <Text style={paragraph}>
               We were unable to process your payment for the {appointmentType}{" "}
-              with <strong>{consultantName}</strong>.
+              with <strong>{expertName}</strong>.
             </Text>
 
             <Section style={errorDetails}>

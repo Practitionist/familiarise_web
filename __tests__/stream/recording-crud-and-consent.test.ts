@@ -93,7 +93,7 @@ describe("Recording CRUD", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "consultant-user-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "consultant-profile-1",
         },
       });
@@ -146,7 +146,7 @@ describe("Recording CRUD", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "other-user",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "other-consultant-profile",
         },
       });
@@ -190,7 +190,7 @@ describe("Recording CRUD", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "consultant-user-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "consultant-profile-1",
         },
       });
@@ -264,7 +264,7 @@ describe("Recording CRUD", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "consultant-user-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "consultant-profile-1",
         },
       });
@@ -306,7 +306,7 @@ describe("Recording CRUD", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "consultant-user-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "consultant-profile-1",
         },
       });

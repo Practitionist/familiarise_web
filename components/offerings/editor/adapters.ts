@@ -78,7 +78,7 @@ export interface OfferingAdapter {
   /** Save, returning the planner event. Handles create and update alike. */
   save: (
     values: Record<string, unknown>,
-    consultantId: string,
+    expertId: string,
     ctx?: OfferingSaveContext,
   ) => Promise<unknown>;
 }
@@ -218,10 +218,10 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ?.consultationPlan;
       return plan ? toFormValues(plan) : undefined;
     },
-    save: (values, consultantId) =>
+    save: (values, expertId) =>
       ConsultationService.saveConsultationPlan(
         { consultationPlan: withPlanStatus(values) } as never,
-        consultantId,
+        expertId,
       ),
   },
 
@@ -267,10 +267,10 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           typeof trialPaise === "number" ? trialPaise / 100 : trialPaise,
       };
     },
-    save: (values, consultantId) =>
+    save: (values, expertId) =>
       MentorshipService.saveMentorshipPlan(
         { mentorshipPlan: withPlanStatus(values) } as never,
-        consultantId,
+        expertId,
       ),
   },
 
@@ -294,7 +294,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ?.webinarPlan;
       return plan ? toFormValues(plan) : undefined;
     },
-    save: (values, consultantId, ctx) =>
+    save: (values, expertId, ctx) =>
       WebinarService.saveWebinar(
         {
           id: ctx?.instanceId,
@@ -302,7 +302,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           webinarPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         (values.scheduledAt as string | Date | null) ?? null,
-        consultantId,
+        expertId,
         ctx?.organizationId,
       ),
   },
@@ -333,14 +333,14 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       if (!wrapper?.classPlan) return undefined;
       return toFormValues(wrapper.classPlan);
     },
-    save: ({ schedulingStartDate, ...values }, consultantId, ctx) =>
+    save: ({ schedulingStartDate, ...values }, expertId, ctx) =>
       ClassService.saveClass(
         {
           id: ctx?.instanceId,
           ...eventStatus(values, ctx),
           classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
-        consultantId,
+        expertId,
         // The expert sets the times on Manage timings; an organisation has no
         // such page, so its form names the first session.
         ctx?.organizationId ? toGridIsoDate(schedulingStartDate) : undefined,

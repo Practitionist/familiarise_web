@@ -622,7 +622,7 @@ describe("an approval refused for an unverified expert", () => {
     await setStatus(host, "PENDING_VERIFICATION");
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: host.expertProfileId,
       learnerProfileId: null,
     };
@@ -742,7 +742,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       }),
     ).toBe(0);
 
-    expect(effects.unverifiedConsultantProfileId).toBe(host.expertProfileId);
+    expect(effects.unverifiedExpertProfileId).toBe(host.expertProfileId);
     const kept = await prisma.consultation.findUniqueOrThrow({
       where: { id: paid.consultationId! },
       select: {

@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth-server";
-import { readEarningsSchedule } from "@/lib/data/consultant-earnings-schedule";
+import { readEarningsSchedule } from "@/lib/data/expert-earnings-schedule";
 import type { EarningsScheduleRead } from "@/lib/dashboard/earnings-schedule";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 
@@ -29,7 +29,7 @@ export async function GET() {
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultant" } },
+      { tags: { subsystem: "expert" } },
     );
     return NextResponse.json(
       { error: "Failed to fetch the payout schedule" },

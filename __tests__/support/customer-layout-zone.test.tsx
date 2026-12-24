@@ -23,16 +23,13 @@ vi.mock("@/app/dashboard/learner/[learnerId]/LearnerDashboardLayout", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock(
-  "@/app/dashboard/consultant/[consultantId]/ConsultantDashboardLayout",
-  () => ({
-    __esModule: true,
-    default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  }),
-);
+vi.mock("@/app/dashboard/consultant/[expertId]/ExpertDashboardLayout", () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
 import LearnerLayout from "@/app/dashboard/learner/[learnerId]/layout";
-import ConsultantLayout from "@/app/dashboard/consultant/[consultantId]/layout";
+import ExpertLayout from "@/app/dashboard/consultant/[expertId]/layout";
 import { SupportBubble } from "@/components/support/SupportBubble";
 import { describeWait } from "@/components/support/useSupportThread";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
@@ -61,7 +58,7 @@ function ChatSheet() {
 
 it.each([
   ["learner", LearnerLayout, { learnerId: "ce-1" }],
-  ["consultant", ConsultantLayout, { consultantId: "cp-1" }],
+  ["expert", ExpertLayout, { expertId: "cp-1" }],
 ] as const)(
   "the %s layout prints the profile zone on a chat sheet under TZ=UTC",
   async (_tree, Layout, params) => {

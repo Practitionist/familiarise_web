@@ -174,8 +174,8 @@ export const mentorshipListItemSchema = z.object({
   userId: z.string(),
   userName: z.string(),
   userEmail: z.string(),
-  consultantUserId: z.string().nullable(),
-  consultantName: z.string().nullable().optional(),
+  expertUserId: z.string().nullable(),
+  expertName: z.string().nullable().optional(),
   planTitle: z.string(),
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable(),
@@ -199,9 +199,9 @@ export const mentorshipListPageSchema = z.object({
 export const payoutListItemSchema = z.object({
   id: z.string(),
   expertProfileId: z.string(),
-  consultantUserId: z.string(),
-  consultantName: z.string(),
-  consultantEmail: z.string().nullable(),
+  expertUserId: z.string(),
+  expertName: z.string(),
+  expertEmail: z.string().nullable(),
   /** Paise. */
   amountPaise: z.number(),
   currency: z.string(),

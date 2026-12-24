@@ -57,16 +57,16 @@ import { GET as mentorshipList } from "@/app/api/plans/mentorships/route";
 import { GET as consultationDetail } from "@/app/api/plans/consultations/[consultationPlanId]/route";
 import { GET as mentorshipDetail } from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
 import {
-  getConsultantDetail,
-  getConsultantReviewSummary,
-  getConsultantReviews,
-} from "@/lib/data/consultant-detail";
+  getExpertDetail,
+  getExpertReviewSummary,
+  getExpertReviews,
+} from "@/lib/data/expert-detail";
 import { GET as expertList } from "@/app/api/user/consultants/route";
 import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
 import { getSession } from "@/lib/auth-server";
 import {
   getCuratedExperts,
-  getDefaultConsultantsPage,
+  getDefaultExpertsPage,
   getRecentReviews,
   getTopExpertsInDomain,
 } from "@/lib/data/explore-experts";
@@ -80,7 +80,7 @@ import {
 import { fetchOrgBySlug } from "@/app/explore/enterprise/organisations/[orgSlug]/org-reader";
 import { getTopicsWithCount } from "@/lib/data/explore-programs";
 import {
-  getConsultantDigitalProducts,
+  getExpertDigitalProducts,
   listProductTopics,
   listPublicDigitalProducts,
 } from "@/lib/data/digital-products-public";
@@ -159,13 +159,13 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "expert detail",
       "expertProfile",
       "findUnique",
-      () => getConsultantDetail("0190a000-0000-7000-8000-000000000001"),
+      () => getExpertDetail("0190a000-0000-7000-8000-000000000001"),
     ],
     [
       "expert reviews",
       "expertReview",
       "findMany",
-      () => getConsultantReviews("0190a000-0000-7000-8000-000000000001"),
+      () => getExpertReviews("0190a000-0000-7000-8000-000000000001"),
     ],
     ["home experts", "expertProfile", "findMany", () => getHomeExperts()],
     ["home reviews", "expertReview", "findMany", () => getHomeReviews()],
@@ -198,8 +198,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "product cards",
       "digitalProduct",
       "findMany",
-      () =>
-        getConsultantDigitalProducts("0190a000-0000-7000-8000-000000000001"),
+      () => getExpertDigitalProducts("0190a000-0000-7000-8000-000000000001"),
     ],
     ["product topics", "expertProfile", "findMany", () => listProductTopics()],
     [
@@ -247,7 +246,7 @@ it.each(
 const tieBreak = { id: "asc" };
 
 it("orders each list a consumer reads first or truncates", async () => {
-  await getConsultantDetail("0190a000-0000-7000-8000-000000000001");
+  await getExpertDetail("0190a000-0000-7000-8000-000000000001");
   const detail = calls.find((c) => c.model === "expertProfile")!.args as {
     select: Record<string, { orderBy?: unknown }>;
   };
@@ -261,7 +260,7 @@ it("orders each list a consumer reads first or truncates", async () => {
   ]);
 
   calls.length = 0;
-  await getConsultantReviews("0190a000-0000-7000-8000-000000000001");
+  await getExpertReviews("0190a000-0000-7000-8000-000000000001");
   await getHomeReviews();
   await getFeaturedReviews();
   expect(calls).toHaveLength(3);
@@ -321,9 +320,9 @@ it("orders each list a consumer reads first or truncates", async () => {
 it("every expert-level public review reader, and the profile's review count, leaves out organisation-only plans", async () => {
   const expertId = "0190a000-0000-7000-8000-000000000001";
   resetRecording();
-  await getConsultantDetail(expertId);
-  await getConsultantReviews(expertId);
-  await getConsultantReviewSummary(expertId);
+  await getExpertDetail(expertId);
+  await getExpertReviews(expertId);
+  await getExpertReviewSummary(expertId);
   await getHomeReviews();
   await getFeaturedReviews();
   await getRecentReviews();
@@ -378,10 +377,7 @@ describe("the star samples nested in an expert row", () => {
     ["home expert cards", () => getHomeExperts()],
     ["curated expert rows", () => getCuratedExperts("rating")],
     ["a category's top experts", () => getTopExpertsInDomain("d1")],
-    [
-      "the default expert page",
-      () => getDefaultConsultantsPage("recommended", 10),
-    ],
+    ["the default expert page", () => getDefaultExpertsPage("recommended", 10)],
     [
       "the filtered expert list route",
       () => expertList(req("/api/user/consultants?search=design")),

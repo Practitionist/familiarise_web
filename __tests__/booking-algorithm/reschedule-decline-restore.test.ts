@@ -286,7 +286,7 @@ import { notifyAppointmentRescheduled } from "../../lib/novu";
 
 const ATOM = 30 * 60 * 1000;
 const INITIATOR = "user-consultee";
-const CONSULTANT = "user-consultant";
+const EXPERT = "user-consultant";
 const FIRST_SESSION = "2026-10-01T09:00:00.000Z";
 
 const at = (iso: string) => new Date(iso);
@@ -319,7 +319,7 @@ function consultationSide() {
     requestedBy: { user: { id: INITIATOR, name: "Learner" } },
     consultationPlan: {
       title: "Plan",
-      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: EXPERT, name: "Expert" } },
     },
   };
 }
@@ -381,7 +381,7 @@ function seed(
               mentorshipPlan: {
                 title: "Plan",
                 expertProfile: {
-                  user: { id: CONSULTANT, name: "Consultant" },
+                  user: { id: EXPERT, name: "Expert" },
                 },
               },
             }
@@ -448,7 +448,7 @@ function partialRestoreReports() {
 function decline() {
   return declineProposal({
     rescheduleRequestId: "req-1",
-    resolvedById: CONSULTANT,
+    resolvedById: EXPERT,
   });
 }
 
@@ -554,7 +554,7 @@ describe("the propose response's outcome code", () => {
       rescheduleProposeOutcome({
         ...base,
         autoConfirmed: false,
-        autoConfirmReason: "CONSULTANT_INITIATED",
+        autoConfirmReason: "EXPERT_INITIATED",
       }).code,
     ).toBe("AWAITING_ANSWER");
   });
@@ -673,7 +673,7 @@ describe("a decline restores the booking it declined to move", () => {
     await decline();
 
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([INITIATOR, CONSULTANT]),
+      expect.arrayContaining([INITIATOR, EXPERT]),
       expect.objectContaining({
         outcome: "DECLINED",
         oldDateTime: at(FIRST_SESSION).toISOString(),

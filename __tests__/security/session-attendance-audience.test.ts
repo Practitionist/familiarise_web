@@ -93,7 +93,7 @@ function seedWebinar(organizationId: string | null = null) {
 
 async function readAs(id: string) {
   mockAttendanceAuth.mockResolvedValue({
-    session: { user: { id, role: "CONSULTANT" } },
+    session: { user: { id, role: "EXPERT" } },
   });
   const { GET } =
     await import("../../app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/attendance/route");

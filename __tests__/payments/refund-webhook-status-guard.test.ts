@@ -69,7 +69,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutCompleted: vi.fn(),
   markOrgPayoutFailed: vi.fn(),
   markOrgPayoutReversed: vi.fn(),
-  markConsultantPayoutReversed: vi.fn(),
+  markExpertPayoutReversed: vi.fn(),
 }));
 vi.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: vi.fn(),

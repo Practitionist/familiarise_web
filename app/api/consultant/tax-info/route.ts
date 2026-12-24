@@ -10,15 +10,15 @@ import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-c
 import { returnAccountsToAwaitingPan } from "@/lib/payments/payouts/payout-account-name-check";
 import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
 import { getSession } from "@/lib/auth-server";
-import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
+import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { z } from "zod";
 import { encryptPAN } from "@/lib/payments/tax/pan-crypto";
 import { isValidUdyamNumber } from "@/lib/compliance/msme";
 import { readJsonBody } from "@/lib/api/parse";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
-  consultantTaxInfoSchema,
-  type ConsultantTaxInfoInput,
+  expertTaxInfoSchema,
+  type ExpertTaxInfoInput,
 } from "@/schemas/payouts";
 
 /**
@@ -40,12 +40,12 @@ function buildPanFields(
  */
 async function saveTaxInfo(
   tx: Tx,
-  consultantProfileId: string,
-  validated: ConsultantTaxInfoInput,
+  expertProfileId: string,
+  validated: ExpertTaxInfoInput,
 ) {
-  await lockExpertPayoutDefault(tx, consultantProfileId);
+  await lockExpertPayoutDefault(tx, expertProfileId);
   const before = await tx.expertTaxInfo.findUnique({
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
     select: { panHolderName: true },
   });
   // The schema normalises the stated name and the stored one is read the same way, so spacing alone changes nothing.
@@ -57,9 +57,9 @@ async function saveTaxInfo(
   const isIndianResident = (validated.country || "IN") === "IN";
   const panFields = buildPanFields(validated.panNumber);
   const taxInfo = await tx.expertTaxInfo.upsert({
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
     create: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       panEncrypted: panFields?.panEncrypted ?? null,
       panLast4: panFields?.panLast4 ?? null,
       panHolderName: validated.panHolderName ?? null,
@@ -90,7 +90,7 @@ async function saveTaxInfo(
       }),
     },
   });
-  if (resetsPan) await returnAccountsToAwaitingPan(tx, consultantProfileId);
+  if (resetsPan) await returnAccountsToAwaitingPan(tx, expertProfileId);
   return taxInfo;
 }
 
@@ -102,7 +102,7 @@ type MsmeDeclaration = {
 
 // S3776 — MSME profile write extracted from the PUT handler.
 async function applyMsmeDeclaration(
-  consultantProfileId: string,
+  expertProfileId: string,
   validated: MsmeDeclaration,
 ): Promise<void> {
   const msmeProfileUpdate = {
@@ -118,7 +118,7 @@ async function applyMsmeDeclaration(
   };
   if (Object.keys(msmeProfileUpdate).length === 0) return;
   await prisma.expertProfile.update({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     data: msmeProfileUpdate,
   });
 }
@@ -159,7 +159,7 @@ export async function GET() {
     });
   } catch (error) {
     reportSentryError(error, {
-      subsystem: "consultant",
+      subsystem: "expert",
       op: "GET /api/consultant/tax-info",
     });
     console.error("Tax info GET error:", error);
@@ -177,10 +177,10 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   try {
     const {
-      profileId: consultantProfileId,
+      profileId: expertProfileId,
       session,
       error: authError,
-    } = await requireOwnConsultantProfile();
+    } = await requireOwnExpertProfile();
     if (authError) return authError;
     // The name on the PAN gates payouts, so changing it needs a recent sign-in.
     const stale = requireFreshSession(session);
@@ -189,7 +189,7 @@ export async function PUT(req: NextRequest) {
     const read = await readJsonBody(req);
     if (read.error) return read.error;
     const body = read.body;
-    const validated = consultantTaxInfoSchema.parse(body);
+    const validated = expertTaxInfoSchema.parse(body);
 
     // Udyam format gate — reject malformed numbers rather than storing junk
     // that the MSME deadline engine would treat as registered (§37(2)(g)
@@ -216,18 +216,18 @@ export async function PUT(req: NextRequest) {
     }
 
     const taxInfo = await prisma.$transaction((tx) =>
-      saveTaxInfo(tx, consultantProfileId, validated),
+      saveTaxInfo(tx, expertProfileId, validated),
     );
 
     // MSME declaration rides the same PUT (#1230): these live on the
-    // ConsultantProfile row itself, not the TaxInfo satellite.
-    await applyMsmeDeclaration(consultantProfileId, validated);
+    // ExpertProfile row itself, not the TaxInfo satellite.
+    await applyMsmeDeclaration(expertProfileId, validated);
 
     // Echo the PERSISTED declaration, not the request body (CR #1234): a
     // taxEntityType-only PUT previously answered null for MSME fields that
     // were in fact set, and the agreement flag was never returned.
     const profileAfter = await prisma.expertProfile.findUnique({
-      where: { id: consultantProfileId },
+      where: { id: expertProfileId },
       select: {
         msmeStatus: true,
         udyamNumber: true,
@@ -259,7 +259,7 @@ export async function PUT(req: NextRequest) {
     // #1675 PR-Y2 — the same rail every other route reports through; the
     // raw captureException here never produced an issue on the preview.
     reportSentryError(error, {
-      subsystem: "consultant",
+      subsystem: "expert",
       op: "PUT /api/consultant/tax-info",
     });
     console.error("Tax info PUT error:", error);

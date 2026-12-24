@@ -9,10 +9,10 @@ import {
   mergeAdjacentWeeklyRows,
 } from "@/utils/scheduling-engine/mergeAdjacentWeeklyRows";
 import {
-  consultantPublicScalars,
-  consultantPublicApiSchema,
+  expertPublicScalars,
+  expertPublicApiSchema,
   publicProfileUserSelect,
-} from "@/lib/data/consultant-public";
+} from "@/lib/data/expert-public";
 import {
   BookingMode,
   DayOfWeek,
@@ -24,8 +24,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   AVAILABILITY_CHANGED,
-  consultantSettingsSaveSchema,
-} from "@/schemas/consultant-settings";
+  expertSettingsSaveSchema,
+} from "@/schemas/expert-settings";
 import {
   availabilityDigest,
   readAvailabilityDigest,
@@ -136,15 +136,15 @@ interface DigestSource {
  * have ended, plus, for the owner, the digest the settings page sends back with
  * an hours save. The digest names every stored row, ended ones too, as the save does.
  */
-function consultantPayload(
-  consultant: DigestSource | null,
+function expertPayload(
+  expert: DigestSource | null,
   privileged: boolean,
   now: Date,
 ) {
-  if (!consultant) return null;
-  const payload = consultantPublicApiSchema.parse({
-    ...consultant,
-    availabilityWindowsCustom: consultant.availabilityWindowsCustom.filter(
+  if (!expert) return null;
+  const payload = expertPublicApiSchema.parse({
+    ...expert,
+    availabilityWindowsCustom: expert.availabilityWindowsCustom.filter(
       (window) => !hasCustomWindowEnded(window, now),
     ),
   });
@@ -152,10 +152,10 @@ function consultantPayload(
   return {
     ...payload,
     availabilityDigest: availabilityDigest({
-      scheduleType: consultant.scheduleType,
-      profileZone: consultant.user?.timezone ?? null,
-      weeklyRows: consultant.availabilityWindowsWeekly,
-      customRows: consultant.availabilityWindowsCustom,
+      scheduleType: expert.scheduleType,
+      profileZone: expert.user?.timezone ?? null,
+      weeklyRows: expert.availabilityWindowsWeekly,
+      customRows: expert.availabilityWindowsCustom,
     }),
   };
 }
@@ -173,7 +173,7 @@ export async function GET(
     const session = await getSession();
 
     // First, get basic expert info to check access
-    const basicConsultant = await prisma.expertProfile.findUnique({
+    const basicExpert = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         userId: true,
@@ -181,14 +181,14 @@ export async function GET(
       },
     });
 
-    if (!basicConsultant) {
+    if (!basicExpert) {
       return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
 
     // Determine access level
-    const isOwnProfile = session?.user?.id === basicConsultant.userId;
+    const isOwnProfile = session?.user?.id === basicExpert.userId;
     const isAdmin = session?.user?.role === "ADMIN";
-    const isVerified = basicConsultant.verificationStatus === "VERIFIED";
+    const isVerified = basicExpert.verificationStatus === "VERIFIED";
 
     // Block public access to unverified profiles
     if (!isVerified && !isOwnProfile && !isAdmin) {
@@ -214,11 +214,11 @@ export async function GET(
       : oneOnOnePlanDiscoverableWhere();
 
     // Fetch expert with appropriate user data
-    const consultant = await prisma.expertProfile.findUnique({
+    const expert = await prisma.expertProfile.findUnique({
       relationLoadStrategy: "join",
       where: { id },
       select: {
-        ...consultantPublicScalars,
+        ...expertPublicScalars,
         // The plan-client limit is the owner's private setting.
         maxActivePlanClients: isPrivilegedAccess,
         // The settings uploaders show the current cover image and intro video.
@@ -279,7 +279,7 @@ export async function GET(
     return NextResponse.json(
       // Zod output contract: fails closed if any statutory-PII key ever appears —
       // defense-in-depth over the select allowlist. (#946)
-      { data: consultantPayload(consultant, isPrivilegedAccess, new Date()) },
+      { data: expertPayload(expert, isPrivilegedAccess, new Date()) },
       {
         headers: isPrivilegedAccess
           ? // Owner/admin payloads vary by session: never shared-cache them,
@@ -315,8 +315,7 @@ export async function PUT(
     if (read.error) return read.error;
     const requestData = read.body;
 
-    const validationResult =
-      consultantSettingsSaveSchema.safeParse(requestData);
+    const validationResult = expertSettingsSaveSchema.safeParse(requestData);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -368,7 +367,7 @@ export async function PUT(
           offeringFormats: offeringFormats ?? [],
         },
       });
-      // linkedinUrl lives on User, not ConsultantProfile.
+      // linkedinUrl lives on User, not ExpertProfile.
       if (linkedinUrl !== undefined) {
         await tx.user.update({
           where: { id: ownerCheck.userId },
@@ -408,11 +407,11 @@ export async function PUT(
       // scheduleType flipped with the other type's rows still present (both
       // tables are replaced, as the onboarding sync does).
       // ----------------------------------------------------------------
-      const existingConsultant = await prisma.expertProfile.findUnique({
+      const existingExpert = await prisma.expertProfile.findUnique({
         where: { id },
         select: { scheduleType: true, user: { select: { timezone: true } } },
       });
-      if (!existingConsultant) {
+      if (!existingExpert) {
         return NextResponse.json(
           { error: "Expert not found" },
           { status: 404 },
@@ -422,7 +421,7 @@ export async function PUT(
       if ((await readAvailabilityDigest(prisma, id)) !== availability.digest) {
         return availabilityChanged();
       }
-      const previousScheduleType = existingConsultant.scheduleType;
+      const previousScheduleType = existingExpert.scheduleType;
       const switching = previousScheduleType !== scheduleType;
 
       const switchBlocked = (active: ActiveAppointmentsResult) =>
@@ -447,7 +446,7 @@ export async function PUT(
       }
 
       // Build + validate the submitted set through the shared contract.
-      const userTimezone = existingConsultant.user?.timezone ?? null;
+      const userTimezone = existingExpert.user?.timezone ?? null;
       const rowTimezone = resolveWeeklyTimezone(
         availability.weeklyTimezone ?? userTimezone,
       );
@@ -740,7 +739,7 @@ export async function PATCH(
     return apiError({
       tag: "[Consultant.PATCH]",
       error,
-      subsystem: "consultants",
+      subsystem: "experts",
     });
   }
 }

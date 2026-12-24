@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("expertProfileId");
+  const expertProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
   const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -75,12 +75,12 @@ export async function GET(request: NextRequest) {
     // arm. Nested under AND so it composes with the orgScope filter below.
     if (!isPrivileged(session.user.role)) {
       const ownershipArms: Prisma.MentorshipWhereInput[] = [];
-      if (consultantProfileId) {
-        if (consultantProfileId !== session.user.expertProfileId) {
+      if (expertProfileId) {
+        if (expertProfileId !== session.user.expertProfileId) {
           return forbiddenResponse("Access denied");
         }
         ownershipArms.push({
-          mentorshipPlan: { expertProfileId: consultantProfileId },
+          mentorshipPlan: { expertProfileId },
         });
       }
       if (learnerProfileId) {
@@ -111,9 +111,9 @@ export async function GET(request: NextRequest) {
       whereClause.AND = [{ OR: ownershipArms }];
     } else {
       // Privileged users can filter by any profile
-      if (consultantProfileId) {
+      if (expertProfileId) {
         whereClause.mentorshipPlan = {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         };
       }
 
@@ -141,7 +141,7 @@ export async function GET(request: NextRequest) {
     Object.assign(whereClause, orgFilter.where);
 
     // #997 Phase 0 — narrow SELECTs replace the old include tree. The deep
-    // includes joined consultantProfile.domain/subDomains/tags (M2M) and a
+    // includes joined expertProfile.domain/subDomains/tags (M2M) and a
     // per-slot user M2M that no list consumer reads, and over-shared user
     // PII (email/role/phone) against the #946 allowlist direction. Field
     // superset verified across RequestSchedulingTab, the Mini tab,
@@ -274,7 +274,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant = await answersAsPlanExpert(
+    const isExpert = await answersAsPlanExpert(
       prisma,
       existingMentorship.mentorshipPlan,
       session.user.expertProfileId,
@@ -282,7 +282,7 @@ export async function PATCH(request: NextRequest) {
     const isLearner =
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
-    if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
+    if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
       return forbiddenResponse(
         "You can only modify mentorships you are a participant in",
       );
@@ -290,7 +290,7 @@ export async function PATCH(request: NextRequest) {
 
     const patchError = validateListRequestStatusPatch(
       status,
-      isConsultant,
+      isExpert,
       isPrivileged(session.user.role),
     );
     if (patchError) return patchError;
@@ -298,11 +298,11 @@ export async function PATCH(request: NextRequest) {
     // A decline refunds in full, so an operator who is not a party uses the staff door.
     const doorRefusal = platformCancelDoorRefusal(request, {
       privileged: isPrivileged(session.user.role),
-      party: isConsultant || isLearner,
+      party: isExpert || isLearner,
     });
     if (doorRefusal) return doorRefusal;
 
-    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    const actor = isExpert ? "EXPERT" : "PLATFORM";
     // The decline notice commits with the decline, so its read and render run before it opens.
     const preparedDecline =
       status === AppointmentStatus.REJECTED

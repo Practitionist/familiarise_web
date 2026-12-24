@@ -115,7 +115,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutCompleted: vi.fn(),
   markOrgPayoutFailed: vi.fn(),
   markOrgPayoutReversed: vi.fn(),
-  markConsultantPayoutReversed: vi.fn(),
+  markExpertPayoutReversed: vi.fn(),
 }));
 vi.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: vi.fn(),
@@ -201,7 +201,7 @@ interface DisputeRow {
   updatedAt?: Date;
 }
 
-interface ConsultantEarningRow {
+interface ExpertEarningRow {
   id: string;
   paymentId: string;
   status: EarningStatus;
@@ -233,14 +233,14 @@ interface OrgEarningRow {
 // double, so the real hold helper runs against them.
 // ---------------------------------------------------------------------------
 
-const holds = createEarningsHoldStore<ConsultantEarningRow, OrgEarningRow>();
+const holds = createEarningsHoldStore<ExpertEarningRow, OrgEarningRow>();
 
 const store = {
   payments: new Map<string, PaymentRow>(),
   disputes: [] as DisputeRow[],
-  /** ConsultantPayout id → its live status. */
+  /** ExpertPayout id → its live status. */
   payouts: new Map<string, string>(),
-  expertEarnings: holds.consultant,
+  expertEarnings: holds.expert,
   orgEarnings: holds.org,
 };
 
@@ -248,7 +248,7 @@ function resetStore(): void {
   store.payments.clear();
   store.payouts.clear();
   store.disputes.length = 0;
-  holds.consultant.length = 0;
+  holds.expert.length = 0;
   holds.org.length = 0;
   holds.holds.length = 0;
 }
@@ -453,8 +453,8 @@ async function seedOpenDispute(amountPaise: number): Promise<void> {
 }
 
 function ce(
-  over: Partial<ConsultantEarningRow> & Pick<ConsultantEarningRow, "id">,
-): ConsultantEarningRow {
+  over: Partial<ExpertEarningRow> & Pick<ExpertEarningRow, "id">,
+): ExpertEarningRow {
   return {
     paymentId: "pay_db_1",
     status: "READY",

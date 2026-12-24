@@ -102,7 +102,7 @@ export const staffAppointmentSchema = z.object({
   id: z.string(),
   type: z.enum(STAFF_APPOINTMENT_TYPES),
   title: z.string(),
-  consultant: participantSchema,
+  expert: participantSchema,
   learner: participantSchema,
   /** When the shown session starts; null for a booking with no session yet. */
   scheduledAt: z.string().nullable(),

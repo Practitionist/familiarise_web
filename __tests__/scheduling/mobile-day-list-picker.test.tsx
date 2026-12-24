@@ -119,7 +119,7 @@ function Harness({
   return (
     <QueryClientProvider client={client}>
       <MobileDayListPicker
-        consultantId="cp-1"
+        expertId="cp-1"
         learnerUserId="buyer-1"
         zone="UTC"
         sessionMinutes={sessionMinutes}

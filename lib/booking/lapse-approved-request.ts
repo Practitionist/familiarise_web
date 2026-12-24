@@ -209,7 +209,7 @@ export async function lapseApprovedRequest(
 // the expert's Withdraw: the lapse core on ONE row, on command.
 // ---------------------------------------------------------------------------
 
-export const WITHDRAWN_BY_CONSULTANT_REASON =
+export const WITHDRAWN_BY_EXPERT_REASON =
   "The expert withdrew the approval before it was paid, so the held times were released. No payment was taken.";
 
 /** What the routes read: ownership, the wrapper for the lock, the notice's names. */
@@ -382,11 +382,11 @@ export async function withdrawApproval(args: {
       organizationId: row.appointment.organizationId,
       learnerUserId: learner.id,
       learnerName: learner.name ?? "Learner",
-      consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+      expertName: plan?.expertProfile?.user?.name ?? "Expert",
       planTitle: plan?.title ?? "Consultation",
       appointmentType: "CONSULTATION",
       startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
-      reason: WITHDRAWN_BY_CONSULTANT_REASON,
+      reason: WITHDRAWN_BY_EXPERT_REASON,
     });
   }
   return { status: "CANCELLED" };
@@ -405,7 +405,7 @@ export async function lapseTooCloseApproval(args: {
   id: string;
   learnerUserId: string;
   learnerName: string | null;
-  consultantName: string | null;
+  expertName: string | null;
   planTitle: string;
   organizationId: string | null;
   startsAt: Date | null;
@@ -433,7 +433,7 @@ export async function lapseTooCloseApproval(args: {
       organizationId: args.organizationId,
       learnerUserId: args.learnerUserId,
       learnerName: args.learnerName ?? "Learner",
-      consultantName: args.consultantName ?? "Consultant",
+      expertName: args.expertName ?? "Expert",
       planTitle: args.planTitle,
       appointmentType:
         args.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",

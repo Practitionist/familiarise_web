@@ -33,8 +33,8 @@ vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   }),
 }));
 
-import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
-import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
+import { readEarningsSchedule } from "../../../lib/data/expert-earnings-schedule";
+import { buildExpertEarningsPayload } from "../../../lib/data/expert-earnings-analytics";
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
 import {
   batchPayoutTimes,
@@ -104,7 +104,7 @@ async function seedReadyEarning(sharePaise: number) {
 /** The schedule as the page derives it, from the two reads the page makes. */
 async function pageSchedule(expertProfileId: string, now: Date) {
   const rows = await readEarningsSchedule(expertProfileId, now);
-  const earnings = await buildConsultantEarningsPayload(expertProfileId);
+  const earnings = await buildExpertEarningsPayload(expertProfileId);
   return deriveEarningsSchedule(
     { rows, livePayoutsEnabled: true },
     {
@@ -360,7 +360,7 @@ it("above the cap the earnings read names what Tuesday's payout takes, as the mi
     for (const share of [300_000, 150_000, 100_000]) {
       await addReadyEarning(above, share);
     }
-    const read = await buildConsultantEarningsPayload(above);
+    const read = await buildExpertEarningsPayload(above);
     expect([read.eligibility.readyAmount, read.nextBatchTakesPaise]).toEqual([
       550_000, 450_000,
     ]);
@@ -370,7 +370,7 @@ it("above the cap the earnings read names what Tuesday's payout takes, as the mi
       await addReadyEarning(atCap, share);
     }
     expect(
-      (await buildConsultantEarningsPayload(atCap)).nextBatchTakesPaise,
+      (await buildExpertEarningsPayload(atCap)).nextBatchTakesPaise,
     ).toBeNull();
 
     await runWindow(nextPayoutBatchAt(now));

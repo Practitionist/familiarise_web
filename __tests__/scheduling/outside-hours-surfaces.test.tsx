@@ -23,7 +23,7 @@ import {
   allocatePolicy,
   manageTimingsPolicy,
   rebookIncidentPolicy,
-  rescheduleConsultantPolicy,
+  rescheduleExpertPolicy,
   rescheduleLearnerPolicy,
   type TimePickerPolicy,
   type TimePickerSubject,
@@ -88,7 +88,7 @@ describe("where placing outside the published hours is offered", () => {
     expect(
       [
         rescheduleLearnerPolicy(handlers, { settled: true }),
-        rescheduleConsultantPolicy(handlers, { settled: true }),
+        rescheduleExpertPolicy(handlers, { settled: true }),
         rebookIncidentPolicy(handlers),
         manageTimingsPolicy(handlers),
       ].map((policy) => policy.placesOutsideHours),

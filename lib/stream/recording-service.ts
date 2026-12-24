@@ -533,13 +533,13 @@ export class RecordingService {
    * Sync an expert's own and collaborated sessions from the last
    * SYNC_WINDOW_DAYS, newest first, SYNC_PAGE_SIZE meetings per call.
    */
-  static async syncRecordingsForConsultant(
-    consultantProfileId: string,
+  static async syncRecordingsForExpert(
+    expertProfileId: string,
     opts: { cursor?: string } = {},
   ): Promise<UserSyncResult> {
     const accepted = {
       some: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         status: "ACCEPTED" as const,
       },
     };
@@ -552,27 +552,27 @@ export class RecordingService {
             OR: [
               {
                 webinar: {
-                  webinarPlan: { expertProfileId: consultantProfileId },
+                  webinarPlan: { expertProfileId },
                 },
               },
               { webinar: { webinarPlan: { collaborators: accepted } } },
               {
-                class: { classPlan: { expertProfileId: consultantProfileId } },
+                class: { classPlan: { expertProfileId } },
               },
               { class: { classPlan: { collaborators: accepted } } },
               {
                 consultation: {
-                  consultationPlan: { expertProfileId: consultantProfileId },
+                  consultationPlan: { expertProfileId },
                 },
               },
               {
                 mentorship: {
-                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                  mentorshipPlan: { expertProfileId },
                 },
               },
               {
                 trial: {
-                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                  mentorshipPlan: { expertProfileId },
                 },
               },
             ],
@@ -585,7 +585,7 @@ export class RecordingService {
     const { page, nextCursor } = splitSyncPage(rows);
     const { recordings, failed } = await this.syncMeetingPage(page);
     streamLogger.info("Recording sync completed", {
-      consultantProfileId,
+      expertProfileId,
       sessionCount: page.length,
       syncedCount: recordings.length,
       failedCount: failed,

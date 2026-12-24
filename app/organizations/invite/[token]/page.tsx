@@ -59,7 +59,7 @@ function joinCopy(copy: { title: string; description: string }): string {
  *      offers, disambiguated by `raw` only where two refusals share a status
  *      (the two 404s, the two 409s).
  *   3. `humanizeOrgError` for the app-rail codes the org dashboard mints
- *      (`NOT_A_CONSULTANT`, `ORG_NOT_VERIFIED`, …), whose whole reason for
+ *      (`NOT_A_EXPERT`, `ORG_NOT_VERIFIED`, …), whose whole reason for
  *      existing is this call site.
  *
  * The two sentences below are page-local because the catalog has no entry for
@@ -417,7 +417,7 @@ export default function InviteAcceptPage({
                   <p className="text-sm text-zinc-700">
                     {error ?? "We could not accept this invitation."}
                   </p>
-                  {errorCode === "NOT_A_CONSULTANT" ? (
+                  {errorCode === "NOT_A_EXPERT" ? (
                     // The wizard's add mode creates the expert profile on this
                     // (already onboarded) account and returns here to accept.
                     <Link

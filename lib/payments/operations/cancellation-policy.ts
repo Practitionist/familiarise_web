@@ -31,14 +31,14 @@ export interface CancellationPolicyTerms {
   tiers: RefundTier[];
   /**
    * What a cancellation that was not the buyer's choice refunds: always
-   * `CONSULTANT_INITIATED_PCT` for a booking; only the back-office override
+   * `EXPERT_INITIATED_PCT` for a booking; only the back-office override
    * door quotes another figure through it.
    */
-  consultantInitiatedPct: number;
+  expertInitiatedPct: number;
 }
 
 /** An expert, admin or host-org cancel refunds the buyer in full; no ladder changes that. */
-export const CONSULTANT_INITIATED_PCT = 100;
+export const EXPERT_INITIATED_PCT = 100;
 
 // Industry-standard defaults (Calendly/Cal.com-style): full refund a day out,
 // half inside the day, nothing inside two hours. Consultant-initiated is
@@ -62,7 +62,7 @@ export const PLATFORM_DEFAULT_TERMS: CancellationPolicyTerms = {
   source: "PLATFORM",
   version: 1,
   tiers: PLATFORM_DEFAULT_TIERS,
-  consultantInitiatedPct: CONSULTANT_INITIATED_PCT,
+  expertInitiatedPct: EXPERT_INITIATED_PCT,
 };
 
 /**
@@ -146,10 +146,10 @@ export function validateTierLadder(tiers: RefundTier[]): string | null {
 export function computeRefundPct(
   terms: CancellationPolicyTerms | null | undefined,
   hoursUntilStart: number,
-  isConsultantInitiated: boolean,
+  isExpertInitiated: boolean,
 ): number {
   const policy = terms ?? PLATFORM_DEFAULT_TERMS;
-  if (isConsultantInitiated) return policy.consultantInitiatedPct;
+  if (isExpertInitiated) return policy.expertInitiatedPct;
   if (hoursUntilStart < 0) return 0;
   // Tiers sorted descending by hoursBefore; first tier whose threshold the
   // cancellation clears wins.
@@ -182,7 +182,7 @@ export interface BookingRefundQuoteInput {
   sessionsRemaining: number;
   /** Only a mentorship prorates; every other booking refunds off the whole price. */
   isMentorship: boolean;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
   /** #1500 — the whole booking was paid with referral/free credit (`free_`, amount 0). */
   isFreeCreditFunded: boolean;
   /** Gross captured on the booking's payment, in paise. */
@@ -286,7 +286,7 @@ const NO_OUTAGE = { sessions: 0, paise: 0 } as const;
  */
 function sessionsByTier(args: {
   policy: CancellationPolicyTerms | null;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
   nowMs: number;
   starts: number[];
   neverScheduled: number;
@@ -302,7 +302,7 @@ function sessionsByTier(args: {
       computeRefundPct(
         args.policy,
         Number.POSITIVE_INFINITY,
-        args.isConsultantInitiated,
+        args.isExpertInitiated,
       ),
       args.neverScheduled,
     );
@@ -314,7 +314,7 @@ function sessionsByTier(args: {
       : computeRefundPct(
           args.policy,
           (startsAt - args.nowMs) / 3_600_000,
-          args.isConsultantInitiated,
+          args.isExpertInitiated,
         );
     bump(pct, 1);
     startBps.push(Math.round(pct * 100));
@@ -336,7 +336,7 @@ const tierPaise = (pricePaise: number, bps: number): number =>
  */
 export function quoteClassSeatRefund(input: {
   policy: CancellationPolicyTerms | null;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
   /** The live sessions ahead, each with its own price (`sessionPrices`). */
   remaining: readonly { startsAtMs: number; pricePaise: number }[];
   /** What the sessions never scheduled are worth. */
@@ -362,7 +362,7 @@ export function quoteClassSeatRefund(input: {
   const starts = remaining.map((r) => r.startsAtMs);
   const { startBps } = sessionsByTier({
     policy: input.policy,
-    isConsultantInitiated: input.isConsultantInitiated,
+    isExpertInitiated: input.isExpertInitiated,
     nowMs,
     starts,
     neverScheduled: 0,
@@ -383,7 +383,7 @@ export function quoteClassSeatRefund(input: {
     computeRefundPct(
       input.policy,
       Number.POSITIVE_INFINITY,
-      input.isConsultantInitiated,
+      input.isExpertInitiated,
     ) * 100,
   );
   worthPerBps.set(
@@ -405,7 +405,7 @@ export function quoteClassSeatRefund(input: {
     tierRefundPct: computeRefundPct(
       input.policy,
       noticeHours,
-      input.isConsultantInitiated,
+      input.isExpertInitiated,
     ),
     startPricesPaise,
   };
@@ -455,7 +455,7 @@ function quoteUnusedSessions(
   const outagePlaced = Math.max(0, outageOwed - neverScheduled);
   const { perBps } = sessionsByTier({
     policy: input.policy,
-    isConsultantInitiated: input.isConsultantInitiated,
+    isExpertInitiated: input.isExpertInitiated,
     nowMs: now,
     starts: scheduled
       .sort((a, b) => a.startsAt - b.startsAt)
@@ -477,7 +477,7 @@ function quoteUnusedSessions(
     tierRefundPct: computeRefundPct(
       input.policy,
       noticeHours,
-      input.isConsultantInitiated,
+      input.isExpertInitiated,
     ),
     noticeHours,
     proratedBasePaise: Number((gross * BigInt(owed)) / BigInt(total)),
@@ -609,7 +609,7 @@ export function quoteBookingRefund(
 
   const refundPct = input.unsettledVoid
     ? 100
-    : computeRefundPct(input.policy, noticeHours, input.isConsultantInitiated);
+    : computeRefundPct(input.policy, noticeHours, input.isExpertInitiated);
 
   // #1500 — the credits rail cannot pay a fraction (refundBookingPayment refuses an
   // amountPaise on a free_ intent), so a PARTIAL tier on a fully-credit-funded

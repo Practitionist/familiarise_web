@@ -160,7 +160,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     expertPayout: {
       count: async () => 0,
-      findMany: mockSpy("consultantPayout", () => []),
+      findMany: mockSpy("expertPayout", () => []),
     },
     payment: {
       findMany: mockSpy("payment", () => [
@@ -360,13 +360,13 @@ it("earnings name the buyer and booking and clamp the page", async () => {
 
 it("ties on the pay-by date and creation break by id, so payout pages never overlap", async () => {
   await getOperatorPayouts({ status: "PENDING", limit: 20, offset: 20 });
-  expect(
-    (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
-  ).toEqual([
-    { mustPayByAt: { sort: "asc", nulls: "last" } },
-    { createdAt: "desc" },
-    { id: "asc" },
-  ]);
+  expect((mockCalls.expertPayout[0] as { orderBy: unknown[] }).orderBy).toEqual(
+    [
+      { mustPayByAt: { sort: "asc", nulls: "last" } },
+      { createdAt: "desc" },
+      { id: "asc" },
+    ],
+  );
 });
 
 it("disputes order each page with an id tie-break", async () => {
@@ -391,7 +391,7 @@ describe("TDS experts view", () => {
       pageSize: 1,
     });
     expect(
-      body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey),
+      body.experts.map((c: { deducteeKey: string }) => c.deducteeKey),
     ).toEqual(["consultant:cp-c"]);
     // Names are read for the page only.
     expect(mockCalls.expertProfile[0]).toMatchObject({

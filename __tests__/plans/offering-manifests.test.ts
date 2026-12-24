@@ -195,7 +195,7 @@ describe("offering manifests", () => {
     const cardSource = fs.readFileSync(
       path.join(
         process.cwd(),
-        "app/dashboard/consultant/[consultantId]/(features)/home/ThisMonthCard.tsx",
+        "app/dashboard/consultant/[expertId]/(features)/home/ThisMonthCard.tsx",
       ),
       "utf8",
     );
@@ -280,19 +280,19 @@ describe("slot status tokens", () => {
   });
 
   it("legends reference only states that exist", async () => {
-    const { SLOT_STATUS_TOKENS, BUYER_LEGEND_KEYS, CONSULTANT_LEGEND_KEYS } =
+    const { SLOT_STATUS_TOKENS, BUYER_LEGEND_KEYS, EXPERT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
     const known = new Set(Object.keys(SLOT_STATUS_TOKENS));
     expect(BUYER_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
-    expect(CONSULTANT_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
+    expect(EXPERT_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
   });
 
   it("explains every state the expert grid can render", async () => {
-    const { SLOT_STATUS_TOKENS, CONSULTANT_LEGEND_KEYS } =
+    const { SLOT_STATUS_TOKENS, EXPERT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
     // A state with no legend row is a colour nobody can interpret. `unavailable`
     // paints nothing and `notAvailable` is the learner-only look: neither needs one.
-    expect([...CONSULTANT_LEGEND_KEYS].sort()).toEqual(
+    expect([...EXPERT_LEGEND_KEYS].sort()).toEqual(
       Object.keys(SLOT_STATUS_TOKENS)
         .filter((key) => key !== "unavailable" && key !== "notAvailable")
         .sort(),

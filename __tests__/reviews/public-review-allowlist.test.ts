@@ -12,7 +12,7 @@
  * page's RSC payload. 124 of 142 learner profiles have `goals` filled in.
  *
  * The failure mode this pins is not that leak, which is fixed, but the NEXT one:
- * with a bare include, every column added to `ConsultantReview` becomes public by
+ * with a bare include, every column added to `ExpertReview` becomes public by
  * default. A staff-only exclusion column was added in the same change that added
  * this test. So the assertion is a DENYLIST — a named column may not appear in
  * the public projection — because an allowlist test that merely lists what is
@@ -260,7 +260,7 @@ describe("every public review read in lib/data", () => {
 
   it.each(files)("$where does not use a bare include", ({ args }) => {
     // A top-level `include` on a root model returns every scalar, and every column
-    // added to ConsultantReview afterwards becomes public by default.
+    // added to ExpertReview afterwards becomes public by default.
     expect(args).not.toMatch(/\binclude:/);
   });
 });

@@ -30,7 +30,7 @@ import { fetchReviewableSessions } from "@/components/reviews/reviewable-session
 const held: ReviewableSession = {
   appointmentId: "appt_held",
   expertProfileId: "cp_pending_verification",
-  consultantName: "Michael Anderson",
+  expertName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,
   appointmentType: "CONSULTATION",
@@ -68,7 +68,7 @@ it("resolves exactly the booking the form sits on", async () => {
   expect(rows).toEqual([
     {
       appointmentId: "appt_held",
-      consultantName: "Michael Anderson",
+      expertName: "Michael Anderson",
       title: "Career consultation",
       heldAt: "2026-11-10T05:30:00.000Z",
       profileIsPublic: false,

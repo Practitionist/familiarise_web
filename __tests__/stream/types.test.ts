@@ -130,7 +130,7 @@ describe("Stream Chat Types", () => {
     it("maps every application role, operators included, to Stream user", () => {
       expect(mapRoleToStream("ADMIN")).toBe("user");
       expect(mapRoleToStream("STAFF")).toBe("user");
-      expect(mapRoleToStream("CONSULTANT")).toBe("user");
+      expect(mapRoleToStream("EXPERT")).toBe("user");
       expect(mapRoleToStream("LEARNER")).toBe("user");
       expect(mapRoleToStream(null)).toBe("user");
     });

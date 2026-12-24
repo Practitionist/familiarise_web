@@ -770,7 +770,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       select: { sideEffects: true },
     });
     expect(row.sideEffects).toMatchObject({
-      unverifiedConsultantProfileId: host.expertProfileId,
+      unverifiedExpertProfileId: host.expertProfileId,
       unpaidSales: "failed",
       unpaidSalesAttempts: 0,
     });
@@ -874,7 +874,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     // The released seat puts its holder on neither side of the booking.
     expect(
       await readGoParticipation(buyer.userId, webinar.appointmentId),
-    ).toMatchObject({ asConsultant: false, asLearner: false });
+    ).toMatchObject({ asExpert: false, asLearner: false });
     const list = {
       href: expect.stringMatching(/\/dashboard\/go\/client\/appointments$/),
       about: `appointment:${webinar.appointmentId}`,
@@ -974,7 +974,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
           createdAt: new Date(Date.now() - (ageMinutes ?? 10) * 60_000),
           sideEffects: {
             profilesUnverified: 1,
-            unverifiedConsultantProfileId: host.expertProfileId,
+            unverifiedExpertProfileId: host.expertProfileId,
             unpaidSales: "failed",
             unpaidSalesAttempts: 1,
           },

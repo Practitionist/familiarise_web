@@ -30,7 +30,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   applyOrgGatewayStatus: vi.fn(async () => false),
   handlePayoutWebhook: vi.fn(),
   markOrgPayoutFailed: vi.fn(),
-  markConsultantPayoutReversed: vi.fn(),
+  markExpertPayoutReversed: vi.fn(),
   markOrgPayoutReversed: vi.fn(),
 }));
 vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
@@ -70,7 +70,7 @@ type FindArgs = {
 
 const tables: Record<"ConsultantPayout" | "OrganizationPayout", Row[]> =
   vi.hoisted(() => ({
-    ConsultantPayout: [],
+    ExpertPayout: [],
     OrganizationPayout: [],
   }));
 /** Per cohort, the ids each run stamped, indexed by `runNo`. */
@@ -102,7 +102,7 @@ function find(rows: Row[], { where, take, orderBy }: FindArgs): Row[] {
 
 const db = vi.hoisted(() => ({
   expertPayout: {
-    findMany: vi.fn(async (a: FindArgs) => find(tables.ConsultantPayout, a)),
+    findMany: vi.fn(async (a: FindArgs) => find(tables.ExpertPayout, a)),
   },
   organizationPayout: {
     findMany: vi.fn(async (a: FindArgs) => find(tables.OrganizationPayout, a)),
@@ -175,14 +175,14 @@ beforeEach(() => {
 });
 
 it("handle-stuck-payouts visits every stuck row before revisiting one, and keeps the 24 h aging", async () => {
-  tables.ConsultantPayout = rows("c", "PROCESSING", 5);
+  tables.ExpertPayout = rows("c", "PROCESSING", 5);
   tables.OrganizationPayout = rows("o", "PROCESSING", 3);
-  const before = tables.ConsultantPayout.map((r) => r.updatedAt.getTime());
+  const before = tables.ExpertPayout.map((r) => r.updatedAt.getTime());
 
   for (runNo = 0; runNo < 5; runNo++) await handleStuckPayouts({ limit: 2 });
 
   expectFullRotation(
-    visits["ConsultantPayout:PROCESSING"],
+    visits["ExpertPayout:PROCESSING"],
     ["c0", "c1", "c2", "c3", "c4"],
     2,
   );
@@ -198,16 +198,14 @@ it("handle-stuck-payouts visits every stuck row before revisiting one, and keeps
     expect(take).toBe(2);
     expect(where.updatedAt).toEqual({ lt: new Date(NOW - 24 * HOUR) });
   }
-  expect(tables.ConsultantPayout.map((r) => r.updatedAt.getTime())).toEqual(
-    before,
-  );
+  expect(tables.ExpertPayout.map((r) => r.updatedAt.getTime())).toEqual(before);
   for (const [sql] of db.$executeRaw.mock.calls) {
     expect(sql.join("")).not.toContain("updatedAt");
   }
 });
 
 it("reconcile-payout-status rotates the stale cohort and both reversal sweeps, and keeps the 48 h-30 d aging", async () => {
-  tables.ConsultantPayout = [
+  tables.ExpertPayout = [
     ...rows("s", "PROCESSING", 3),
     ...rows("k", "COMPLETED", 3),
   ];
@@ -217,16 +215,8 @@ it("reconcile-payout-status rotates the stale cohort and both reversal sweeps, a
     await reconcilePayoutStatus({ limit: 2 });
   }
 
-  expectFullRotation(
-    visits["ConsultantPayout:PROCESSING"],
-    ["s0", "s1", "s2"],
-    2,
-  );
-  expectFullRotation(
-    visits["ConsultantPayout:COMPLETED"],
-    ["k0", "k1", "k2"],
-    2,
-  );
+  expectFullRotation(visits["ExpertPayout:PROCESSING"], ["s0", "s1", "s2"], 2);
+  expectFullRotation(visits["ExpertPayout:COMPLETED"], ["k0", "k1", "k2"], 2);
   expectFullRotation(
     visits["OrganizationPayout:COMPLETED"],
     ["g0", "g1", "g2"],
@@ -242,7 +232,7 @@ it("reconcile-payout-status rotates the stale cohort and both reversal sweeps, a
 });
 
 it("a run killed mid-poll stamps only the rows it finished, so the next run starts at the first unfinished row", async () => {
-  tables.ConsultantPayout = rows("c", "PROCESSING", 3);
+  tables.ExpertPayout = rows("c", "PROCESSING", 3);
   tables.OrganizationPayout = [];
   vi.mocked(getRazorpayPayoutStatus, { deep: true })
     .mockImplementationOnce(async function () {
@@ -255,15 +245,15 @@ it("a run killed mid-poll stamps only the rows it finished, so the next run star
 
   void handleStuckPayouts({ limit: 3 });
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  expect(visits["ConsultantPayout:PROCESSING"]).toEqual([["c0"]]);
+  expect(visits["ExpertPayout:PROCESSING"]).toEqual([["c0"]]);
 
   runNo = 1;
   await handleStuckPayouts({ limit: 2 });
-  expect(visits["ConsultantPayout:PROCESSING"][1]).toEqual(["c1", "c2"]);
+  expect(visits["ExpertPayout:PROCESSING"][1]).toEqual(["c1", "c2"]);
 });
 
 it("the stale cohort starts no row past half the run's budget, and no cohort starts one past 16 s", async () => {
-  tables.ConsultantPayout = rows("s", "PROCESSING", 3);
+  tables.ExpertPayout = rows("s", "PROCESSING", 3);
   tables.OrganizationPayout = rows("g", "COMPLETED", 2);
   let now = NOW;
   vi.spyOn(Date, "now").mockImplementation(() => now);
@@ -278,12 +268,12 @@ it("the stale cohort starts no row past half the run's budget, and no cohort sta
 
   // s0 ends at 10 s, past the stale cohort's half; the newest completed payout starts at 10 s and ends at 20 s, past the run's 16 s.
   expect(result.totalProcessed).toBe(1);
-  expect(visits["ConsultantPayout:PROCESSING"]).toEqual([["s0"]]);
+  expect(visits["ExpertPayout:PROCESSING"]).toEqual([["s0"]]);
   expect(visits["OrganizationPayout:COMPLETED"]).toEqual([["g1"]]);
 });
 
 it("bounds every cohort at 100 rows when the caller passes no limit", async () => {
-  tables.ConsultantPayout = [];
+  tables.ExpertPayout = [];
   tables.OrganizationPayout = [];
 
   await reconcilePayoutStatus();
@@ -298,7 +288,7 @@ it("bounds every cohort at 100 rows when the caller passes no limit", async () =
 });
 
 it("one row's thrown poll is recorded, stamped, and never stops the rows or the org pass behind it", async () => {
-  tables.ConsultantPayout = rows("e", "PROCESSING", 2);
+  tables.ExpertPayout = rows("e", "PROCESSING", 2);
   tables.OrganizationPayout = rows("f", "PROCESSING", 1);
   vi.mocked(getRazorpayPayoutStatus, { deep: true })
     .mockRejectedValueOnce(new Error("gateway down"))
@@ -308,7 +298,7 @@ it("one row's thrown poll is recorded, stamped, and never stops the rows or the 
 
   const result = await handleStuckPayouts({ limit: 2 });
 
-  expect(visits["ConsultantPayout:PROCESSING"]).toEqual([["e0", "e1"]]);
+  expect(visits["ExpertPayout:PROCESSING"]).toEqual([["e0", "e1"]]);
   expect(visits["OrganizationPayout:PROCESSING"]).toEqual([["f0"]]);
   expect(result.success).toBe(false);
   expect(result.errors).toEqual(
@@ -317,7 +307,7 @@ it("one row's thrown poll is recorded, stamped, and never stops the rows or the 
 });
 
 it("reconcile-payout-status keeps half of a run for the completed-payout checks, and lists a completed payout whose read proved nothing", async () => {
-  tables.ConsultantPayout = [
+  tables.ExpertPayout = [
     ...rows("s", "PROCESSING", 8),
     ...rows("k", "COMPLETED", 2),
   ];
@@ -342,10 +332,7 @@ it("reconcile-payout-status keeps half of a run for the completed-payout checks,
     };
   });
 
-  expect(visits["ConsultantPayout:COMPLETED"]?.[0]?.sort()).toEqual([
-    "k0",
-    "k1",
-  ]);
+  expect(visits["ExpertPayout:COMPLETED"]?.[0]?.sort()).toEqual(["k0", "k1"]);
   expect(visits["OrganizationPayout:COMPLETED"]?.[0]?.sort()).toEqual([
     "g0",
     "g1",

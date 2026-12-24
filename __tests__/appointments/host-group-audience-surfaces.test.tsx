@@ -25,12 +25,12 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
 import { AppointmentRow } from "@/components/appointments/AppointmentRow";
 import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
 import { NextUpHero } from "@/components/appointments/NextUpHero";
-import { HomeTab } from "@/app/dashboard/consultant/[consultantId]/(features)/home/HomeTab";
+import { HomeTab } from "@/app/dashboard/consultant/[expertId]/(features)/home/HomeTab";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import type { TAppointment } from "@/types/appointment";
-import type { TConsultantClientBooking } from "@/types/consultant-events";
+import type { TExpertClientBooking } from "@/types/expert-events";
 
 const NOW = new Date("2026-10-08T07:00:00Z");
 const OWNER = "cp_aarav";
@@ -97,8 +97,8 @@ const consultation = {
   },
 } as unknown as TAppointment;
 
-const vmsFor = (consultantId: string, appointments: TAppointment[]) =>
-  mapConsultantAppointments({ appointments, consultantId }, NOW);
+const vmsFor = (expertId: string, appointments: TAppointment[]) =>
+  mapExpertAppointments({ appointments, expertId }, NOW);
 
 const byKind = (vms: AppointmentVM[], kind: AppointmentVM["kind"]) => {
   const vm = vms.find((v) => v.kind === kind);
@@ -107,7 +107,7 @@ const byKind = (vms: AppointmentVM[], kind: AppointmentVM["kind"]) => {
 };
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultant",
+  role: "expert",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -208,12 +208,12 @@ describe("the expert Home (Today and Upcoming Sessions)", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const renderHome = (consultantId: string, appointments: TAppointment[]) =>
+  const renderHome = (expertId: string, appointments: TAppointment[]) =>
     render(
       <QueryClientProvider client={new QueryClient()}>
         <HomeTab
           appointments={appointments}
-          consultantId={consultantId}
+          expertId={expertId}
           payoutSetup={undefined}
           viewerZone={viewerZone}
         />
@@ -245,7 +245,7 @@ describe('the expert Home "Booked as a client" list', () => {
     id: string,
     expertName: string,
     startsAt: string,
-  ): TConsultantClientBooking => ({
+  ): TExpertClientBooking => ({
     occurrenceId: id,
     appointmentId: `appt-${id}`,
     startsAt,
@@ -259,7 +259,7 @@ describe('the expert Home "Booked as a client" list', () => {
       <QueryClientProvider client={new QueryClient()}>
         <HomeTab
           appointments={[]}
-          consultantId="cp-1"
+          expertId="cp-1"
           payoutSetup={undefined}
           viewerZone={{ zone: "Asia/Kolkata", own: true }}
           clientBookings={[

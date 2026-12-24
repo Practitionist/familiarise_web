@@ -1,7 +1,7 @@
 /**
  * the expert's right of reply.
  *
- * `ConsultantReview.replyBody` / `repliedAt` / `replyDeletedAt` have existed since
+ * `ExpertReview.replyBody` / `repliedAt` / `replyDeletedAt` have existed since
  * #705 and ADR 25 listed the right of reply as a shipped consequence. It was not:
  * the three columns had no writer, no reader and no route. This is the writer.
  *
@@ -13,7 +13,7 @@
  *
  * Deliberately NOT a moderation lever. A reply cannot change the rating, cannot
  * hide the review, and cannot stop the author editing it — see the note on
- * `ConsultantReviewRevision.afterPublicReply` for why the edit mark is not
+ * `ExpertReviewRevision.afterPublicReply` for why the edit mark is not
  * conditional on a reply either. The expert gets a voice, not a veto.
  */
 import * as Sentry from "@sentry/nextjs";

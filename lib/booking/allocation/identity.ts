@@ -6,14 +6,14 @@ import { AppointmentsType } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
 
 /**
- * Lightweight pre-fetch to get consultantProfileId for lock acquisition.
+ * Lightweight pre-fetch to get expertProfileId for lock acquisition.
  * Runs OUTSIDE the transaction, before the distributed lock is acquired.
  *
  * FIX Issue #1 from Architecture Review (#446):
  * autoAllocate() needs a consultant-level lock to prevent concurrent
  * auto-allocations from double-booking the same slots.
  */
-export async function getConsultantProfileId(
+export async function getExpertProfileId(
   eventType: EventType,
   eventId: string,
 ): Promise<string | null> {

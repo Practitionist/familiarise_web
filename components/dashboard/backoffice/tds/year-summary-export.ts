@@ -8,13 +8,13 @@ import { z } from "zod";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { guardCsvFormula } from "@/lib/csv/keyset-export";
 
-const consultantBreakdownSchema = z.object({
+const expertBreakdownSchema = z.object({
   deducteeKey: z.string(),
   expertProfileId: z.string().nullable(),
   organizationId: z.string().nullable(),
   userId: z.string().nullable(),
-  consultantName: z.string().nullable(),
-  consultantEmail: z.string().nullable(),
+  expertName: z.string().nullable(),
+  expertEmail: z.string().nullable(),
   panLast4: z.string().nullable(),
   isPanVerified: z.boolean(),
   /** Paise. */
@@ -24,12 +24,12 @@ const consultantBreakdownSchema = z.object({
   recordCount: z.number().int().nonnegative(),
   allFiled: z.boolean(),
 });
-export type ConsultantBreakdown = z.infer<typeof consultantBreakdownSchema>;
+export type ExpertBreakdown = z.infer<typeof expertBreakdownSchema>;
 
 /** One page of the year view; `deducteeCount` counts every deductee in the year. */
-export const consultantsPageSchema = z.object({
+export const expertsPageSchema = z.object({
   financialYear: z.string(),
-  consultants: z.array(consultantBreakdownSchema),
+  experts: z.array(expertBreakdownSchema),
   total: z.number().int().nonnegative(),
   deducteeCount: z.number().int().nonnegative(),
   page: z.number().int().positive(),
@@ -42,24 +42,24 @@ const EXPORT_PAGE_SIZE = 100;
  * Every row behind a paged read: it steps by the page size the server
  * answered and stops at the total or at an empty page.
  */
-export async function collectConsultantPages<T>(
+export async function collectExpertPages<T>(
   read: (
     page: number,
-  ) => Promise<{ consultants: T[]; total: number; pageSize: number }>,
+  ) => Promise<{ experts: T[]; total: number; pageSize: number }>,
 ): Promise<T[]> {
   const all: T[] = [];
   for (let page = 1; ; page++) {
     const batch = await read(page);
-    all.push(...batch.consultants);
-    if (batch.consultants.length === 0) return all;
+    all.push(...batch.experts);
+    if (batch.experts.length === 0) return all;
     if (page * batch.pageSize >= batch.total) return all;
   }
 }
 
-async function fetchConsultantsPage(fy: string, page: number, q: string) {
+async function fetchExpertsPage(fy: string, page: number, q: string) {
   const params = new URLSearchParams({
     fy,
-    view: "consultants",
+    view: "experts",
     page: String(page),
     pageSize: String(EXPORT_PAGE_SIZE),
     filing: "ALL",
@@ -67,7 +67,7 @@ async function fetchConsultantsPage(fy: string, page: number, q: string) {
   if (q.trim()) params.set("q", q.trim());
   return readListBody(
     await fetch(`/api/admin/tds?${params}`),
-    consultantsPageSchema,
+    expertsPageSchema,
     "Failed to fetch the year summary",
   );
 }
@@ -80,7 +80,7 @@ function quotedCsvCell(value: string): string {
 /** The file's text: a fixed header row, then one line per deductee. */
 export function yearSummaryCsv(
   fy: string,
-  consultants: readonly ConsultantBreakdown[],
+  experts: readonly ExpertBreakdown[],
 ): string {
   const rows = [
     [
@@ -94,10 +94,10 @@ export function yearSummaryCsv(
       "Deduction Count",
       "Form 26Q (Form 140) Status",
     ],
-    ...consultants.map((c) => [
+    ...experts.map((c) => [
       fy,
-      c.consultantName ?? "Unnamed Expert",
-      c.consultantEmail ?? "",
+      c.expertName ?? "Unnamed Expert",
+      c.expertEmail ?? "",
       c.userId ?? c.expertProfileId ?? "",
       c.panLast4 ? `XXXXXX${c.panLast4}` : "Missing",
       (c.totalCredited / 100).toFixed(2),
@@ -113,10 +113,10 @@ export function yearSummaryCsv(
 
 /** Reads every deductee of the year that `q` matches and saves the file; throws when a page fails. */
 export async function downloadYearSummary(fy: string, q: string) {
-  const consultants = await collectConsultantPages((page) =>
-    fetchConsultantsPage(fy, page, q),
+  const experts = await collectExpertPages((page) =>
+    fetchExpertsPage(fy, page, q),
   );
-  const blob = new Blob([yearSummaryCsv(fy, consultants)], {
+  const blob = new Blob([yearSummaryCsv(fy, experts)], {
     type: "text/csv;charset=utf-8;",
   });
   const url = URL.createObjectURL(blob);

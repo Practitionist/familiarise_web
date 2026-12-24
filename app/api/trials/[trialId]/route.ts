@@ -74,7 +74,7 @@ import {
   resolveTrialCancelActor,
 } from "@/lib/trials/cancel-actor";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { reportSentryError } from "@/lib/observability/report";
 import { goHref } from "@/lib/dashboard/go";
@@ -143,7 +143,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
         },
         expertProfile: {
           select: {
-            ...consultantPublicScalars,
+            ...expertPublicScalars,
             user: {
               select: {
                 id: true,
@@ -311,7 +311,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     let deferredCancellation: {
       appointmentId: string | null;
       paymentId: string | null;
-      isConsultantInitiated: boolean;
+      isExpertInitiated: boolean;
     } | null = null;
 
     if (notes !== undefined) {
@@ -342,13 +342,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }
 
       // Role-based transition guards
-      const isTrialConsultant =
+      const isTrialExpert =
         session.user.expertProfileId === existingTrial.expertProfileId;
       const isTrialLearner =
         session.user.learnerProfileId === existingTrial.learnerProfileId;
       const isPrivilegedUser = isPrivileged(session.user.role);
 
-      if (!isTrialConsultant && !isTrialLearner && !isPrivilegedUser) {
+      if (!isTrialExpert && !isTrialLearner && !isPrivilegedUser) {
         return NextResponse.json(
           { error: "Not a participant of this trial", code: "FORBIDDEN" },
           { status: 403 },
@@ -358,12 +358,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       // An operator who is not a party moves no trial through this route.
       const doorRefusal = platformCancelDoorRefusal(request, {
         privileged: isPrivilegedUser,
-        party: isTrialConsultant || isTrialLearner,
+        party: isTrialExpert || isTrialLearner,
       });
       if (doorRefusal) return doorRefusal;
 
       // Learner can only cancel their trials
-      if (isTrialLearner && !isTrialConsultant && !isPrivilegedUser) {
+      if (isTrialLearner && !isTrialExpert && !isPrivilegedUser) {
         if (status !== TrialStatus.CANCELLED) {
           return NextResponse.json(
             {
@@ -378,7 +378,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       // CONVERTED requires expert or privileged
       if (
         status === TrialStatus.CONVERTED &&
-        !isTrialConsultant &&
+        !isTrialExpert &&
         !isPrivilegedUser
       ) {
         return NextResponse.json(
@@ -421,7 +421,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         const quote = await quoteTrialRefund({
           appointmentId: existingTrial.appointmentId,
           paymentId: existingTrial.paymentId,
-          isConsultantInitiated: !isTrialLearner,
+          isExpertInitiated: !isTrialLearner,
         });
         if (quote) {
           return NextResponse.json(
@@ -445,9 +445,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         // The learner hears "Continue with {expert}"; the expert gets a bell only.
         const parties: TrialCompletedParties = {
           trialId,
-          consultantUserId: existingTrial.expertProfile.user.id,
+          expertUserId: existingTrial.expertProfile.user.id,
           learnerUserId: existingTrial.learnerProfile.user.id,
-          consultantName: existingTrial.expertProfile.user.name || "Consultant",
+          expertName: existingTrial.expertProfile.user.name || "Expert",
           learnerName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.mentorshipPlan.title,
           mentorshipPlanId: existingTrial.mentorshipPlan.id,
@@ -465,9 +465,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           existingTrial.expertProfile.user.id,
           existingTrial.learnerProfile.user.id,
         ].filter((id) => id !== session.user.id);
-        const expertSide: CancelSide = isTrialConsultant
-          ? "consultant"
-          : "staff";
+        const expertSide: CancelSide = isTrialExpert ? "expert" : "staff";
         const notice: TrialCancelNotice = {
           trialId,
           userIds,
@@ -476,7 +474,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             isTrialLearner ? "learner" : expertSide,
             userIds,
           ),
-          consultantName: existingTrial.expertProfile.user.name || "Consultant",
+          expertName: existingTrial.expertProfile.user.name || "Expert",
           learnerName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.mentorshipPlan.title,
           dashboardUrl: goHref("auto", "appointments"),
@@ -497,7 +495,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           appointmentId: existingTrial.appointmentId,
           paymentId: existingTrial.paymentId,
           // The learner is the only non-privileged actor the guards let through.
-          isConsultantInitiated: !isTrialLearner,
+          isExpertInitiated: !isTrialLearner,
         };
       }
 
@@ -667,7 +665,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           },
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               user: {
                 select: {
                   id: true,
@@ -853,11 +851,11 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     // and the tombstone and refund read the committed row, not the pre-read.
     const lockId = existingTrial.appointmentId;
     // Anyone but the learner cancels on the expert's side, so the learner
-    // is refunded in full (`consultantInitiatedPct`). Only the trial's own
+    // is refunded in full (`expertInitiatedPct`). Only the trial's own
     // expert cancelling a confirmed trial earns a strike; an operator does not.
-    const isConsultantInitiated = !actor.isLearner;
+    const isExpertInitiated = !actor.isLearner;
     const isExpertCancel =
-      isConsultantInitiated &&
+      isExpertInitiated &&
       actor.isTrialExpert &&
       existingTrial.status === TrialStatus.SCHEDULED;
     const read = await readCancelClick(request);
@@ -872,7 +870,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       userIds: noticeUserIds,
       learnerUserId: existingTrial.learnerProfile.user.id,
       required: trialCancelOverride(actor.side, noticeUserIds),
-      consultantName: existingTrial.expertProfile.user.name || "Consultant",
+      expertName: existingTrial.expertProfile.user.name || "Expert",
       learnerName: existingTrial.learnerProfile.user.name || "User",
       planTitle: existingTrial.mentorshipPlan.title,
       dashboardUrl: goHref("auto", "appointments"),
@@ -956,7 +954,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       const quote = await quoteTrialRefund({
         appointmentId: existingTrial.appointmentId,
         paymentId: existingTrial.paymentId,
-        isConsultantInitiated,
+        isExpertInitiated,
       });
       assertTrialQuoteConfirmed(quote, click);
       const owed = trialRefundOwed({ trialId, quote, side: actor.side });
@@ -982,7 +980,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     });
     // A settled refund rang `refund-processed` itself; only one still pending says it has started.
     if (
-      isConsultantInitiated &&
+      isExpertInitiated &&
       refund?.pending &&
       refund.amountRefundedPaise > 0
     ) {
@@ -990,7 +988,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         id: trialId,
         learnerUserId: existingTrial.learnerProfile.user.id,
         planTitle: existingTrial.mentorshipPlan.title,
-        consultantName: existingTrial.expertProfile.user.name,
+        expertName: existingTrial.expertProfile.user.name,
         required:
           actor.side === "staff"
             ? "REFUND_FROM_STAFF_CANCEL"

@@ -19,7 +19,7 @@ import { PayoutStatus, PaymentGateway, type Prisma } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import {
   handlePayoutWebhook,
-  markConsultantPayoutReversed,
+  markExpertPayoutReversed,
   markOrgPayoutReversed,
 } from "@/lib/payments/payouts";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
@@ -29,7 +29,7 @@ import {
 } from "@/lib/payments/payouts/payout-gateway-lookup";
 import { recordStatusRead } from "@/lib/payments/payouts/gateway-payout-status";
 import {
-  CONSULTANT_STATUS_FOR_READ,
+  EXPERT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
   type PayoutStatusRead,
 } from "@/lib/payments/payouts/shared-lifecycle";
@@ -37,7 +37,7 @@ import {
   DEFAULT_RECONCILE_LIMIT,
   LEAST_RECENTLY_RECONCILED,
   pollInRotation,
-  stampConsultantPayoutsReconciled,
+  stampExpertPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
 import {
@@ -120,7 +120,7 @@ export async function hasPayoutStatusReconcileWork(
   const t = now.getTime();
   const reversalCutoff = new Date(t - COMPLETED_REVERSAL_WINDOW_MS);
   if (outOfTime()) return true;
-  const consultant = await db.expertPayout.findFirst({
+  const expert = await db.expertPayout.findFirst({
     where: {
       OR: [
         stalePayoutWhere(
@@ -132,7 +132,7 @@ export async function hasPayoutStatusReconcileWork(
     },
     select: { id: true },
   });
-  if (consultant) return true;
+  if (expert) return true;
   if (outOfTime()) return true;
   const org = await db.organizationPayout.findFirst({
     where: recentCompletedOrgPayoutWhere(reversalCutoff),
@@ -256,7 +256,7 @@ async function reconcilePayoutStatusUnlocked(
 
   const staleStarted = await pollInRotation(
     stalePayouts,
-    stampConsultantPayoutsReconciled,
+    stampExpertPayoutsReconciled,
     staleDeadline,
     (payout, err) =>
       errors.push(
@@ -342,7 +342,7 @@ async function reconcilePayoutStatusUnlocked(
         return;
       }
 
-      const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
+      const mappedStatus = EXPERT_STATUS_FOR_READ[read.kind];
       console.log(`   Gateway status: ${read.gatewayStatus}`);
 
       // Update if status changed
@@ -407,7 +407,7 @@ async function reconcilePayoutStatusUnlocked(
 
   await pollInRotation(
     recentCompletedPayouts,
-    stampConsultantPayoutsReconciled,
+    stampExpertPayoutsReconciled,
     pastDeadline,
     (completed, err) =>
       errors.push(
@@ -446,7 +446,7 @@ async function reconcilePayoutStatusUnlocked(
         });
         if (read.kind === "REVERSED") {
           noteUnknownFailureCode(failures, completed.id, read.gatewayFailure);
-          const rev = await markConsultantPayoutReversed(
+          const rev = await markExpertPayoutReversed(
             completed.providerPayoutId,
             read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",

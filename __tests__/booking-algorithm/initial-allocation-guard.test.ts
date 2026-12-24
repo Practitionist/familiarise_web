@@ -177,7 +177,7 @@ it("the allocate page, the grid, the inbox and the detail page use the same sent
   const read = (rel: string) => fs.readFileSync(rel, "utf8");
   expect(
     read(
-      "app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/page.tsx",
+      "app/dashboard/consultant/[expertId]/(features)/requests/[requestId]/allocate/page.tsx",
     ),
   ).toContain("<AlreadyScheduledNotice");
   const notice = read("components/scheduling/AlreadyScheduledNotice.tsx");

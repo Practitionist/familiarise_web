@@ -113,7 +113,7 @@ export function orgRequestHref(
  * know which personal dashboard is theirs, link straight to it.
  */
 export function personalHref(
-  kind: "consultant" | "learner",
+  kind: "expert" | "learner",
   profileId: string,
   surface: Surface,
 ): string {
@@ -128,7 +128,7 @@ export function personalHref(
 export function scopedHref(args: {
   organizationId: string | null | undefined;
   surface: Surface;
-  personal?: { kind: "consultant" | "learner"; profileId: string };
+  personal?: { kind: "expert" | "learner"; profileId: string };
 }): string {
   if (args.organizationId) {
     return notificationHref(args.organizationId, args.surface);

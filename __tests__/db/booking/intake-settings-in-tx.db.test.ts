@@ -158,7 +158,7 @@ describe("a 1:1 request", () => {
 
     const res = await postRequest(door, futureAt(6, 10));
 
-    expect(res).toEqual({ status: 409, code: "CONSULTANT_PAUSED" });
+    expect(res).toEqual({ status: 409, code: "EXPERT_PAUSED" });
     expect(await requestsFor(door.planId)).toBe(0);
   }, 30_000);
 
@@ -171,7 +171,7 @@ describe("a 1:1 request", () => {
 
     const res = await postRequest(door, futureAt(6, 10));
 
-    expect(res).toEqual({ status: 409, code: "CONSULTANT_AT_CAPACITY" });
+    expect(res).toEqual({ status: 409, code: "EXPERT_AT_CAPACITY" });
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 
@@ -187,9 +187,7 @@ describe("a 1:1 request", () => {
     expect(results.filter((res) => res.status === 201)).toHaveLength(1);
     const refused = results.find((res) => res.status !== 201);
     expect(refused?.status).toBe(409);
-    expect(["CONSULTANT_AT_CAPACITY", "REQUEST_CAP_BUSY"]).toContain(
-      refused?.code,
-    );
+    expect(["EXPERT_AT_CAPACITY", "REQUEST_CAP_BUSY"]).toContain(refused?.code);
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 });
@@ -226,7 +224,7 @@ describe("the cap without the Redis lease", () => {
     const results = await Promise.all([first, other]);
 
     expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
-    expect(results.map((res) => res.code)).toContain("CONSULTANT_AT_CAPACITY");
+    expect(results.map((res) => res.code)).toContain("EXPERT_AT_CAPACITY");
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 });

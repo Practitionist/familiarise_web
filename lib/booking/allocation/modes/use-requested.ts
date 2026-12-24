@@ -41,7 +41,7 @@ import {
 } from "@/lib/booking/allocation/refusal-copy";
 import {
   getLearnerUserId,
-  getConsultantProfileId,
+  getExpertProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
   updateEventStatus,
@@ -120,8 +120,8 @@ export async function useRequestedSlots(
   // This path used to enter the transaction with no Redis lock at all, so an
   // approval could run concurrently with an auto/manual allocation of the same
   // event and rely entirely on the GiST exclusion constraint to notice.
-  const consultantProfileId = await getConsultantProfileId(eventType, eventId);
-  if (!consultantProfileId) {
+  const expertProfileId = await getExpertProfileId(eventType, eventId);
+  if (!expertProfileId) {
     // Same shape the auto/manual paths report, so a missing event reads the
     // same however it was reached.
     throw new AllocationNotFoundError(`${eventType} not found`);
@@ -129,7 +129,7 @@ export async function useRequestedSlots(
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
-    consultantProfileId,
+    expertProfileId,
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
@@ -167,14 +167,8 @@ export async function useRequestedSlots(
       throw new AllocationNotFoundError(`${eventType} not found`);
     }
 
-    const {
-      consultant,
-      config,
-      requestedSlots,
-      learnerUserId,
-      planId,
-      settled,
-    } = eventData;
+    const { expert, config, requestedSlots, learnerUserId, planId, settled } =
+      eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
     const leadTimeMs = leadMsFor("allocate", { settled });
 
@@ -261,7 +255,7 @@ export async function useRequestedSlots(
       eventType,
       eventId,
       requestedSlots,
-      consultant,
+      expert,
       config,
       existingAppointmentIds,
       {
@@ -270,7 +264,7 @@ export async function useRequestedSlots(
         // when requested, and kept for every approver.
         heldSlotStarts: requestedSlots,
         // Co-host arm: the expert's own ACCEPTED seats occupy too.
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         leadTimeMs,
       },
     );
@@ -300,7 +294,7 @@ export async function useRequestedSlots(
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       learnerUserId,
     });
     slotGrant = await lockPickedSlots(requestedSlots, batchProfiles);
@@ -406,11 +400,11 @@ export async function useRequestedSlots(
           tx,
         ).revalidateConflicts(
           requestedSlots,
-          consultant.userId,
+          expert.userId,
           existingAppointmentIds,
           learnerUserId,
           undefined,
-          consultantProfileId,
+          expertProfileId,
         );
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
@@ -484,7 +478,7 @@ export async function useRequestedSlots(
           });
         }
         await txOptions.inTx?.(tx, {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           freedWindows: [],
           placed: [],
         });

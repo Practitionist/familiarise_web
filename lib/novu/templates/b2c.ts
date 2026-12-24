@@ -64,7 +64,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.voided %}A class session did not count{% else %}A class session was cancelled{% endif %}",
-      body: "{% if payload.forTeam %}The {{payload.dateTime}} session of {{payload.planTitle}} {% if payload.voided %}did not count as held{% else %}was cancelled{% endif %}.{% else %}{% if payload.voided %}Your {{payload.dateTime}} session of {{payload.planTitle}} lost too much time to count as held{% else %}Your {{payload.dateTime}} session of {{payload.planTitle}} was cancelled{% endif %} — {{payload.consultantName}} has until {{payload.makeUpBy}} to schedule a make-up, or that session is refunded automatically.{% endif %}",
+      body: "{% if payload.forTeam %}The {{payload.dateTime}} session of {{payload.planTitle}} {% if payload.voided %}did not count as held{% else %}was cancelled{% endif %}.{% else %}{% if payload.voided %}Your {{payload.dateTime}} session of {{payload.planTitle}} lost too much time to count as held{% else %}Your {{payload.dateTime}} session of {{payload.planTitle}} was cancelled{% endif %} — {{payload.expertName}} has until {{payload.makeUpBy}} to schedule a make-up, or that session is refunded automatically.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -148,7 +148,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "A time you wanted just opened",
-      body: "{{payload.windowText}} with {{payload.consultantName}} is free again — first to book gets it.",
+      body: "{{payload.windowText}} with {{payload.expertName}} is free again — first to book gets it.",
       redirect: "dashboardUrl",
     },
   },
@@ -197,7 +197,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Your host is live",
-      body: "{{payload.consultantName}} has joined your {{payload.appointmentType}} for {{payload.planTitle}}. Join now.",
+      body: "{{payload.expertName}} has joined your {{payload.appointmentType}} for {{payload.planTitle}}. Join now.",
       redirect: "dashboardUrl",
     },
   },
@@ -248,7 +248,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.reminder %}Reminder: payment due{% else %}Payment required{% endif %}",
-      body: "{% if payload.reminder %}Reminder: {{payload.amountFormatted}} is still due{% else %}{{payload.amountFormatted}} is due{% endif %} to confirm your {{payload.appointmentType}}{% if payload.planTitle %} for {{payload.planTitle}}{% endif %} with {{payload.consultantName}}{% if payload.expiresAt %} (pay by {{payload.expiresAt}}){% endif %}.",
+      body: "{% if payload.reminder %}Reminder: {{payload.amountFormatted}} is still due{% else %}{{payload.amountFormatted}} is due{% endif %} to confirm your {{payload.appointmentType}}{% if payload.planTitle %} for {{payload.planTitle}}{% endif %} with {{payload.expertName}}{% if payload.expiresAt %} (pay by {{payload.expiresAt}}){% endif %}.",
       redirect: "paymentUrl",
     },
   },
@@ -259,7 +259,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Payment received",
-      body: "Payment of {{payload.amountFormatted}} received for {{payload.planTitle}} with {{payload.consultantName}}.",
+      body: "Payment of {{payload.amountFormatted}} received for {{payload.planTitle}} with {{payload.expertName}}.",
       redirect: "dashboardUrl",
     },
   },
@@ -281,7 +281,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Refund requested",
-      body: "A refund of {{payload.amountFormatted}} was requested{% if payload.consultantName %} for a session with {{payload.consultantName}}{% endif %}.{% if payload.reason %} Reason: {{payload.reason}}.{% endif %}",
+      body: "A refund of {{payload.amountFormatted}} was requested{% if payload.expertName %} for a session with {{payload.expertName}}{% endif %}.{% if payload.reason %} Reason: {{payload.reason}}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -293,7 +293,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.returnedTo == 'ORGANISATION' %}Refunded to your organisation{% elsif payload.returnedTo == 'CREDITS' %}Credits restored{% else %}Refund on its way{% endif %}",
-      body: "{% if payload.returnedTo == 'ORGANISATION' %}{{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} went back to your organisation's balance.{% if payload.note %} {{payload.note}}{% endif %} You were not charged, so nothing will reach your bank account.{% elsif payload.returnedTo == 'CREDITS' %}{{payload.amountFormatted}} in credits is back on your account.{% if payload.note %} {{payload.note}}{% endif %}{% else %}Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.{% endif %}",
+      body: "{% if payload.returnedTo == 'ORGANISATION' %}{{payload.amountFormatted}}{% if payload.expertName %} for the session with {{payload.expertName}}{% endif %} went back to your organisation's balance.{% if payload.note %} {{payload.note}}{% endif %} You were not charged, so nothing will reach your bank account.{% elsif payload.returnedTo == 'CREDITS' %}{{payload.amountFormatted}} in credits is back on your account.{% if payload.note %} {{payload.note}}{% endif %}{% else %}Your refund of {{payload.amountFormatted}}{% if payload.expertName %} for the session with {{payload.expertName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -433,7 +433,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "MENTORSHIPS",
     inApp: {
       subject: "Mentorship active",
-      body: "Your mentorship {{payload.planTitle}} with {{payload.consultantName}} is now active.",
+      body: "Your mentorship {{payload.planTitle}} with {{payload.expertName}} is now active.",
       redirect: "dashboardUrl",
     },
   },
@@ -457,7 +457,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "MENTORSHIPS",
     inApp: {
       subject: "Next sessions coming",
-      body: "{{payload.planTitle}} is ready for its next sessions: {{payload.consultantName}} can now schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
+      body: "{{payload.planTitle}} is ready for its next sessions: {{payload.expertName}} can now schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
       redirect: "dashboardUrl",
     },
   },
@@ -481,7 +481,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "TRIALS",
     inApp: {
       subject: "Trial scheduled",
-      body: "The trial session for {{payload.planTitle}} between {{payload.learnerName}} and {{payload.consultantName}} is scheduled for {{payload.dateTime}}.",
+      body: "The trial session for {{payload.planTitle}} between {{payload.learnerName}} and {{payload.expertName}} is scheduled for {{payload.dateTime}}.",
       redirect: "dashboardUrl",
     },
   },
@@ -519,7 +519,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.refundStarted %}Trial refund started{% else %}Trial refunded in full{% endif %}",
-      body: "{% if payload.refundStarted %}{{payload.consultantName}} couldn't take your {{payload.planTitle}} trial. Your {{payload.amount}} refund has started and usually reaches you in 5–7 working days.{% else %}{{payload.consultantName}} couldn't take your {{payload.planTitle}} trial, so it is refunded in full.{% endif %}",
+      body: "{% if payload.refundStarted %}{{payload.expertName}} couldn't take your {{payload.planTitle}} trial. Your {{payload.amount}} refund has started and usually reaches you in 5–7 working days.{% else %}{{payload.expertName}} couldn't take your {{payload.planTitle}} trial, so it is refunded in full.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -704,7 +704,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
-    workflowId: W.NEW_CONSULTANT_APPLICATION,
+    workflowId: W.NEW_EXPERT_APPLICATION,
     name: "Expert application",
     description: "Admins, when someone applies to become an expert.",
     category: null,
@@ -832,7 +832,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Recording removed",
-      body: '{{payload.consultantName}} removed the recording "{{payload.recordingTitle}}" from your session.',
+      body: '{{payload.expertName}} removed the recording "{{payload.recordingTitle}}" from your session.',
       redirect: "dashboardUrl",
     },
   },
@@ -867,7 +867,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Document shared",
-      body: "{% if payload.uploadedByRole == 'LEARNER' %}{{payload.learnerName}}{% else %}{{payload.consultantName}}{% endif %} shared {{payload.fileName}}{% if payload.versionNo > 1 %} (version {{payload.versionNo}}){% endif %}.",
+      body: "{% if payload.uploadedByRole == 'LEARNER' %}{{payload.learnerName}}{% else %}{{payload.expertName}}{% endif %} shared {{payload.fileName}}{% if payload.versionNo > 1 %} (version {{payload.versionNo}}){% endif %}.",
       redirect: "dashboardUrl",
     },
   },
@@ -878,7 +878,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Document reviewed",
-      body: `{{payload.consultantName}} {% case payload.reviewStatus %}{% when 'APPROVED' %}approved{% when 'REJECTED' %}declined{% when 'NEEDS_REVISION' %}requested revisions on{% when 'IN_REVIEW' %}is reviewing{% else %}updated{% endcase %} {{payload.originalName}}.{% if payload.reviewNotes %} "{{payload.reviewNotes | truncate: 140}}"{% endif %}`,
+      body: `{{payload.expertName}} {% case payload.reviewStatus %}{% when 'APPROVED' %}approved{% when 'REJECTED' %}declined{% when 'NEEDS_REVISION' %}requested revisions on{% when 'IN_REVIEW' %}is reviewing{% else %}updated{% endcase %} {{payload.originalName}}.{% if payload.reviewNotes %} "{{payload.reviewNotes | truncate: 140}}"{% endif %}`,
       redirect: "dashboardUrl",
     },
   },

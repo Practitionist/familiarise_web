@@ -35,9 +35,9 @@ describe("resolveDashboardLanding", () => {
   // The home follows the personas, expert first, whatever the role value says.
   it.each([
     ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
-    ["CONSULTANT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
+    ["EXPERT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
     ["LEARNER", null, "ce-1", "/dashboard/learner/ce-1/home"],
-    ["CONSULTANT", null, "ce-1", "/dashboard/learner/ce-1/home"],
+    ["EXPERT", null, "ce-1", "/dashboard/learner/ce-1/home"],
     ["LEARNER", "cp-1", null, "/dashboard/consultant/cp-1/home"],
     ["LEARNER", null, null, "/form/onboarding"],
   ])(
@@ -98,10 +98,10 @@ describe("resolveGoHref", () => {
   it("auto resolves an appointment by the viewer's side of it", () => {
     const path = ["appointments", "a1"];
     const side = (
-      asConsultant: boolean,
+      asExpert: boolean,
       asLearner: boolean,
       organizationId: string | null = "o2",
-    ) => ({ asConsultant, asLearner, organizationId });
+    ) => ({ asExpert, asLearner, organizationId });
     expect(resolveGoHref("auto", path, dual, side(false, true))).toBe(
       "/dashboard/learner/ce-1/appointments/a1",
     );
@@ -114,8 +114,8 @@ describe("resolveGoHref", () => {
   });
 
   it("auto opens a booking of the viewer's organisation there, whichever side they are on", () => {
-    const side = (asConsultant: boolean, asLearner: boolean) => ({
-      asConsultant,
+    const side = (asExpert: boolean, asLearner: boolean) => ({
+      asExpert,
       asLearner,
       organizationId: "o1",
     });

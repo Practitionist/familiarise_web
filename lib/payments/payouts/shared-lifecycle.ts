@@ -160,7 +160,7 @@ export function computeResidentPayoutTds(
 ) {
   return computeTdsForPayout({
     grossAmountPaise,
-    consultant: { panOnFile },
+    expert: { panOnFile },
     resolvedRate,
   });
 }
@@ -305,9 +305,9 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
 /**
  * The status the expert rail's webhook engine is handed for each read. A
  * reversal read on a payout not yet completed fails it; a completed payout's
- * reversal goes through `markConsultantPayoutReversed`.
+ * reversal goes through `markExpertPayoutReversed`.
  */
-export const CONSULTANT_STATUS_FOR_READ = {
+export const EXPERT_STATUS_FOR_READ = {
   COMPLETED: "COMPLETED",
   IN_FLIGHT: "PROCESSING",
   FAILED: "FAILED",

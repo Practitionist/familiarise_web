@@ -58,7 +58,7 @@ export function useSessionInfo(
   const custom = useCallCustomData();
   const { data: session } = useSession();
 
-  const consultantUserId = str(custom?.consultantUserId);
+  const expertUserId = str(custom?.expertUserId);
   const hostUserIds = Array.isArray(custom?.hostUserIds)
     ? custom.hostUserIds.filter((id): id is string => typeof id === "string")
     : [];
@@ -69,8 +69,8 @@ export function useSessionInfo(
     isHost = serverRole === "host";
   } else if (hostUserIds.length > 0) {
     isHost = Boolean(me) && hostUserIds.includes(me as string);
-  } else if (consultantUserId) {
-    isHost = me === consultantUserId;
+  } else if (expertUserId) {
+    isHost = me === expertUserId;
   } else {
     // No host metadata on the call grants no host controls.
     isHost = false;

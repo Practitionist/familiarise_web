@@ -47,14 +47,10 @@ it("booked: learner reads confirmed, expert reads new booking", async () => {
   expect(learner).toContain(`href="${dashboardUrl}"`);
   expect(learner).toContain(`href="${unsubscribeUrl}"`);
 
-  const consultant = await html(
-    <AppointmentBookedEmail
-      {...base}
-      role="consultant"
-      otherPartyName="Asha"
-    />,
+  const expert = await html(
+    <AppointmentBookedEmail {...base} role="expert" otherPartyName="Asha" />,
   );
-  expect(consultant).toContain("New booking: Asha for Interview prep");
+  expect(expert).toContain("New booking: Asha for Interview prep");
 });
 
 it("booked: an organisation-funded learner reads who paid; a new mentorship asks the expert to schedule", async () => {
@@ -78,7 +74,7 @@ it("booked: an organisation-funded learner reads who paid; a new mentorship asks
   const subscribed = await html(
     <AppointmentBookedEmail
       {...base}
-      role="consultant"
+      role="expert"
       otherPartyName="Asha"
       startsAtText={null}
       subscribed
@@ -162,7 +158,7 @@ it("reminder: joins when a join link is known, else views the booking", async ()
 it("new request: names the learner, the time and the deadline", async () => {
   const out = await html(
     <NewBookingRequestEmail
-      consultantName="Ravi"
+      expertName="Ravi"
       learnerName="Asha"
       planTitle="Interview prep"
       appointmentType="consultation"

@@ -50,9 +50,9 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", async () =>
   ).lazyJoinModule(),
 );
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+  "../../app/dashboard/consultant/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
+    useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
       handleRetime: vi.fn(),
       isLoading: false,

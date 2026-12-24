@@ -97,7 +97,7 @@ type CappedReversalOutcome = {
 };
 
 /** The expert rail writes the reversal's row in the same transaction as every CAS it wins. */
-const consultantRail = (
+const expertRail = (
   tx: Tx,
   refundableSource: EarningStatus[],
   source: EarningReversalSource,
@@ -282,7 +282,7 @@ export async function applyCappedEarningReversal(
   refundableSource: EarningStatus[] = REFUNDABLE_EARNING_SOURCE,
 ): Promise<EarningReversalOutcome> {
   const out = await applyCappedReversal(
-    consultantRail(tx, refundableSource, source),
+    expertRail(tx, refundableSource, source),
     {
       id: row.id,
       status: row.status,

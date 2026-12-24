@@ -209,7 +209,7 @@ describe("the ids block", () => {
     expect(text).not.toMatch(/payment intent/i);
     expect(text).not.toContain("Stripe");
     expect(text).not.toMatch(/\bdoors?\b/i);
-    expect(text).not.toContain("Consultant");
+    expect(text).not.toContain("Expert");
   });
 });
 

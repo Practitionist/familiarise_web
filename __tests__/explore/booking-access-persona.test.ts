@@ -11,13 +11,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   bookingBlockFor,
   readTrialEligibility,
-} from "@/app/explore/experts/[consultantId]/components/booking-access";
+} from "@/app/explore/experts/[expertId]/components/booking-access";
 
 describe("bookingBlockFor", () => {
   it.each([
-    [{ role: "CONSULTANT", expertProfileId: "cp-other" }, null],
+    [{ role: "EXPERT", expertProfileId: "cp-other" }, null],
     [{ role: "LEARNER", expertProfileId: null }, null],
-    [{ role: "CONSULTANT", expertProfileId: "cp-1" }, "own-plan"],
+    [{ role: "EXPERT", expertProfileId: "cp-1" }, "own-plan"],
     [{ role: "STAFF", expertProfileId: null }, "backoffice"],
     [{ role: "ADMIN", expertProfileId: null }, "backoffice"],
     [null, null],

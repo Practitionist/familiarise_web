@@ -18,26 +18,26 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { id: consultantId } = await params;
+    const { id: expertId } = await params;
 
     // Verify the expert exists
-    const consultant = await prisma.expertProfile.findUnique({
-      where: { id: consultantId },
+    const expert = await prisma.expertProfile.findUnique({
+      where: { id: expertId },
       select: { id: true, userId: true, scheduleType: true },
     });
 
-    if (!consultant) {
+    if (!expert) {
       return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
     // Only the owner may read their booking-load pre-flight; the count leaks
     // how busy an expert is.
-    if (consultant.userId !== session.user.id) {
+    if (expert.userId !== session.user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     // Check for active appointments using shared utility
     const activeAppointments = await checkActiveAppointments(
-      consultantId,
+      expertId,
       prisma,
       "scheduleSwitch",
     );
@@ -56,7 +56,7 @@ export async function GET(
 
     return NextResponse.json({
       canSwitch: true,
-      currentScheduleType: consultant.scheduleType,
+      currentScheduleType: expert.scheduleType,
     });
   } catch (error) {
     Sentry.captureException(

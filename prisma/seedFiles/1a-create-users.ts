@@ -60,11 +60,11 @@ export type UserWithProfiles = User & {
 
 // User distribution - configurable via SEED_MODE environment variable.
 // Staff and admin counts are zero unless `SEED_WITH_STAFF=true`.
-const NUM_CONSULTANTS = config.volumes.users.consultants;
+const NUM_EXPERTS = config.volumes.users.experts;
 const NUM_LEARNERS = config.volumes.users.learners;
 const NUM_STAFF = config.withStaff ? config.volumes.users.staff : 0;
 const NUM_ADMINS = config.withStaff ? config.volumes.users.admins : 0;
-const NUM_USERS = NUM_CONSULTANTS + NUM_LEARNERS + NUM_STAFF + NUM_ADMINS;
+const NUM_USERS = NUM_EXPERTS + NUM_LEARNERS + NUM_STAFF + NUM_ADMINS;
 
 /** Which profile a seeded user gets; the platform role follows from it. */
 type SeedUserKind = "EXPERT" | "LEARNER" | "STAFF" | "ADMIN";
@@ -375,7 +375,7 @@ async function createDomainsSubdomainsTags() {
   }
 }
 
-async function createConsultantProfileData() {
+async function createExpertProfileData() {
   // Get all domains with their subdomains and tags
   const allDomains = await prisma.expertiseDomain.findMany({
     include: {
@@ -547,7 +547,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   await createDomainsSubdomainsTags();
 
   const users: UserWithProfiles[] = [];
-  let consultantIndex = 0;
+  let expertIndex = 0;
   let learnerIndex = 0;
   let staffIndex = 0;
   let adminIndex = 0;
@@ -561,7 +561,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   );
 
   console.log(`Creating ${NUM_USERS} users...`);
-  console.log(`  - ${NUM_CONSULTANTS} experts`);
+  console.log(`  - ${NUM_EXPERTS} experts`);
   console.log(`  - ${NUM_LEARNERS} learners`);
   console.log(`  - ${NUM_STAFF} staff members`);
   console.log(`  - ${NUM_ADMINS} admins`);
@@ -582,9 +582,9 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     // throws rather than falling through to a privileged role.
     // The seed kind picks the profile; personas are never a platform role.
     let userRole: SeedUserKind;
-    if (consultantIndex < NUM_CONSULTANTS) {
+    if (expertIndex < NUM_EXPERTS) {
       userRole = "EXPERT";
-      consultantIndex++;
+      expertIndex++;
     } else if (learnerIndex < NUM_LEARNERS) {
       userRole = "LEARNER";
       learnerIndex++;
@@ -603,7 +603,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     }
 
     const roleOrdinal = {
-      EXPERT: consultantIndex,
+      EXPERT: expertIndex,
       LEARNER: learnerIndex,
       STAFF: staffIndex,
       ADMIN: adminIndex,
@@ -674,11 +674,11 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
       // Add role-specific profile
       if (userRole === "EXPERT") {
-        const consultantData = await createConsultantProfileData();
+        const expertData = await createExpertProfileData();
         // Remove the domainName property before passing to Prisma
-        const { domainName, ...consultantProfileData } = consultantData;
+        const { domainName, ...expertProfileData } = expertData;
         userData.expertProfile = {
-          create: consultantProfileData,
+          create: expertProfileData,
         };
       } else if (userRole === "LEARNER") {
         userData.learnerProfile = {

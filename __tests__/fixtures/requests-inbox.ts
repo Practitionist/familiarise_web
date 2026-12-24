@@ -16,7 +16,7 @@ const profile = (id: string, name: string) => ({
   id,
   user: { id: `u-${id}`, name, image: null, email: `${id}@example.test` },
 });
-const consultant = profile("cp-1", "Asha Rao");
+const expert = profile("cp-1", "Asha Rao");
 
 /** One wrapper shape for every row; the factory varies only what a case needs. */
 function wrapper(
@@ -76,7 +76,7 @@ export const pendingConsultation = {
     title: "Career chat",
     durationInHours: 1,
     pricePaise: 150000,
-    expertProfile: consultant,
+    expertProfile: expert,
   },
   requestedBy: profile("ce-1", "Priya Nair"),
   appointment: wrapper("a-c", {
@@ -103,7 +103,7 @@ const mentorshipPlan = {
   sessionDurationInHours: 1,
   totalSessions: 24,
   pricePaise: 2400000,
-  expertProfile: consultant,
+  expertProfile: expert,
 };
 
 const mentorshipBase = {
@@ -199,7 +199,7 @@ export const awaitingTrial = {
     title: "Weekly coaching",
     trialDurationMinutes: 30,
     trialPricePaise: 50000,
-    expertProfile: consultant,
+    expertProfile: expert,
   },
   appointment: wrapper("a-t", {
     occurrences: [

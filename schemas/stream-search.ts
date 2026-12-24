@@ -33,7 +33,7 @@ export const AppointmentSearchResultSchema = z.object({
   /**
    * The OTHER party, relative to the caller — not the expert.
    *
-   * These replace `consultantName`/`consultantImage`, which named the
+   * These replace `expertName`/`expertImage`, which named the
    * expert unconditionally. On an expert's own dashboard that is the
    * expert themselves, so every row in their search read as a conversation
    * with themselves. The name is now resolved per-caller in the handler.

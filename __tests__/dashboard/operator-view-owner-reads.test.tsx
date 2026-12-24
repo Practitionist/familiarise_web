@@ -35,8 +35,8 @@ vi.mock("../../components/dashboard/account", () => ({
 
 import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 import LearnerAccountPage from "../../app/dashboard/learner/[learnerId]/(features)/settings/account/page";
-import ConsultantAccountPage from "../../app/dashboard/consultant/[consultantId]/(features)/settings/account/page";
-import { useExpertDemand } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-expert-demand";
+import ExpertAccountPage from "../../app/dashboard/consultant/[expertId]/(features)/settings/account/page";
+import { useExpertDemand } from "../../app/dashboard/consultant/[expertId]/(features)/settings/use-expert-demand";
 import { useExpertShareHref } from "../../hooks/useExpertShareHref";
 import { getPersonalViewerZone } from "../../lib/time/viewer-zone-server";
 import { formatForViewer } from "../../lib/time/viewer-zone";
@@ -78,7 +78,7 @@ describe("learner Home in operator view", () => {
         {
           appointmentId: "a_own",
           expertProfileId: "cp_x",
-          consultantName: "Grace Anderson",
+          expertName: "Grace Anderson",
           existingReview: null,
         },
       ],
@@ -170,8 +170,8 @@ describe("self-only settings in operator view", () => {
     [
       "expert",
       () =>
-        ConsultantAccountPage({
-          params: Promise.resolve({ consultantId: "cp_expert" }),
+        ExpertAccountPage({
+          params: Promise.resolve({ expertId: "cp_expert" }),
         }),
     ],
   ] as const)(

@@ -31,7 +31,7 @@ import {
   lockSlotInterval,
   unlockSlotInterval,
 } from "../../../../../utils/appointmentlock.js";
-import { generateConsultantId } from "../../utilities/fixtures.js";
+import { generateExpertId } from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 // Same ceiling as the adjacent-intervals scenario: a contended acquisition
@@ -41,15 +41,15 @@ const NO_WAIT_CEILING_MS = 3000;
 async function runTest() {
   const interval = utcInterval("10:00", "11:30");
   const overlapping = utcInterval("11:00", "12:00");
-  const consultantId = generateConsultantId();
-  const keys = atomKeys(consultantId, interval);
+  const expertId = generateExpertId();
+  const keys = atomKeys(expertId, interval);
 
   const config: TestConfig = {
     testName: "Release Then Re-Acquire Leaves No Zombie Keys",
     category: "10-interval-lock-semantics",
     concurrentUsers: 1,
     slotTime: interval.start.toISOString(),
-    consultantId,
+    expertId,
     // 2 re-acquisitions + 3 structural assertions.
     expectedSuccesses: 5,
     expectedConflicts: 0,
@@ -58,7 +58,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     Interval: `${interval.label} → [${atomIsos(interval).join(", ")}]`,
     "Overlapping Interval": overlapping.label,
     "Expected Outcome": "all atom keys cleared, both re-acquisitions succeed",
@@ -68,7 +68,7 @@ async function runTest() {
   const results: BookingResult[] = [];
 
   const locks = await lockSlotInterval(
-    consultantId,
+    expertId,
     interval.start,
     interval.end,
     60000,
@@ -94,12 +94,12 @@ async function runTest() {
   const reacquisitions = [
     await attemptIntervalLock({
       userId: "same-interval-rebooking",
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval,
     }),
     await attemptIntervalLock({
       userId: "overlapping-interval-rebooking",
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: overlapping,
     }),
   ];

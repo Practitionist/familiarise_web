@@ -9,10 +9,10 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { EarningStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
-import { buildConsultantEarningsPayload } from "@/lib/data/consultant-earnings-analytics";
+import { buildExpertEarningsPayload } from "@/lib/data/expert-earnings-analytics";
 import { resolveOrgScope, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
-import { readPayoutRequirements } from "@/lib/data/consultant-payout-setup";
+import { readPayoutRequirements } from "@/lib/data/expert-payout-setup";
 
 /**
  * GET /api/consultant/earnings
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
       scopeResolution.scope,
     )?.organizationId;
 
-    const payload = await buildConsultantEarningsPayload(expertProfile.id, {
+    const payload = await buildExpertEarningsPayload(expertProfile.id, {
       status: status || undefined,
       limit,
       offset,
@@ -128,7 +128,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultant" } },
+      { tags: { subsystem: "expert" } },
     );
     console.error("Error fetching earnings:", error);
     return NextResponse.json(

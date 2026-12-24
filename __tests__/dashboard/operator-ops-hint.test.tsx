@@ -31,9 +31,9 @@ vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+  "../../app/dashboard/consultant/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
+    useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
       handleRetime: vi.fn(),
       isLoading: false,
@@ -82,7 +82,7 @@ vi.mock("../../lib/scheduling/time-picker-subject", () => ({
     title: "Career chat",
     typeLabel: "Consultation",
     subject: {},
-    consultantName: "Expert",
+    expertName: "Expert",
   }),
 }));
 vi.mock(
@@ -93,7 +93,7 @@ vi.mock(
 import type { AppointmentVM } from "../../lib/appointments/view-model";
 import { OPS_HINT_LABEL } from "../../components/appointments/OperatorOpsHint";
 import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
-import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/consultant/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 import LearnerReschedulePage, {
   generateMetadata as learnerRescheduleMetadata,
@@ -215,7 +215,7 @@ describe("learner appointments overflow", () => {
 
 describe("expert appointments overflow", () => {
   const overflow = () =>
-    renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), {
+    renderHook(() => useExpertAppointmentsAdapter("ca-expert"), {
       wrapper,
     }).result.current.overflowItems(vm());
 

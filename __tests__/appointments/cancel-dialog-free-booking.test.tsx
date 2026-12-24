@@ -29,7 +29,7 @@ function open(quote: unknown) {
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
         title="Intro call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Consultation"
         appointmentId="apt-1"
       />
@@ -59,7 +59,7 @@ it("names a trial awaiting payment as a held trial, never a request", () => {
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
         title="Trial call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Trial"
         appointmentId="apt-2"
       />

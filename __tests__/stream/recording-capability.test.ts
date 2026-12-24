@@ -77,7 +77,7 @@ describe("recording capability covers every appointment kind", () => {
     ).toBe(false);
   });
 
-  it("never treats a missing consultantProfileId as ownership", () => {
+  it("never treats a missing expertProfileId as ownership", () => {
     // Guards the null-vs-null trap: an appointment whose plan has no expert
     // must not match a caller who also has none.
     const appointment = withPlan("consultation", {

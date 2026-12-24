@@ -333,7 +333,7 @@ export function sanitizePayoutFailure(reason: string | null): string {
  * account it went to is paused, and how payouts to it resume.
  */
 export const PAYOUT_ACCOUNT_PAUSED_NOTICE = {
-  CONSULTANT:
+  EXPERT:
     "the amount is back in your balance and payouts to that account are paused; check its details or choose another account, then contact support to resume",
   ORG: "the amount is back in your balance and payouts to that account are paused; confirm or correct the bank details on the Payouts page to resume",
 } as const;

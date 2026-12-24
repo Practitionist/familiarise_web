@@ -199,7 +199,7 @@ it("prices a trial from what the buyer agreed to, not the plan's later price", a
     removed: false,
     duration: 30,
     // The trial's own expert hosts it, whoever wrote the plan.
-    consultant: { name: "Bela" },
+    expert: { name: "Bela" },
     learner: { name: "Ravi" },
   });
   expect(staffStatus(appointments[0]).label).toBe("Awaiting payment");

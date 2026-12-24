@@ -40,8 +40,8 @@ export const offeringStatKey = (type: OfferingPlanType, planId: string) =>
 /** The owner-only route both the Offerings list and Earnings read. */
 export const OFFERING_STATS_URL = "/api/consultant/offering-stats";
 
-export const offeringStatsQueryKey = (consultantId: string) =>
-  ["offering-stats", consultantId] as const;
+export const offeringStatsQueryKey = (expertId: string) =>
+  ["offering-stats", expertId] as const;
 
 export async function fetchOfferingStats(): Promise<OfferingStats> {
   const res = await fetch(OFFERING_STATS_URL, { cache: "no-store" });

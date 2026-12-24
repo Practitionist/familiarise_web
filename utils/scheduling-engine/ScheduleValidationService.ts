@@ -36,14 +36,14 @@ import {
   type ConflictDetail,
   EventType,
   ValidationResult,
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
 } from "./types";
 import { ScheduleCalculationService } from "./ScheduleCalculationService";
 import { MentorshipValidationService } from "../mentorshipValidation";
 import {
   buildCohostCommitmentFilter,
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildOccupiedAppointmentFilter,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
@@ -154,7 +154,7 @@ function conflictDetailOf(
     webinar: unknown;
     class: unknown;
   },
-  onConsultantCalendar: boolean,
+  onExpertCalendar: boolean,
 ): ConflictDetail {
   let type: ConflictDetail["type"] = "Booking";
   if (appointment.consultation) type = "Consultation";
@@ -165,7 +165,7 @@ function conflictDetailOf(
     slot: slot.toISOString().slice(0, 19),
     appointmentId: appointment.id,
     type,
-    onConsultantCalendar,
+    onExpertCalendar,
   };
 }
 
@@ -181,19 +181,19 @@ export class ScheduleValidationService {
    */
   async checkSlotAvailability(
     slots: Date[],
-    consultantUserId: string,
-    consultantProfileId?: string,
+    expertUserId: string,
+    expertProfileId?: string,
     // B-P1-06 — the requesting learner, so their own overlap on
     // another expert is a conflict here as it is in revalidateConflicts.
     learnerUserId?: string,
   ): Promise<ValidationResult> {
     return await this.validateNoConflicts(
       slots,
-      consultantUserId,
+      expertUserId,
       undefined,
       learnerUserId,
       undefined,
-      consultantProfileId,
+      expertProfileId,
     );
   }
 
@@ -207,19 +207,19 @@ export class ScheduleValidationService {
    */
   async revalidateConflicts(
     slots: Date[],
-    consultantUserId: string,
+    expertUserId: string,
     excludeAppointmentIds?: string[],
     learnerUserId?: string,
     excludeOccurrenceIds?: string[],
-    consultantProfileId?: string,
+    expertProfileId?: string,
   ): Promise<ValidationResult> {
     return await this.validateNoConflicts(
       slots,
-      consultantUserId,
+      expertUserId,
       excludeAppointmentIds,
       learnerUserId,
       excludeOccurrenceIds,
-      consultantProfileId,
+      expertProfileId,
     );
   }
 
@@ -235,7 +235,7 @@ export class ScheduleValidationService {
     eventType: EventType,
     eventId: string,
     slots: Date[],
-    consultant: ConsultantAllocationData,
+    expert: ExpertAllocationData,
     config: EventConfig,
     excludeAppointmentIds?: string[],
     /**
@@ -274,7 +274,7 @@ export class ScheduleValidationService {
        * Expert's profile id for the co-host arm of the conflict check.
        * An ACCEPTED webinar/class seat commits real time but is not a slot
        * participation, so without this the roster clause below never sees it
-       * and the grid (which counts it via buildConsultantOccupancyWhere)
+       * and the grid (which counts it via buildExpertOccupancyWhere)
        * disagrees with validation. Optional so callers without a profile in
        * scope keep the old participant-only behavior.
        */
@@ -299,7 +299,7 @@ export class ScheduleValidationService {
       eventType,
       eventId,
       slots,
-      consultant,
+      expert,
       config,
       excludeAppointmentIds,
       options,
@@ -340,7 +340,7 @@ export class ScheduleValidationService {
     eventType: EventType,
     eventId: string,
     slots: Date[],
-    consultant: ConsultantAllocationData,
+    expert: ExpertAllocationData,
     config: EventConfig,
     excludeAppointmentIds: string[] | undefined,
     options: Parameters<ScheduleValidationService["validate"]>[6],
@@ -348,13 +348,13 @@ export class ScheduleValidationService {
     if (!options?.overrideAvailabilityWindow) {
       const held = new Set(options?.heldSlotStarts?.map((d) => d.getTime()));
       const unheld = slots.filter((slot) => !held.has(slot.getTime()));
-      const scheduleCheck = this.validateMatchesSchedule(unheld, consultant);
+      const scheduleCheck = this.validateMatchesSchedule(unheld, expert);
       if (!scheduleCheck.isValid) return scheduleCheck;
     }
 
     const conflictCheck = await this.validateNoConflicts(
       slots,
-      consultant.userId,
+      expert.userId,
       excludeAppointmentIds,
       options?.learnerUserId,
       options?.excludeOccurrenceIds,
@@ -447,7 +447,7 @@ export class ScheduleValidationService {
     for (const collab of collaborators) {
       const collabConflictCheck = await this.validateNoConflicts(
         slots,
-        collab.consultantData.userId,
+        collab.expertData.userId,
         collabExcludeAppointmentIds,
         undefined,
         options?.excludeOccurrenceIds,
@@ -484,14 +484,14 @@ export class ScheduleValidationService {
     collaborators: Array<{
       name: string;
       hasScheduleData: boolean;
-      consultantData: ConsultantAllocationData;
+      expertData: ExpertAllocationData;
     }>,
   ): ValidationResult | null {
     for (const collab of collaborators) {
       if (!collab.hasScheduleData) continue;
       const collabScheduleCheck = this.validateMatchesSchedule(
         slots,
-        collab.consultantData,
+        collab.expertData,
       );
       if (!collabScheduleCheck.isValid) {
         return {
@@ -519,7 +519,7 @@ export class ScheduleValidationService {
       expertProfileId: string;
       name: string;
       hasScheduleData: boolean;
-      consultantData: ConsultantAllocationData;
+      expertData: ExpertAllocationData;
     }>;
     ownAppointmentIds: string[];
   }> {
@@ -550,8 +550,8 @@ export class ScheduleValidationService {
           expertProfile?: {
             id?: string;
             scheduleType?: ScheduleType;
-            availabilityWindowsWeekly?: ConsultantAllocationData["availabilityWindowsWeekly"];
-            availabilityWindowsCustom?: ConsultantAllocationData["availabilityWindowsCustom"];
+            availabilityWindowsWeekly?: ExpertAllocationData["availabilityWindowsWeekly"];
+            availabilityWindowsCustom?: ExpertAllocationData["availabilityWindowsCustom"];
             user?: {
               id?: string;
               name?: string | null;
@@ -633,8 +633,8 @@ export class ScheduleValidationService {
     expertProfile?: {
       id?: string;
       scheduleType?: ScheduleType;
-      availabilityWindowsWeekly?: ConsultantAllocationData["availabilityWindowsWeekly"];
-      availabilityWindowsCustom?: ConsultantAllocationData["availabilityWindowsCustom"];
+      availabilityWindowsWeekly?: ExpertAllocationData["availabilityWindowsWeekly"];
+      availabilityWindowsCustom?: ExpertAllocationData["availabilityWindowsCustom"];
       user?: {
         id?: string;
         name?: string | null;
@@ -645,7 +645,7 @@ export class ScheduleValidationService {
     expertProfileId: string;
     name: string;
     hasScheduleData: boolean;
-    consultantData: ConsultantAllocationData;
+    expertData: ExpertAllocationData;
   } | null {
     if (!c?.expertProfileId) return null;
     const profile = c.expertProfile;
@@ -658,7 +658,7 @@ export class ScheduleValidationService {
       expertProfileId: c.expertProfileId,
       name: profile?.user?.name || c.expertProfileId,
       hasScheduleData,
-      consultantData: {
+      expertData: {
         userId: profile?.user?.id || c.expertProfileId,
         scheduleType: profile?.scheduleType ?? ScheduleType.WEEKLY,
         availabilityWindowsWeekly: profile?.availabilityWindowsWeekly ?? [],
@@ -757,7 +757,7 @@ export class ScheduleValidationService {
    */
   private async validateNoConflicts(
     slots: Date[],
-    consultantUserId: string,
+    expertUserId: string,
     excludeAppointmentIds?: string[],
     // #676 AE-1 — the learner is a participant too; an overlapping slot
     // sharing either party is a real conflict.
@@ -765,7 +765,7 @@ export class ScheduleValidationService {
     excludeOccurrenceIds?: string[],
     // Co-host arm (AE-2 #784) — see the validate() options field of the same
     // name. Absent keeps the old participant-only behavior.
-    consultantProfileId?: string,
+    expertProfileId?: string,
   ): Promise<ValidationResult> {
     const occurrenceExclusion =
       excludeOccurrenceIds && excludeOccurrenceIds.length > 0
@@ -799,8 +799,8 @@ export class ScheduleValidationService {
     // #676 AE-1 — a slot is a conflict if EITHER the expert or (when
     // present) the learner already holds an overlapping slot. One query.
     const participantIds = learnerUserId
-      ? [consultantUserId, learnerUserId]
-      : [consultantUserId];
+      ? [expertUserId, learnerUserId]
+      : [expertUserId];
     // A buyer who is an expert too is busy with what they host and co-host,
     // as checkout and the grid read them; their seats are in the arm above.
     const learnerProfile = learnerUserId
@@ -826,11 +826,11 @@ export class ScheduleValidationService {
             // #1554 / #2010 — the roster is AppointmentParticipant; the
             // occurrence window is a separate predicate on the same
             // appointment. However, hosted webinars and classes (and legacy
-            // rows) are owned via plan consultantProfileId or occurrence
-            // consultantProfileId without always minting an EXPERT
+            // rows) are owned via plan expertProfileId or occurrence
+            // expertProfileId without always minting an EXPERT
             // AppointmentParticipant row, and accepted co-host commitments
             // ride Collaborator (AE-2 #784). Include all three arms so
-            // validateNoConflicts matches buildConsultantOccupancyWhere.
+            // validateNoConflicts matches buildExpertOccupancyWhere.
             {
               OR: [
                 {
@@ -841,18 +841,18 @@ export class ScheduleValidationService {
                     },
                   },
                 },
-                ...(consultantProfileId
+                ...(expertProfileId
                   ? [
                       {
-                        OR: buildOccupiedAppointmentFilter(consultantProfileId),
+                        OR: buildOccupiedAppointmentFilter(expertProfileId),
                       },
                       {
-                        OR: buildCohostCommitmentFilter(consultantProfileId),
+                        OR: buildCohostCommitmentFilter(expertProfileId),
                       },
                       {
                         occurrences: {
                           some: {
-                            expertProfileId: consultantProfileId,
+                            expertProfileId,
                             ...OCCUPYING_OCCURRENCE_WHERE,
                           },
                         },
@@ -861,7 +861,7 @@ export class ScheduleValidationService {
                   : []),
                 ...(learnerUserId && learnerProfile
                   ? [
-                      buildConsultantOccupancyWhere(
+                      buildExpertOccupancyWhere(
                         learnerProfile.id,
                         learnerUserId,
                         now,
@@ -912,7 +912,7 @@ export class ScheduleValidationService {
           class: { select: { id: true } },
           // Whether the booking is on the expert's own calendar.
           participants: {
-            where: timeHoldingParticipant(now, consultantUserId),
+            where: timeHoldingParticipant(now, expertUserId),
             select: { userId: true },
             take: 1,
           },
@@ -941,14 +941,14 @@ export class ScheduleValidationService {
         // learner's own with another expert. The ISO start is what the
         // validate routes extract; `conflicts` carries the structured detail.
         errors.push(`[CONFLICT] Slot already booked: ${slot.toISOString()}`);
-        const onConsultantCalendar =
+        const onExpertCalendar =
           existingAppointment.participants.length > 0 ||
-          (consultantProfileId !== undefined &&
+          (expertProfileId !== undefined &&
             existingAppointment.occurrences.some(
-              (o) => o.expertProfileId === consultantProfileId,
+              (o) => o.expertProfileId === expertProfileId,
             ));
         conflicts.push(
-          conflictDetailOf(slot, existingAppointment, onConsultantCalendar),
+          conflictDetailOf(slot, existingAppointment, onExpertCalendar),
         );
       }
     }
@@ -967,11 +967,11 @@ export class ScheduleValidationService {
    */
   private validateMatchesSchedule(
     slots: Date[],
-    consultant: ConsultantAllocationData,
+    expert: ExpertAllocationData,
   ): ValidationResult {
     const errors: string[] = [];
 
-    if (consultant.scheduleType === ScheduleType.WEEKLY) {
+    if (expert.scheduleType === ScheduleType.WEEKLY) {
       const invalidSlots: string[] = [];
       const dayNames = [
         "Sunday",
@@ -984,7 +984,7 @@ export class ScheduleValidationService {
       ];
 
       const { usable, refused } = partitionWeeklyRows(
-        consultant.availabilityWindowsWeekly,
+        expert.availabilityWindowsWeekly,
       );
       reportIncompleteWeeklyRows(refused, { op: "validate-matches-schedule" });
       const weekly = createWeeklyCoverage(usable);
@@ -1029,7 +1029,7 @@ export class ScheduleValidationService {
         const slotEnd = new Date(slot.getTime() + 30 * 60 * 1000);
 
         // Check if this slot sits wholly inside ANY available custom slot
-        const isContained = consultant.availabilityWindowsCustom.some(
+        const isContained = expert.availabilityWindowsCustom.some(
           (availableSlot) => {
             const availableStart = new Date(availableSlot.startsAt);
             const availableEnd = new Date(availableSlot.endsAt);
@@ -1054,7 +1054,7 @@ export class ScheduleValidationService {
         // Check if this looks like a consecutive slot issue (some slots valid, some not)
         const validSlotCount = slots.filter((slot) => {
           const slotEnd = new Date(slot.getTime() + 30 * 60 * 1000);
-          return consultant.availabilityWindowsCustom.some((availableSlot) => {
+          return expert.availabilityWindowsCustom.some((availableSlot) => {
             const availableStart = new Date(availableSlot.startsAt);
             const availableEnd = new Date(availableSlot.endsAt);
             return slot >= availableStart && slotEnd <= availableEnd;

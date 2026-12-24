@@ -155,10 +155,10 @@ function stored(by: "EXPERT" | "LEARNER"): Row {
   });
 }
 
-async function page(by: "EXPERT" | "LEARNER", role: "consultant" | "learner") {
+async function page(by: "EXPERT" | "LEARNER", role: "expert" | "learner") {
   mockStored = stored(by);
   mockDetail = await readAppointmentDetail("appt-1");
-  mockViewerId = role === "consultant" ? expert.userId : learner.userId;
+  mockViewerId = role === "expert" ? expert.userId : learner.userId;
   return renderToStaticMarkup(
     <DisplayZoneProvider zone={ZONE}>
       <AppointmentDetailClient
@@ -175,7 +175,7 @@ async function page(by: "EXPERT" | "LEARNER", role: "consultant" | "learner") {
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
         operatorView={false}
-        consultantId="cp-1"
+        expertId="cp-1"
       />
     </DisplayZoneProvider>,
   ).replace(/<!-- -->/g, "");
@@ -186,7 +186,7 @@ const stands = "If nobody answers by then, the original time stands.";
 describe.each([
   [
     "EXPERT",
-    "consultant",
+    "expert",
     "You proposed",
     `Charlotte has until ${at(answerBy)} to answer.`,
     ["Withdraw request"],
@@ -202,7 +202,7 @@ describe.each([
   ],
   [
     "LEARNER",
-    "consultant",
+    "expert",
     "Charlotte proposed",
     `Answer by ${at(answerBy)}.`,
     ["Accept new times", "Decline…"],
@@ -251,7 +251,7 @@ describe("the first paint, before the session loads", () => {
   });
 
   it.each([
-    ["EXPERT", "consultant", "You proposed", "Charlotte has until"],
+    ["EXPERT", "expert", "You proposed", "Charlotte has until"],
     ["LEARNER", "learner", "You proposed", "Hannah has until"],
   ] as const)(
     "a move proposed by the %s never tells the %s to answer it",
@@ -298,7 +298,7 @@ describe("a move the learner's organisation opened, seen by the learner", () => 
           resourceHrefs={{ documents: "/d", recordings: "/r" }}
           supportRequestsBase="/support/requests"
           operatorView={false}
-          consultantId="cp-1"
+          expertId="cp-1"
         />
       </DisplayZoneProvider>,
     ).replace(/<!-- -->/g, "");

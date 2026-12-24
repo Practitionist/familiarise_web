@@ -40,7 +40,7 @@
     "reason": "Refund.reason is the operator's prose reason for the refund."
   },
   {
-    "path": "app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/ReversePennyDrop.tsx",
+    "path": "app/dashboard/consultant/[expertId]/(features)/settings/get-paid/ReversePennyDrop.tsx",
     "field": "reason",
     "reason": "phase.reason is a sentence the verification API wrote for the user."
   },

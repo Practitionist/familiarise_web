@@ -106,7 +106,7 @@ vi.mock("../../lib/data/public-cache", () => ({
   purgeReviewSurfaces: vi.fn(),
 }));
 vi.mock("../../lib/reviews", () => ({
-  recomputeConsultantRating: vi.fn(),
+  recomputeExpertRating: vi.fn(),
 }));
 vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: async () => null }));
 vi.mock("../../lib/novu/stage-then-attempt", () => ({

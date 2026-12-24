@@ -62,7 +62,7 @@ const base = (
   childPayments: [],
   sponsorOrgName: null,
   holdExpiresAt: IN_4D,
-  names: { payer: "Rachel", consultant: "Ethan" },
+  names: { payer: "Rachel", expert: "Ethan" },
   ...over,
 });
 
@@ -184,9 +184,9 @@ const TABLE: [
 describe("deriveBookingPresentation — the eight booking states", () => {
   it.each(TABLE)(
     "%s",
-    (state, over, moneyKind, consultantNext, learnerNext, row, label) => {
+    (state, over, moneyKind, expertNext, learnerNext, row, label) => {
       const input = base(over);
-      const asConsultant = deriveBookingPresentation(input, "EXPERT", {
+      const asExpert = deriveBookingPresentation(input, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       });
@@ -194,13 +194,13 @@ describe("deriveBookingPresentation — the eight booking states", () => {
         viewerZone: "UTC",
         now: NOW,
       });
-      expect(asConsultant.bookingState.state).toBe(state);
-      expect(asConsultant.bookingState.label).toBe(label);
-      expect(asConsultant.moneyState.state).toBe(moneyKind);
-      expect(asConsultant.nextAction.kind).toBe(consultantNext);
+      expect(asExpert.bookingState.state).toBe(state);
+      expect(asExpert.bookingState.label).toBe(label);
+      expect(asExpert.moneyState.state).toBe(moneyKind);
+      expect(asExpert.nextAction.kind).toBe(expertNext);
       expect(asLearner.nextAction.kind).toBe(learnerNext);
       const rowLabel = input.occurrences[0]
-        ? asConsultant.sessionRowLabel(input.occurrences[0])
+        ? asExpert.sessionRowLabel(input.occurrences[0])
         : "";
       expect(rowLabel).toBe(row);
       // The session row never carries a money word; the badge is one or two words.
@@ -263,7 +263,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
         {
           fromStatus: "PENDING",
           toStatus: "APPROVED_PENDING_PAYMENT",
-          by: "CONSULTANT",
+          by: "EXPERT",
         },
       ],
     });
@@ -476,12 +476,12 @@ describe("ALLOCATE (#1775 C-5)", () => {
   });
 
   it("asks the expert to schedule cycle 1 by capture + 48 h; the learner waits", () => {
-    const consultant = deriveBookingPresentation(paidPending, "EXPERT", {
+    const expert = deriveBookingPresentation(paidPending, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
-    expect(consultant.bookingState.state).toBe("AWAITING_ALLOCATION");
-    expect(consultant.nextAction).toEqual({
+    expect(expert.bookingState.state).toBe("AWAITING_ALLOCATION");
+    expect(expert.nextAction).toEqual({
       kind: "ALLOCATE",
       label: "Schedule cycle 1",
       deadline: new Date("2026-09-21T12:00:00Z"),

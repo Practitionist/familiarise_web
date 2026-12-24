@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ data: [] });
     }
 
-    const consultants = await prisma.expertProfile.findMany({
+    const experts = await prisma.expertProfile.findMany({
       where: {
         deletedAt: null,
         verificationStatus: "VERIFIED",
@@ -73,7 +73,7 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json({
-      data: consultants.map((c) => ({
+      data: experts.map((c) => ({
         ...c,
         user: {
           ...c.user,
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultants" } },
+      { tags: { subsystem: "experts" } },
     );
     console.error("Error searching experts:", error);
     return NextResponse.json(

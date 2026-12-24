@@ -12,9 +12,9 @@ export function LapsedPayLinkRow({ link }: { link: LapsedPayLink }) {
     <div className="px-5 py-3.5" data-testid="lapsed-pay-link">
       <p className="text-sm text-muted-foreground">
         <LinkIcon className="inline h-3 w-3 mr-1 align-[-1px]" aria-hidden />
-        Your payment link for {link.consultantName} expired on{" "}
-        {format(new Date(link.expiredAt), "d MMM yyyy")}. Ask{" "}
-        {link.consultantName} for a new link, or book another time.
+        Your payment link for {link.expertName} expired on{" "}
+        {format(new Date(link.expiredAt), "d MMM yyyy")}. Ask {link.expertName}{" "}
+        for a new link, or book another time.
       </p>
       <p className="text-xs text-muted-foreground/70 mt-0.5 truncate">
         {link.title}

@@ -23,7 +23,7 @@ function show(
     });
     return (
       <FormProvider {...form}>
-        <OpenHoursNote type={type} consultantId="ep-1" />
+        <OpenHoursNote type={type} expertId="ep-1" />
       </FormProvider>
     );
   }

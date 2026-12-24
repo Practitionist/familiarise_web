@@ -30,8 +30,8 @@ function planTx(team: string[]) {
     collaborator: {
       findMany: async () => {
         log.push("team read");
-        return team.map((consultantProfileId) => ({
-          expertProfileId: consultantProfileId,
+        return team.map((expertProfileId) => ({
+          expertProfileId,
         }));
       },
     },

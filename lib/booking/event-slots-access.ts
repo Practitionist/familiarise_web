@@ -8,7 +8,7 @@ import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
  *
  * The route compared the `?expertProfileId=` filter against the SESSION's
  * profile ids, and those lag the database: an expert who onboarded after
- * signing in carried no `consultantProfileId` on the cookie-cached session,
+ * signing in carried no `expertProfileId` on the cookie-cached session,
  * so their own allocate page answered 403 on the event-slots read. The
  * learner's reschedule picker names the EXPERT's id (the grid it is
  * drawing) and never matched at all. Two grants close both: the caller's
@@ -121,11 +121,9 @@ export async function canReadEventSlots(params: {
     .then((row) => row && { ...row, ...personaProfileIds(row) });
   if (!user) return false;
 
-  const { expertProfileId: consultantProfileId, learnerProfileId } =
-    params.filter;
+  const { expertProfileId, learnerProfileId } = params.filter;
   // Grant 1: the filter names the caller's own (fresh) profile.
-  if (consultantProfileId && consultantProfileId === user.expertProfileId)
-    return true;
+  if (expertProfileId && expertProfileId === user.expertProfileId) return true;
   if (learnerProfileId && learnerProfileId === user.learnerProfileId)
     return true;
 

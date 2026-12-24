@@ -179,7 +179,7 @@ export async function POST(
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
+        isEventExpert: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 

@@ -91,7 +91,7 @@ const args = (paid: boolean) => ({
   notes: null,
   organizationId: null,
   learnerUserId: "u-buyer",
-  consultantUserId: "u-expert",
+  expertUserId: "u-expert",
   paid,
   agreedPricePaise: paid ? 49_900 : 0,
   startsAt: START,

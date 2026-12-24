@@ -13,7 +13,7 @@ import { imageUploadError } from "@/lib/storage/image-upload-access";
 /**
  * DELETE /api/consultant/cover-image
  * Removes the caller's own cover image object and clears
- * `ConsultantProfile.coverImagePath`. Uploads go through `/api/uploads/image`.
+ * `ExpertProfile.coverImagePath`. Uploads go through `/api/uploads/image`.
  */
 export async function DELETE() {
   try {
@@ -24,14 +24,14 @@ export async function DELETE() {
       where: { userId, deletedAt: null },
       select: { id: true },
     });
-    if (!profile) return imageUploadError("FORBIDDEN", "CONSULTANT_COVER");
+    if (!profile) return imageUploadError("FORBIDDEN", "EXPERT_COVER");
 
     const removed = await removeImage({
-      target: "CONSULTANT_COVER",
+      target: "EXPERT_COVER",
       expertProfileId: profile.id,
       userId,
     });
-    if (!removed.ok) return imageUploadError(removed.code, "CONSULTANT_COVER");
+    if (!removed.ok) return imageUploadError(removed.code, "EXPERT_COVER");
     return NextResponse.json(
       { removed: removed.removed },
       { headers: { "Cache-Control": "private, no-store" } },

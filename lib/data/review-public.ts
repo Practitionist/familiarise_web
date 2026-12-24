@@ -14,9 +14,9 @@
  * moment it was added. An allowlist inverts that: a new column is private until
  * somebody names it here, in a diff a reviewer reads.
  *
- * Same pattern and the same reasoning as `consultantPublicScalars` (#946).
+ * Same pattern and the same reasoning as `expertPublicScalars` (#946).
  */
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import {
   ERASED_REVIEWER_NAME,
   publicReviewerName,
@@ -66,7 +66,7 @@ export const publicReviewSelect = {
   replyDeletedAt: true,
   expertProfile: {
     select: {
-      ...consultantPublicScalars,
+      ...expertPublicScalars,
       user: { select: { name: true } },
     },
   },

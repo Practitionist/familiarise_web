@@ -19,13 +19,13 @@ export class ClassService {
    */
   static async checkDuplicateTitle(
     title: string,
-    consultantId: string,
+    expertId: string,
     excludeId: string = "",
   ): Promise<boolean> {
     try {
       const params = new URLSearchParams({
         title,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -54,13 +54,13 @@ export class ClassService {
    * API returns topics as string[] - no transformation needed
    */
   static async fetchClasses(
-    consultantId: string,
+    expertId: string,
     startDate?: Date,
     endDate?: Date,
   ): Promise<ClassEvent[]> {
     try {
       const params = new URLSearchParams({
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
 
       if (startDate && endDate) {
@@ -91,7 +91,7 @@ export class ClassService {
    */
   static async saveClass(
     classData: Partial<ClassEvent>,
-    consultantId: string,
+    expertId: string,
     startDate?: string | null,
     organizationId?: string,
   ): Promise<ClassEvent> {
@@ -105,7 +105,7 @@ export class ClassService {
       if (title && !organizationId) {
         const isDuplicate = await this.checkDuplicateTitle(
           title,
-          consultantId,
+          expertId,
           planId,
         );
         if (isDuplicate) {
@@ -121,7 +121,7 @@ export class ClassService {
       const topicNames = classData.classPlan?.topics ?? [];
       const requestBody = this.buildRequestBody(
         classData,
-        consultantId,
+        expertId,
         topicNames,
         isUpdate,
         planId,
@@ -179,7 +179,7 @@ export class ClassService {
    */
   static buildRequestBody(
     classData: Partial<ClassEvent>,
-    consultantId: string,
+    expertId: string,
     topicNames: string[],
     isUpdate: boolean,
     planId: string,
@@ -239,7 +239,7 @@ export class ClassService {
         sectionLabel: content.sectionLabel,
         outcomes: content.outcomes,
       })),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       startDate: startDate,
       lateJoinUntilSession: plan?.lateJoinUntilSession ?? null,
       lateJoinersGetPastRecordings: plan?.lateJoinersGetPastRecordings ?? false,

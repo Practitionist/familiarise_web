@@ -10,7 +10,7 @@ import {
 import { addMonths } from "date-fns";
 import {
   EventType,
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
 } from "@/utils/scheduling-engine/types";
 import {
@@ -349,7 +349,7 @@ export async function fetchEventData(
   eventType: EventType,
   eventId: string,
 ): Promise<{
-  consultant: ConsultantAllocationData;
+  expert: ExpertAllocationData;
   config: EventConfig;
   learnerUserId?: string;
   requestedSlots?: Date[];
@@ -370,7 +370,7 @@ export async function fetchEventData(
 } | null> {
   // Only rows that can still host a slot: every path refuses a past slot, so a
   // custom row that has ended can never contain one.
-  const consultantProfileSelect = {
+  const expertProfileSelect = {
     select: {
       user: { select: { id: true, timezone: true } },
       scheduleType: true,
@@ -390,8 +390,8 @@ export async function fetchEventData(
     | {
         user: { id: string; timezone?: string | null };
         scheduleType: "WEEKLY" | "CUSTOM";
-        availabilityWindowsWeekly: ConsultantAllocationData["availabilityWindowsWeekly"];
-        availabilityWindowsCustom: ConsultantAllocationData["availabilityWindowsCustom"];
+        availabilityWindowsWeekly: ExpertAllocationData["availabilityWindowsWeekly"];
+        availabilityWindowsCustom: ExpertAllocationData["availabilityWindowsCustom"];
         _count?: { availabilityWindowsCustom: number };
       }
     | null
@@ -417,7 +417,7 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               pricePaise: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -499,7 +499,7 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               durationInMonths: true,
               sessionDurationInHours: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -588,7 +588,7 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               organizationId: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
         },
@@ -620,7 +620,7 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               totalSessions: true,
               organizationId: true,
-              expertProfile: consultantProfileSelect,
+              expertProfile: expertProfileSelect,
             },
           },
         },
@@ -676,7 +676,7 @@ export async function fetchEventData(
   }
 
   return {
-    consultant: {
+    expert: {
       userId: expertProfile.user.id,
       scheduleType: expertProfile.scheduleType,
       availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,

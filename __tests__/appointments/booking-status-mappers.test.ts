@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import { bookingStatus } from "@/lib/appointments/booking-status";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { StaffAppointment } from "@/lib/data/staff-appointments-schema";
@@ -89,9 +89,9 @@ describe("a pay-first hold reads the same word on every surface", () => {
     [
       "the expert's list",
       () => {
-        const [vm] = mapConsultantAppointments(
+        const [vm] = mapExpertAppointments(
           {
-            consultantId: "cp-1",
+            expertId: "cp-1",
             appointments: [
               {
                 id: "appt-1",
@@ -102,10 +102,10 @@ describe("a pay-first hold reads the same word on every surface", () => {
                 consultation,
               },
             ],
-          } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+          } as unknown as Parameters<typeof mapExpertAppointments>[0],
           NOW,
         );
-        return appointmentStatusChip(vm, "consultant").label;
+        return appointmentStatusChip(vm, "expert").label;
       },
     ],
     [
@@ -125,7 +125,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
 });
 
 describe("a released seat names what happened", () => {
-  const seat = (eventStatus: string, by?: "CONSULTANT" | "OTHER") =>
+  const seat = (eventStatus: string, by?: "EXPERT" | "OTHER") =>
     bookingStatus(
       {
         kind: "WEBINAR",
@@ -145,7 +145,7 @@ describe("a released seat names what happened", () => {
   });
 
   it("a cancelled event names who the notice named, and nobody when that is unknown", () => {
-    expect(seat("CANCELLED", "CONSULTANT")).toBe(
+    expect(seat("CANCELLED", "EXPERT")).toBe(
       "This event was cancelled by the host.",
     );
     expect(seat("CANCELLED", "OTHER")).toBe(

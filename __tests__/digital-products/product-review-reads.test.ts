@@ -72,7 +72,7 @@ import {
   sellerSalesText,
 } from "../../lib/digital-products/review-display";
 import {
-  getConsultantDigitalProducts,
+  getExpertDigitalProducts,
   listPublicDigitalProducts,
 } from "../../lib/data/digital-products-public";
 import { readDigitalProductLibrary } from "../../lib/data/digital-product-library";
@@ -119,7 +119,7 @@ describe("the cards' rating", () => {
   });
 
   it("is on the expert profile's and the organisation page's cards too", async () => {
-    const cards = await getConsultantDigitalProducts("cp_1");
+    const cards = await getExpertDigitalProducts("cp_1");
     expect(mockGroupBy).toHaveBeenCalledTimes(1);
     expect(cards.find((c) => c.id === "dp_rated")?.rating).toEqual({
       average: 4.7,

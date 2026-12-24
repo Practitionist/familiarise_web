@@ -32,12 +32,12 @@ export const ORG_ERROR_COPY: Record<string, string> = {
   // Why: #729 strict acceptance criterion #5. Adding a user as Expert
   // is a roster-membership action, not an identity-grant — the target
   // must already have opted into being an expert on Familiarise.
-  // Previously the route lazy-created a ConsultantProfile for any
+  // Previously the route lazy-created a ExpertProfile for any
   // user added as Expert, which silently promoted strangers to
   // experts. The dashboard now refuses with this message.
-  NOT_A_CONSULTANT:
+  NOT_A_EXPERT:
     "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
-  // Symmetric to NOT_A_CONSULTANT — the org dashboard refuses to
+  // Symmetric to NOT_A_EXPERT — the org dashboard refuses to
   // lazy-create a LearnerProfile for a stranger being added as
   // Learner. The target must already have a consumer-side identity on
   // Familiarise (most users do by default, but consultant-only or SSO-

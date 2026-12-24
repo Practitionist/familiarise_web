@@ -109,7 +109,7 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
     return caseAnswer(caseId, result.reused);
   } catch (error) {
     reportSentryError(error, {
-      subsystem: "consultant",
+      subsystem: "expert",
       op: "POST /api/consultant/payout-accounts/[id]/evidence-case",
     });
     return NextResponse.json(

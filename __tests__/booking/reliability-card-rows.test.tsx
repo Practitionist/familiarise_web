@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { ReliabilityCard } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/booking/ReliabilityCard";
+import { ReliabilityCard } from "@/app/dashboard/consultant/[expertId]/(features)/settings/booking/ReliabilityCard";
 import { readOwnStrikes } from "@/lib/booking/expert-reliability";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
@@ -73,7 +73,7 @@ it("names the plan and the session date on a row whose strike carries them", asy
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DisplayZoneProvider zone="Asia/Kolkata">
-        <ReliabilityCard consultantId="cp-1" />
+        <ReliabilityCard expertId="cp-1" />
       </DisplayZoneProvider>
     </QueryClientProvider>,
   );

@@ -51,7 +51,7 @@ function renderScheduler(hasSessions: boolean) {
     <QueryClientProvider client={client}>
       <ClassPatternScheduler
         classId="class-1"
-        consultantId="cp-1"
+        expertId="cp-1"
         zone="UTC"
         sessionMinutes={30}
         totalSessions={1}

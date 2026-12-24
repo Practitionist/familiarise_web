@@ -358,7 +358,7 @@ export type Education = z.infer<typeof EducationSchema>;
 
 // #region Expert Profile Schema
 
-export const ConsultantProfileSchema = z.object({
+export const ExpertProfileSchema = z.object({
   description: z
     .string()
     .max(
@@ -555,7 +555,7 @@ export const FullUserSchema = z.object({
   ...PersonalInfoAndRoleSchema.shape,
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
-  expertProfile: ConsultantProfileSchema.optional().nullable(),
+  expertProfile: ExpertProfileSchema.optional().nullable(),
   learnerProfile: LearnerProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),

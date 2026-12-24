@@ -111,7 +111,7 @@ it("opens the chat sheet from the quick view instead of navigating", () => {
 
 it("names the other person on the DM action, falling back to the role", () => {
   expect(affordances()[1].chat?.title).toBe("Message Liam Anderson");
-  expect(messageLabel("  Priya ", "consultant")).toBe("Message Priya");
+  expect(messageLabel("  Priya ", "expert")).toBe("Message Priya");
   expect(messageLabel(null, "learner")).toBe("Message Expert");
-  expect(messageLabel(" ", "consultant")).toBe("Message Learner");
+  expect(messageLabel(" ", "expert")).toBe("Message Learner");
 });

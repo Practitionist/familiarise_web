@@ -53,7 +53,7 @@ const toggleSlotMock = vi.fn();
 beforeEach(() => {
   toggleSlotMock.mockReset();
   calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "consultant-1", name: "Ada" },
     serverCells: weekCells(),
     cellsWindow: null,
     availableSlots: [],
@@ -156,7 +156,7 @@ describe("UnifiedCalendar allocate grid", () => {
   function renderGrid() {
     return render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="consultation"
         eventId="consultation-1"
         mode="allocate"
@@ -192,7 +192,7 @@ describe("UnifiedCalendar allocate grid", () => {
     // No test machine runs in Chatham, so the device zone always differs.
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="consultation"
         mode="allocate"
         durationInHours={1}

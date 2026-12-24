@@ -88,7 +88,7 @@ export interface ExitSeriesControl {
 
 export interface NeedsYouCalloutProps {
   presentation: BookingPresentation;
-  names: { payer: string; consultant: string };
+  names: { payer: string; expert: string };
   heldCount: number;
   awaitingPayment?: AwaitingPaymentActions;
   /** The live pay link's row, for the amount and its GST split. */

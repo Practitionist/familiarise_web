@@ -70,7 +70,7 @@ function Harness(
   const [value, setValue] = React.useState<SingleTimeValue | null>(null);
   return (
     <SingleTimePicker
-      consultantId="cp-1"
+      expertId="cp-1"
       sessionMinutes={60}
       zone="UTC"
       theme="light"

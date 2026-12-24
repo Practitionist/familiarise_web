@@ -9,12 +9,12 @@
 
 import { expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
-vi.mock("../../lib/data/consultant-earnings-schedule", () => ({
+vi.mock("../../lib/data/expert-earnings-schedule", () => ({
   readEarningsSchedule: vi.fn(async () => []),
 }));
 
 import { getSession } from "@/lib/auth-server";
-import { readEarningsSchedule } from "@/lib/data/consultant-earnings-schedule";
+import { readEarningsSchedule } from "@/lib/data/expert-earnings-schedule";
 import { GET } from "@/app/api/consultant/earnings/schedule/route";
 
 const session = getSession as Mock;

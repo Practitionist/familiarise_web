@@ -36,7 +36,7 @@
  *
  * When unblocked:
  *   1. Route expert payouts through `deriveTds()` in compliance/tds.ts.
- *   2. Use the now-frozen schema: `ConsultantTaxInfo.taxEntityType` (#778 §D;
+ *   2. Use the now-frozen schema: `ExpertTaxInfo.taxEntityType` (#778 §D;
  *      canonical since the BLOCKER-0 dedup, #1230)
  *      drives the residual 194J/194C threshold cases
  *      this engine handled; the ₹50K/entity-type threshold logic moves there.
@@ -124,7 +124,7 @@ export function getFYDateRange(fy: string): { start: Date; end: Date } {
  * Uses completed payouts as the basis instead of raw earnings creation time.
  */
 export async function getCurrentFYCumulativePayments(
-  consultantProfileId: string,
+  expertProfileId: string,
   financialYear?: string,
 ): Promise<number> {
   const fy = financialYear || getIndianFinancialYear();
@@ -132,7 +132,7 @@ export async function getCurrentFYCumulativePayments(
 
   const result = await prisma.expertPayout.aggregate({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: "COMPLETED",
       processedAt: { gte: start, lt: end },
     },
@@ -620,7 +620,7 @@ export async function getTDSSummary(financialYear: string) {
 /**
  * Get per-consultant TDS breakdown for a financial year.
  */
-export async function getConsultantTDSBreakdown(financialYear: string) {
+export async function getExpertTDSBreakdown(financialYear: string) {
   const rows = await prisma.tDSRecord.groupBy({
     by: ["expertProfileId", "tdsRateBps"],
     where: { financialYear },

@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
   useParams: () => ({
-    consultantId: "cp_1",
+    expertId: "cp_1",
     type: "digital-product",
     offeringId: "dp_1",
   }),
@@ -47,7 +47,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { OrgProductEditor } from "@/app/dashboard/organization/[orgId]/catalog/products/[productId]/OrgProductEditor";
-import EditOfferingPage from "@/app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/[offeringId]/edit/page";
+import EditOfferingPage from "@/app/dashboard/consultant/[expertId]/(features)/offerings/[type]/[offeringId]/edit/page";
 import { digitalProductQueryKey } from "@/components/offerings/editor/load-offering";
 
 const product = vi.hoisted(() => ({
@@ -126,7 +126,7 @@ const boundary = () => container.querySelector('[data-testid="boundary"]');
 
 const editors: Array<[string, () => React.ReactElement]> = [
   ["organisation", () => <OrgProductEditor orgId="org_1" productId="dp_1" />],
-  ["consultant", () => <EditOfferingPage />],
+  ["expert", () => <EditOfferingPage />],
 ];
 
 function mount(editor: () => React.ReactElement) {

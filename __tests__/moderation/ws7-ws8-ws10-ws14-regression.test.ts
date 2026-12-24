@@ -11,7 +11,7 @@ const mockModerationReport = vi.hoisted(() => ({
   update: vi.fn(),
   updateMany: vi.fn(),
 }));
-const mockConsultantReview = vi.hoisted(() => ({
+const mockExpertReview = vi.hoisted(() => ({
   findFirst: vi.fn(),
   findUnique: vi.fn(),
   findMany: vi.fn(),
@@ -61,7 +61,7 @@ vi.mock("../../lib/prisma", () => ({
       return mockModerationReport;
     },
     get expertReview() {
-      return mockConsultantReview;
+      return mockExpertReview;
     },
     get orgMembership() {
       return mockMembership;
@@ -230,7 +230,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
         fn({
           moderationReport: mockModerationReport,
-          expertReview: mockConsultantReview,
+          expertReview: mockExpertReview,
           moderationAction: { create: vi.fn() },
           expertProfile: { update: vi.fn() },
           user: mockUser,
@@ -314,7 +314,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockGetSession.mockResolvedValue({
       user: { id: "reviewer-user", role: "LEARNER" },
     });
-    mockConsultantReview.findFirst.mockResolvedValue({
+    mockExpertReview.findFirst.mockResolvedValue({
       id: "rev-1",
       deletedAt: null,
       reviewDescription: "Unfair review",
@@ -340,7 +340,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(forbiddenRes.status).toBe(400);
 
     mockGetSession.mockResolvedValue({
-      user: { id: "org-admin-user", role: "CONSULTANT" },
+      user: { id: "org-admin-user", role: "EXPERT" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
     // No open report from this reporter yet, so this is their own row.
@@ -399,10 +399,10 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
-    mockConsultantReview.findUnique.mockResolvedValue({
+    mockExpertReview.findUnique.mockResolvedValue({
       expertProfileId: "cp-1",
     });
-    mockConsultantReview.updateMany.mockResolvedValue({ count: 0 });
+    mockExpertReview.updateMany.mockResolvedValue({ count: 0 });
 
     const req = new NextRequest(
       "http://localhost/api/staff/moderation/reviews/rev-1",
@@ -653,9 +653,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
 
   test("POST /api/report preserves the newest reporter statement because each reporter has their own row", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "org-admin-user", role: "CONSULTANT" },
+      user: { id: "org-admin-user", role: "EXPERT" },
     });
-    mockConsultantReview.findFirst.mockResolvedValue({
+    mockExpertReview.findFirst.mockResolvedValue({
       id: "rev-long",
       deletedAt: null,
       reviewDescription: "Long history review",
@@ -701,7 +701,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         },
       },
     });
-    mockConsultantReview.findUnique.mockResolvedValue({
+    mockExpertReview.findUnique.mockResolvedValue({
       id: "rev-1",
       learnerProfileId: "consultee-profile-1",
       expertProfileId: "cp-1",
@@ -770,7 +770,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         occurrences: [{ endsAt: new Date("2026-10-09T10:00:00Z") }],
       },
     ]);
-    mockConsultantReview.findMany.mockResolvedValue([
+    mockExpertReview.findMany.mockResolvedValue([
       {
         id: "rev-existing",
         rating: 5,

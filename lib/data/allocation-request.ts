@@ -91,14 +91,14 @@ const slotSelect = {
 export async function readAllocationRequest(
   requestId: string,
   eventType: AllocationEventType,
-  consultantProfileId?: string,
+  expertProfileId?: string,
 ): Promise<AllocationRequest | null> {
   try {
     const request = await readAllocationRequestOrThrow(requestId, eventType);
     if (
       request &&
-      consultantProfileId &&
-      request.expertProfileId !== consultantProfileId
+      expertProfileId &&
+      request.expertProfileId !== expertProfileId
     ) {
       return null;
     }

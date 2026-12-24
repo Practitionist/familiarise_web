@@ -98,7 +98,7 @@ async function expectNoNotice(res: Response, keys: string[]) {
 function actAsHost(host: SeededHost) {
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",

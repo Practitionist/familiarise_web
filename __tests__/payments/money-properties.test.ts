@@ -374,17 +374,17 @@ describe("computeRefundPct", () => {
         fc.integer({ min: 0, max: 10_000 }),
         fc.double({ min: -50, max: 1_000, noNaN: true }),
         fc.boolean(),
-        (tiers, consultantBps, hours, byConsultant) => {
+        (tiers, expertBps, hours, byExpert) => {
           const terms: CancellationPolicyTerms = {
             ...PLATFORM_DEFAULT_TERMS,
             tiers,
-            consultantInitiatedPct: consultantBps / 100,
+            expertInitiatedPct: expertBps / 100,
           };
-          const pct = computeRefundPct(terms, hours, byConsultant);
+          const pct = computeRefundPct(terms, hours, byExpert);
           expect(pct).toBeGreaterThanOrEqual(0);
           expect(pct).toBeLessThanOrEqual(100);
-          const allowed = byConsultant
-            ? [consultantBps / 100]
+          const allowed = byExpert
+            ? [expertBps / 100]
             : [0, ...tiers.map((t) => t.refundPct)];
           expect(allowed).toContain(pct);
         },
@@ -452,16 +452,14 @@ describe("sequences of partial refunds", () => {
       }),
       expertBps: fc.integer({ min: 0, max: 10_000 }),
     })
-    .map(
-      ({ hours, bps, expertBps: consultantBps }): CancellationPolicyTerms => ({
-        ...PLATFORM_DEFAULT_TERMS,
-        tiers: tiersFromBps([
-          ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
-          { hoursBefore: 0, refundBps: bps[3] },
-        ]),
-        consultantInitiatedPct: consultantBps / 100,
-      }),
-    );
+    .map(({ hours, bps, expertBps }): CancellationPolicyTerms => ({
+      ...PLATFORM_DEFAULT_TERMS,
+      tiers: tiersFromBps([
+        ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
+        { hoursBefore: 0, refundBps: bps[3] },
+      ]),
+      expertInitiatedPct: expertBps / 100,
+    }));
 
   const attempt = fc.record({
     policy: terms,
@@ -474,7 +472,7 @@ describe("sequences of partial refunds", () => {
     slotsTotal: fc.integer({ min: 0, max: 12 }),
     sessionsRemainingFrac: fc.double({ min: 0, max: 1, noNaN: true }),
     isMentorship: fc.boolean(),
-    isConsultantInitiated: fc.boolean(),
+    isExpertInitiated: fc.boolean(),
     isFreeCreditFunded: fc.boolean(),
     outcome: fc.constantFrom("SUCCEEDED", "SUCCEEDED", "PENDING", "FAILED"),
   });
@@ -501,7 +499,7 @@ describe("sequences of partial refunds", () => {
                 a.slotsTotal * a.sessionsRemainingFrac,
               ),
               isMentorship: a.isMentorship,
-              isConsultantInitiated: a.isConsultantInitiated,
+              isExpertInitiated: a.isExpertInitiated,
               isFreeCreditFunded: a.isFreeCreditFunded,
               grossPaise: gross,
               refundablePaise: refundable,
@@ -556,7 +554,7 @@ describe("sequences of partial refunds", () => {
             sessionsRefunded: 0,
             sessionsRemaining: sessionsTotal,
             isMentorship: true,
-            isConsultantInitiated: false,
+            isExpertInitiated: false,
             isFreeCreditFunded: false,
             grossPaise: gross,
             refundablePaise: gross,
@@ -598,7 +596,7 @@ describe("sequences of partial refunds", () => {
             sessionsRefunded: 0,
             sessionsRemaining: sessionsTotal - sessionsCompleted,
             isMentorship: true,
-            isConsultantInitiated: false,
+            isExpertInitiated: false,
             isFreeCreditFunded: false,
             grossPaise: gross,
             refundablePaise: refundable,
@@ -645,7 +643,7 @@ describe("sequences of partial refunds", () => {
             );
             const quote = quoteClassSeatRefund({
               policy,
-              isConsultantInitiated: false,
+              isExpertInitiated: false,
               remaining: startHours.map((h) => ({
                 startsAtMs: NOW + h * 3_600_000,
                 pricePaise: unit,

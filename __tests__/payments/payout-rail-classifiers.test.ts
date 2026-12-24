@@ -49,7 +49,7 @@ vi.mock("../../lib/payments/payouts/payout-service", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/payout-service")
   >("../../lib/payments/payouts/payout-service")),
-  parkConsultantPayoutForOperator: vi.fn(async () => "parked"),
+  parkExpertPayoutForOperator: vi.fn(async () => "parked"),
 }));
 vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
@@ -103,7 +103,7 @@ vi.mock("../../lib/prisma", () => ({
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
 import { RazorpayXHttpError } from "../../lib/payments/payouts/razorpay-payouts";
 import {
-  CONSULTANT_STATUS_FOR_READ,
+  EXPERT_STATUS_FOR_READ,
   classifyGatewaySubmissionError,
   classifyPayoutStatusRead,
   type PayoutStatusRead,
@@ -172,7 +172,7 @@ it.each(ANSWERS)(
             [
               "RAZORPAY",
               "pout_consultant",
-              CONSULTANT_STATUS_FOR_READ[kind],
+              EXPERT_STATUS_FOR_READ[kind],
               undefined,
               kind === "COMPLETED" ? "UTR1" : undefined,
               undefined,

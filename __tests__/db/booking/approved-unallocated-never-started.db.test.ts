@@ -52,7 +52,7 @@ async function seedStaleApproved() {
 
 async function addRow(
   appointmentId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   data: {
     isTentative: boolean;
     completionStatus: "CANCELLED" | "RESCHEDULED";
@@ -66,7 +66,7 @@ async function addRow(
       ordinal: 1,
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...data,
     },
   });

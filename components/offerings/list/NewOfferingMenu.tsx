@@ -21,9 +21,7 @@ const NEW_OFFERINGS: readonly { type: SellableKind; label: string }[] = [
 ];
 
 /** Every Sell page's "+ New": pick a kind, then its editor opens. */
-export function NewOfferingMenu({
-  consultantId,
-}: Readonly<{ consultantId: string }>) {
+export function NewOfferingMenu({ expertId }: Readonly<{ expertId: string }>) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -37,7 +35,7 @@ export function NewOfferingMenu({
         {NEW_OFFERINGS.map(({ type, label }) => (
           <DropdownMenuItem key={type} asChild>
             <Link
-              href={`/dashboard/consultant/${consultantId}/offerings/${type}/new`}
+              href={`/dashboard/consultant/${expertId}/offerings/${type}/new`}
             >
               {label}
             </Link>

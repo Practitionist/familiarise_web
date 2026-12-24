@@ -3,7 +3,7 @@
  * Generates realistic test data for experts, users, and time slots
  */
 
-import type { TestSlot, TestConsultant, TestUser } from "./types";
+import type { TestSlot, TestExpert, TestUser } from "./types";
 
 /**
  * Generate a future time slot for testing
@@ -51,7 +51,7 @@ export function generateMultipleTestSlots(count: number): TestSlot[] {
  * @param index - Optional index for multiple experts
  * @returns Expert ID string
  */
-export function generateConsultantId(index?: number): string {
+export function generateExpertId(index?: number): string {
   if (index !== undefined) {
     return `test-consultant-${String(index).padStart(3, "0")}`;
   }
@@ -63,8 +63,8 @@ export function generateConsultantId(index?: number): string {
  * @param index - Optional index for multiple experts
  * @returns Test expert object
  */
-export function generateTestConsultant(index?: number): TestConsultant {
-  const id = generateConsultantId(index);
+export function generateTestExpert(index?: number): TestExpert {
+  const id = generateExpertId(index);
   return {
     id,
     name: `Test Expert ${index || 123}`,

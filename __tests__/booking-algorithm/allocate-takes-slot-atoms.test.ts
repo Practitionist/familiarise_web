@@ -53,19 +53,19 @@ vi.mock("../../utils/appointmentlock", async () => ({
   unlockSlotInterval: vi.fn().mockResolvedValue(undefined),
   // `slot-booking:<cp>:<atomISO>`, the key shape a refused batch reports.
   parseSlotKey: (key: string) => {
-    const [, consultantProfileId, ...iso] = key.split(":");
+    const [, expertProfileId, ...iso] = key.split(":");
     const startsAt = new Date(iso.join(":"));
-    return { expertProfileId: consultantProfileId, startsAt, endsAt: startsAt };
+    return { expertProfileId, startsAt, endsAt: startsAt };
   },
 }));
 
 vi.mock("../../lib/booking/allocation/identity", () => ({
-  getConsultantProfileId: vi.fn().mockResolvedValue("cp-host"),
+  getExpertProfileId: vi.fn().mockResolvedValue("cp-host"),
   getLearnerUserId: vi.fn().mockResolvedValue("u-buyer"),
 }));
 vi.mock("../../lib/booking/allocation/event-data", () => ({
   fetchEventData: vi.fn().mockResolvedValue({
-    consultant: { userId: "u-host", scheduleType: "WEEKLY" },
+    expert: { userId: "u-host", scheduleType: "WEEKLY" },
     config: { durationInHours: 1 },
     learnerUserId: "u-buyer",
     organizationId: null,

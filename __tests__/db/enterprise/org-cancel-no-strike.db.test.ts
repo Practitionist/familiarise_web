@@ -236,10 +236,10 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
       status: 200,
       strikes: 1,
       refundPaise: booking.refundPaise,
-      refundSide: booking.refundNamesSide && "consultant",
-      page: "CONSULTANT",
+      refundSide: booking.refundNamesSide && "expert",
+      page: "EXPERT",
       listed: booking.refundNamesSide ? undefined : "the host.",
-      bells: ["consultant"],
+      bells: ["expert"],
       learnerBell: toldAlways(booking.learnerUserId),
       email: "Database tier consultant",
     });

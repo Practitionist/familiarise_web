@@ -188,9 +188,9 @@ it.each([
 const completingTx = {} as Tx;
 const trialParties = {
   trialId: "t1",
-  consultantUserId: "e",
+  expertUserId: "e",
   learnerUserId: "c",
-  consultantName: "Asha",
+  expertName: "Asha",
   learnerName: "Ravi",
   planTitle: "Coaching",
   mentorshipPlanId: "plan-1",

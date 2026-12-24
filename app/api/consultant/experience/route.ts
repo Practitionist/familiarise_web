@@ -6,22 +6,22 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
+import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { apiError } from "@/lib/errors/api-error";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import {
   ExperienceBodySchema,
-  readConsultantExperience,
-  writeConsultantExperience,
-} from "@/lib/data/consultant-experience";
+  readExpertExperience,
+  writeExpertExperience,
+} from "@/lib/data/expert-experience";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 export async function GET() {
   try {
-    const { session, profileId, error } = await requireOwnConsultantProfile();
+    const { session, profileId, error } = await requireOwnExpertProfile();
     if (error) return error;
-    const data = await readConsultantExperience(session.user.id, profileId);
+    const data = await readExpertExperience(session.user.id, profileId);
     return NextResponse.json({ data }, { headers: NO_STORE });
   } catch (error) {
     return apiError({
@@ -34,7 +34,7 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
   try {
-    const { session, profileId, error } = await requireOwnConsultantProfile();
+    const { session, profileId, error } = await requireOwnExpertProfile();
     if (error) return error;
     const parsed = ExperienceBodySchema.safeParse(
       await request.json().catch(() => null),
@@ -50,10 +50,10 @@ export async function PUT(request: NextRequest) {
         { status: 400, headers: NO_STORE },
       );
     }
-    await writeConsultantExperience(session.user.id, profileId, parsed.data);
+    await writeExpertExperience(session.user.id, profileId, parsed.data);
     // The public profile renders these; a cached page would hide the edit.
     purgeExpertSurfaces(profileId);
-    const data = await readConsultantExperience(session.user.id, profileId);
+    const data = await readExpertExperience(session.user.id, profileId);
     return NextResponse.json({ data }, { headers: NO_STORE });
   } catch (error) {
     return apiError({

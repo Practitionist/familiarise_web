@@ -423,11 +423,11 @@ describe("afterCollaborationEnded", () => {
 });
 
 describe("leaving and removing through the service", () => {
-  const leave = (consultantProfileId = "cp-guest") =>
+  const leave = (expertProfileId = "cp-guest") =>
     leaveCollaboration({
       ref,
       collaboratorId: "c-1",
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       userId: "u-guest",
     });
   const remove = (planId = "plan-1") =>

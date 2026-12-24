@@ -54,7 +54,7 @@ it("the host removal page shows the server's sentence for a refusal", () => {
   const source = fs.readFileSync(
     path.join(
       process.cwd(),
-      "app/dashboard/consultant/[consultantId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
+      "app/dashboard/consultant/[expertId]/(features)/appointments/participants/[eventType]/[eventId]/page.tsx",
     ),
     "utf8",
   );

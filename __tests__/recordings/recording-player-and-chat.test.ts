@@ -4,7 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mockGetSession = vi.hoisted(() => vi.fn());
-const mockConsultantProfileFindUnique = vi.hoisted(() => vi.fn());
+const mockExpertProfileFindUnique = vi.hoisted(() => vi.fn());
 const mockRequireApiAuth = vi.hoisted(() => vi.fn());
 const mockRecordingCount = vi.hoisted(() => vi.fn());
 const mockRecordingFindMany = vi.hoisted(() => vi.fn());
@@ -36,8 +36,7 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
     expertProfile: {
-      findUnique: (...args: unknown[]) =>
-        mockConsultantProfileFindUnique(...args),
+      findUnique: (...args: unknown[]) => mockExpertProfileFindUnique(...args),
     },
     recording: {
       count: (...args: unknown[]) => mockRecordingCount(...args),
@@ -161,13 +160,13 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         }),
       ]);
 
-      const consultantDmItems = chatAffordancesForVm({
+      const expertDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
         messagesBasePath: "/dashboard/consultant/cp-1/messages",
-        role: "consultant",
+        role: "expert",
         push: vi.fn(),
       });
-      expect(consultantDmItems).toEqual([
+      expect(expertDmItems).toEqual([
         expect.objectContaining({
           key: "message",
           label: "Message Learner",

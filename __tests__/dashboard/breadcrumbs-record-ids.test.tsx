@@ -17,8 +17,8 @@ vi.mock("next/navigation", () => ({
   useParams: () => mockParams,
 }));
 
-const CONSULTANT_ID = "cmconsultant0000000000001";
-const BASE = `/dashboard/consultant/${CONSULTANT_ID}`;
+const EXPERT_ID = "cmconsultant0000000000001";
+const BASE = `/dashboard/consultant/${EXPERT_ID}`;
 const pageLabels = { appointments: "Appointments", timings: "Timings" };
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -47,7 +47,7 @@ describe("useDashboardBreadcrumbs record ids", () => {
   ])(
     "names an unscheduled %s crumb by the page title",
     (_kind, appointmentId) => {
-      mockParams.consultantId = CONSULTANT_ID;
+      mockParams.expertId = EXPERT_ID;
       mockParams.appointmentId = appointmentId;
       const crumbs = crumbsFor(
         `${BASE}/appointments/${appointmentId}/timings`,

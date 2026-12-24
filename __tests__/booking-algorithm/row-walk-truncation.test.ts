@@ -148,7 +148,7 @@ describe("#1194 — the candidate-start ceiling is no longer silent", () => {
     expect(warnings.length).toBeGreaterThan(0);
     expect(warnings[0][1]).toMatchObject({
       cap: 50,
-      consultantUserId: "consultant-user-1",
+      expertUserId: "consultant-user-1",
       expertProfileId: "consultant-profile-1",
       eventType: "consultation",
       eventId: "consult-1",

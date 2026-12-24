@@ -43,7 +43,7 @@ vi.mock("next/navigation", () => ({
 import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
 import { IncidentsTab } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
 import { TdsTab } from "../../components/dashboard/backoffice/tds/TdsTab";
-import { collectConsultantPages } from "../../components/dashboard/backoffice/tds/year-summary-export";
+import { collectExpertPages } from "../../components/dashboard/backoffice/tds/year-summary-export";
 import { keepPreviousPageOnly } from "../../components/dashboard/shared/paged-list-filters";
 
 const failing = () =>
@@ -119,7 +119,7 @@ const quarterPage = (rows: unknown[] = []) => ({
 const quarterOne = {
   financialYear: "2026-27",
   quarter: 1,
-  totalConsultants: 1,
+  totalExperts: 1,
   totalAmountCredited: 5_000_000,
   totalTDSDeducted: 50_000,
   totalRecords: 3,
@@ -158,12 +158,12 @@ describe("TDS", () => {
 
   it("reads every year-summary page by the page size the server answered, and stops at an empty page", async () => {
     const pages = [
-      { consultants: [{ id: 1 }, { id: 2 }], total: 9, pageSize: 2 },
-      { consultants: [{ id: 3 }], total: 9, pageSize: 2 },
-      { consultants: [], total: 9, pageSize: 2 },
+      { experts: [{ id: 1 }, { id: 2 }], total: 9, pageSize: 2 },
+      { experts: [{ id: 3 }], total: 9, pageSize: 2 },
+      { experts: [], total: 9, pageSize: 2 },
     ];
     const read = vi.fn(async (page: number) => pages[page - 1]);
-    const rows = await collectConsultantPages(read);
+    const rows = await collectExpertPages(read);
     expect(rows).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
     expect(read).toHaveBeenCalledTimes(3);
   });

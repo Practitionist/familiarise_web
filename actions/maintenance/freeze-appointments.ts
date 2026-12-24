@@ -58,7 +58,7 @@ function buildCancellationNotification(params: {
   appointmentType: string;
   /** ADR 23 — routes the notification to the dashboard owning the session. */
   organizationId: string | null;
-  consultantUser: { id: string; name: string | null } | null | undefined;
+  expertUser: { id: string; name: string | null } | null | undefined;
   participantIds: string[];
   /** The learners among them: the cancellation email is required only for these. */
   learnerIds: string[];
@@ -69,11 +69,8 @@ function buildCancellationNotification(params: {
   hadExtras?: boolean;
 }): NotificationPayload | null {
   const userIds = [...params.participantIds];
-  if (
-    params.consultantUser?.id &&
-    !userIds.includes(params.consultantUser.id)
-  ) {
-    userIds.push(params.consultantUser.id);
+  if (params.expertUser?.id && !userIds.includes(params.expertUser.id)) {
+    userIds.push(params.expertUser.id);
   }
   if (userIds.length === 0) return null;
   return {
@@ -85,7 +82,7 @@ function buildCancellationNotification(params: {
         notificationHref(params.organizationId, "appointments"),
       ),
       appointmentType: params.appointmentType,
-      consultantName: params.consultantUser?.name || "Consultant",
+      expertName: params.expertUser?.name || "Expert",
       learnerName: params.learnerName || "Participants",
       planTitle: params.planTitle,
       dateTime: params.dateTime,
@@ -313,7 +310,7 @@ async function freezeConsultation(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
-      consultantUser: consultation.consultationPlan?.expertProfile?.user,
+      expertUser: consultation.consultationPlan?.expertProfile?.user,
       participantIds: consultation.requestedBy?.user?.id
         ? [consultation.requestedBy.user.id]
         : [],
@@ -354,7 +351,7 @@ async function freezeMentorship(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "MENTORSHIP",
-      consultantUser: mentorship.mentorshipPlan?.expertProfile?.user,
+      expertUser: mentorship.mentorshipPlan?.expertProfile?.user,
       participantIds: mentorship.requestedBy?.user?.id
         ? [mentorship.requestedBy.user.id]
         : [],
@@ -404,7 +401,7 @@ async function freezeWebinar(
       openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
-      consultantUser: webinar.webinarPlan?.expertProfile?.user,
+      expertUser: webinar.webinarPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: webinar.webinarPlan?.title || "Webinar",
@@ -437,7 +434,7 @@ async function freezeClass(
       openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
-      consultantUser: classEvent.classPlan?.expertProfile?.user,
+      expertUser: classEvent.classPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
@@ -474,7 +471,7 @@ async function freezeTrial(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
-      consultantUser: trial.expertProfile?.user,
+      expertUser: trial.expertProfile?.user,
       participantIds: trial.learnerProfile?.user?.id
         ? [trial.learnerProfile.user.id]
         : [],
@@ -507,7 +504,7 @@ async function freezeExtra(
       openAppointmentId: null,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "EXTRA_SESSION",
-      consultantUser: plan.expertProfile?.user,
+      expertUser: plan.expertProfile?.user,
       participantIds: idsOf(parent.participants),
       learnerIds: idsOf(
         parent.participants.filter((p) => p.role === ParticipantRole.LEARNER),

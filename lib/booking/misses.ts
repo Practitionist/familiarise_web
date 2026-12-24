@@ -225,7 +225,7 @@ export const AGREED_VERDICT = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** A consultation's host no-show, parked UNVERIFIED until its confirmation runs the no-show claim. */
-export const PROPOSED_CONSULTANT_NO_SHOW = {
+export const PROPOSED_EXPERT_NO_SHOW = {
   deletedAt: null,
   isTentative: false,
   completionStatus: "UNVERIFIED",
@@ -242,7 +242,7 @@ export function confirmableNoShowWhere(
     now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000,
   );
   return {
-    ...PROPOSED_CONSULTANT_NO_SHOW,
+    ...PROPOSED_EXPERT_NO_SHOW,
     OR: [
       { outcomeAt: { lt: closedBefore } },
       {

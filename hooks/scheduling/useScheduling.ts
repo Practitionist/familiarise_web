@@ -156,7 +156,7 @@ export interface UseEventSlotAllocationOptions {
   eventId: string;
 
   /** Expert ID for availability checking */
-  consultantId: string;
+  expertId: string;
 
   /** Duration in months for subscriptions/classes (overall plan duration) */
   durationInMonths?: number;
@@ -522,7 +522,7 @@ export function useEventSlotAllocation(
   const {
     eventType,
     eventId,
-    consultantId: _consultantId,
+    expertId: _expertId,
     onSuccess,
     onError,
     onConflict,

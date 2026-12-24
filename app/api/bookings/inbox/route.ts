@@ -142,18 +142,11 @@ export async function GET(request: NextRequest) {
     if (listQuery.response) return listQuery.response;
     const inboxQuery = parseInboxQuery(searchParams);
     if (inboxQuery.response) return inboxQuery.response;
-    const {
-      expertProfileId: consultantProfileId,
-      type,
-      chip,
-      sort,
-      after,
-      focus,
-    } = inboxQuery.data;
+    const { expertProfileId, type, chip, sort, after, focus } = inboxQuery.data;
 
     if (
       !isPrivileged(session.user.role) &&
-      consultantProfileId !== session.user.expertProfileId
+      expertProfileId !== session.user.expertProfileId
     ) {
       return forbiddenResponse("Access denied");
     }
@@ -167,7 +160,7 @@ export async function GET(request: NextRequest) {
 
     if (searchParams.get("countsOnly") === "1") {
       const toAnswer = await countRequestsToAnswer({
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         orgScope,
       });
       return NextResponse.json(
@@ -177,7 +170,7 @@ export async function GET(request: NextRequest) {
     }
 
     const payload = await readRequestsInbox({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       orgScope,
       type,
       chip,

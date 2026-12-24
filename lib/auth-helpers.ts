@@ -172,12 +172,12 @@ export async function requireBackofficeSurface(
 export function checkOwnership(
   session: Session,
   resourceOwnerId: string | null | undefined,
-  profileType: "consultant" | "learner" | "staff" | "admin",
+  profileType: "expert" | "learner" | "staff" | "admin",
 ): boolean {
   if (!resourceOwnerId) return false;
 
   const profileKeyMap = {
-    consultant: "expertProfileId",
+    expert: "expertProfileId",
     learner: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
@@ -220,7 +220,7 @@ async function hasOrgEventAccess(
 
 async function authorizeOneToOneEvent(
   userId: string,
-  consultantProfileId: string | undefined,
+  expertProfileId: string | undefined,
   learnerProfileId: string | undefined,
   eventType: "consultation" | "mentorship",
   eventId: string,
@@ -251,14 +251,14 @@ async function authorizeOneToOneEvent(
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
     (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
-    (await isNamedExpertOfPlan(prisma, plan, consultantProfileId)) ||
+    (await isNamedExpertOfPlan(prisma, plan, expertProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
 
 async function authorizeGroupEvent(
   userId: string,
-  consultantProfileId: string | undefined,
+  expertProfileId: string | undefined,
   isReadOnly: boolean,
   eventType: "webinar" | "class",
   eventId: string,
@@ -293,19 +293,19 @@ async function authorizeGroupEvent(
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
   if (
-    (await isNamedExpertOfPlan(prisma, plan, consultantProfileId)) ||
+    (await isNamedExpertOfPlan(prisma, plan, expertProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
   }
 
-  if (!isReadOnly || !consultantProfileId) return false;
+  if (!isReadOnly || !expertProfileId) return false;
   const collab = await prisma.collaborator.findFirst({
     where: {
       ...(eventType === "webinar"
         ? { webinarPlanId: plan.id }
         : { classPlanId: plan.id }),
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: "ACCEPTED",
     },
   });
@@ -634,14 +634,14 @@ export async function resolveEventHostActor(
   eventType: EventType,
   eventId: string,
   { asParty = false }: { asParty?: boolean } = {},
-): Promise<"staff" | "consultant" | "host-org" | null> {
+): Promise<"staff" | "expert" | "host-org" | null> {
   if (!asParty && isPrivileged(session.user.role)) return "staff";
 
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
   if (await isNamedExpertOfPlan(prisma, plan, session.user.expertProfileId)) {
-    return "consultant";
+    return "expert";
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))
     ? "host-org"

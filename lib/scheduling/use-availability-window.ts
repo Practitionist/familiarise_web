@@ -68,7 +68,7 @@ interface EtagCacheEntry {
 }
 
 async function fetchWindow(
-  consultantId: string,
+  expertId: string,
   startUtc: Date,
   endUtc: Date,
   timezone: string,
@@ -86,7 +86,7 @@ async function fetchWindow(
   const mentorshipParam = mentorshipId
     ? `&mentorshipId=${encodeURIComponent(mentorshipId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
     : "";
-  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${learnerParam}${mentorshipParam}${eventQuery}${leadQuery}`;
+  const url = `/api/scheduling/availability-with-allocation/${expertId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${learnerParam}${mentorshipParam}${eventQuery}${leadQuery}`;
 
   const cachedEntry =
     !noStore && etagCacheRef?.current?.key === url
@@ -112,7 +112,7 @@ async function fetchWindow(
   // An operator may not read the learner's calendar: fall back to the expert's alone.
   if (response.status === 403 && learnerUserId) {
     return fetchWindow(
-      consultantId,
+      expertId,
       startUtc,
       endUtc,
       timezone,
@@ -171,12 +171,12 @@ function useGridPollOptions() {
 /** Marks every grid read for this expert stale, so mounted readers refetch now. */
 export function invalidateAvailability(
   queryClient: QueryClient,
-  consultantId: string | undefined,
+  expertId: string | undefined,
 ): Promise<void> {
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["availability", consultantId] }),
+    queryClient.invalidateQueries({ queryKey: ["availability", expertId] }),
     queryClient.invalidateQueries({
-      queryKey: ["availability-month", consultantId],
+      queryKey: ["availability-month", expertId],
     }),
   ]).then(() => undefined);
 }
@@ -210,7 +210,7 @@ function leadQueryOf(lead: GridLead | undefined): string {
 }
 
 export function availabilityQueryKey(
-  consultantId: string,
+  expertId: string,
   startUtc: Date,
   endUtc: Date,
   timezone: string,
@@ -223,7 +223,7 @@ export function availabilityQueryKey(
   const base = learnerUserId
     ? [
         "availability",
-        consultantId,
+        expertId,
         startUtc.toISOString(),
         endUtc.toISOString(),
         timezone,
@@ -231,7 +231,7 @@ export function availabilityQueryKey(
       ]
     : [
         "availability",
-        consultantId,
+        expertId,
         startUtc.toISOString(),
         endUtc.toISOString(),
         timezone,
@@ -272,7 +272,7 @@ export function useAvailabilityAnswer(args: AvailabilityWindowArgs) {
 }
 
 interface AvailabilityWindowArgs {
-  consultantId: string | undefined;
+  expertId: string | undefined;
   startUtc: Date | null;
   endUtc: Date | null;
   timezone: string | null;
@@ -293,7 +293,7 @@ interface AvailabilityWindowArgs {
 
 function useWindowQuery<T>(
   {
-    consultantId,
+    expertId,
     startUtc,
     endUtc,
     timezone,
@@ -315,13 +315,12 @@ function useWindowQuery<T>(
     : undefined;
   const eventQuery = eventQueryOf(event);
   const leadQuery = event?.moving ? "" : leadQueryOf(lead);
-  const ready =
-    enabled && !!consultantId && !!startUtc && !!endUtc && !!timezone;
+  const ready = enabled && !!expertId && !!startUtc && !!endUtc && !!timezone;
   return useQuery({
     queryKey:
-      ready && consultantId && startUtc && endUtc && timezone
+      ready && expertId && startUtc && endUtc && timezone
         ? availabilityQueryKey(
-            consultantId,
+            expertId,
             startUtc,
             endUtc,
             timezone,
@@ -336,7 +335,7 @@ function useWindowQuery<T>(
       const noStore = bypassRef?.current ?? false;
       if (bypassRef) bypassRef.current = false;
       return fetchWindow(
-        consultantId as string,
+        expertId as string,
         startUtc as Date,
         endUtc as Date,
         timezone as string,
@@ -396,7 +395,7 @@ export function monthBounds(
  * last day keep every one of their atoms whatever the device's own zone.
  */
 export function useAvailabilityMonth({
-  consultantId,
+  expertId,
   monthStart,
   timezone,
   learnerUserId,
@@ -405,7 +404,7 @@ export function useAvailabilityMonth({
   bypassRef,
   enabled = true,
 }: {
-  consultantId: string | undefined;
+  expertId: string | undefined;
   monthStart: Date;
   timezone: string | null;
   learnerUserId?: string;
@@ -419,12 +418,12 @@ export function useAvailabilityMonth({
 }) {
   const etagCacheRef = useRef<EtagCacheEntry | null>(null);
   const pollOptions = useGridPollOptions();
-  const ready = enabled && !!consultantId && !!timezone;
+  const ready = enabled && !!expertId && !!timezone;
   const monthKey = monthKeyOf(monthStart);
   const eventQuery = eventQueryOf(event);
   const baseKey = learnerUserId
-    ? ["availability-month", consultantId, monthKey, timezone, learnerUserId]
-    : ["availability-month", consultantId, monthKey, timezone];
+    ? ["availability-month", expertId, monthKey, timezone, learnerUserId]
+    : ["availability-month", expertId, monthKey, timezone];
   const leadQuery = event?.moving ? "" : leadQueryOf(lead);
   const eventKey = eventQuery ? [...baseKey, `event:${eventQuery}`] : baseKey;
   const queryKey = leadQuery ? [...eventKey, `lead:${leadQuery}`] : eventKey;
@@ -437,7 +436,7 @@ export function useAvailabilityMonth({
       const noStore = bypassRef?.current ?? false;
       if (bypassRef) bypassRef.current = false;
       return fetchWindow(
-        consultantId as string,
+        expertId as string,
         start,
         new Date(end.getTime() + MONTH_READ_TAIL_MS),
         zone,

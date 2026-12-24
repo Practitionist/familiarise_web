@@ -230,7 +230,7 @@ function txStub() {
     expertEarnings: {
       update: vi.fn(async ({ where, data }: any) => {
         const e = state.expertEarnings.get(where.id);
-        if (!e) throw new Error(`ConsultantEarnings ${where.id} not found`);
+        if (!e) throw new Error(`ExpertEarnings ${where.id} not found`);
         Object.assign(e, data);
         return e;
       }),
@@ -615,7 +615,7 @@ const tx: any = prisma; // the stub IS the tx in our setup
 function seedSinglePartyWalletPayment({
   paymentId = "pay-1",
   amount = 10000,
-  expertSharePaise: consultantSharePaise = 8000,
+  expertSharePaise: expertSharePaise = 8000,
   orgShare = 1000,
   platformFeePaise = 1000,
   billingAccountId = "ba-1",
@@ -666,7 +666,7 @@ function seedSinglePartyWalletPayment({
     id: "ce-1",
     paymentId,
     expertProfileId: "cp-1",
-    expertSharePaise: consultantSharePaise,
+    expertSharePaise,
     grossAmountPaise: amount,
     platformFeePaise,
     refundedSharePaise: 0,
@@ -680,7 +680,7 @@ function seedSinglePartyWalletPayment({
       grossAmountPaise: amount,
       platformFeePaise: platformFeePaise,
       orgSharePaise: orgShare,
-      expertSharePaise: consultantSharePaise,
+      expertSharePaise,
       refundedAmountPaise: 0,
       status: orgEarningsStatus,
       orgPayoutId: null,
@@ -711,7 +711,7 @@ beforeEach(() => {
 // ===========================================================================
 
 describe("refundPayment — full single-leg WALLET refund", () => {
-  it("reverses leg, credits wallet, marks ConsultantEarnings + OrganizationEarnings REFUNDED", async () => {
+  it("reverses leg, credits wallet, marks ExpertEarnings + OrganizationEarnings REFUNDED", async () => {
     seedSinglePartyWalletPayment({});
 
     const result = await refundPayment({
@@ -722,20 +722,20 @@ describe("refundPayment — full single-leg WALLET refund", () => {
 
     expect(result.amountRefundedPaise).toBe(10000);
     expect(result.legsReversed).toBe(1);
-    expect(result.consultantEarningsReversed).toBe(1);
+    expect(result.expertEarningsReversed).toBe(1);
     expect(result.organizationEarningsReversed).toBe(1);
     expect(result.clawbackInitiated).toBe(false);
 
     // Wallet credited.
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(60000);
-    // ConsultantEarnings fully refunded.
+    // ExpertEarnings fully refunded.
     const ce = state.expertEarnings.get("ce-1");
     expect(ce?.refundedSharePaise).toBe(8000);
     expect(ce?.status).toBe("REFUNDED");
     // OrganizationEarnings fully refunded.
     const oe = state.organizationEarnings.get("oe-1");
     // #776 — refundedAmountPaise tracks the ORG share only (org-payout nets it
-    // against orgSharePaise; the expert slice lives on ConsultantEarnings).
+    // against orgSharePaise; the expert slice lives on ExpertEarnings).
     expect(oe?.refundedAmountPaise).toBe(1000); // org share only
     expect(oe?.status).toBe("REFUNDED");
     // Refund row flipped to SUCCEEDED.
@@ -833,7 +833,7 @@ describe("refundPayment — #835 org-wallet-funded B2C payment with NO org tag",
 
 describe("refundPayment — multi-collaborator refund balances the ledger (#813 comment)", () => {
   // Proves the Gemini "rounding imbalance" comment is a false alarm: consRev IS
-  // Σ proportion(consultantSharePaise) (Math.floor), and the per-collaborator
+  // Σ proportion(expertSharePaise) (Math.floor), and the per-collaborator
   // debits are exactly those same floored proportions, so they sum to consRev
   // and the posting balances — even for awkward shares + an odd partial refund.
   // The real postLedgerTxn runs here; an imbalance would throw and the cascade
@@ -898,7 +898,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     // If the posting imbalanced, postLedgerTxn would have thrown and rolled the
     // cascade back; reaching here with all three reversed proves it balanced.
     expect(result.amountRefundedPaise).toBe(3334);
-    expect(result.consultantEarningsReversed).toBe(3);
+    expect(result.expertEarningsReversed).toBe(3);
     expect(
       state.expertEarnings.get("ce-mc-1")?.refundedSharePaise,
     ).toBeGreaterThan(0);
@@ -917,7 +917,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
       reason: "multi-collab full",
     });
     expect(result.amountRefundedPaise).toBe(10000);
-    expect(result.consultantEarningsReversed).toBe(3);
+    expect(result.expertEarningsReversed).toBe(3);
   });
 
   // #812 — the invariant test: if the ledger posting fails, the WHOLE cascade
@@ -938,7 +938,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
 
     // Every cascade write must be undone (TDS path omitted — owned by a
     // concurrent change; this asserts the ledger/legs/earnings/wallet rollback).
-    // ConsultantEarnings.refundedSharePaise back to 0 for all collaborators.
+    // ExpertEarnings.refundedSharePaise back to 0 for all collaborators.
     for (const id of ["ce-mc-1", "ce-mc-2", "ce-mc-3"]) {
       expect(state.expertEarnings.get(id)?.refundedSharePaise).toBe(0);
       expect(state.expertEarnings.get(id)?.status).toBe("PENDING");
@@ -1657,7 +1657,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
     });
 
     expect(state.refunds).toHaveLength(refundsBefore); // no new Refund row
-    expect(result.consultantEarningsReversed).toBe(1);
+    expect(result.expertEarningsReversed).toBe(1);
     expect(result.organizationEarningsReversed).toBe(1);
     expect(state.expertEarnings.get("ce-1")?.status).toBe("REFUNDED");
   });

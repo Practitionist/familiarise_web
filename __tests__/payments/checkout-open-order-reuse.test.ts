@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it, test, vi, type Mock } from "vitest";
 type MockDelegate = Record<string, Mock>;
-/** The buyer's own ConsultantProfile, when they are an expert too. */
+/** The buyer's own ExpertProfile, when they are an expert too. */
 const mockBuyer = vi.hoisted(() => ({
   profile: null as { id: string } | null,
 }));

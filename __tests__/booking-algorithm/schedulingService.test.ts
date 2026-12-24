@@ -157,7 +157,7 @@ function makeMockTx() {
 
 // ─── Event Data Factories ───────────────────────────────────────────────────
 
-function makeConsultantProfile(overrides: Record<string, unknown> = {}) {
+function makeExpertProfile(overrides: Record<string, unknown> = {}) {
   return {
     user: { id: "consultant-1", timezone: "UTC" },
     scheduleType: ScheduleType.WEEKLY,
@@ -175,7 +175,7 @@ function makeConsultationEvent(overrides: Record<string, unknown> = {}) {
     consultationPlan: {
       expertProfileId: "consultant-profile-1",
       durationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
     },
     requestedBy: { user: { id: "consultee-1" } },
     appointment: null,
@@ -197,7 +197,7 @@ function makeMentorshipEvent(overrides: Record<string, unknown> = {}) {
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 4,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
     },
     requestedBy: { user: { id: "consultee-1" } },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -219,7 +219,7 @@ function mentorshipPlanOf(
     sessionsPerWeek,
     sessionDurationInHours: 1,
     totalSessions: sessionsPerWeek * 4,
-    expertProfile: makeConsultantProfile(),
+    expertProfile: makeExpertProfile(),
     ...overrides,
   };
 }
@@ -230,7 +230,7 @@ function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
     webinarPlan: {
       expertProfileId: "consultant-profile-1",
       durationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
     },
     ...overrides,
   };
@@ -244,7 +244,7 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
-      expertProfile: makeConsultantProfile(),
+      expertProfile: makeExpertProfile(),
       classContents: [],
     },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -286,9 +286,9 @@ beforeEach(() => {
   prismaDb.webinar.findUnique = mockTx.webinar.findUnique;
   prismaDb.class.findUnique = mockTx.class.findUnique;
 
-  // Default full-event reads so getConsultantProfileId / getLearnerUserId /
+  // Default full-event reads so getExpertProfileId / getLearnerUserId /
   // fetchEventData all resolve from one mock (factories carry the scalar
-  // consultantProfileId + requestedBy.user.id those pre-fetches read). Tests
+  // expertProfileId + requestedBy.user.id those pre-fetches read). Tests
   // override per type as needed (including null for not-found cases).
   mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
   mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
@@ -485,7 +485,7 @@ describe("Manual allocation", () => {
     slot: iso.slice(0, 19),
     appointmentId: "apt-other",
     type: "Consultation" as const,
-    onConsultantCalendar: false,
+    onExpertCalendar: false,
   });
 
   it("names the picked times the pre-save check found booked, still as a 400", async () => {
@@ -1251,7 +1251,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [],
           }),
         },
@@ -1309,7 +1309,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
               makeWeeklyAvailabilitySlot(DayOfWeek.TUESDAY, 9, 10),
@@ -1363,7 +1363,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               // 09:00–11:00: candidate blocks start at 09:00, 09:30 and 10:00.
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1410,7 +1410,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1451,7 +1451,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1507,7 +1507,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1565,7 +1565,7 @@ describe("Auto allocation", () => {
           sessionsPerWeek: 3,
           sessionDurationInHours: 1,
           totalSessions: 8, // authoritative plan count → 8 × 2 slots = 16
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             // Only TWO available days per week for a THREE-per-week class.
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1626,7 +1626,7 @@ describe("Auto allocation", () => {
           sessionsPerWeek: 3,
           sessionDurationInHours: 1,
           totalSessions: 3,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             // Mornings Mon–Fri, two sessions' room each day.
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1671,7 +1671,7 @@ describe("Auto allocation", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeMentorshipEvent({
         mentorshipPlan: mentorshipPlanOf(3, {
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),
             ],
@@ -1894,7 +1894,7 @@ describe("fetchEventData - config extraction", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1.5, // 3 slots needed
-          expertProfile: makeConsultantProfile(),
+          expertProfile: makeExpertProfile(),
         },
       }),
     );
@@ -1992,7 +1992,7 @@ describe("fetchEventData - config extraction", () => {
           durationInMonths: 2,
           sessionsPerWeek: 2,
           sessionDurationInHours: 1.5,
-          expertProfile: makeConsultantProfile(),
+          expertProfile: makeExpertProfile(),
           // Curriculum items deliberately disagree with the plan (average
           // 1.0h): they describe content coverage, not session length. The
           // allocator must follow the plan — crud-with-plan writes slots at
@@ -2745,7 +2745,7 @@ describe("deleteExistingAppointments", () => {
 
   // ── B8: full-delete must NOT delete payment-bearing appointments ───────────
   // Deleting one cascades to its Payment, which is Restrict-referenced by
-  // ConsultantEarnings → FK violation. This is the real mentorship bug: the
+  // ExpertEarnings → FK violation. This is the real mentorship bug: the
   // checkout placeholder (zero slots, signup Payment) reaches full-delete on
   // initial allocation. Preserve it; just strip its slots. Mentorship is 1:N
   // (mentorshipId not @unique), so createAppointments adds a fresh row — no
@@ -2772,7 +2772,7 @@ describe("deleteExistingAppointments", () => {
     });
 
     expect(result.success).toBe(true);
-    // The placeholder Appointment (and its Payment + ConsultantEarnings) survives.
+    // The placeholder Appointment (and its Payment + ExpertEarnings) survives.
     expect(mockTx.appointment.delete).not.toHaveBeenCalledWith({
       where: { id: "placeholder-apt" },
     });
@@ -2975,7 +2975,7 @@ describe("deleteExistingAppointments", () => {
   // appointment either. A sibling past session makes isInProgressReallocation
   // true, routing the zero-slot paid placeholder through this branch; without
   // the guard its unconditional delete would trip the same Payment→
-  // ConsultantEarnings FK rollback as B8.
+  // ExpertEarnings FK rollback as B8.
   it("#898/#1766: a mentorship with a held session appends its next cycle and deletes nothing", async () => {
     const pastSession = {
       id: "past-1",
@@ -3052,7 +3052,7 @@ describe("partial reschedule slot count", () => {
         sessionsPerWeek: 2,
         sessionDurationInHours: 0.5,
         totalSessions: 10,
-        expertProfile: makeConsultantProfile(),
+        expertProfile: makeExpertProfile(),
       },
     });
   // Genuine reschedule releases: tentative + RESCHEDULED + live. Bare
@@ -3179,7 +3179,7 @@ describe("Edge cases", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 0.5,
-          expertProfile: makeConsultantProfile(),
+          expertProfile: makeExpertProfile(),
         },
       }),
     );
@@ -3203,7 +3203,7 @@ describe("Edge cases", () => {
         webinarPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 2,
-          expertProfile: makeConsultantProfile(),
+          expertProfile: makeExpertProfile(),
         },
       }),
     );
@@ -3248,7 +3248,7 @@ describe("Edge cases", () => {
   });
 
   it("should handle custom schedule expert", async () => {
-    const customConsultant = makeConsultantProfile({
+    const customExpert = makeExpertProfile({
       scheduleType: ScheduleType.CUSTOM,
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [
@@ -3264,7 +3264,7 @@ describe("Edge cases", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: customConsultant,
+          expertProfile: customExpert,
         },
       }),
     );
@@ -3503,7 +3503,7 @@ describe("Manual allocation - distributed lock", () => {
     const { lockLearnerBooking, unlockLearnerBooking } = await lockMocks();
 
     // #908 — pre-fetch + fetchEventData share one base-client read now; one
-    // full event carries both consultantProfileId and requestedBy.user.id.
+    // full event carries both expertProfileId and requestedBy.user.id.
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({ requestedBy: { user: { id: "consultee-9" } } }),
     );
@@ -3560,7 +3560,7 @@ describe("Auto allocation - timezone day shift", () => {
         consultationPlan: {
           expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             user: { id: "consultant-1", timezone: "Asia/Kolkata" },
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 3, 11, 330),
@@ -3596,7 +3596,7 @@ describe("allocation resilience — error codes", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeMentorshipEvent({
         mentorshipPlan: mentorshipPlanOf(1, {
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -3651,7 +3651,7 @@ describe("allocation resilience — error codes", () => {
           sessionsPerWeek: 3, // needs 3/week but only 1 hour/week available
           sessionDurationInHours: 1,
           totalSessions: 6,
-          expertProfile: makeConsultantProfile({
+          expertProfile: makeExpertProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10), // only 1h/wk
             ],
@@ -3689,7 +3689,7 @@ describe("#1206 partial allocation", () => {
         sessionsPerWeek: 3,
         sessionDurationInHours: 1,
         totalSessions: 6,
-        expertProfile: makeConsultantProfile({
+        expertProfile: makeExpertProfile({
           availabilityWindowsWeekly: [
             makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
           ],
@@ -3777,7 +3777,7 @@ describe("class session count, picked by hand", () => {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 2,
-        expertProfile: makeConsultantProfile(),
+        expertProfile: makeExpertProfile(),
         classContents: [],
       },
       schedulingPeriodStartsAt: period
@@ -3865,7 +3865,7 @@ describe("a class with saved sessions is scheduled in parts", () => {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 4,
-        expertProfile: makeConsultantProfile(),
+        expertProfile: makeExpertProfile(),
         classContents: [],
       },
       schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -4011,7 +4011,7 @@ describe("a class with saved sessions is scheduled in parts", () => {
           slot: "2025-01-20T10:00:00",
           appointmentId: "apt-other",
           type: "Consultation" as const,
-          onConsultantCalendar: false,
+          onExpertCalendar: false,
         },
       ],
     });

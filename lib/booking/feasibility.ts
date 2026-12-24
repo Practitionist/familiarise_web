@@ -404,14 +404,14 @@ export function buyerFeasibilityNotice(
 /** The published rows and held time for one expert over a range, as spans. */
 export async function readFeasibilitySpans(
   db: Pick<Tx, "expertProfile" | "appointmentOccurrence">,
-  consultantProfileId: string,
+  expertProfileId: string,
   range: { fromMs: number; toMs: number },
   now: Date = new Date(),
 ): Promise<{ windows: TimeSpan[]; busy: TimeSpan[] }> {
   const from = new Date(range.fromMs);
   const to = new Date(range.toMs);
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       scheduleType: true,
       availabilityWindowsWeekly: { select: WEEKLY_COVERAGE_SELECT },
@@ -429,7 +429,7 @@ export async function readFeasibilitySpans(
     const weekly = partitionWeeklyRows(profile.availabilityWindowsWeekly);
     reportIncompleteWeeklyRows(weekly.refused, {
       op: "feasibility",
-      expertProfileId: consultantProfileId,
+      expertProfileId,
     });
     for (const row of weekly.usable) {
       for (const interval of weeklyRowIntervalsInRange(row, from, to)) {
@@ -449,7 +449,7 @@ export async function readFeasibilitySpans(
 
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },

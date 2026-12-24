@@ -20,7 +20,7 @@
 import type { AppointmentsType, RescheduleInitiatorRole } from "@prisma/client";
 import type { RescheduleOutcomeFields } from "@/lib/novu/workflows";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   LEARNER_JOIN_WINDOW_MS,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
@@ -88,7 +88,7 @@ const HOUR_MS = 3_600_000;
  */
 export const SHORT_NOTICE_ANSWER_BY_MS = Math.max(
   LEARNER_JOIN_WINDOW_MS,
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
 );
 
 /**
@@ -427,13 +427,13 @@ export function rescheduleProposeOutcome(args: {
   }
   // The one AWAITING_ANSWER case whose next actor is not the expert.
   // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a LEARNER
-  // initiator only — so a CONSULTANT_INITIATED refusal means the caller reading
+  // initiator only — so a EXPERT_INITIATED refusal means the caller reading
   // this response IS the expert, and the shared sentence below told them
   // their own request had been "sent to the expert". The code is unchanged
   // (a proposal is open and the client has it to answer, which is what
   // AWAITING_ANSWER means); only the party the sentence names changes, because
   // the initiator is the only side this function is told apart from the reason.
-  if (autoConfirmReason === "CONSULTANT_INITIATED") {
+  if (autoConfirmReason === "EXPERT_INITIATED") {
     return {
       code: "AWAITING_ANSWER",
       message: "Your new time has been sent to the attendee to confirm.",

@@ -50,7 +50,7 @@ describe("RetimeDialog", () => {
     onConfirm: vi.fn(async () => true),
     onCancel: vi.fn(),
     title: "Pitch clinic",
-    consultantId: "profile-1",
+    expertId: "profile-1",
     sessionMinutes: 90,
     appointmentId: "apt-1",
   };
@@ -65,7 +65,7 @@ describe("RetimeDialog", () => {
   it("asks the picker for a re-time on the host's calendar in their zone", () => {
     render(<RetimeDialog {...props} isOpen />);
     expect(pickerProps.at(-1)).toMatchObject({
-      consultantId: "profile-1",
+      expertId: "profile-1",
       zone: "Asia/Kathmandu",
       sessionMinutes: 90,
       purpose: "retime",

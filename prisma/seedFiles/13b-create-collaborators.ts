@@ -34,7 +34,7 @@ type SeedPlan = { id: string; expertProfileId: string | null };
 async function seedCollaborator(
   planType: "WEBINAR" | "CLASS",
   plan: SeedPlan,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<boolean> {
   const role = faker.helpers.arrayElement(
     planType === "WEBINAR" ? WEBINAR_ROLES : CLASS_ROLES,
@@ -43,7 +43,7 @@ async function seedCollaborator(
   try {
     const invited = await prisma.collaborator.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         collaboratorType: planType,
         ...(planType === "WEBINAR"
           ? { webinarPlanId: plan.id }

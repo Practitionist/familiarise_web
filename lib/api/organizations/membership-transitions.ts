@@ -51,7 +51,7 @@ export async function applyMembershipPersonaEffects(
     return {
       persona,
       learnerProfileId: null,
-      expertProfileId: await ensureConsultantProfile(tx, userId),
+      expertProfileId: await ensureExpertProfile(tx, userId),
       payoutRecipient: "SELF",
     };
   }
@@ -68,7 +68,7 @@ export async function applyMembershipPersonaEffects(
  * without a write. New rows are PENDING_VERIFICATION, hidden from explore
  * until a platform admin reviews them.
  */
-export async function ensureConsultantProfile(
+export async function ensureExpertProfile(
   tx: PrismaLike,
   userId: string,
 ): Promise<string> {
@@ -97,7 +97,7 @@ export async function ensureConsultantProfile(
 }
 
 /**
- * Recompute `ConsultantProfile.isIndependent` from current membership
+ * Recompute `ExpertProfile.isIndependent` from current membership
  * state. Call this AFTER any membership mutation that touches the
  * expert's expert-persona memberships:
  *   - PATCH /api/organizations/[orgId]/members/[memberId] (role / status change)
@@ -113,22 +113,22 @@ export async function ensureConsultantProfile(
  * — a sponsor-only org doesn't host the expert in the marketplace sense.
  *
  * Backfill: `prisma/scripts/backfill-isindependent.ts` walks every
- * ConsultantProfile and runs this once.
+ * ExpertProfile and runs this once.
  */
-export async function recomputeConsultantIsIndependent(
+export async function recomputeExpertIsIndependent(
   tx: PrismaLike,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
   const activeExpertCount = await tx.orgMembership.count({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true },
     },
   });
   await tx.expertProfile.update({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     data: { isIndependent: activeExpertCount === 0 },
   });
 }
@@ -147,7 +147,7 @@ export async function recomputeIndependenceAcross(
       .filter((r) => r.persona === "EXPERT" && r.expertProfileId)
       .map((r) => r.expertProfileId as string),
   );
-  for (const id of ids) await recomputeConsultantIsIndependent(tx, id);
+  for (const id of ids) await recomputeExpertIsIndependent(tx, id);
 }
 
 /**

@@ -9,7 +9,7 @@ import {
   forbiddenResponse,
 } from "@/lib/auth-helpers";
 import { PARTY_USER_SELECT } from "@/lib/booking/list-selects";
-import { publicProfileUserSelect } from "@/lib/data/consultant-public";
+import { publicProfileUserSelect } from "@/lib/data/expert-public";
 import { checkLearnerActiveBookings } from "../../consultants/utils/learner-bookings";
 import { readJsonBody } from "@/lib/api/parse";
 import {

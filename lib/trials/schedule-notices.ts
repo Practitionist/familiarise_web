@@ -34,14 +34,14 @@ export interface StagedScheduleNotices {
 /** Reads and renders the notices before the transaction; writes nothing. */
 export async function prepareTrialScheduledNotices(args: {
   learnerUserId: string;
-  consultantUserId: string;
+  expertUserId: string;
   learnerName: string;
-  consultantName: string;
+  expertName: string;
   planTitle: string;
   startsAt: Date;
 }): Promise<PreparedScheduleNotices> {
   const payload = {
-    consultantName: args.consultantName,
+    expertName: args.expertName,
     learnerName: args.learnerName,
     planTitle: args.planTitle,
     dateTime: args.startsAt.toISOString(),
@@ -53,7 +53,7 @@ export async function prepareTrialScheduledNotices(args: {
       input: { ...payload, dashboardUrl: goHref("client", "appointments") },
     },
     {
-      subscriberId: args.consultantUserId,
+      subscriberId: args.expertUserId,
       input: { ...payload, dashboardUrl: goHref("expert", "appointments") },
     },
   ]);
@@ -61,9 +61,9 @@ export async function prepareTrialScheduledNotices(args: {
     // The dedupe key is set when the rows are staged, once the trial exists.
     trialId: "pending",
     learnerUserId: args.learnerUserId,
-    consultantUserId: args.consultantUserId,
+    expertUserId: args.expertUserId,
     learnerName: args.learnerName,
-    consultantName: args.consultantName,
+    expertName: args.expertName,
     planTitle: args.planTitle,
     startsAt: args.startsAt,
     awaitingPayment: false,

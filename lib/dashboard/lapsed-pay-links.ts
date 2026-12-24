@@ -18,7 +18,7 @@ export interface LapsedPayLink {
   id: string;
   type: "consultation" | "mentorship";
   title: string;
-  consultantName: string;
+  expertName: string;
   /** ISO — the EXPIRED history row's clock, i.e. when the link lapsed. */
   expiredAt: string;
   /** The expert's booking page, the existing REQUEST-mode entry. */
@@ -30,7 +30,7 @@ export interface ExpiredRequestRow {
   id: string;
   type: "consultation" | "mentorship";
   title: string;
-  consultantName: string;
+  expertName: string;
   expertProfileId: string;
   /** False when the expert's public page would 404 (not VERIFIED, or deleted). */
   expertPublic: boolean;
@@ -69,7 +69,7 @@ export function toLapsedPayLinks(
         id: row.id,
         type: row.type,
         title: row.title,
-        consultantName: row.consultantName,
+        expertName: row.expertName,
         expiredAt: edge.createdAt.toISOString(),
         requestAgainHref: `/explore/experts/${row.expertProfileId}`,
       },

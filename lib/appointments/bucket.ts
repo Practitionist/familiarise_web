@@ -47,7 +47,7 @@ export interface BucketInput {
  * Whose list the row is for (#1527). Omitted = the viewer-neutral split, which
  * callers like the learner Home strip still read.
  */
-export type BucketViewer = "consultant" | "learner";
+export type BucketViewer = "expert" | "learner";
 
 export interface BucketResult {
   bucket: AppointmentBucket;
@@ -89,7 +89,7 @@ export function deriveBucket(
     }
     // The expert can't act on an unpaid approval here — Requests owns it.
     return {
-      bucket: viewer === "consultant" ? "inRequests" : "needsAction",
+      bucket: viewer === "expert" ? "inRequests" : "needsAction",
       needsActionReason: "PAY_NOW",
     };
   }
@@ -117,14 +117,14 @@ export function deriveBucket(
       return { bucket: "cancelled", needsActionReason: null };
     }
     return {
-      bucket: viewer === "consultant" ? "inRequests" : "needsAction",
+      bucket: viewer === "expert" ? "inRequests" : "needsAction",
       needsActionReason: "PAY_NOW",
     };
   }
   if (isPendingStatus(status)) {
     let bucket: AppointmentBucket = "needsAction";
     if (viewer === "learner") bucket = "waiting";
-    else if (viewer === "consultant") bucket = "inRequests";
+    else if (viewer === "expert") bucket = "inRequests";
     return { bucket, needsActionReason: "PENDING_APPROVAL" };
   }
   const active = liveOccurrences(occurrences);

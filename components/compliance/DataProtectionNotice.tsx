@@ -6,7 +6,7 @@ import { LegalLink } from "./LegalLink";
 
 const DETAILS = {
   learner: "your learning preferences",
-  consultant: "your professional profile",
+  expert: "your professional profile",
 } as const;
 
 const PURPOSES = {
@@ -18,7 +18,7 @@ const PURPOSES = {
     "check you are an adult",
     "keep the platform secure",
   ],
-  consultant: [
+  expert: [
     "run your account and sign you in",
     "book and manage your sessions",
     "run video calls and chat (via GetStream)",

@@ -27,23 +27,20 @@ import {
   sharedAtoms,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import {
-  generateConsultantId,
-  generateUserId,
-} from "../../utilities/fixtures.js";
+import { generateExpertId, generateUserId } from "../../utilities/fixtures.js";
 import type { TestConfig } from "../../utilities/types.js";
 
 async function runTest() {
   const wide = utcInterval("10:00", "12:00");
   const inner = utcInterval("11:00", "11:30");
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   const config: TestConfig = {
     testName: "Overlapping Intervals Contend",
     category: "10-interval-lock-semantics",
     concurrentUsers: 2,
     slotTime: wide.start.toISOString(),
-    consultantId,
+    expertId,
     // 1 winner + 1 structural assertion; the loser is the conflict.
     expectedSuccesses: 2,
     expectedConflicts: 1,
@@ -52,7 +49,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Interval A": `${wide.label} (atoms: ${atomIsos(wide).length})`,
     "Interval B": `${inner.label} (atoms: ${atomIsos(inner).length})`,
     "Shared Atoms": sharedAtoms(wide, inner).length,
@@ -67,13 +64,13 @@ async function runTest() {
   const results = await Promise.all([
     attemptIntervalLock({
       userId: generateUserId(1),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: wide,
       barrier,
     }),
     attemptIntervalLock({
       userId: generateUserId(2),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: inner,
       barrier,
     }),

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { deriveBucket, listedAt } from "@/lib/appointments/bucket";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
@@ -82,9 +82,9 @@ const learnerRow = (by: "EXPERT" | "LEARNER", viewerId?: string) =>
   )[0];
 
 const expertRow = (by: "EXPERT" | "LEARNER", viewerUserId?: string) =>
-  mapConsultantAppointments(
+  mapExpertAppointments(
     {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       viewerUserId,
       appointments: [
         {
@@ -93,7 +93,7 @@ const expertRow = (by: "EXPERT" | "LEARNER", viewerUserId?: string) =>
           consultation,
         },
       ],
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     NOW,
   )[0];
 
@@ -152,8 +152,8 @@ describe("a per-session move on a mentorship", () => {
   ];
 
   it.each([
-    ["consultant", true],
-    ["consultant", false],
+    ["expert", true],
+    ["expert", false],
     ["learner", true],
     ["learner", false],
   ] as const)(

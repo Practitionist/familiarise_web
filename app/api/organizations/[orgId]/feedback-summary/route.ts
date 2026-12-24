@@ -118,18 +118,18 @@ export async function GET(
   // the breakdown, but in the suppression arithmetic, because they are exactly
   // what "total minus the published lines" would otherwise isolate.
   const UNATTRIBUTED = "";
-  const byConsultant = new Map<string, Pair[]>();
+  const byExpert = new Map<string, Pair[]>();
   for (const pair of allTime) {
     const id = pair.expertProfileId ?? UNATTRIBUTED;
-    const entry = byConsultant.get(id);
+    const entry = byExpert.get(id);
     if (entry) entry.push(pair);
-    else byConsultant.set(id, [pair]);
+    else byExpert.set(id, [pair]);
   }
 
   // One query for the names, keyed by the ids we actually have. A name is
   // metadata the organisation already sees on its own appointments feed, so it
   // crosses the ADR 20 line the same way a plan title does.
-  const namedIds = [...byConsultant.keys()].filter((k) => k !== UNATTRIBUTED);
+  const namedIds = [...byExpert.keys()].filter((k) => k !== UNATTRIBUTED);
   const names = namedIds.length
     ? new Map(
         (
@@ -141,10 +141,10 @@ export async function GET(
       )
     : new Map<string, string | null>();
 
-  const cohorts = [...byConsultant.entries()]
-    .map(([consultantProfileId, cohortRows]) => ({
-      expertProfileId: consultantProfileId,
-      name: names.get(consultantProfileId) ?? null,
+  const cohorts = [...byExpert.entries()]
+    .map(([expertProfileId, cohortRows]) => ({
+      expertProfileId,
+      name: names.get(expertProfileId) ?? null,
       ...summarise(cohortRows),
     }))
     .sort((a, b) => b.respondents - a.respondents);
@@ -154,7 +154,7 @@ export async function GET(
     (c) => c.expertProfileId !== UNATTRIBUTED,
   );
   // Named cohorts only: the unattributed one is not an expert being withheld.
-  const consultantsSuppressed =
+  const expertsSuppressed =
     suppression.suppressed === 0
       ? 0
       : suppression.hidden.filter((c) => c.expertProfileId !== UNATTRIBUTED)
@@ -207,7 +207,7 @@ export async function GET(
        *  rendering an unexplained blank. */
       minRespondents: ORG_QUALITY_MIN_RESPONDENTS,
       /** Per expert, already floored and secondarily suppressed. */
-      byConsultant: published.map((c) => ({
+      byExpert: published.map((c) => ({
         expertProfileId: c.expertProfileId,
         name: c.name,
         ...reportable(c),
@@ -215,7 +215,7 @@ export async function GET(
       /** How many experts are hidden: the difference between "no data on them"
        *  and "not telling you". Stated only when the hidden people themselves
        *  clear the floor; below that it is 0 and nothing is published at all. */
-      consultantsSuppressed,
+      expertsSuppressed,
     },
   });
 }

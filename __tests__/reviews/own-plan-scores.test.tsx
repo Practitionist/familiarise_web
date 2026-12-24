@@ -6,7 +6,7 @@
 import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-import { PlanScores } from "@/app/dashboard/consultant/[consultantId]/(features)/reviews/PlanScores";
+import { PlanScores } from "@/app/dashboard/consultant/[expertId]/(features)/reviews/PlanScores";
 import type { OwnPlanScore } from "@/lib/reviews-inbox";
 
 const plans: OwnPlanScore[] = [

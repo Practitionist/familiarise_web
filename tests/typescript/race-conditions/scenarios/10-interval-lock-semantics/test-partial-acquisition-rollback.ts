@@ -30,7 +30,7 @@ import {
   lockSlotInterval,
   unlockSlotInterval,
 } from "../../../../../utils/appointmentlock.js";
-import { generateConsultantId } from "../../utilities/fixtures.js";
+import { generateExpertId } from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 async function runTest() {
@@ -38,14 +38,14 @@ async function runTest() {
   const blocked = utcInterval("11:00", "11:30");
   const head = utcInterval("10:00", "11:00");
   const tail = utcInterval("11:30", "12:00");
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   const config: TestConfig = {
     testName: "Partial Acquisition Rolls Back Every Atom",
     category: "10-interval-lock-semantics",
     concurrentUsers: 1,
     slotTime: full.start.toISOString(),
-    consultantId,
+    expertId,
     // head + tail re-acquisitions + 3 structural assertions; the failed
     // 10:00-12:00 booking is the conflict.
     expectedSuccesses: 5,
@@ -55,7 +55,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Pre-held Atom": blocked.start.toISOString(),
     "Attempted Interval": `${full.label} → [${atomIsos(full).join(", ")}]`,
     "Expected Outcome": "attempt conflicts, 10:00 / 10:30 / 11:30 stay free",
@@ -66,7 +66,7 @@ async function runTest() {
 
   // A one-atom interval IS the single-key lock — same namespace, same format.
   const preHeld = await lockSlotInterval(
-    consultantId,
+    expertId,
     blocked.start,
     blocked.end,
     60000,
@@ -75,13 +75,13 @@ async function runTest() {
   try {
     const attempt = await attemptIntervalLock({
       userId: "full-interval-booking",
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: full,
     });
     results.push(attempt);
 
-    const [headKey, secondKey] = atomKeys(consultantId, head);
-    const [tailKey] = atomKeys(consultantId, tail);
+    const [headKey, secondKey] = atomKeys(expertId, head);
+    const [tailKey] = atomKeys(expertId, tail);
     const [headHeld, secondHeld, tailHeld] = await Promise.all([
       atomKeyExists(headKey),
       atomKeyExists(secondKey),
@@ -108,12 +108,12 @@ async function runTest() {
       ),
       await attemptIntervalLock({
         userId: "head-rebooking",
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: head,
       }),
       await attemptIntervalLock({
         userId: "tail-rebooking",
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: tail,
       }),
     );

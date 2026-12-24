@@ -18,7 +18,7 @@ import {
 } from "../../../lib/api/scope/list-appointments";
 import { pendingConsultationWhere } from "../../../lib/data/needs-you";
 import { readOrgPendingRequests } from "../../../lib/data/org-pending-requests";
-import { readConsultantNeedsYou } from "../../../lib/data/consultant-needs-you";
+import { readExpertNeedsYou } from "../../../lib/data/expert-needs-you";
 import { listDocumentsScoped } from "../../../lib/api/scope/list-documents";
 import type { Scope } from "../../../lib/api/scope/parse";
 import {
@@ -243,7 +243,7 @@ describe("expert delivery splits on the plan's host org", () => {
         },
       });
     }
-    const needsYou = await readConsultantNeedsYou(expert.expertProfileId);
+    const needsYou = await readExpertNeedsYou(expert.expertProfileId);
     expect(needsYou.rescheduleReplies.map((r) => r.appointmentId)).toEqual([
       sponsored.appointmentId,
     ]);

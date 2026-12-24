@@ -107,7 +107,7 @@ export async function calculateAmountAndValidate(
     // unverified experts' profiles and archived (withdrawn-from-sale)
     // plans, but this transaction looked rows up by bare id, so a stale or
     // hand-built URL could still pay an unverified seller or buy a pulled
-    // plan. Mirror lib/data/consultant-detail.ts's VERIFIED rule and
+    // plan. Mirror lib/data/expert-detail.ts's VERIFIED rule and
     // eventPlanDiscoverableWhere's archivedAt/marketplace rules here, inside
     // the lock. Non-marketplace (ORG_ONLY) plans stay purchasable only via
     // the org-sponsored path — whose membership/assignment/contract gates
@@ -274,11 +274,11 @@ export async function calculateAmountAndValidate(
         assertPlanPurchasable(plan, "This webinar");
         assertEventPublished(webinar.status, "This webinar");
 
-        const consultantUserId = plan.expertProfile?.userId;
+        const expertUserId = plan.expertProfile?.userId;
         const webinarCapacity = getWebinarCapacity({
           webinar,
           plan: webinar.webinarPlan,
-          excludeUserIds: consultantUserId ? [consultantUserId] : [],
+          excludeUserIds: expertUserId ? [expertUserId] : [],
         });
 
         if (webinarCapacity.isFull) {
@@ -342,11 +342,11 @@ export async function calculateAmountAndValidate(
         assertPlanPurchasable(plan, "This class");
         assertEventPublished(classInstance.status, "This class");
 
-        const classConsultantUserId = plan.expertProfile?.userId;
+        const classExpertUserId = plan.expertProfile?.userId;
         const classCapacity = getClassCapacity({
           classInstance,
           plan: classInstance.classPlan,
-          excludeUserIds: classConsultantUserId ? [classConsultantUserId] : [],
+          excludeUserIds: classExpertUserId ? [classExpertUserId] : [],
         });
 
         if (classCapacity.isFull) {
@@ -468,7 +468,7 @@ export async function calculateAmountAndValidate(
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
       expertProfileId: plan.expertProfile?.id ?? null,
-      consultantUserId: plan.expertProfile?.userId ?? null,
+      expertUserId: plan.expertProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,
       hasDiscountCode: false,

@@ -220,7 +220,7 @@ export function makeMockPrisma(
 
 // ─── Expert Mock Data ───────────────────────────────────────────────────
 
-export function makeConsultantData(overrides: Record<string, unknown> = {}): {
+export function makeExpertData(overrides: Record<string, unknown> = {}): {
   userId: string;
   scheduleType: string;
   availabilityWindowsWeekly: unknown[];

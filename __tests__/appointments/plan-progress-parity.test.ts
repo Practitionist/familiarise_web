@@ -12,9 +12,9 @@
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { calculateSessionProgress } from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
+import { calculateSessionProgress } from "@/app/dashboard/consultant/[expertId]/utils/appointmentHelpers";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { toPresentationInput } from "@/lib/appointments/presentation-input";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
@@ -138,8 +138,8 @@ it("the host's list row", () => {
     class: null,
     mentorship: { ...mentorshipScalars, mentorshipPlan: plan, requestedBy },
   } as unknown as TAppointmentWithSeats;
-  const [vm] = mapConsultantAppointments(
-    { appointments: [row], consultantId: "cp-1" },
+  const [vm] = mapExpertAppointments(
+    { appointments: [row], expertId: "cp-1" },
     NOW,
   );
   expect(vm.group).toEqual(EXPECTED);
@@ -176,7 +176,7 @@ it("the booking page's header line", () => {
   const { sessionProgress } = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: "u-l",
-      names: { payer: "Learner", consultant: "Coach" },
+      names: { payer: "Learner", expert: "Coach" },
       sponsorOrgName: null,
     }),
     "LEARNER",
@@ -192,7 +192,7 @@ it("the booking page's header line", () => {
 });
 
 it("the host's Home card", () => {
-  // getConsultantDashboard's transformed row: the occurrence fields Home selects.
+  // getExpertDashboard's transformed row: the occurrence fields Home selects.
   const home = {
     id: "appt-1",
     appointmentType: "MENTORSHIP",

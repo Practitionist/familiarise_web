@@ -248,7 +248,7 @@ function lapsedLinkNotice(
     organizationId: appointment.organizationId,
     learnerUserId: learner.id,
     learnerName: learner.name ?? "Learner",
-    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+    expertName: plan?.expertProfile?.user?.name ?? "Expert",
     planTitle:
       plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
     appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
@@ -1331,7 +1331,7 @@ type ReminderCandidate = {
   updatedAt: Date;
   pendingPaymentUrl: string;
   learner: { id: string; name: string | null; email: string | null };
-  consultantName: string;
+  expertName: string;
   payment: {
     id: string;
     amountPaise: number;
@@ -1405,8 +1405,7 @@ async function findReminderCandidates(
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
       learner: row.requestedBy.user,
-      consultantName:
-        row.consultationPlan.expertProfile.user.name ?? "Consultant",
+      expertName: row.consultationPlan.expertProfile.user.name ?? "Expert",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
@@ -1422,8 +1421,7 @@ async function findReminderCandidates(
       updatedAt: row.updatedAt,
       pendingPaymentUrl: row.pendingPaymentUrl,
       learner: row.requestedBy.user,
-      consultantName:
-        row.mentorshipPlan.expertProfile.user.name ?? "Consultant",
+      expertName: row.mentorshipPlan.expertProfile.user.name ?? "Expert",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
@@ -1546,7 +1544,7 @@ async function remindOne(
     const sent = await sendPaymentLinkEmail({
       email: candidate.learner.email,
       name: candidate.learner.name ?? "User",
-      consultantName: candidate.consultantName,
+      expertName: candidate.expertName,
       appointmentType:
         candidate.kind === "consultation" ? "consultation" : "mentorship",
       amount: candidate.payment.amountPaise,
@@ -1567,7 +1565,7 @@ async function remindOne(
           appointmentId: candidate.appointmentId,
           amount: candidate.payment.amountPaise,
           currency: SETTLEMENT_CURRENCY,
-          consultantName: candidate.consultantName,
+          expertName: candidate.expertName,
           appointmentType:
             candidate.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
           paymentUrl: candidate.pendingPaymentUrl,

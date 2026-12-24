@@ -63,7 +63,7 @@ describe("handleAllocate actor check", () => {
   });
 
   it("the plan's expert may allocate", async () => {
-    resolveEventHostActor.mockResolvedValue("consultant");
+    resolveEventHostActor.mockResolvedValue("expert");
     const res = await patch();
     expect(res.status).toBe(200);
     expect(allocate).toHaveBeenCalledTimes(1);

@@ -41,7 +41,7 @@ import {
 type MockPrisma = Parameters<typeof serveInboxFixture>[0];
 const m = prisma as unknown as MockPrisma;
 
-const consultant = {
+const expert = {
   id: CP,
   user: { id: `u-${CP}`, name: "Asha Rao", image: null },
 };
@@ -105,7 +105,7 @@ const mentorshipPlan = {
   totalSessions: 24,
   pricePaise: 2400000,
   priceCurrency: "INR",
-  expertProfile: consultant,
+  expertProfile: expert,
 };
 
 function mentorship(
@@ -151,7 +151,7 @@ function consultation(
       durationInHours: 1,
       pricePaise: 150000,
       priceCurrency: "INR",
-      expertProfile: consultant,
+      expertProfile: expert,
     },
     requestedBy: learner(`ce-${id}`),
     appointment,
@@ -177,7 +177,7 @@ function trial(
       trialDurationMinutes: 30,
       trialPricePaise: 50000,
       priceCurrency: "INR",
-      expertProfile: consultant,
+      expertProfile: expert,
     },
     appointment: null,
   };

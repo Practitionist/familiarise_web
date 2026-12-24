@@ -97,7 +97,7 @@ const mentorship = {
     sessionDurationInHours: 1,
     totalSessions: 12,
     expertProfile: {
-      user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
+      user: { id: "consultant-1", name: "Expert", timezone: "UTC" },
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],

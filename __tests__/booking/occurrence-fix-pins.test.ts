@@ -193,7 +193,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           // #1554 — the roster read: both parties hold a live seat.
           findMany: vi.fn().mockResolvedValue(
-            (opts.roster ?? ["booker", "consultant"]).map((userId) => ({
+            (opts.roster ?? ["booker", "expert"]).map((userId) => ({
               userId,
             })),
           ),
@@ -277,7 +277,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           appointment: expect.objectContaining({
             participants: {
               some: expect.objectContaining({
-                userId: { in: ["booker", "consultant"] },
+                userId: { in: ["booker", "expert"] },
                 status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
               }),
             },
@@ -386,7 +386,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     };
     const HOST_BUYS = {
       sellerProfileId: "another-expert",
-      roster: [HOST.userId, "consultant"],
+      roster: [HOST.userId, "expert"],
     };
     const HOST_SELLS = {
       sellerProfileId: HOST.profileId,
@@ -552,7 +552,7 @@ describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findMany: vi
           .fn()
-          .mockResolvedValue([{ userId: "booker" }, { userId: "consultant" }]),
+          .mockResolvedValue([{ userId: "booker" }, { userId: "expert" }]),
       },
       appointment: {
         findUnique: vi.fn().mockResolvedValue({

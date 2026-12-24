@@ -15,7 +15,7 @@
  * reads READY with refundedSharePaise = 0 on an already-refunded booking.
  *
  * Unlike dispute-payout-block.test.ts, the two guards share one
- * `consultantEarnings.findFirst` mock, so this file dispatches on the predicate
+ * `expertEarnings.findFirst` mock, so this file dispatches on the predicate
  * the implementation actually emits and EVALUATES it against fixture refund
  * rows. The FAILED / cascaded-SUCCEEDED exemptions are therefore asserted as
  * behaviour, not as whatever the mock was told to return.

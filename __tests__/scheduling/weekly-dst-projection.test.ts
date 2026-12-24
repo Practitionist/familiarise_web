@@ -398,7 +398,7 @@ describe("no reader projects through the frozen offset", () => {
     "lib/scheduling/weeklyUtcOffset.ts",
     "prisma/seedFiles/5a-create-availability-windows.ts",
     "prisma/seedFiles/validation/impossible-cases.ts",
-    "schemas/consultant-settings.ts",
+    "schemas/expert-settings.ts",
     "utils/onboarding-server.ts",
     "utils/scheduling-engine/mergeAdjacentWeeklyRows.ts",
   ]);

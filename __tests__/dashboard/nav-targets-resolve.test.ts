@@ -36,7 +36,7 @@ import {
   type BackofficeTree,
 } from "@/lib/backoffice/capability";
 import { buildBackofficeDashboardNav } from "@/lib/dashboard/nav/backoffice";
-import { buildConsultantNav } from "@/lib/dashboard/nav/consultant";
+import { buildExpertNav } from "@/lib/dashboard/nav/expert";
 import { buildLearnerNav } from "@/lib/dashboard/nav/learner";
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { buildWorkspaceNav } from "@/lib/dashboard/nav/workspace";
@@ -95,11 +95,7 @@ describe("back-office nav targets resolve", () => {
 
 describe("personal + workspace nav targets resolve", () => {
   it.each([
-    [
-      "consultant",
-      buildConsultantNav("cp-1"),
-      "consultant/[consultantId]/(features)",
-    ],
+    ["expert", buildExpertNav("cp-1"), "consultant/[expertId]/(features)"],
     ["learner", buildLearnerNav("ce-1"), "learner/[learnerId]/(features)"],
     [
       "org-workspace",
@@ -127,13 +123,13 @@ describe("personal + workspace nav targets resolve", () => {
     ]);
     // Billing stays reachable from the Menu sheet, which lists every item.
     expect(flattenNav(learner).map((i) => i.path)).toContain("payments");
-    const expert = flattenNav(buildConsultantNav("cp-1"));
+    const expert = flattenNav(buildExpertNav("cp-1"));
     expect(expert.find((i) => i.path === "library")?.name).toBe("My library");
     expect(expert.map((i) => i.path)).not.toContain("purchases");
   });
 
   it("the expert tree splits Sell from Studio and keeps no Offerings item", () => {
-    const nav = buildConsultantNav("cp-1");
+    const nav = buildExpertNav("cp-1");
     const group = (label: string) =>
       nav.groups.find((g) => g.label === label)?.items.map((i) => i.path);
     expect(group("Sell")).toEqual(["sell/sessions", "sell/programs"]);
@@ -153,12 +149,12 @@ describe("personal + workspace nav targets resolve", () => {
   });
 
   it("header CTAs and Help targets point at real pages", () => {
-    expect(buildConsultantNav("cp-1").pinnedCta?.href).toBe(
+    expect(buildExpertNav("cp-1").pinnedCta?.href).toBe(
       "/explore/experts/cp-1",
     );
     expect(
       existsSync(
-        join(process.cwd(), "app/explore/experts/[consultantId]/page.tsx"),
+        join(process.cwd(), "app/explore/experts/[expertId]/page.tsx"),
       ),
     ).toBe(true);
     expect(buildLearnerNav("ce-1").pinnedCta?.href).toBe("/explore/experts");
@@ -171,7 +167,7 @@ describe("personal + workspace nav targets resolve", () => {
       "/dashboard/org-workspace/ow-1/support/feedback",
     );
     const helpPages = [
-      buildConsultantNav("cp-1").support?.requestsHref,
+      buildExpertNav("cp-1").support?.requestsHref,
       buildLearnerNav("ce-1").support?.requestsHref,
       buildWorkspaceNav("ow-1").support?.requestsHref,
       "/support",
@@ -179,7 +175,7 @@ describe("personal + workspace nav targets resolve", () => {
       (href ?? "")
         .replace(
           "/dashboard/consultant/cp-1",
-          "dashboard/consultant/[consultantId]/(features)",
+          "dashboard/consultant/[expertId]/(features)",
         )
         .replace(
           "/dashboard/learner/ce-1",
@@ -347,7 +343,7 @@ describe("org nav role walk (#1527 matrix)", () => {
   });
 
   it("Requests follows the page's own predicate: an expert profile", () => {
-    const paths = (consultantProfileId: string | null) =>
+    const paths = (expertProfileId: string | null) =>
       flattenNav(
         buildOrganizationNav({
           orgId: "org-1",
@@ -355,7 +351,7 @@ describe("org nav role walk (#1527 matrix)", () => {
           persona: "EXPERT",
           canSponsor: false,
           canHost: true,
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         }),
       ).map((i) => i.path);
     expect(paths(null)).not.toContain("requests");
@@ -372,7 +368,7 @@ describe("no redundant group nesting", () => {
   const navs: Array<[string, DashboardNav["groups"]]> = [
     ["admin", buildBackofficeNav(backofficeCap("admin"))],
     ["staff", buildBackofficeNav(backofficeCap("staff"))],
-    ["consultant", buildConsultantNav("cp-1").groups],
+    ["expert", buildExpertNav("cp-1").groups],
     ["learner", buildLearnerNav("ce-1").groups],
     [
       "organization",
@@ -399,7 +395,7 @@ describe("no redundant group nesting", () => {
 
 describe("where Settings lives", () => {
   it.each([
-    ["consultant", buildConsultantNav("cp-1"), "Settings & help"],
+    ["expert", buildExpertNav("cp-1"), "Settings & help"],
     ["learner", buildLearnerNav("ce-1"), "Operations"],
     ["workspace", buildWorkspaceNav("ow-1"), "Operations"],
   ] as const)("%s exposes Settings once under %s", (_name, nav, label) => {

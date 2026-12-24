@@ -37,7 +37,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     expect(filters.at(-1)).toHaveProperty("trial");
   });
 
-  it("should return 8 filter entries without consultantProfileId", () => {
+  it("should return 8 filter entries without expertProfileId", () => {
     const filters = buildOccupiedAppointmentFilter();
     expect(filters).toHaveLength(8);
   });
@@ -111,7 +111,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     });
   });
 
-  it("should omit consultantProfileId scoping when not provided", () => {
+  it("should omit expertProfileId scoping when not provided", () => {
     const [consultation] = buildOccupiedAppointmentFilter();
     expect(consultation).toMatchObject({
       consultation: { status: expect.anything() },
@@ -121,7 +121,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     });
   });
 
-  it("should include trial filter without consultantProfileId when not provided", () => {
+  it("should include trial filter without expertProfileId when not provided", () => {
     const trial = buildOccupiedAppointmentFilter().at(-1);
     expect(trial).toMatchObject({
       trial: { is: { status: { in: occupyingTrial } } },

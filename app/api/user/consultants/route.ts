@@ -3,10 +3,10 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
-  consultantCardInclude,
-  toConsultantCard,
+  expertCardInclude,
+  toExpertCard,
   orderByForSort,
-  getDefaultConsultantsPage,
+  getDefaultExpertsPage,
 } from "@/lib/data/explore-experts";
 import { apiError } from "@/lib/errors";
 import { isTransientDbError, reportTransient } from "@/lib/data/fail-open";
@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
     const minRating = rawMinRating ? parseFloat(rawMinRating) : undefined;
 
     // The unfiltered first page is the explore landing's default view — serve it
-    // from the Next data cache (getDefaultConsultantsPage) so it doesn't open a
+    // from the Next data cache (getDefaultExpertsPage) so it doesn't open a
     // cross-region pooled connection on every load. Anything filtered/searched or
     // beyond page 1 falls through to a live query. (#945, #932)
     const isDefaultView =
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
       !search;
 
     if (isDefaultView) {
-      const result = await getDefaultConsultantsPage(sort, limit);
+      const result = await getDefaultExpertsPage(sort, limit);
       return NextResponse.json(result, {
         headers: LIST_CACHE_HEADERS,
       });
@@ -222,24 +222,24 @@ export async function GET(request: NextRequest) {
     const where: Prisma.ExpertProfileWhereInput =
       conditions.length > 0 ? { AND: conditions } : {};
 
-    const [consultants, total] = await Promise.all([
+    const [experts, total] = await Promise.all([
       prisma.expertProfile.findMany({
         relationLoadStrategy: "join",
         where,
         orderBy: orderByForSort(sort),
         skip: (page - 1) * limit,
         take: limit,
-        include: consultantCardInclude,
+        include: expertCardInclude,
       }),
       prisma.expertProfile.count({ where }),
     ]);
 
-    // toConsultantCard is an explicit allowlist — NEVER spread the row: it carries
+    // toExpertCard is an explicit allowlist — NEVER spread the row: it carries
     // statutory PII (PAN, bank/SWIFT, TDS, residency, MSME) that must not leak on
     // this public endpoint. (#945)
     return NextResponse.json(
       {
-        data: consultants.map(toConsultantCard),
+        data: experts.map(toExpertCard),
         meta: {
           total,
           page,
@@ -258,7 +258,7 @@ export async function GET(request: NextRequest) {
     // announcements route (#931) and lib/data/fail-open.
     if (isTransientDbError(error)) {
       reportTransient("experts list read", error, {
-        subsystem: "consultants",
+        subsystem: "experts",
       });
       // `no-store`: the degraded EMPTY result must NEVER be cached. With a shared
       // s-maxage, a single transient timeout would pin "No experts found" at the
@@ -273,7 +273,7 @@ export async function GET(request: NextRequest) {
     return apiError({
       tag: "[Consultants.GET]",
       error,
-      subsystem: "consultants",
+      subsystem: "experts",
     });
   }
 }

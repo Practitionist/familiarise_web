@@ -17,7 +17,7 @@
  * several sources cannot be merged at the column's precision.
  *
  * Auth stays with the caller: the route checks the session against
- * `consultantProfileId`, the page runs `requirePersonalProfileAccess`.
+ * `expertProfileId`, the page runs `requirePersonalProfileAccess`.
  */
 
 import { UTC_ZONE } from "@/lib/time/viewer-zone";
@@ -386,11 +386,11 @@ function requestUrgency(
 /** The same rule as presentationNames: the requester pays, the plan's owner delivers. */
 function namesOf(
   requester: { user: { name: string | null } } | null,
-  consultant: { user: { name: string | null } } | null,
+  expert: { user: { name: string | null } } | null,
 ): InboxRowInput["names"] {
   return {
     payer: requester?.user.name ?? "The attendee",
-    consultant: consultant?.user.name ?? "The expert",
+    expert: expert?.user.name ?? "The expert",
   };
 }
 
@@ -432,12 +432,12 @@ const money = (v: bigint | number | null | undefined): number | null =>
   v === null || v === undefined ? null : Number(v);
 
 function hrefsFor(
-  consultantProfileId: string,
+  expertProfileId: string,
   requestId: string,
   appointmentId: string | null,
   type: "consultation" | "mentorship" | null,
 ): InboxRowInput["hrefs"] {
-  const cp = encodeURIComponent(consultantProfileId);
+  const cp = encodeURIComponent(expertProfileId);
   return {
     detail: appointmentId
       ? `/dashboard/consultant/${cp}/appointments/${encodeURIComponent(appointmentId)}`
@@ -487,7 +487,7 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
 
 function consultationRow(
   stored: ConsultationRow,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
 ): InboxRowInput {
   // A move past its deadline reads as the original until the sweep ends it.
@@ -528,7 +528,7 @@ function consultationRow(
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
-        consultantProfileId,
+        expertProfileId,
         c.id,
         c.appointment?.id ?? null,
         "consultation",
@@ -620,7 +620,7 @@ function entitlementOf(
 
 function mentorshipRow(
   stored: MentorshipRow,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
   kind: "mentorship" | "next-cycle",
 ): InboxRowInput {
@@ -678,7 +678,7 @@ function mentorshipRow(
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
-        consultantProfileId,
+        expertProfileId,
         s.id,
         s.appointment?.id ?? null,
         "mentorship",
@@ -706,7 +706,7 @@ function mentorshipRow(
 
 function trialRow(
   t: TrialRow,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
 ): InboxRowInput {
   const request = lifecycleOf({ trial: t });
@@ -740,12 +740,7 @@ function trialRow(
       currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
-      hrefs: hrefsFor(
-        consultantProfileId,
-        t.id,
-        t.appointment?.id ?? null,
-        null,
-      ),
+      hrefs: hrefsFor(expertProfileId, t.id, t.appointment?.id ?? null, null),
       requestNotes: t.notes,
       bookingSource: null,
       slots: facts.slots,

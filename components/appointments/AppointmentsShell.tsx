@@ -18,7 +18,7 @@ import type {
   AppointmentChatTarget,
 } from "@/lib/appointments/adapter";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   LEARNER_JOIN_WINDOW_MS,
 } from "@/lib/appointments/occurrences";
 import type {
@@ -45,7 +45,7 @@ import {
 import { NextUpHero, type HeroStat } from "./NextUpHero";
 
 type TabValue = AppointmentBucket | "all";
-type Viewer = "consultant" | "learner";
+type Viewer = "expert" | "learner";
 type View = "list" | "calendar";
 
 /**
@@ -62,7 +62,7 @@ const TABS: Record<Viewer, Array<{ value: TabValue; label: string }>> = {
     { value: "past", label: "Past" },
     { value: "cancelled", label: "Cancelled" },
   ],
-  consultant: [
+  expert: [
     { value: "all", label: "All" },
     { value: "upcoming", label: "Upcoming" },
     { value: "needsAction", label: "Needs action" },
@@ -81,7 +81,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       title: "No upcoming appointments",
       description: "Sessions you book will show up here.",
     },
-    consultant: {
+    expert: {
       title: "No upcoming sessions",
       description: "Sessions learners book with you will show up here.",
     },
@@ -91,7 +91,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       title: "Nothing needs you",
       description: "Payments and scheduling tasks will collect here.",
     },
-    consultant: {
+    expert: {
       title: "Nothing needs action",
       description:
         "Confirmed bookings that still need scheduling collect here. New requests live in Requests.",
@@ -102,7 +102,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       title: "Nothing waiting on an expert",
       description: "Requests you send stay here until the expert answers.",
     },
-    consultant: {
+    expert: {
       title: "Nothing waiting on a client",
       description:
         "A new time you propose waits here until the client answers.",
@@ -113,7 +113,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       title: "No requests",
       description: "Requests you send stay here until the expert answers.",
     },
-    consultant: {
+    expert: {
       title: "No requests",
       description: "Requests waiting on you live in Requests.",
     },
@@ -123,7 +123,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       title: "No past appointments",
       description: "Sessions you have attended will appear here.",
     },
-    consultant: {
+    expert: {
       title: "No past sessions",
       description: "Sessions you have delivered will appear here.",
     },
@@ -134,7 +134,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       description:
         "Bookings that ended without their session, and why, will appear here.",
     },
-    consultant: {
+    expert: {
       title: "No cancelled sessions",
       description:
         "Bookings that ended without their session, and why, will appear here.",
@@ -146,7 +146,7 @@ const EMPTY_COPY: Record<TabValue, Record<Viewer, EmptyCopy>> = {
       description:
         "Try clearing the filters, or book a session to get started.",
     },
-    consultant: {
+    expert: {
       title: "No sessions found",
       description: "Try clearing the filters.",
     },
@@ -196,7 +196,7 @@ function resolveTab(param: string | null, viewer: Viewer): TabValue {
   if (known) return known.value;
   // Old BookingHistoryTab deep-links: the learner has no All tab now.
   if (param === "history" || param === "all") {
-    return viewer === "consultant" ? "all" : "past";
+    return viewer === "expert" ? "all" : "past";
   }
   return "upcoming";
 }
@@ -257,8 +257,7 @@ export function AppointmentsShell({
 }: AppointmentsShellProps) {
   const searchParams = useSearchParams();
   const { data: session } = useSession();
-  const viewer: Viewer =
-    adapter.role === "consultant" ? "consultant" : "learner";
+  const viewer: Viewer = adapter.role === "expert" ? "expert" : "learner";
   const tabs = TABS[viewer];
 
   // #1527 — tab and view live in the URL (?tab=, ?view=); they were read once.
@@ -426,9 +425,7 @@ export function AppointmentsShell({
     ? (vms.find((vm) => vm.id === sheetVm.id) ?? null)
     : null;
   const joinWindowMs =
-    adapter.role === "consultant"
-      ? CONSULTANT_JOIN_WINDOW_MS
-      : LEARNER_JOIN_WINDOW_MS;
+    adapter.role === "expert" ? EXPERT_JOIN_WINDOW_MS : LEARNER_JOIN_WINDOW_MS;
 
   return (
     <div className="space-y-5">

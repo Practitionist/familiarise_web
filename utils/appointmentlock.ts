@@ -730,8 +730,8 @@ export type SlotBatchGrant = ApprovalLock[];
 
 const SLOT_KEY_PREFIX = "slot-booking:";
 
-function slotKey(consultantProfileId: string, atom: Date): string {
-  return `${SLOT_KEY_PREFIX}${consultantProfileId}:${atom.toISOString()}`;
+function slotKey(expertProfileId: string, atom: Date): string {
+  return `${SLOT_KEY_PREFIX}${expertProfileId}:${atom.toISOString()}`;
 }
 
 /** The interval a slot key names, so a refused batch can say which times are taken. */
@@ -968,15 +968,12 @@ export async function lockSlotBatch(
 }
 
 export async function lockSlotInterval(
-  consultantProfileId: string,
+  expertProfileId: string,
   startsAt: Date | string,
   endsAt: Date | string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<SlotBatchGrant> {
-  return lockSlotBatch(
-    [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
-    ttl,
-  );
+  return lockSlotBatch([{ expertProfileId, startsAt, endsAt }], ttl);
 }
 
 /** Compare-value DEL of every key in one call; never throws. */
@@ -1034,12 +1031,12 @@ export async function extendSlotInterval(
 }
 
 export async function lockSlotBooking(
-  consultantProfileId: string,
+  expertProfileId: string,
   startsAt: string,
   endsAt: string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<ApprovalLock[]> {
-  return lockSlotInterval(consultantProfileId, startsAt, endsAt, ttl);
+  return lockSlotInterval(expertProfileId, startsAt, endsAt, ttl);
 }
 
 export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
@@ -1245,11 +1242,11 @@ export class AutoAllocateBusyError extends Error {
 }
 
 export async function lockAutoAllocate(
-  consultantProfileId: string,
+  expertProfileId: string,
   ttl: number,
   retryConfig: LockRetryConfig = ALLOCATOR_LOCK_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `auto-allocate:${consultantProfileId}`;
+  const key = `auto-allocate:${expertProfileId}`;
   try {
     return await acquireGuarded(key, ttl, "auto-allocate", retryConfig);
   } catch (error) {
@@ -1279,11 +1276,11 @@ const REQUEST_CAP_TTL_MS = 60_000;
 
 /** One expert's open-request cap: held across its count and the request insert. */
 export async function lockRequestCap(
-  consultantProfileId: string,
+  expertProfileId: string,
   ttl: number = REQUEST_CAP_TTL_MS,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `request-cap:${consultantProfileId}`;
+  const key = `request-cap:${expertProfileId}`;
   try {
     return await acquireGuarded(key, ttl, "request-cap", retryConfig);
   } catch (error) {

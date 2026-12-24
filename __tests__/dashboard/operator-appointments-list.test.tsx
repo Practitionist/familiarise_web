@@ -75,7 +75,7 @@ const APPOINTMENT: StaffAppointment = {
   id: ID,
   type: "mentorship",
   title: "Career coaching",
-  consultant: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
+  expert: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
   learner: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },
   scheduledAt: "2026-11-20T10:00:00.000Z",
   endsAt: "2026-11-20T10:30:00.000Z",

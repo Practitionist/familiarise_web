@@ -5185,7 +5185,7 @@ model RescheduleRequest {
   // liveness marker — it is claimed while the request is open and NULLed the
   // moment it resolves, and every reader of "is there a live proposal for this
   // appointment" is that column. A tombstone would duplicate it. #1319 added the
-  // column and no path wrote it; `lib/data/consultant-needs-you.ts` filtered
+  // column and no path wrote it; `lib/data/expert-needs-you.ts` filtered
   // `deletedAt: null` on it, which was a tautology.
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)

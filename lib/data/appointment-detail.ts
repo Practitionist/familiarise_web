@@ -63,13 +63,13 @@ const slotsInclude = {
   },
 } as const;
 
-const consultantProfileSelect = {
+const expertProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
 } as const;
 
 // The plan's expert, plus the facts that say whether their public profile is served.
 const hostProfileSelect = {
-  select: { ...consultantProfileSelect.select, ...publicProfileFacts },
+  select: { ...expertProfileSelect.select, ...publicProfileFacts },
 } as const;
 
 /** The detail ships the boolean, never the verification status it was read from. */
@@ -148,12 +148,12 @@ const collaboratorsInclude = {
   select: {
     role: true,
     tier: true,
-    expertProfile: consultantProfileSelect,
+    expertProfile: expertProfileSelect,
   },
 } as const;
 
 /** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
-export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
+export type HistoryActorSide = "EXPERT" | "REQUESTER" | "OTHER" | null;
 
 export function historyActorSide(
   {
@@ -165,7 +165,7 @@ export function historyActorSide(
   if (!actorUserId) return null;
   if (reason === CANCELLED_FOR_ORGANISATION) return "OTHER";
   if (actorUserId === sides.requester) return "REQUESTER";
-  if (sides.hosts.includes(actorUserId)) return "CONSULTANT";
+  if (sides.hosts.includes(actorUserId)) return "EXPERT";
   return "OTHER";
 }
 
@@ -236,7 +236,7 @@ async function loadAppointmentDetail(appointmentId: string) {
         include: {
           learnerProfile: learnerProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
-          expertProfile: consultantProfileSelect,
+          expertProfile: expertProfileSelect,
           mentorshipPlan: {
             include: { expertProfile: hostProfileSelect },
           },
@@ -485,8 +485,8 @@ export function appointmentRaterRole(
   userId: string,
   detail: TAppointmentDetail,
 ): AppointmentFeedbackRole | null {
-  const { learnerUserIds, consultantUserIds } = participantUserIds(detail);
-  if (consultantUserIds.includes(userId)) return "PROVIDER";
+  const { learnerUserIds, expertUserIds } = participantUserIds(detail);
+  if (expertUserIds.includes(userId)) return "PROVIDER";
   if (learnerUserIds.includes(userId)) return "LEARNER";
   return null;
 }
@@ -495,10 +495,10 @@ export function appointmentRaterRole(
 export function appointmentViewerSides(
   userId: string,
   detail: TAppointmentDetail,
-): { asConsultant: boolean; asLearner: boolean } {
-  const { learnerUserIds, consultantUserIds } = participantUserIds(detail);
+): { asExpert: boolean; asLearner: boolean } {
+  const { learnerUserIds, expertUserIds } = participantUserIds(detail);
   return {
-    asConsultant: consultantUserIds.includes(userId),
+    asExpert: expertUserIds.includes(userId),
     asLearner: learnerUserIds.includes(userId),
   };
 }
@@ -507,8 +507,8 @@ export function canAccessAppointment(
   userId: string,
   detail: TAppointmentDetail,
 ): boolean {
-  const { learnerUserIds, consultantUserIds } = participantUserIds(detail);
-  return [...learnerUserIds, ...consultantUserIds].includes(userId);
+  const { learnerUserIds, expertUserIds } = participantUserIds(detail);
+  return [...learnerUserIds, ...expertUserIds].includes(userId);
 }
 
 /** An accepted presenter on the webinar or class plan. */
@@ -648,7 +648,7 @@ function participantUserIds(detail: TAppointmentDetail) {
     appointment.trial?.learnerProfile?.userId,
     ...appointment.participants.map((seat) => seat.userId),
   ];
-  const consultantUserIds = [
+  const expertUserIds = [
     appointment.consultation?.consultationPlan?.expertProfile?.userId,
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId,
     appointment.webinar?.webinarPlan?.expertProfile?.userId,
@@ -661,6 +661,6 @@ function participantUserIds(detail: TAppointmentDetail) {
       (c) => c.expertProfile?.userId,
     ),
   ];
-  return { learnerUserIds, consultantUserIds };
+  return { learnerUserIds, expertUserIds };
 }
 export type TDetailAppointment = TAppointmentDetail["appointment"];

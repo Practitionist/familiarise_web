@@ -67,7 +67,7 @@ async function trialWithOpenProposal(newStart: Date) {
     await seedScheduledFreeTrial("Trial move plan");
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     learnerProfileId: null,
     expertProfileId: host.expertProfileId,
     name: "Expert",

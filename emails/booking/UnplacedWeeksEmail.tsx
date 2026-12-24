@@ -9,7 +9,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface UnplacedWeeksEmailProps {
-  consultantName: string;
+  expertName: string;
   weeks: {
     learnerName: string;
     planTitle: string;
@@ -24,7 +24,7 @@ export interface UnplacedWeeksEmailProps {
 
 /** The daily plan-week reminder: every plan still owing sessions this week. */
 export default function UnplacedWeeksEmail({
-  consultantName,
+  expertName,
   weeks,
   unsubscribeUrl,
 }: UnplacedWeeksEmailProps) {
@@ -35,7 +35,7 @@ export default function UnplacedWeeksEmail({
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
-      <Text style={paragraph}>Hi {consultantName},</Text>
+      <Text style={paragraph}>Hi {expertName},</Text>
       <Text style={paragraph}>
         One tap places them in your open hours, or pick the times yourself.
       </Text>

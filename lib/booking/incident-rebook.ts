@@ -440,7 +440,7 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
         ...variant,
         appointmentId,
         appointmentType,
-        consultantName: booking.expert.name ?? "Consultant",
+        expertName: booking.expert.name ?? "Expert",
         learnerName: booking.learnerName ?? "Participant",
         planTitle: planTitleOrSessionLabel(booking.title, appointmentType),
         dashboardUrl,
@@ -521,8 +521,8 @@ export async function rebookIncidentRemedy(args: {
         lockBudget,
       );
       try {
-        const slotEntries = slotProfileIds.map((consultantProfileId) => ({
-          expertProfileId: consultantProfileId,
+        const slotEntries = slotProfileIds.map((expertProfileId) => ({
+          expertProfileId,
           startsAt: ctx.startsAt,
           endsAt: ctx.endsAt,
         }));

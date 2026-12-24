@@ -45,16 +45,16 @@ function noteFor(
 /** The expert's own open hours, said beside a 1:1 offering's session length. */
 export function OpenHoursNote({
   type,
-  consultantId,
-}: Readonly<{ type: "consultation" | "mentorship"; consultantId: string }>) {
+  expertId,
+}: Readonly<{ type: "consultation" | "mentorship"; expertId: string }>) {
   const hours = useWatch({
     name:
       type === "consultation" ? "durationInHours" : "sessionDurationInHours",
   });
   const sessionMinutes = Math.round(Number(hours) * 60);
-  const base = `/dashboard/consultant/${encodeURIComponent(consultantId)}`;
+  const base = `/dashboard/consultant/${encodeURIComponent(expertId)}`;
   const { data } = useQuery({
-    queryKey: ["open-hours", consultantId, sessionMinutes],
+    queryKey: ["open-hours", expertId, sessionMinutes],
     queryFn: async () =>
       OpenHoursSchema.parse(
         await requireJsonResponse(

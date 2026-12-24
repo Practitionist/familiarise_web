@@ -13,7 +13,7 @@ import { parseLibraryQuery, type LibraryQuery } from "./library-query";
 /** Auth and filters for a personal Library route: the profile's owner, or staff inspecting it. */
 export async function personalLibraryRequest(
   request: Request,
-  kind: "learner" | "consultant",
+  kind: "learner" | "expert",
   profileId: string,
 ): Promise<
   | { ok: true; userId: string; query: LibraryQuery }

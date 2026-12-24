@@ -65,14 +65,14 @@ describe("expert statutory PII is never returned by a bare include", () => {
 
     // Either the scalar allowlist itself or `publicReviewSelect`, which is
     // built on it (asserted below) and is the whole-review allowlist.
-    expect(src).toMatch(/consultantPublicScalars|publicReviewSelect/);
+    expect(src).toMatch(/expertPublicScalars|publicReviewSelect/);
     expect(src).not.toMatch(/expertProfile: true/);
     expect(src).not.toMatch(/expertProfile: \{\s*\n\s*include:/);
   });
 
   it("publicReviewSelect is built on the scalar allowlist", () => {
     expect(read("lib/data/review-public.ts")).toContain(
-      "...consultantPublicScalars",
+      "...expertPublicScalars",
     );
   });
 
@@ -97,14 +97,14 @@ describe("expert statutory PII is never returned by a bare include", () => {
     expect(start).toBeGreaterThan(-1);
     const next = src.indexOf("export async function", start + 1);
     const get = src.slice(start, next === -1 ? undefined : next);
-    expect(get).toContain("planConsultantSelect");
+    expect(get).toContain("planExpertSelect");
     expect(get).not.toMatch(/expertProfile: true/);
     expect(get).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
   });
 
   it("the plan projection is built on the public allowlist", () => {
-    const src = read("lib/api/plans/consultant-projection.ts");
-    expect(src).toContain("...consultantPublicScalars");
+    const src = read("lib/api/plans/expert-projection.ts");
+    expect(src).toContain("...expertPublicScalars");
     expect(src).not.toMatch(/panNumber|ibanOrAccount|swiftBic|email: true/);
   });
 
@@ -139,11 +139,11 @@ describe("the plan detail reads do not serve the host's email", () => {
   it("lib/data/plan-details.ts selects the owner without an email", () => {
     const src = strip("lib/data/plan-details.ts");
     expect(src).not.toMatch(/email\s*:\s*true/);
-    expect(src).toContain("planConsultantUserSelect");
+    expect(src).toContain("planExpertUserSelect");
   });
 
   it("the shared owner select carries no email", () => {
-    expect(strip("lib/api/plans/consultant-projection.ts")).not.toMatch(
+    expect(strip("lib/api/plans/expert-projection.ts")).not.toMatch(
       /email\s*:\s*true/,
     );
   });

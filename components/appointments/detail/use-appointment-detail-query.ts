@@ -14,17 +14,17 @@ import {
 /** Whether the booking as read is waiting on its payment, the state that puts a pay prompt on screen. */
 export function awaitsPayment(
   detail: TScopedAppointmentDetail | undefined,
-  role: "learner" | "consultant",
+  role: "learner" | "expert",
   viewerId: string | null,
 ): boolean {
   if (!detail) return false;
   const { bookingState } = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId,
-      names: { payer: "", consultant: "" },
+      names: { payer: "", expert: "" },
       sponsorOrgName: null,
     }),
-    role === "consultant" ? "EXPERT" : "LEARNER",
+    role === "expert" ? "EXPERT" : "LEARNER",
     // The stage reads no zone; only printed times do.
     { viewerZone: "UTC" },
   );
@@ -45,7 +45,7 @@ export function detailAccessLost(error: unknown): boolean {
  */
 export function useAppointmentDetailQuery(
   appointmentId: string,
-  role: "learner" | "consultant",
+  role: "learner" | "expert",
   viewerId: string | null,
 ) {
   return useQuery({

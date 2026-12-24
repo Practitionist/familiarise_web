@@ -44,11 +44,11 @@ const PLAN_HEAD = {
 } as const;
 
 /** Group-event plan head plus whether the viewer is one of its ACCEPTED co-hosts. */
-const eventPlanHead = (consultantProfileId: string) =>
+const eventPlanHead = (expertProfileId: string) =>
   ({
     ...PLAN_HEAD,
     collaborators: {
-      where: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+      where: { expertProfileId, status: "ACCEPTED" },
       select: { id: true },
     },
   }) as const;
@@ -220,7 +220,7 @@ async function readDeletablePlanIds(ids: {
 }
 
 /** Expert net share per plan key (owned + co-hosted), plus lifetime total. */
-async function readEarningsByPlan(consultantProfileId: string): Promise<{
+async function readEarningsByPlan(expertProfileId: string): Promise<{
   byPlan: Map<string, number>;
   lifetime: number;
   paidWebinarPlanIds: string[];
@@ -232,7 +232,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
 
   const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
     _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
   if (grouped.length === 0) {
@@ -298,12 +298,12 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
 }
 
 export async function readOfferingStats(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<OfferingStats> {
   const { byPlan, lifetime, paidWebinarPlanIds, paidClassPlanIds } =
-    await readEarningsByPlan(consultantProfileId);
+    await readEarningsByPlan(expertProfileId);
 
-  const ownedWhere = { expertProfileId: consultantProfileId };
+  const ownedWhere = { expertProfileId };
   const consultationPlans = await prisma.consultationPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
@@ -315,10 +315,10 @@ export async function readOfferingStats(
   const webinarPlans = await prisma.webinarPlan.findMany({
     where: {
       OR: [
-        { expertProfileId: consultantProfileId },
+        { expertProfileId },
         {
           collaborators: {
-            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidWebinarPlanIds.length > 0
@@ -326,22 +326,22 @@ export async function readOfferingStats(
               {
                 id: { in: paidWebinarPlanIds },
                 collaborators: {
-                  some: { expertProfileId: consultantProfileId },
+                  some: { expertProfileId },
                 },
               },
             ]
           : []),
       ],
     },
-    select: eventPlanHead(consultantProfileId),
+    select: eventPlanHead(expertProfileId),
   });
   const classPlans = await prisma.classPlan.findMany({
     where: {
       OR: [
-        { expertProfileId: consultantProfileId },
+        { expertProfileId },
         {
           collaborators: {
-            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidClassPlanIds.length > 0
@@ -349,14 +349,14 @@ export async function readOfferingStats(
               {
                 id: { in: paidClassPlanIds },
                 collaborators: {
-                  some: { expertProfileId: consultantProfileId },
+                  some: { expertProfileId },
                 },
               },
             ]
           : []),
       ],
     },
-    select: eventPlanHead(consultantProfileId),
+    select: eventPlanHead(expertProfileId),
   });
 
   const ids = (plans: PlanHead[]) => plans.map((p) => p.id);
@@ -367,14 +367,11 @@ export async function readOfferingStats(
     plans
       .filter(
         (p) =>
-          p.expertProfileId === consultantProfileId ||
-          p.collaborators.length > 0,
+          p.expertProfileId === expertProfileId || p.collaborators.length > 0,
       )
       .map((p) => p.id);
   const ownedIds = (plans: PlanHead[]) =>
-    plans
-      .filter((p) => p.expertProfileId === consultantProfileId)
-      .map((p) => p.id);
+    plans.filter((p) => p.expertProfileId === expertProfileId).map((p) => p.id);
 
   const tallies = new Map<string, Tally>();
   await readRequestTallies(
@@ -408,8 +405,7 @@ export async function readOfferingStats(
         bookings: tally.bookings,
         earningsPaise,
         canDelete:
-          plan.expertProfileId === consultantProfileId &&
-          deletable.has(plan.id),
+          plan.expertProfileId === expertProfileId && deletable.has(plan.id),
         orgGoverned: plan.organizationId !== null,
         archived: plan.archivedAt !== null,
         waitingCount: waiting.byPlan.get(key) ?? 0,

@@ -70,7 +70,7 @@ const openMenu = () =>
 const USER = {
   id: "u1",
   name: "Asha Rao",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "c1",
   learnerProfileId: "l1",
 };

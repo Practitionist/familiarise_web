@@ -17,7 +17,7 @@ import { redirect } from "next/navigation";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { getSession } from "@/lib/auth-server";
 
-export type PersonalProfileKind = "learner" | "consultant";
+export type PersonalProfileKind = "learner" | "expert";
 
 export interface PersonalProfileAccess {
   userId: string;
@@ -43,12 +43,8 @@ export async function requirePersonalProfileAccess(
   // role, ban state and profile ids need no second read.
   if (session.user.banned === true) redirect("/auth/signin");
 
-  const {
-    role,
-    learnerProfileId,
-    expertProfileId: consultantProfileId,
-  } = session.user;
-  const owned = kind === "learner" ? learnerProfileId : consultantProfileId;
+  const { role, learnerProfileId, expertProfileId } = session.user;
+  const owned = kind === "learner" ? learnerProfileId : expertProfileId;
 
   if (owned === profileId) {
     return { userId: session.user.id, isInspecting: false };

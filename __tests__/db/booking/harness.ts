@@ -23,7 +23,7 @@ export function futureAt(days: number, hourUtc: number, minute = 0): Date {
 
 /** A verified expert: only a verified expert takes a new booking or payment. */
 export async function seedHost() {
-  const { userId } = await seedUser("USER", "consultant");
+  const { userId } = await seedUser("USER", "expert");
   const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
@@ -350,7 +350,7 @@ export async function seedApprovedPlan(
  * race test ends on (tentative holds included, unlike the exclusion constraint).
  */
 export async function overlappingOccupyingPairs(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<number> {
   const [{ pairs }] = await prisma.$queryRaw<{ pairs: number }[]>(Prisma.sql`
     SELECT count(*)::int AS pairs
@@ -359,7 +359,7 @@ export async function overlappingOccupyingPairs(
       ON a."expertProfileId" = b."expertProfileId"
      AND a.id < b.id
      AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
-    WHERE a."expertProfileId" = ${consultantProfileId}
+    WHERE a."expertProfileId" = ${expertProfileId}
       AND a."deletedAt" IS NULL AND b."deletedAt" IS NULL
       AND a."hostCancelledAt" IS NULL AND b."hostCancelledAt" IS NULL
       AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'`);

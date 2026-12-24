@@ -40,7 +40,7 @@ const nothingAllocated: TestSlot[] = [];
 const isGroup = (kind: AppointmentKind) =>
   kind === "WEBINAR" || kind === "CLASS";
 
-/** Mirrors ConsultantAppointmentsAdapter's two guards, minus the status checks. */
+/** Mirrors ExpertAppointmentsAdapter's two guards, minus the status checks. */
 function offered(kind: AppointmentKind, slots: TestSlot[], liveSeats = 0) {
   const timings = allowsManageTimings(kind, slots, liveSeats);
   return {

@@ -30,8 +30,8 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/payments/payouts/payout-account-change", () => ({
-  consultantDefaultSwitchStamp: vi.fn(),
-  consultantPayoutFreezeUrl: vi.fn(),
+  expertDefaultSwitchStamp: vi.fn(),
+  expertPayoutFreezeUrl: vi.fn(),
   prepareAccountChangedNotice: vi.fn(),
 }));
 vi.mock("@/lib/payments/payouts/razorpay-payouts", () => ({

@@ -74,7 +74,7 @@ it("the expert TDS view finds a deductee by text in the name and by the whole pr
     );
     expect(response.status).toBe(200);
     const body = await response.json();
-    return body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey);
+    return body.experts.map((c: { deducteeKey: string }) => c.deducteeKey);
   };
   const wanted = `consultant:${host.expertProfileId}`;
 

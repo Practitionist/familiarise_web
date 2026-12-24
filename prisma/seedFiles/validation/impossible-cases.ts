@@ -302,13 +302,13 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "data_integrity",
     expectedError: "Availability slots cannot overlap",
     execute: async () => {
-      const consultant = await prisma.expertProfile.findFirst();
-      if (!consultant) throw new Error("No expert found for test");
+      const expert = await prisma.expertProfile.findFirst();
+      if (!expert) throw new Error("No expert found for test");
 
       // Create first slot (9:00-12:00 UTC = 540-720 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
         data: {
-          expertProfileId: consultant.id,
+          expertProfileId: expert.id,
           startDay: "MONDAY",
           startTimeUtc: 540, // 9:00 AM UTC
           endDay: "MONDAY",
@@ -325,7 +325,7 @@ export const impossibleCases: ValidationTestCase[] = [
       // Create overlapping slot (10:00-14:00 UTC = 600-840 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
         data: {
-          expertProfileId: consultant.id,
+          expertProfileId: expert.id,
           startDay: "MONDAY",
           startTimeUtc: 600, // 10:00 AM UTC — overlaps with first slot
           endDay: "MONDAY",
@@ -459,21 +459,21 @@ export const impossibleCases: ValidationTestCase[] = [
     execute: async () => {
       // Find an expert who also has a learner profile (if exists)
       // or create the scenario
-      const consultant = await prisma.user.findFirst({
+      const expert = await prisma.user.findFirst({
         where: { expertProfile: { isNot: null } },
         include: {
           expertProfile: { include: { consultationPlans: true } },
         },
       });
 
-      if (!consultant?.expertProfile?.consultationPlans?.length) {
+      if (!expert?.expertProfile?.consultationPlans?.length) {
         throw new Error("No expert with plans found for test");
       }
 
       // In a real scenario, this would try to create a consultation
       // where the requestedBy user is the same as the expert
       throw new Error(
-        `Would attempt to create consultation where expert ${consultant.id} books their own plan`,
+        `Would attempt to create consultation where expert ${expert.id} books their own plan`,
       );
     },
   },

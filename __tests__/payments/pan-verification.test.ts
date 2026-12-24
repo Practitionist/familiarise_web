@@ -33,8 +33,8 @@ vi.mock("../../lib/auth-helpers", async () => {
 });
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 const signedInAt = vi.hoisted(() => ({ current: new Date() }));
-vi.mock("../../lib/api/consultant-profile", () => ({
-  requireOwnConsultantProfile: async () => ({
+vi.mock("../../lib/api/expert-profile", () => ({
+  requireOwnExpertProfile: async () => ({
     profileId: "cp_1",
     session: { session: { createdAt: signedInAt.current } },
   }),

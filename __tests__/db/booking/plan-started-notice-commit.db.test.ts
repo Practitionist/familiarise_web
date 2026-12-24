@@ -155,7 +155,7 @@ const actAs = (session: Record<string, unknown>) => {
 const actAsHost = (plan: Plan) =>
   actAs({
     id: plan.host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: plan.host.expertProfileId,
     learnerProfileId: null,
     name: "Host",

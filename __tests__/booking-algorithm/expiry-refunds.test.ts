@@ -186,7 +186,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
       mentorshipPlan: {
-        expertProfile: { user: { name: "Consultant", email: "" } },
+        expertProfile: { user: { name: "Expert", email: "" } },
       },
     };
     mockMentorshipExpiryReads([richRow]);
@@ -317,7 +317,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
       mentorshipPlan: {
-        expertProfile: { user: { name: "Consultant", email: "" } },
+        expertProfile: { user: { name: "Expert", email: "" } },
       },
     };
     mockMentorshipExpiryReads([readRow]);

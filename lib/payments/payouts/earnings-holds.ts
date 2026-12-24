@@ -18,7 +18,7 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { assertEarningStatusTransitionLegal } from "./earning-status";
 
-export type EarningsSide = "consultant" | "org";
+export type EarningsSide = "expert" | "org";
 
 export type EarningsHoldDb = Pick<
   Tx,
@@ -86,7 +86,7 @@ function statusWhere(w: StatusWhere) {
 }
 
 function railOf(db: EarningsHoldDb, side: EarningsSide): Rail {
-  if (side === "consultant") {
+  if (side === "expert") {
     return {
       read: (ids) =>
         db.expertEarnings.findMany({

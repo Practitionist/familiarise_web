@@ -65,7 +65,7 @@ describe("who-is-acting identity gates (#819)", () => {
 
   it("invitation-accept keeps the EXPERT strict gate but NOT a LEARNER gate", () => {
     const src = read("app/api/organizations/invitations/accept/route.ts");
-    expect(src).toContain("NOT_A_CONSULTANT");
+    expect(src).toContain("NOT_A_EXPERT");
     expect(src).not.toContain("NOT_A_LEARNER");
   });
 

@@ -276,7 +276,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startsAt,
       endsAt,
       availabilityWindowWeeklyId,
@@ -336,7 +336,7 @@ export async function POST(req: NextRequest) {
     const consultationPlan = await prisma.consultationPlan.findFirst({
       where: {
         id: consultationPlanId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       },
       include: {
         expertProfile: {
@@ -457,7 +457,7 @@ export async function POST(req: NextRequest) {
       // One deadline for all three tiers: a wait on one is not available to the next.
       const lockBudget = requestLockBudget();
       requestCapLock = await lockRequestCap(
-        consultantProfileId,
+        expertProfileId,
         undefined,
         lockBudget,
       );
@@ -500,9 +500,9 @@ export async function POST(req: NextRequest) {
         // Use default 60s TTL (15s was too short for slow database operations)
         // An expert booking another expert also holds their own calendar's atoms.
         const slotEntries = [
-          { expertProfileId: consultantProfileId, startsAt, endsAt },
+          { expertProfileId, startsAt, endsAt },
           ...(session.user.expertProfileId &&
-          session.user.expertProfileId !== consultantProfileId
+          session.user.expertProfileId !== expertProfileId
             ? [
                 {
                   expertProfileId: session.user.expertProfileId,
@@ -517,7 +517,7 @@ export async function POST(req: NextRequest) {
         console.log(
           JSON.stringify({
             event: "slot_booking_lock_acquired",
-            consultant: consultantProfileId,
+            expert: expertProfileId,
             slot: startsAt,
             user: session.user.id,
             timestamp: new Date().toISOString(),
@@ -538,7 +538,7 @@ export async function POST(req: NextRequest) {
           // #440 — the overlap-guard column must be set at CREATE time even on
           // tentative rows: approval/webhook confirm flips isTentative via
           // updateMany, so whatever is on the row rides into confirmed state.
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           isTentative: true, // pending approval
         });
         const slotChunkStarts = intervalStartsOf(occurrenceToCreate);
@@ -555,15 +555,14 @@ export async function POST(req: NextRequest) {
         const reviewUrl = scopedHref({
           organizationId: organizationId ?? null,
           surface: "requests",
-          personal: { kind: "consultant", profileId: consultantProfileId },
+          personal: { kind: "expert", profileId: expertProfileId },
         });
         const sweepExpiry = new Date(
           Date.now() + PENDING_CONSULTATION_EXPIRATION_HOURS * 60 * 60 * 1000,
         );
         const preparedNotices = await prepareNewRequestNotices({
-          consultantUserId: consultationPlan.expertProfile.user.id,
-          consultantName:
-            consultationPlan.expertProfile.user.name || "Consultant",
+          expertUserId: consultationPlan.expertProfile.user.id,
+          expertName: consultationPlan.expertProfile.user.name || "Expert",
           learnerName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
@@ -584,7 +583,7 @@ export async function POST(req: NextRequest) {
               (held) =>
                 new RequestRefusal(409, {
                   error:
-                    held.expertProfileId === consultantProfileId
+                    held.expertProfileId === expertProfileId
                       ? "Slot no longer available"
                       : "You already have a session booked during this time.",
                   code: "SLOT_TAKEN",
@@ -594,7 +593,7 @@ export async function POST(req: NextRequest) {
               [{ userId: session.user.id, startsAt, endsAt }],
             );
             // Waits for any other request to this expert to commit its count.
-            await lockRequestCapInTx(tx, consultantProfileId);
+            await lockRequestCapInTx(tx, expertProfileId);
             // The rows the inserts reference, so no foreign-key wait comes after the decision time.
             await lockRequestParentsInTx(tx, {
               userIds: [
@@ -614,7 +613,7 @@ export async function POST(req: NextRequest) {
             );
             const standing = await assertExpertStandsInTx(
               tx,
-              consultantProfileId,
+              expertProfileId,
               "This consultation",
             );
             // The pause, the mode and the cap are the locked row's: a change
@@ -654,7 +653,7 @@ export async function POST(req: NextRequest) {
             const atCapacity = await capacityRefusal(
               tx,
               {
-                id: consultantProfileId,
+                id: expertProfileId,
                 maxOpenRequests: settings.maxOpenRequests,
               },
               decidedAt,
@@ -669,7 +668,7 @@ export async function POST(req: NextRequest) {
             // held, it keeps its time for every approver.
             await assertSlotsStillPublished(
               tx,
-              consultantProfileId,
+              expertProfileId,
               slotChunkStarts,
             ).catch((error: unknown) => {
               if (
@@ -691,14 +690,14 @@ export async function POST(req: NextRequest) {
             ).checkSlotAvailability(
               slotChunkStarts,
               consultationPlan.expertProfile.user.id,
-              consultantProfileId,
+              expertProfileId,
               session.user.id,
             );
             if (!validation.isValid) {
               console.log(
                 JSON.stringify({
                   event: "slot_booking_validation_failed",
-                  consultant: consultantProfileId,
+                  expert: expertProfileId,
                   slot: startsAt,
                   user: session.user.id,
                   errors: validation.errors,
@@ -707,7 +706,7 @@ export async function POST(req: NextRequest) {
               );
               // A clash off the expert's calendar is the requester's own.
               const ownOverlap = validation.conflicts?.some(
-                (c) => !c.onConsultantCalendar,
+                (c) => !c.onExpertCalendar,
               );
               throw new RequestRefusal(409, {
                 error: ownOverlap
@@ -786,7 +785,7 @@ export async function POST(req: NextRequest) {
           JSON.stringify({
             event: "slot_booking_success",
             consultationId: consultation.id,
-            consultant: consultantProfileId,
+            expert: expertProfileId,
             slot: startsAt,
             user: session.user.id,
             timestamp: new Date().toISOString(),
@@ -806,7 +805,7 @@ export async function POST(req: NextRequest) {
         console.error(
           JSON.stringify({
             event: "slot_booking_error",
-            consultant: consultantProfileId,
+            expert: expertProfileId,
             slot: startsAt,
             user: session.user.id,
             error:
@@ -859,7 +858,7 @@ export async function POST(req: NextRequest) {
           console.log(
             JSON.stringify({
               event: "slot_booking_lock_released",
-              consultant: consultantProfileId,
+              expert: expertProfileId,
               slot: startsAt,
               user: session.user.id,
               timestamp: new Date().toISOString(),

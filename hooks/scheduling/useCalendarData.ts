@@ -43,7 +43,7 @@ import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
  */
 
 export interface UseCalendarDataOptions {
-  consultantId: string;
+  expertId: string;
   eventType?: "consultation" | "mentorship" | "webinar" | "class";
   eventId?: string;
   autoLoad?: boolean;
@@ -180,7 +180,7 @@ function mentorshipMetaOf(
   };
 }
 
-interface ConsultantData {
+interface ExpertData {
   id: string;
   name: string;
   timezone?: string | null;
@@ -211,7 +211,7 @@ export const CALENDAR_LOAD_ERROR =
   "We couldn't load this calendar. Check your connection and try again.";
 
 interface CalendarData {
-  consultantDetails: ConsultantData | null;
+  expertDetails: ExpertData | null;
   /** Server cells by start ms; identity changes only when the data does. */
   serverCells: ReadonlyMap<number, ServerCell>;
   availableSlots: BookableInterval[];
@@ -255,7 +255,7 @@ export function useCalendarData(
   options: UseCalendarDataOptions,
 ): UseCalendarDataReturn {
   const {
-    consultantId,
+    expertId,
     eventType,
     eventId,
     autoLoad = true,
@@ -274,8 +274,7 @@ export function useCalendarData(
     : undefined;
   const gridZone = options.gridZone ?? gridTimeZone();
 
-  const [consultantDetails, setConsultantDetails] =
-    useState<ConsultantData | null>(null);
+  const [expertDetails, setExpertDetails] = useState<ExpertData | null>(null);
   const [rawSlots, setRawSlots] = useState<RawSlotData[]>([]);
   const [quota, setQuota] = useState<GridQuota | null>(null);
   const [leadMs, setLeadMs] = useState<number | null>(null);
@@ -296,11 +295,11 @@ export function useCalendarData(
   const [eventSlotsFailed, setEventSlotsFailed] = useState(false);
   const [eventSlotsLoaded, setEventSlotsLoaded] = useState(false);
   const [settled, setSettled] = useState({
-    consultant: !autoLoad,
+    expert: !autoLoad,
     availability: !autoLoad,
   });
   const [refreshing, setRefreshing] = useState(false);
-  const [consultantError, setConsultantError] = useState<string | null>(null);
+  const [expertError, setExpertError] = useState<string | null>(null);
   const [availabilityError, setAvailabilityError] = useState<string | null>(
     null,
   );
@@ -321,7 +320,7 @@ export function useCalendarData(
   // Re-read the clock on a timer so the age keeps moving; an equal state is
   // dropped so an idle grid does not re-render every tick.
   useEffect(() => {
-    if (!autoLoad || !consultantId) return;
+    if (!autoLoad || !expertId) return;
     const tick = () => {
       const next = availabilityFreshness(
         lastSuccessAtRef.current,
@@ -335,7 +334,7 @@ export function useCalendarData(
     tick();
     const id = setInterval(tick, FRESHNESS_TICK_MS);
     return () => clearInterval(id);
-  }, [autoLoad, consultantId, rawSlots, availabilityError]);
+  }, [autoLoad, expertId, rawSlots, availabilityError]);
 
   // A poll waits on an in-flight navigation fetch instead of racing it.
   const availabilityInFlightRef = useRef<Promise<void> | null>(null);
@@ -386,21 +385,21 @@ export function useCalendarData(
     [rawSlots],
   );
 
-  const fetchConsultantDetails = useCallback(async (): Promise<void> => {
-    if (!consultantId) return;
+  const fetchExpertDetails = useCallback(async (): Promise<void> => {
+    if (!expertId) return;
     try {
-      const data = await AllocationService.fetchConsultantData(consultantId);
-      setConsultantDetails(data);
+      const data = await AllocationService.fetchExpertData(expertId);
+      setExpertDetails(data);
     } catch (fetchError) {
       // AllocationService already reported it; the screen gets plain copy.
       console.error("Error fetching expert details:", fetchError);
-      setConsultantError(CALENDAR_LOAD_ERROR);
+      setExpertError(CALENDAR_LOAD_ERROR);
     } finally {
       setSettled((previous) =>
-        previous.consultant ? previous : { ...previous, consultant: true },
+        previous.expert ? previous : { ...previous, expert: true },
       );
     }
-  }, [consultantId]);
+  }, [expertId]);
 
   const fetchAvailabilitySlots = useCallback(
     async (fetchOptions?: {
@@ -409,7 +408,7 @@ export function useCalendarData(
       /** Skip the browser HTTP cache — the caller just changed the data. */
       fresh?: boolean;
     }): Promise<PollFetchOutcome | void> => {
-      if (!consultantId) return;
+      if (!expertId) return;
 
       const requestId = ++availabilityRequestIdRef.current;
       let settleInFlight: () => void = () => {};
@@ -433,7 +432,7 @@ export function useCalendarData(
         );
 
         const data = await AllocationService.fetchAvailabilitySlots(
-          consultantId,
+          expertId,
           startDate,
           endDate,
           gridZone,
@@ -521,7 +520,7 @@ export function useCalendarData(
       }
     },
     [
-      consultantId,
+      expertId,
       eventType,
       eventId,
       view,
@@ -554,7 +553,7 @@ export function useCalendarData(
       const { data } = await AllocationService.fetchEventSlots(
         eventType,
         eventId,
-        consultantId,
+        expertId,
         controller.signal,
       );
       if (controller.signal.aborted) return;
@@ -634,15 +633,15 @@ export function useCalendarData(
       console.error("Error fetching event slots:", fetchError);
       setEventSlotsFailed(true);
     }
-  }, [eventType, eventId, consultantId]);
+  }, [eventType, eventId, expertId]);
 
   const fetchAllData = useCallback(async (): Promise<void> => {
-    if (!consultantId) return;
-    setConsultantError(null);
+    if (!expertId) return;
+    setExpertError(null);
     setAvailabilityError(null);
     try {
       await Promise.all([
-        fetchConsultantDetails(),
+        fetchExpertDetails(),
         fetchAvailabilitySlots({ fresh: true }),
         fetchEventSlots(),
       ]);
@@ -652,38 +651,33 @@ export function useCalendarData(
         subsystem: "client",
         tags: { feature: "scheduling-calendar" },
       });
-      setConsultantError(CALENDAR_LOAD_ERROR);
+      setExpertError(CALENDAR_LOAD_ERROR);
     }
-  }, [
-    consultantId,
-    fetchConsultantDetails,
-    fetchAvailabilitySlots,
-    fetchEventSlots,
-  ]);
+  }, [expertId, fetchExpertDetails, fetchAvailabilitySlots, fetchEventSlots]);
 
   // Date-independent reads: on open; the poll re-reads own sessions on a changed body.
   useEffect(() => {
-    if (autoLoad && consultantId) {
-      void fetchConsultantDetails();
+    if (autoLoad && expertId) {
+      void fetchExpertDetails();
       void fetchEventSlots();
     }
-  }, [autoLoad, consultantId, fetchConsultantDetails, fetchEventSlots]);
+  }, [autoLoad, expertId, fetchExpertDetails, fetchEventSlots]);
 
   // Date-dependent read: on open and on every week/month navigation.
   useEffect(() => {
-    if (autoLoad && consultantId) {
+    if (autoLoad && expertId) {
       void fetchAvailabilitySlots();
     }
-  }, [autoLoad, consultantId, fetchAvailabilitySlots]);
+  }, [autoLoad, expertId, fetchAvailabilitySlots]);
 
   // Background freshness: ~60 s poll, paused while hidden, refetch on return.
   useEffect(() => {
-    if (!autoLoad || !consultantId) return;
+    if (!autoLoad || !expertId) return;
     if (typeof document === "undefined") return;
 
     let disposed = false;
     const poller = createAvailabilityPoller({
-      isEnabled: () => Boolean(autoLoad && consultantId),
+      isEnabled: () => Boolean(autoLoad && expertId),
       visibilityState: () => document.visibilityState,
       msSinceLastFetch: () => Date.now() - availabilityFetchedAtRef.current,
       inFlight: () => availabilityInFlightRef.current,
@@ -713,7 +707,7 @@ export function useCalendarData(
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onReturn);
     };
-  }, [autoLoad, consultantId, fetchAvailabilitySlots, fetchEventSlots]);
+  }, [autoLoad, expertId, fetchAvailabilitySlots, fetchEventSlots]);
 
   // Explicit refetches (after a save, after a stay-open refusal) keep the grid
   // mounted: `refreshing` shows progress, `loading` is first paint only.
@@ -723,7 +717,7 @@ export function useCalendarData(
   );
 
   return {
-    consultantDetails,
+    expertDetails,
     serverCells,
     availableSlots,
     eventSlots,
@@ -734,12 +728,12 @@ export function useCalendarData(
     leadMs,
     cellsWindow,
     loading: Boolean(
-      autoLoad && consultantId && !(settled.consultant && settled.availability),
+      autoLoad && expertId && !(settled.expert && settled.availability),
     ),
     refreshing,
     // Before any window has loaded there is nothing to keep on screen; after,
     // a failed refresh keeps the last cells and says so inline.
-    error: consultantError ?? (cellsWindow === null ? availabilityError : null),
+    error: expertError ?? (cellsWindow === null ? availabilityError : null),
     refreshFailed: cellsWindow !== null && availabilityError !== null,
     eventSlotsFailed,
     eventSlotsLoaded,

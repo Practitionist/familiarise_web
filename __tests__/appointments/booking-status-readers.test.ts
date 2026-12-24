@@ -57,12 +57,12 @@ vi.mock("@/lib/enterprise/related-party", () => ({
   readOrgOwnerUserIds: () => Promise.resolve(new Set<string>()),
 }));
 
-import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
+import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
 import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { listAppointmentsScoped } from "@/lib/api/scope/list-appointments";
 import { getStaffAppointments } from "@/lib/data/staff-appointments";
 import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   appointmentStatusChip,
@@ -83,16 +83,16 @@ async function expertVm(status: string, pay: Pay, moving = false) {
   reset();
   const { consultation, appointment } = storedConsultation(status, pay, moving);
   mockRows.appointment = [{ ...appointment, consultation }];
-  const page = await readConsultantAppointmentsPage({
+  const page = await readExpertAppointmentsPage({
     expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
-  } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-  const [vm] = mapConsultantAppointments(
+  } as Parameters<typeof readExpertAppointmentsPage>[0]);
+  const [vm] = mapExpertAppointments(
     {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       appointments: page.rows.slice(0, 1),
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     NOW,
   );
   return vm;
@@ -123,7 +123,7 @@ describe("a pay-first 1:1 reads the same word through each list's real reader", 
     ["APPROVED", "paid", "Confirmed"],
   ] as const)("%s with a %s payment reads %s", async (status, pay, word) => {
     const expertRow = await expertVm(status, pay);
-    expect(appointmentStatusChip(expertRow, "consultant").label).toBe(word);
+    expect(appointmentStatusChip(expertRow, "expert").label).toBe(word);
     const { vms } = await learnerVms(() => {
       const { consultation, appointment } = storedConsultation(status, pay);
       mockRows.consultation = [{ ...consultation, appointment }];
@@ -229,7 +229,7 @@ describe("the organisation list reads settled payments and open moves", () => {
 describe("the expert's list and the back office read what their queries select", () => {
   it("the expert's list reads an open move as Being moved", async () => {
     const vm = await expertVm("PENDING", "paid", true);
-    expect(appointmentStatusChip(vm, "consultant").label).toBe("Being moved");
+    expect(appointmentStatusChip(vm, "expert").label).toBe("Being moved");
   });
 
   it.each([
@@ -272,15 +272,15 @@ describe("a trial's own pay window decides its row", () => {
 
   it("the expert's list reads a closed trial window as Cancelled", () => {
     const t = storedTrial(false);
-    const [vm] = mapConsultantAppointments(
+    const [vm] = mapExpertAppointments(
       {
-        consultantId: "cp-1",
+        expertId: "cp-1",
         appointments: [],
         scheduledTrials: [t],
-      } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+      } as unknown as Parameters<typeof mapExpertAppointments>[0],
       NOW,
     );
-    expect(appointmentStatusChip(vm, "consultant").label).toBe("Cancelled");
+    expect(appointmentStatusChip(vm, "expert").label).toBe("Cancelled");
     expect(vm.bucket).toBe("cancelled");
   });
 });
@@ -382,21 +382,19 @@ describe("a move past its deadline reads as the original on every list, before a
     mockRows.appointment = [
       { ...lapsed.appointment, consultation: lapsed.consultation },
     ];
-    const page = await readConsultantAppointmentsPage({
+    const page = await readExpertAppointmentsPage({
       expertProfileId: "cp-1",
       scope: { kind: "personal" },
       now: NOW,
-    } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-    const [expertRow] = mapConsultantAppointments(
+    } as Parameters<typeof readExpertAppointmentsPage>[0]);
+    const [expertRow] = mapExpertAppointments(
       {
-        consultantId: "cp-1",
+        expertId: "cp-1",
         appointments: page.rows.slice(0, 1),
-      } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+      } as unknown as Parameters<typeof mapExpertAppointments>[0],
       NOW,
     );
-    expect(appointmentStatusChip(expertRow, "consultant").label).toBe(
-      "Confirmed",
-    );
+    expect(appointmentStatusChip(expertRow, "expert").label).toBe("Confirmed");
     expect(expertRow.reschedule).toBeFalsy();
 
     expect(

@@ -54,7 +54,7 @@ import {
   OfferingInUseError,
   UNTOUCHED_MENTORSHIP_PLAN,
 } from "@/lib/booking/offering-delete";
-import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
+import { planExpertSelect } from "@/lib/api/plans/expert-projection";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
@@ -85,7 +85,7 @@ export async function GET(
       where: { id: mentorshipPlanId },
       include: {
         expertProfile: {
-          select: { ...planConsultantSelect, ...publicProfileFacts },
+          select: { ...planExpertSelect, ...publicProfileFacts },
         },
         topics: true,
         faqs: { orderBy: { order: "asc" } },

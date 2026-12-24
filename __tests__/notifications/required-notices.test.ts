@@ -110,11 +110,11 @@ describe("the bell gate", () => {
         {
           ...notificationScope(null),
           appointmentType: "CONSULTATION",
-          consultantName: "Expert",
+          expertName: "Expert",
           learnerName: "Buyer",
           planTitle: "Plan",
           dashboardUrl: "/dashboard",
-          cancelledBy: "consultant",
+          cancelledBy: "expert",
         },
         { deferAttempt: true, required: { kind, recipients: ["buyer"] } },
       );
@@ -150,7 +150,7 @@ describe("the email gate", () => {
 
 describe("refund cause", () => {
   it("marks only the host side's refunds as required", () => {
-    expect(refundNoticeKind(cancelRefundReason(100, "consultant"))).toBe(
+    expect(refundNoticeKind(cancelRefundReason(100, "expert"))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
     expect(refundNoticeKind(cancelRefundReason(50, "learner"))).toBeNull();
@@ -188,7 +188,7 @@ describe("refund cause", () => {
     expect(refundNoticeKind(CLASS_SESSION_REFUND_REASON.VOIDED)).toBeNull();
     expect(refundNoticeKind(CLASS_SESSION_REFUND_REASON.OWN_CANCEL)).toBeNull();
     const tier = { tierRefundPct: 100, creditRestoresInFull: false };
-    expect(refundNoticeKind(trialCancelRefundReason("consultant", tier))).toBe(
+    expect(refundNoticeKind(trialCancelRefundReason("expert", tier))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
     expect(
@@ -223,7 +223,7 @@ describe("copy", () => {
       {
         ...notificationScope(null),
         appointmentType: "CONSULTATION",
-        consultantName: "Expert",
+        expertName: "Expert",
         learnerName: "Buyer",
         planTitle: "Plan",
         dashboardUrl: "/dashboard",
@@ -242,7 +242,7 @@ describe("copy", () => {
 
 describe("credit-funded refunds keep their cause", () => {
   it("a host's or staff cancel of a credit-funded booking is required; the learner's own is not", () => {
-    expect(refundNoticeKind(creditCancelRefundReason(100, "consultant"))).toBe(
+    expect(refundNoticeKind(creditCancelRefundReason(100, "expert"))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
     expect(

@@ -72,7 +72,7 @@ async function scheduledTrial() {
   const asExpert = () => {
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Expert",

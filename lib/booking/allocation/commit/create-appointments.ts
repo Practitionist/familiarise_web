@@ -45,7 +45,7 @@ export async function createAppointments(
   eventType: EventType,
   eventId: string,
   slots: Date[],
-  consultantUserId: string,
+  expertUserId: string,
   learnerUserId?: string,
   config?: EventConfig,
   // #768 Comment 5 — slots created here inherit the org context
@@ -108,13 +108,13 @@ export async function createAppointments(
   // overlap guard. The column is nullable for LEGACY rows only — an active
   // allocation without a resolvable profile would silently disable the
   // guard, so it throws instead (review catch on #843).
-  const consultantProfileRow = await tx.expertProfile.findFirst({
-    where: { user: { id: consultantUserId } },
+  const expertProfileRow = await tx.expertProfile.findFirst({
+    where: { user: { id: expertUserId } },
     select: { id: true },
   });
-  if (!consultantProfileRow) {
+  if (!expertProfileRow) {
     throw new Error(
-      `Expert profile not found for user ${consultantUserId} — refusing to create slots without the #440 overlap-guard column`,
+      `Expert profile not found for user ${expertUserId} — refusing to create slots without the #440 overlap-guard column`,
     );
   }
 
@@ -182,7 +182,7 @@ export async function createAppointments(
             SCHEDULING_INTERVAL_MS,
         ),
         isTentative: false,
-        expertProfileId: consultantProfileRow.id,
+        expertProfileId: expertProfileRow.id,
       };
       const inherited = inheritedOrdinals[callIndex] !== undefined;
       return inherited && isHostMove(row, hostMoves)
@@ -239,10 +239,10 @@ export async function createAppointments(
       wrapper.id,
       learnerUserId
         ? [
-            { userId: consultantUserId, role: "EXPERT" },
+            { userId: expertUserId, role: "EXPERT" },
             { userId: learnerUserId, role: "LEARNER" },
           ]
-        : [{ userId: consultantUserId, role: "EXPERT" }],
+        : [{ userId: expertUserId, role: "EXPERT" }],
       { organizationId: organizationId ?? null, status: "CONFIRMED" },
     );
   } catch (error) {

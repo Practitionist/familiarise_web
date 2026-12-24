@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import {
   yearSummaryCsv,
-  type ConsultantBreakdown,
+  type ExpertBreakdown,
 } from "../../components/dashboard/backoffice/tds/year-summary-export";
 import {
   istMonthRange,
@@ -245,15 +245,13 @@ describe("a quarter read that took one group past its cap", () => {
 });
 
 describe("the year summary file", () => {
-  const deductee = (
-    overrides: Partial<ConsultantBreakdown>,
-  ): ConsultantBreakdown => ({
+  const deductee = (overrides: Partial<ExpertBreakdown>): ExpertBreakdown => ({
     deducteeKey: "consultant:cp-a",
     expertProfileId: "cp-a",
     organizationId: null,
     userId: "user-a",
-    consultantName: "Asha Rao",
-    consultantEmail: "asha@example.test",
+    expertName: "Asha Rao",
+    expertEmail: "asha@example.test",
     panLast4: "234F",
     isPanVerified: true,
     totalCredited: 9_000_000,
@@ -267,8 +265,8 @@ describe("the year summary file", () => {
     const text = yearSummaryCsv("2026-27", [
       deductee({}),
       deductee({
-        consultantName: '=cmd "x"',
-        consultantEmail: null,
+        expertName: '=cmd "x"',
+        expertEmail: null,
         userId: null,
         expertProfileId: "cp-b",
         panLast4: null,
@@ -277,7 +275,7 @@ describe("the year summary file", () => {
         recordCount: 1,
         allFiled: true,
       }),
-      deductee({ consultantName: null, userId: null, expertProfileId: null }),
+      deductee({ expertName: null, userId: null, expertProfileId: null }),
     ]);
     expect(text).toBe(
       [
@@ -291,8 +289,8 @@ describe("the year summary file", () => {
 
   it("guards a name whose formula follows a leading space or line feed", () => {
     const [, spaced, fed] = yearSummaryCsv("2026-27", [
-      deductee({ consultantName: " =HYPERLINK(1)" }),
-      deductee({ consultantName: "\n@SUM(A1)" }),
+      deductee({ expertName: " =HYPERLINK(1)" }),
+      deductee({ expertName: "\n@SUM(A1)" }),
     ]).split('\n"2026-27"');
     expect(spaced.startsWith(`,"' =HYPERLINK(1)",`)).toBe(true);
     expect(fed.startsWith(`,"'\n@SUM(A1)",`)).toBe(true);

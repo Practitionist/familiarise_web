@@ -9,7 +9,7 @@ import {
   SETTINGS_SECTIONS,
   settingsSectionGroups,
   settingsSectionHref,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
+} from "@/app/dashboard/consultant/[expertId]/(features)/settings/settings";
 
 const BASE = "/dashboard/consultant/cp-1";
 

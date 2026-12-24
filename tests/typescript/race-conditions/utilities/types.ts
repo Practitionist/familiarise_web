@@ -7,7 +7,7 @@ export interface TestConfig {
   category: string;
   concurrentUsers: number;
   slotTime: string;
-  consultantId: string;
+  expertId: string;
   expectedSuccesses: number;
   expectedConflicts: number;
   expectedErrors?: number;
@@ -84,7 +84,7 @@ export interface TestSlot {
   end: string;
 }
 
-export interface TestConsultant {
+export interface TestExpert {
   id: string;
   name: string;
   profileId: string;

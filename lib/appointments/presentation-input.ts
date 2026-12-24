@@ -237,7 +237,7 @@ export function toPresentationInput(
   args: {
     /** The viewer's user id — names their own co-pay rows. */
     viewerId: string | null;
-    names: { payer: string; consultant: string };
+    names: { payer: string; expert: string };
     sponsorOrgName: string | null;
   },
 ): BookingPresentationInput {
@@ -295,7 +295,7 @@ function openReschedule(
     (o) => !o.deletedAt && isReleasedForReschedule(o),
   );
   return {
-    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
     // Unknown until the session loads; the page's own side decides meanwhile.
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
@@ -359,8 +359,8 @@ export function entitlementSummary(
 /** Who pays and who delivers, by name; the derivation swaps in "you" per viewer. */
 export function presentationNames(
   detail: TAppointmentDetail,
-  viewer: { role: "learner" | "consultant"; name: string | null },
-): { payer: string; consultant: string } {
+  viewer: { role: "learner" | "expert"; name: string | null },
+): { payer: string; expert: string } {
   const a = detail.appointment;
   const plan =
     a.consultation?.consultationPlan ??
@@ -368,7 +368,7 @@ export function presentationNames(
     a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  const consultant = plan?.expertProfile?.user?.name ?? "The expert";
+  const expert = plan?.expertProfile?.user?.name ?? "The expert";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
     a.mentorship?.requestedBy?.user?.name ??
@@ -379,7 +379,7 @@ export function presentationNames(
     requester ??
     (viewer.role === "learner" ? viewer.name : null) ??
     "The attendee";
-  return { payer, consultant };
+  return { payer, expert };
 }
 
 /**

@@ -103,11 +103,11 @@ export async function handleWebinarCheckout(
   }
 
   const plan = webinar.webinarPlan;
-  const consultantUserId = plan.expertProfile?.userId;
+  const expertUserId = plan.expertProfile?.userId;
   const capacity = getWebinarCapacity({
     webinar,
     plan,
-    excludeUserIds: consultantUserId ? [consultantUserId] : [],
+    excludeUserIds: expertUserId ? [expertUserId] : [],
   });
 
   if (capacity.isFull) {

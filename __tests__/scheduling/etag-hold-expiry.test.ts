@@ -25,7 +25,7 @@ const marker = (
   overrides: Partial<AvailabilityGridMarker> = {},
 ): AvailabilityGridMarker => ({
   profileUpdatedAt: new Date("2026-09-01T10:00:00.000Z"),
-  consultantDeletedAt: null,
+  expertDeletedAt: null,
   availabilityUpdatedAt: new Date("2026-09-01T11:00:00.000Z"),
   availabilityRowCount: 3,
   paymentsUpdatedAt: new Date("2026-09-06T09:00:00.000Z"),
@@ -40,7 +40,7 @@ const marker = (
 const key = (
   overrides: Partial<AvailabilityGridEtagKey> = {},
 ): AvailabilityGridEtagKey => ({
-  consultantId: "cp-1",
+  expertId: "cp-1",
   startIso: "2026-09-07T00:00:00.000Z",
   endIso: "2026-09-14T00:00:00.000Z",
   timezone: "Asia/Kolkata",
@@ -106,7 +106,7 @@ describe("availabilityGridEtag clock folds", () => {
   it("changes when the expert is soft-deleted", () => {
     expect(
       availabilityGridEtag(
-        marker({ consultantDeletedAt: new Date("2026-09-07T08:00:00.000Z") }),
+        marker({ expertDeletedAt: new Date("2026-09-07T08:00:00.000Z") }),
         key(),
       ),
     ).not.toBe(availabilityGridEtag(marker(), key()));
@@ -179,6 +179,6 @@ describe("readAvailabilityGridMarker SQL shape", () => {
 
   it("reads the expert's tombstone", async () => {
     const { sql } = await capturedSql();
-    expect(sql).toContain('AS "consultantDeletedAt"');
+    expect(sql).toContain('AS "expertDeletedAt"');
   });
 });

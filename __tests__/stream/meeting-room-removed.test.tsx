@@ -23,7 +23,7 @@ let canMuteUsers = vi.hoisted(() => false);
 let callSettings: Record<string, unknown> | undefined;
 const custom: Record<string, unknown> = vi.hoisted(() => ({
   hostUserIds: ["owner", "co-host"],
-  consultantUserId: "owner",
+  expertUserId: "owner",
   learnerUserId: "guest",
   sessionStartsAt: "2026-09-12T17:54:26.718Z",
   sessionEndsAt: "2026-09-12T18:54:26.718Z",
@@ -153,7 +153,7 @@ async function closeWith(reason: number) {
 
 describe("the room of someone taken out of a session", () => {
   beforeEach(() => {
-    sessionUser = { id: "co-host", role: "CONSULTANT" };
+    sessionUser = { id: "co-host", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
   });

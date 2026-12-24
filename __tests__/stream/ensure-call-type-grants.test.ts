@@ -223,7 +223,7 @@ describe("ensure-call-type-grants", () => {
 
     // The join route assigns `call_member` to EVERY participant, and Stream's
     // roles do not separate host from participant here — host-ness is
-    // `custom.consultantUserId`, which Stream knows nothing about. So this grant
+    // `custom.expertUserId`, which Stream knows nothing about. So this grant
     // let any attendee end a paid consultation for both sides from devtools;
     // `EndCallButton`'s `isHost` only decides what renders.
     //

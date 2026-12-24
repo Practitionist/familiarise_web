@@ -42,7 +42,7 @@ const notice = {
   appointmentId: "apt-1",
   organizationId: null,
   learnerUserId: "user-1",
-  consultantName: "Expert",
+  expertName: "Expert",
   learnerName: "Learner",
   planTitle: "Plan",
   appointmentType: "CONSULTATION" as const,

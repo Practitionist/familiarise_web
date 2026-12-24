@@ -44,7 +44,7 @@ interface UseEventActionsOptions {
   appointmentId?: string;
   rawOccurrences: AppointmentOccurrence[];
   title: string;
-  consultant: string;
+  expert: string;
   type: "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial";
   /** the org detail route has no `[learnerId]` param, so a caller
    * that resolved the id another way must thread it or invalidation no-ops. */
@@ -175,7 +175,7 @@ export function useEventActions({
   appointmentId,
   rawOccurrences,
   title,
-  consultant: _consultant,
+  expert: _expert,
   type,
   learnerId: learnerIdOverride,
 }: UseEventActionsOptions) {

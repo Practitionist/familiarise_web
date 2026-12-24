@@ -25,7 +25,7 @@ function renderComposer() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ProfileReviewComposer expertProfileId="cp-1" consultantName="Hannah" />
+      <ProfileReviewComposer expertProfileId="cp-1" expertName="Hannah" />
     </QueryClientProvider>,
   );
 }
@@ -61,7 +61,7 @@ describe("ProfileReviewComposer session gate", () => {
         data: [
           {
             appointmentId: "appt-1",
-            consultantName: "Hannah",
+            expertName: "Hannah",
             title: "Career consultation",
             heldAt: "2026-11-02T04:30:00.000Z",
             profileIsPublic: true,

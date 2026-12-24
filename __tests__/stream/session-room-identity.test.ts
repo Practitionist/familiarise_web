@@ -356,11 +356,11 @@ describe("room identity for a session longer than 30 minutes", () => {
     seed([a]);
 
     // Appointments tab, five minutes in: hands over row A.
-    const consultantRoom = await join(a);
+    const expertRoom = await join(a);
     // Home tab, twenty-five minutes in: used to hand over row B.
     const learnerRoom = await join(a);
 
-    expect(consultantRoom).toBe("occurrence-A");
+    expect(expertRoom).toBe("occurrence-A");
     expect(learnerRoom).toBe("occurrence-A");
     expect(mockStreamCallsCreated).toEqual(["occurrence-A", "occurrence-A"]);
     expect(sessions).toHaveLength(1);
@@ -502,7 +502,7 @@ describe("the call describes the session it belongs to", () => {
       { user_id: "user-consultant", role: "host" },
       { user_id: "user-consultee", role: "call_member" },
     ]);
-    expect(custom().consultantUserId).toBe("user-consultant");
+    expect(custom().expertUserId).toBe("user-consultant");
     expect(custom().learnerUserId).toBe("user-consultee");
   });
 

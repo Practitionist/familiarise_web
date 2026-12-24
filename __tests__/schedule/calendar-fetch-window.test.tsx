@@ -24,7 +24,7 @@ import {
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
-    fetchConsultantData: vi.fn(),
+    fetchExpertData: vi.fn(),
     fetchEventSlots: vi.fn(),
   },
 }));
@@ -49,7 +49,7 @@ import {
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
 const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 
 /** Mid-March, so the period bounds below sit inside the same month. */
 const PERIOD_START = new Date(2026, 2, 2, 0, 0, 0, 0);
@@ -87,7 +87,7 @@ function allocateOptions(
   currentDate: Date,
 ): UseCalendarDataOptions & { allowedEnd: Date } {
   return {
-    consultantId: "consultant-1",
+    expertId: "consultant-1",
     view: "week",
     currentDate,
     mode: "allocate",
@@ -98,7 +98,7 @@ function allocateOptions(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
 
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -160,7 +160,7 @@ describe("calendar availability window — the period never narrows the view", (
 
   it("windows a select-mode week the same way, with or without bounds", async () => {
     await renderHookWith({
-      consultantId: "consultant-1",
+      expertId: "consultant-1",
       view: "week",
       currentDate: WEEK_OF_PERIOD_END,
       mode: "select",

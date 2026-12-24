@@ -281,9 +281,9 @@ it("shows each payout id in full with a copy button, on Payouts and on Organisat
           {
             id: "cm9pendpayout3344ccdd",
             expertProfileId: "cp-1",
-            consultantUserId: "user-2",
-            consultantName: "Aarav Anderson",
-            consultantEmail: "aarav.anderson@gmail.com",
+            expertUserId: "user-2",
+            expertName: "Aarav Anderson",
+            expertEmail: "aarav.anderson@gmail.com",
             amountPaise: 75_000,
             currency: "INR",
             status: "PENDING",

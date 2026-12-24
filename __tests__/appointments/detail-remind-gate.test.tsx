@@ -137,7 +137,7 @@ const callout = (reminderExpiresAt: string | null) => {
   return (
     <NeedsYouCallout
       presentation={presentation}
-      names={{ payer: "Payer", consultant: "Expert" }}
+      names={{ payer: "Payer", expert: "Expert" }}
       heldCount={1}
       awaitingPayment={actions}
       pending={null}
@@ -191,7 +191,7 @@ describe("NeedsYouCallout → the pay-link line", () => {
             bookingState: { state: "AWAITING_PAYMENT" },
           } as unknown as BookingPresentation
         }
-        names={{ payer: "Payer", consultant: "Expert" }}
+        names={{ payer: "Payer", expert: "Expert" }}
         heldCount={1}
         awaitingPayment={actions}
         pending={null}
@@ -246,7 +246,7 @@ describe("NeedsYouCallout → each countdown names its deadline", () => {
           bookingState: { state: "AWAITING_PAYMENT" },
         } as unknown as BookingPresentation
       }
-      names={{ payer: "Payer", consultant: "Expert" }}
+      names={{ payer: "Payer", expert: "Expert" }}
       heldCount={heldCount}
       payFirst={payFirst}
       awaitingPayment={{

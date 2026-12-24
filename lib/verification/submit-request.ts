@@ -75,11 +75,11 @@ class SubmitRefused extends Error {
 /** Rounds since the last APPROVED / REJECTED decision — a NEEDS_INFO that was answered is a SUPERSEDED row with a reviewedAt. */
 export async function countAnsweredRounds(
   db: Pick<Tx, "expertProfileVerification">,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<number> {
   const lastDecision = await db.expertProfileVerification.findFirst({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: { in: ["APPROVED", "REJECTED"] },
     },
     orderBy: { reviewedAt: "desc" },
@@ -87,7 +87,7 @@ export async function countAnsweredRounds(
   });
   return db.expertProfileVerification.count({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: { in: ["NEEDS_INFO", "SUPERSEDED"] },
       reviewedAt: { not: null },
       ...(lastDecision?.reviewedAt

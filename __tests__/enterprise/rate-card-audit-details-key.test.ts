@@ -49,7 +49,7 @@ vi.mock("../../lib/api/organizations/rate-card", async () => ({
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/organizations/[orgId]/rate-cards/route";
 
-it("writes the audit details with the stored consultantBps key and keeps expertBps on the request and the bump", async () => {
+it("writes the audit details with the stored expertBps key and keeps expertBps on the request and the bump", async () => {
   const res = await POST(
     new NextRequest("http://x/api/organizations/org1/rate-cards", {
       method: "POST",
@@ -71,7 +71,7 @@ it("writes the audit details with the stored consultantBps key and keeps expertB
   const { data } = auditCreate.mock.calls[0][0] as {
     data: { details: Record<string, unknown> };
   };
-  expect(data.details.consultantBps).toBe(8000);
+  expect(data.details.expertBps).toBe(8000);
   expect(data.details).not.toHaveProperty("expertBps");
   expect(data.details.platformBps).toBe(1000);
 });
@@ -83,7 +83,7 @@ it("refuses the old body key: the request field is expertBps", async () => {
       body: JSON.stringify({
         platformBps: 1000,
         orgBps: 1000,
-        consultantBps: 8000,
+        expertBps: 8000,
       }),
     }),
     { params: Promise.resolve({ orgId: "org1" }) },

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type {
-  ConsultantProfileCreateData,
+  ExpertProfileCreateData,
   LearnerProfileCreateData,
 } from "./onboarding";
 import type { OnboardingData } from "./onboarding";
@@ -42,7 +42,7 @@ export function buildUserUpdateData(data: OnboardingData) {
 // ============================================================================
 
 /** Build the scalar (non-relational) data for an expert profile upsert */
-export function buildConsultantScalarData(data: ConsultantProfileCreateData) {
+export function buildExpertScalarData(data: ExpertProfileCreateData) {
   return {
     description: data.description ?? "",
     experience: data.experience ?? null,
@@ -107,7 +107,7 @@ export class OnboardingRefusedError extends Error {
 }
 
 /**
- * The server payload nests the profile (`consultantProfile.create.…`) and
+ * The server payload nests the profile (`expertProfile.create.…`) and
  * names two fields differently from the wizard; a schema issue is routed to
  * the wizard's field by the first segment of its path that the wizard knows.
  */
@@ -201,14 +201,13 @@ export function resolveOnboardingEmailUpdate(args: {
  */
 export function canUploadVerificationDoc(args: {
   isOnboardingMode: boolean;
-  hasConsultantProfile: boolean;
+  hasExpertProfile: boolean;
   user: OnboardingStateUser;
 }): boolean {
-  if (args.hasConsultantProfile) return true;
+  if (args.hasExpertProfile) return true;
   if (!args.isOnboardingMode) return false;
   return (
-    args.user.onboardingCompleted !== true ||
-    canAddConsultantIdentity(args.user)
+    args.user.onboardingCompleted !== true || canAddExpertIdentity(args.user)
   );
 }
 
@@ -235,7 +234,7 @@ export function isFullyOnboarded(user: OnboardingStateUser): boolean {
  * Who may add an expert profile to an onboarded account (the wizard's add
  * mode, e.g. after an EXPERT invite): any non-back-office account without one.
  */
-export function canAddConsultantIdentity(user: OnboardingStateUser): boolean {
+export function canAddExpertIdentity(user: OnboardingStateUser): boolean {
   const role = sessionRole(user.role);
   return (
     user.onboardingCompleted === true &&

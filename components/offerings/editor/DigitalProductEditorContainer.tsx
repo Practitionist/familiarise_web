@@ -97,15 +97,15 @@ async function deleteDigitalProduct(
 
 /** Where the editor lives: an expert's Studio, or an organisation's catalog. */
 export type ProductEditorHome =
-  | { kind: "consultant"; consultantId: string }
+  | { kind: "expert"; expertId: string }
   | { kind: "organization"; orgId: string };
 
 function homeRoutes(home: ProductEditorHome) {
-  if (home.kind === "consultant") {
+  if (home.kind === "expert") {
     return {
-      listHref: sellHomeHref(home.consultantId, "digital-product"),
+      listHref: sellHomeHref(home.expertId, "digital-product"),
       editHref: (id: string) =>
-        `/dashboard/consultant/${home.consultantId}/offerings/digital-product/${id}/edit`,
+        `/dashboard/consultant/${home.expertId}/offerings/digital-product/${id}/edit`,
       createUrl: "/api/digital-products",
       listQueryKey: MY_DIGITAL_PRODUCTS_QUERY_KEY,
     };

@@ -46,8 +46,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
-  "app/explore/experts/[consultantId]/components/ConsultationPricingToggle.tsx":
-    { count: 1, why: IDEMPOTENCY_KEY },
+  "app/explore/experts/[expertId]/components/ConsultationPricingToggle.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
   "components/dashboard/SystemJobsPanel.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,

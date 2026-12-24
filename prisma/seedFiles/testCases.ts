@@ -290,7 +290,7 @@ export const userEdgeCases = {
   /**
    * Brand new expert with no reviews
    */
-  newConsultant: {
+  newExpert: {
     name: "new_consultant_no_reviews",
     description: "New expert with 0 reviews and no rating",
     getRating: () => null,
@@ -301,7 +301,7 @@ export const userEdgeCases = {
   /**
    * Highly experienced expert (max experience)
    */
-  veteranConsultant: {
+  veteranExpert: {
     name: "veteran_consultant",
     description: "Expert with maximum experience (25 years)",
     getExperience: () => 25,

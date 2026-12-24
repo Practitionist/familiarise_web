@@ -222,7 +222,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         {
           appointmentType: "CONSULTATION",
           request: { kind: "CONSULTATION", status: "APPROVED" },
-          names: { consultant: "Dr. Rao", payer: "Ananya" },
+          names: { expert: "Dr. Rao", payer: "Ananya" },
           occurrences: [
             {
               ...baseOcc,
@@ -247,7 +247,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         {
           appointmentType: "CONSULTATION",
           request: { kind: "CONSULTATION", status: "APPROVED" },
-          names: { consultant: "Dr. Rao", payer: "Ananya" },
+          names: { expert: "Dr. Rao", payer: "Ananya" },
           occurrences: [
             {
               ...baseOcc,

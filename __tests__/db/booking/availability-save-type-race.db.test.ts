@@ -12,12 +12,10 @@ import { nextTransactionHook, sessionUser } from "./harness-edges";
 import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
 
 /** The digest the settings page loads with the hours it shows. */
-async function loadedDigest(consultantProfileId: string): Promise<string> {
+async function loadedDigest(expertProfileId: string): Promise<string> {
   const res = await GET(
-    new NextRequest(
-      `http://localhost/api/user/consultants/${consultantProfileId}`,
-    ),
-    { params: Promise.resolve({ id: consultantProfileId }) },
+    new NextRequest(`http://localhost/api/user/consultants/${expertProfileId}`),
+    { params: Promise.resolve({ id: expertProfileId }) },
   );
   const { data } = (await res.json()) as {
     data: { availabilityDigest: string };
@@ -26,7 +24,7 @@ async function loadedDigest(consultantProfileId: string): Promise<string> {
 }
 
 async function save(
-  consultantProfileId: string,
+  expertProfileId: string,
   domainId: string,
   hours:
     | { scheduleType: "WEEKLY"; availabilityWindowsWeekly: object[] }
@@ -35,7 +33,7 @@ async function save(
 ) {
   const res = await PUT(
     new NextRequest(
-      `http://localhost/api/user/consultants/${consultantProfileId}`,
+      `http://localhost/api/user/consultants/${expertProfileId}`,
       {
         method: "PUT",
         body: JSON.stringify({
@@ -52,7 +50,7 @@ async function save(
         }),
       },
     ),
-    { params: Promise.resolve({ id: consultantProfileId }) },
+    { params: Promise.resolve({ id: expertProfileId }) },
   );
   return { status: res.status, body: (await res.json()) as { code?: string } };
 }

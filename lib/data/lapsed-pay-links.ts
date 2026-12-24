@@ -89,8 +89,7 @@ export async function readLapsedPayLinks(
       id: c.id,
       type: "consultation" as const,
       title: c.consultationPlan.title,
-      consultantName:
-        c.consultationPlan.expertProfile.user.name ?? "your expert",
+      expertName: c.consultationPlan.expertProfile.user.name ?? "your expert",
       expertProfileId: c.consultationPlan.expertProfileId,
       expertPublic: isPublicExpertProfile(c.consultationPlan.expertProfile),
       history: historyById.get(c.id) ?? [],
@@ -99,7 +98,7 @@ export async function readLapsedPayLinks(
       id: s.id,
       type: "mentorship" as const,
       title: s.mentorshipPlan.title,
-      consultantName: s.mentorshipPlan.expertProfile.user.name ?? "your expert",
+      expertName: s.mentorshipPlan.expertProfile.user.name ?? "your expert",
       expertProfileId: s.mentorshipPlan.expertProfileId,
       expertPublic: isPublicExpertProfile(s.mentorshipPlan.expertProfile),
       history: historyById.get(s.id) ?? [],

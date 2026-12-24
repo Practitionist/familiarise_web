@@ -59,7 +59,7 @@ const LOG_LABEL: Record<EventType, string> = {
  */
 async function operatorAuditFor(
   user: { id: string; role?: string | null },
-  hostActor: "staff" | "consultant" | "host-org",
+  hostActor: "staff" | "expert" | "host-org",
   eventType: EventType,
   eventId: string,
   mode: AllocationMode,

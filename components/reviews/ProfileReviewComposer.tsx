@@ -18,15 +18,15 @@ import { ReviewComposer } from "./ReviewComposer";
 import { fetchReviewableSessions } from "./reviewable-sessions";
 
 export function ProfileReviewComposer({
-  expertProfileId: consultantProfileId,
-  consultantName,
-}: Readonly<{ expertProfileId: string; consultantName: string | null }>) {
+  expertProfileId,
+  expertName,
+}: Readonly<{ expertProfileId: string; expertName: string | null }>) {
   const { data: authSession, isPending: sessionPending } = useSession();
   const viewerId = authSession?.user?.id ?? null;
   // Keyed by viewer so a sign-out and sign-in on one tab never reuses another account's answer.
   const queryKey = [
     "reviewable-for-consultant",
-    consultantProfileId,
+    expertProfileId,
     viewerId,
   ] as const;
 
@@ -36,8 +36,7 @@ export function ProfileReviewComposer({
     enabled: !!viewerId && !sessionPending,
     // A 401 from an expired cookie is still an answer ("nothing to offer").
     retry: false,
-    queryFn: () =>
-      fetchReviewableSessions({ expertProfileId: consultantProfileId }),
+    queryFn: () => fetchReviewableSessions({ expertProfileId }),
   });
 
   // A failed check is NOT "you may not review". Rendering nothing for both is
@@ -72,7 +71,7 @@ export function ProfileReviewComposer({
       <div className="rounded-xl border border-dashed border-border bg-muted/30 p-4">
         <ReviewComposer
           appointmentId={session.appointmentId}
-          consultantName={consultantName ?? session.consultantName}
+          expertName={expertName ?? session.expertName}
           contextLine={session.title}
           existing={session.existingReview}
           profileIsPublic={session.profileIsPublic}

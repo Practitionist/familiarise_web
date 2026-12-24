@@ -150,7 +150,7 @@ describe("resolveCaseChat", () => {
     resolveChannel.mockResolvedValue({
       channelType: "messaging",
       channelId: "dm-a-b",
-      consultantUserId: "u-host",
+      expertUserId: "u-host",
       learnerUserId: "u-learner",
     });
     const chat = await resolveCaseChat(

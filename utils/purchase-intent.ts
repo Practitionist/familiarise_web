@@ -24,7 +24,7 @@
 
 export interface StashedPurchaseIntent {
   /** Which expert profile this belongs to; consumers ignore foreign intents. */
-  consultantId: string;
+  expertId: string;
   consultationPlanId: string;
   slot: {
     startsAt: string;
@@ -49,12 +49,12 @@ export function stashPurchaseIntent(intent: StashedPurchaseIntent): void {
 }
 
 /**
- * Read-and-clear the stashed intent. When `consultantId` is given, intents
+ * Read-and-clear the stashed intent. When `expertId` is given, intents
  * belonging to a different profile are ignored (but still cleared — a stale
  * intent has no second chance).
  */
 export function consumePurchaseIntent(
-  consultantId?: string,
+  expertId?: string,
 ): StashedPurchaseIntent | null {
   if (typeof window === "undefined") return null;
   try {
@@ -65,14 +65,14 @@ export function consumePurchaseIntent(
     const parsed = JSON.parse(raw) as Partial<StashedPurchaseIntent> | null;
     if (
       !parsed ||
-      typeof parsed.consultantId !== "string" ||
+      typeof parsed.expertId !== "string" ||
       typeof parsed.consultationPlanId !== "string" ||
       typeof parsed.slot?.startsAt !== "string" ||
       typeof parsed.slot?.endsAt !== "string"
     ) {
       return null;
     }
-    if (consultantId && parsed.consultantId !== consultantId) return null;
+    if (expertId && parsed.expertId !== expertId) return null;
 
     return parsed as StashedPurchaseIntent;
   } catch {

@@ -12,17 +12,17 @@ import {
  * Should be called after users are created
  */
 export async function createCertifications(
-  consultants: UserWithProfiles[],
+  experts: UserWithProfiles[],
 ): Promise<void> {
-  console.log(`Creating certifications for ${consultants.length} experts...`);
+  console.log(`Creating certifications for ${experts.length} experts...`);
 
-  for (const consultant of consultants) {
-    if (!consultant.expertProfile) continue;
+  for (const expert of experts) {
+    if (!expert.expertProfile) continue;
 
     try {
       // Get domain for this expert
       const profile = await prisma.expertProfile.findUnique({
-        where: { id: consultant.expertProfile.id },
+        where: { id: expert.expertProfile.id },
         include: { domain: true },
       });
 
@@ -48,7 +48,7 @@ export async function createCertifications(
 
         await prisma.certification.create({
           data: {
-            userId: consultant.id,
+            userId: expert.id,
             name: certName,
             issuingOrganization: generateIssuingOrganization(certName),
             issueDate,
@@ -64,7 +64,7 @@ export async function createCertifications(
       }
     } catch (error) {
       console.error(
-        `Failed to create certifications for expert ${consultant.id}:`,
+        `Failed to create certifications for expert ${expert.id}:`,
         error,
       );
     }

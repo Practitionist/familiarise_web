@@ -19,13 +19,13 @@ export class WebinarService {
    */
   static async checkDuplicateTitle(
     title: string,
-    consultantId: string,
+    expertId: string,
     excludeId: string = "",
   ): Promise<boolean> {
     try {
       const params = new URLSearchParams({
         title,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -54,13 +54,13 @@ export class WebinarService {
    * API returns topics as string[] - no transformation needed
    */
   static async fetchWebinars(
-    consultantId: string,
+    expertId: string,
     startDate?: Date,
     endDate?: Date,
   ): Promise<WebinarEvent[]> {
     try {
       const params = new URLSearchParams({
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
 
       if (startDate && endDate) {
@@ -96,7 +96,7 @@ export class WebinarService {
   static async saveWebinar(
     webinarData: Partial<WebinarEvent>,
     scheduledAt: string | Date | null | undefined,
-    consultantId: string,
+    expertId: string,
     organizationId?: string,
   ): Promise<WebinarEvent> {
     try {
@@ -109,7 +109,7 @@ export class WebinarService {
       if (title && !organizationId) {
         const isDuplicate = await this.checkDuplicateTitle(
           title,
-          consultantId,
+          expertId,
           planId,
         );
         if (isDuplicate) {
@@ -126,7 +126,7 @@ export class WebinarService {
       const topicNames = webinarData.webinarPlan?.topics ?? [];
       const requestBody = this.buildRequestBody(
         webinarData,
-        consultantId,
+        expertId,
         topicNames,
         scheduledAtDate,
         isUpdate,
@@ -197,7 +197,7 @@ export class WebinarService {
    */
   static buildRequestBody(
     webinarData: Partial<WebinarEvent>,
-    consultantId: string,
+    expertId: string,
     topicNames: string[],
     scheduledAtDate: Date | null,
     isUpdate: boolean,
@@ -242,7 +242,7 @@ export class WebinarService {
       learningOutcomes: plan?.learningOutcomes,
       ...positioningPayload(plan ?? {}),
       topics: topicNames,
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       scheduledAt: scheduledAtDate,
       // #1527 — Save draft must never publish: the route defaults to SCHEDULED.
       ...eventStatusPayload(webinarData.status),

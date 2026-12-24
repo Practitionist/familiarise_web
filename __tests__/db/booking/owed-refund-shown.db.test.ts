@@ -65,7 +65,7 @@ async function shown(s: Awaited<ReturnType<typeof cancelledWithOwed>>) {
     page: deriveBookingPresentation(
       toPresentationInput(detail!, {
         viewerId: s.learner.userId,
-        names: { payer: "you", consultant: "Asha" },
+        names: { payer: "you", expert: "Asha" },
         sponsorOrgName: null,
       }),
       "LEARNER",

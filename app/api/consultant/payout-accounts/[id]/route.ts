@@ -22,10 +22,10 @@ import {
 } from "@/lib/payments/payouts/razorpay-payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
-  consultantDefaultSwitchStamp,
+  expertDefaultSwitchStamp,
   applyAwaitedAnswerIfReady,
   awaitAccountValidation,
-  consultantPayoutFreezeUrl,
+  expertPayoutFreezeUrl,
   prepareAccountChangedNotice,
   sendAccountChangedNotice,
   stageAccountChangedNotice,
@@ -35,7 +35,7 @@ import {
 import {
   expertAccountView,
   PAYOUT_ACCOUNT_READ,
-} from "@/lib/data/consultant-payout-setup";
+} from "@/lib/data/expert-payout-setup";
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
@@ -250,7 +250,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     if (body.isDefault === true && !account.isDefault) {
       const notice = await prepareAccountChangedNotice(
         [session.user.id],
-        consultantPayoutFreezeUrl(),
+        expertPayoutFreezeUrl(),
       );
       const emails = await prisma.$transaction(async (tx) => {
         await lockExpertPayoutDefault(tx, expertProfile.id);
@@ -260,11 +260,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           select: { isDefault: true },
         });
         if (current?.isDefault) return [];
-        const next = await consultantDefaultSwitchStamp(
-          tx,
-          expertProfile.id,
-          id,
-        );
+        const next = await expertDefaultSwitchStamp(tx, expertProfile.id, id);
         // Unset other defaults
         await tx.payoutAccount.updateMany({
           where: {
@@ -293,7 +289,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultant" } },
+      { tags: { subsystem: "expert" } },
     );
     console.error("Error updating payout account:", error);
     return NextResponse.json(
@@ -351,7 +347,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     // Delete the account and reassign default if needed (use transaction for atomicity)
     const notice = await prepareAccountChangedNotice(
       [session.user.id],
-      consultantPayoutFreezeUrl(),
+      expertPayoutFreezeUrl(),
     );
     const emails = await prisma.$transaction(async (tx) => {
       await lockExpertPayoutDefault(tx, expertProfile.id);
@@ -370,7 +366,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
           })
         : null;
       const next = anotherAccount
-        ? await consultantDefaultSwitchStamp(
+        ? await expertDefaultSwitchStamp(
             tx,
             expertProfile.id,
             anotherAccount.id,
@@ -399,7 +395,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultant" } },
+      { tags: { subsystem: "expert" } },
     );
     console.error("Error deleting payout account:", error);
     return NextResponse.json(

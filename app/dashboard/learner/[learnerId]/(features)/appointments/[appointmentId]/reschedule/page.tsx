@@ -95,7 +95,7 @@ export async function generateMetadata({
   const resolved = buildRescheduleSubject(detail);
   if (!resolved) return generic;
 
-  const who = resolved.consultantName ? ` with ${resolved.consultantName}` : "";
+  const who = resolved.expertName ? ` with ${resolved.expertName}` : "";
   return { title: `Reschedule: ${resolved.title}${who} — Familiarise` };
 }
 
@@ -138,14 +138,14 @@ export default async function RescheduleAppointmentPage({
   // A trial is one session: the buyer's slot list picks its one new window.
   const trial = detail.appointment.trial;
   if (detail.appointment.appointmentType === "TRIAL" && trial) {
-    const consultantName = trial.mentorshipPlan.expertProfile?.user?.name;
+    const expertName = trial.mentorshipPlan.expertProfile?.user?.name;
     return (
       <DashboardViewportFill className="gap-4">
         <div className="shrink-0">
           <PanelHeader
             description={
-              consultantName
-                ? `Choose a new time for your trial with ${consultantName}`
+              expertName
+                ? `Choose a new time for your trial with ${expertName}`
                 : "Choose a new time for your trial"
             }
           />
@@ -155,7 +155,7 @@ export default async function RescheduleAppointmentPage({
         ) : (
           <TrialRescheduleClient
             appointmentId={appointmentId}
-            consultantId={trial.mentorshipPlan.expertProfileId}
+            expertId={trial.mentorshipPlan.expertProfileId}
             trialDurationMinutes={
               bookedSessionMinutes(detail.appointment.occurrences) ??
               trial.mentorshipPlan.trialDurationMinutes
@@ -183,8 +183,8 @@ export default async function RescheduleAppointmentPage({
       <div className="shrink-0">
         <PanelHeader
           description={
-            resolved.consultantName
-              ? `Choose a new time for your ${resolved.typeLabel.toLowerCase()} with ${resolved.consultantName}`
+            resolved.expertName
+              ? `Choose a new time for your ${resolved.typeLabel.toLowerCase()} with ${resolved.expertName}`
               : `Choose a new time for your ${resolved.typeLabel.toLowerCase()}`
           }
         />

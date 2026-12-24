@@ -64,19 +64,19 @@ export const REQUEST_CAP_REACHED = {
  * open submitted requests (see `countOpenRequestsForCap`).
  * Null cap means off. The route answers a typed 409 for either refusal.
  */
-export type ConsultantRequestRefusal = {
-  code: "CONSULTANT_PAUSED" | "CONSULTANT_AT_CAPACITY";
+export type ExpertRequestRefusal = {
+  code: "EXPERT_PAUSED" | "EXPERT_AT_CAPACITY";
   message: string;
 };
 
-export const CONSULTANT_PAUSED: ConsultantRequestRefusal = {
-  code: "CONSULTANT_PAUSED",
+export const EXPERT_PAUSED: ExpertRequestRefusal = {
+  code: "EXPERT_PAUSED",
   message:
     "This expert is not taking new requests right now. Pick another expert, or try again later.",
 };
 
-export const CONSULTANT_AT_CAPACITY: ConsultantRequestRefusal = {
-  code: "CONSULTANT_AT_CAPACITY",
+export const EXPERT_AT_CAPACITY: ExpertRequestRefusal = {
+  code: "EXPERT_AT_CAPACITY",
   message:
     "This expert's request queue is full — try again in a day or two, or pick another expert.",
 };
@@ -84,8 +84,8 @@ export const CONSULTANT_AT_CAPACITY: ConsultantRequestRefusal = {
 /** The pause refusal, decided before any lock is taken. */
 export function pausedRefusal(profile: {
   isAcceptingRequests: boolean;
-}): ConsultantRequestRefusal | null {
-  return profile.isAcceptingRequests ? null : CONSULTANT_PAUSED;
+}): ExpertRequestRefusal | null {
+  return profile.isAcceptingRequests ? null : EXPERT_PAUSED;
 }
 
 /**
@@ -97,10 +97,10 @@ export async function capacityRefusal(
   db: RequestCounters,
   profile: { id: string; maxOpenRequests: number | null },
   now: Date = new Date(),
-): Promise<ConsultantRequestRefusal | null> {
+): Promise<ExpertRequestRefusal | null> {
   if (profile.maxOpenRequests === null) return null;
   const open = await countOpenRequestsForCap(profile.id, db, now);
-  return open >= profile.maxOpenRequests ? CONSULTANT_AT_CAPACITY : null;
+  return open >= profile.maxOpenRequests ? EXPERT_AT_CAPACITY : null;
 }
 
 /**
@@ -110,7 +110,7 @@ export async function capacityRefusal(
  */
 export async function lockRequestCapInTx(
   tx: Pick<Tx, "$executeRaw">,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`request-cap:${consultantProfileId}`}, 42))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`request-cap:${expertProfileId}`}, 42))`;
 }

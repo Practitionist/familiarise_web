@@ -226,7 +226,7 @@ const USERS: Record<string, User> = {
   admin: { id: "u-admin", role: "ADMIN", twoFactorEnabled: true },
   staffNo2fa: { id: "u-staff2", role: "STAFF", twoFactorEnabled: false },
   learner: { id: "u-learner", role: "LEARNER" },
-  consultant: { id: "u-host", role: "CONSULTANT" },
+  expert: { id: "u-host", role: "EXPERT" },
 };
 
 function post(body: Row) {
@@ -282,7 +282,7 @@ describe("authz", () => {
     ["staff", 201],
     ["admin", 201],
     ["learner", 403],
-    ["consultant", 403],
+    ["expert", 403],
     ["staffNo2fa", 428],
   ])("OPEN_READ as %s → %s", async (persona, status) => {
     mockAuth.user = USERS[persona];

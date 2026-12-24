@@ -571,9 +571,9 @@ export class AllocationService {
   /**
    * Fetches expert data
    */
-  static async fetchConsultantData(consultantId: string) {
+  static async fetchExpertData(expertId: string) {
     try {
-      const response = await fetch(`/api/user/consultants/${consultantId}`);
+      const response = await fetch(`/api/user/consultants/${expertId}`);
 
       if (!response.ok) {
         // Carry the status onto the thrown Error (message/instanceof
@@ -598,7 +598,7 @@ export class AllocationService {
         subsystem: "client",
         op: "scheduling",
         expected,
-        extra: { consultantId, httpStatus },
+        extra: { expertId, httpStatus },
       });
       throw error;
     }
@@ -608,7 +608,7 @@ export class AllocationService {
    * Fetches expert availability slots (weekly and custom)
    */
   private static buildAvailabilitySlotsUrl(
-    consultantId: string,
+    expertId: string,
     startDate: Date,
     endDate: Date,
     timezone?: string,
@@ -647,11 +647,11 @@ export class AllocationService {
       params.set("purpose", options.lead.purpose);
       if (options.lead.unpaid) params.set("unpaid", "1");
     }
-    return `/api/scheduling/availability-with-allocation/${consultantId}?${params}`;
+    return `/api/scheduling/availability-with-allocation/${expertId}?${params}`;
   }
 
   static async fetchAvailabilitySlots(
-    consultantId: string,
+    expertId: string,
     startDate: Date,
     endDate: Date,
     /**
@@ -698,13 +698,13 @@ export class AllocationService {
      */
     options?: AvailabilityContext,
   ) {
-    if (!consultantId) {
+    if (!expertId) {
       throw new Error("Expert ID is required");
     }
 
     try {
       const url = AllocationService.buildAvailabilitySlotsUrl(
-        consultantId,
+        expertId,
         startDate,
         endDate,
         timezone,
@@ -783,7 +783,7 @@ export class AllocationService {
           subsystem: "client",
           op: "scheduling",
           extra: {
-            consultantId,
+            expertId,
             httpStatus:
               error instanceof ApiResponseError ? error.status : undefined,
           },
@@ -800,14 +800,14 @@ export class AllocationService {
   static async fetchEventSlots(
     eventType: "consultation" | "mentorship" | "webinar" | "class",
     eventId: string,
-    consultantProfileId: string,
+    expertProfileId: string,
     /** Lets the caller cancel on unmount; an aborted read is not a fault. */
     signal?: AbortSignal,
   ) {
     try {
       const params = new URLSearchParams({
         type: eventType.toUpperCase(),
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       });
 
       // Add the appropriate ID parameter based on event type
@@ -826,7 +826,7 @@ export class AllocationService {
       });
 
       if (!response.ok) {
-        // See fetchConsultantData: httpStatus lets the catch distinguish a
+        // See fetchExpertData: httpStatus lets the catch distinguish a
         // 4xx business answer from a real fault without changing the thrown
         // Error's message/shape.
         throw Object.assign(new Error("Failed to fetch event slots"), {

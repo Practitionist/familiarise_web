@@ -22,7 +22,7 @@ import {
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
-    fetchConsultantData: vi.fn(),
+    fetchExpertData: vi.fn(),
     fetchEventSlots: vi.fn(),
   },
 }));
@@ -42,7 +42,7 @@ import {
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
 const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 let latest: ReturnType<typeof useCalendarData> | null = null;
@@ -56,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "consultant-1",
   eventType: "consultation",
   eventId: "consult-1",
   view: "week",
@@ -79,7 +79,7 @@ function occurrence(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
   fetchEventSlots.mockResolvedValue({
     data: [],
     weeklyConfirmedCallCounts: {},

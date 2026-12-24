@@ -54,13 +54,13 @@ export type HistoryEdgeInput = {
   fromStatus: string;
   toStatus: string;
   reason?: string | null;
-  by?: "CONSULTANT" | "REQUESTER" | "OTHER" | null;
+  by?: "EXPERT" | "REQUESTER" | "OTHER" | null;
   createdAt?: Date | string | null;
 };
 
 /** An open reschedule: who proposed it, the first proposed and the original start. */
 export interface OpenRescheduleInput {
-  by: "CONSULTANT" | "REQUESTER";
+  by: "EXPERT" | "REQUESTER";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
   proposedStartsAt: Date | string | null;
@@ -123,7 +123,7 @@ export interface BookingStatusFacts {
   cancelledAt?: Date | string | null;
   /** A short line a completed plan carries (the sessions it never held). */
   completedNote?: string | null;
-  names?: { payer: string; consultant: string };
+  names?: { payer: string; expert: string };
 }
 
 export interface BookingStatus {
@@ -421,7 +421,7 @@ function reasonOf(
   zone: string,
   now: Date,
 ): string {
-  const consultant = f.names?.consultant ?? "the expert";
+  const expert = f.names?.expert ?? "the expert";
   const payer = f.names?.payer ?? "the learner";
   const isExpert = viewer === "EXPERT";
   const isLearner = viewer === "LEARNER";
@@ -443,15 +443,15 @@ function reasonOf(
     // How it ended, and by whom, is read before what came back.
     const ended =
       stage === "CANCELLED" || stage === "DECLINED"
-        ? endedReason(cause, f, viewer, consultant, payer, day)
+        ? endedReason(cause, f, viewer, expert, payer, day)
         : "";
     return [ended, money, onItsWay].filter(Boolean).join(" ");
   }
   switch (stage) {
     case "REQUESTED":
-      if (f.paid) return `Paid; ${consultant} is asked to approve next.`;
+      if (f.paid) return `Paid; ${expert} is asked to approve next.`;
       if (isExpert) return `${cap(payer)} is waiting for your answer.`;
-      return `Waiting for ${consultant} to answer (within 48 hours).`;
+      return `Waiting for ${expert} to answer (within 48 hours).`;
     case "AWAITING_PAYMENT":
       if (!deadline)
         return isLearner
@@ -468,7 +468,7 @@ function reasonOf(
         const next = f.nextBatch ?? 0;
         const wait = isExpert
           ? `Schedule the next ${next}.`
-          : `${cap(consultant)} is placing the next ${next}.`;
+          : `${cap(expert)} is placing the next ${next}.`;
         return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
@@ -478,25 +478,23 @@ function reasonOf(
       }
       if (f.planWait === "CYCLE_1" && by && by.getTime() <= now.getTime()) {
         return isLearner
-          ? `Paid. ${cap(consultant)} has not arranged times yet; they were due by ${dayTime(by)}. You can cancel this plan from this page.`
-          : `Paid. ${cap(consultant)} has not arranged times yet; they were due by ${dayTime(by)}.`;
+          ? `Paid. ${cap(expert)} has not arranged times yet; they were due by ${dayTime(by)}. You can cancel this plan from this page.`
+          : `Paid. ${cap(expert)} has not arranged times yet; they were due by ${dayTime(by)}.`;
       }
       return f.planWait === "CYCLE_1"
         ? isLearner
           ? "Paid. Your expert is arranging times (within 48 hours)."
-          : `Paid. ${cap(consultant)} is arranging times (within 48 hours).`
-        : `${cap(consultant)} has not placed the sessions on the calendar yet.`;
+          : `Paid. ${cap(expert)} is arranging times (within 48 hours).`
+        : `${cap(expert)} has not placed the sessions on the calendar yet.`;
     }
     case "BEING_MOVED": {
       const r = f.reschedule;
       if (!r) return "";
       const mine =
         r.mine ??
-        ((r.by === "CONSULTANT" && isExpert) ||
+        ((r.by === "EXPERT" && isExpert) ||
           (r.by === "REQUESTER" && isLearner));
-      const who = cap(
-        mine ? "you" : r.by === "CONSULTANT" ? consultant : payer,
-      );
+      const who = cap(mine ? "you" : r.by === "EXPERT" ? expert : payer);
       const proposed = asDate(r.proposedStartsAt);
       const original = asDate(r.originalStartsAt);
       const asked = proposed
@@ -507,7 +505,7 @@ function reasonOf(
         : `${asked}.`;
       const by = asDate(r.expiresAt);
       if (!by) return line;
-      const answerer = r.by === "CONSULTANT" ? payer : consultant;
+      const answerer = r.by === "EXPERT" ? payer : expert;
       const answersHere = !mine && (isExpert || isLearner);
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
@@ -540,7 +538,7 @@ function reasonOf(
       }
       return "Payment was not completed in time.";
     default:
-      return [endedReason(cause, f, viewer, consultant, payer, day), onItsWay]
+      return [endedReason(cause, f, viewer, expert, payer, day), onItsWay]
         .filter(Boolean)
         .join(" ");
   }
@@ -550,7 +548,7 @@ function endedReason(
   cause: EndCause | undefined,
   f: BookingStatusFacts,
   viewer: StatusViewer,
-  consultant: string,
+  expert: string,
   payer: string,
   day: (d: Date) => string,
 ): string {
@@ -581,13 +579,13 @@ function endedReason(
     case "APPROVAL_WITHDRAWN":
       return isExpert
         ? "You withdrew the approval before it was paid."
-        : `${cap(consultant)} withdrew the approval before it was paid.`;
+        : `${cap(expert)} withdrew the approval before it was paid.`;
     default: {
       const status = upper(f.status);
       const edge = edgeInto(f, status);
       if (RELEASED_SEAT.has(upper(f.seatStatus))) {
         let canceller = "";
-        if (edge?.by === "CONSULTANT") canceller = " by the host";
+        if (edge?.by === "EXPERT") canceller = " by the host";
         // As the cancel notice says it, for staff and an organisation alike.
         else if (edge?.by === "OTHER") canceller = " by the platform";
         return `This event was cancelled${canceller}.`;
@@ -595,10 +593,10 @@ function endedReason(
       const at = asDate(edge?.createdAt ?? f.cancelledAt);
       const by = edge?.by;
       const mine =
-        (by === "CONSULTANT" && isExpert) || (by === "REQUESTER" && isLearner);
+        (by === "EXPERT" && isExpert) || (by === "REQUESTER" && isLearner);
       let who = "";
       if (mine) who = " by you";
-      else if (by === "CONSULTANT") who = ` by ${consultant}`;
+      else if (by === "EXPERT") who = ` by ${expert}`;
       else if (by === "REQUESTER") who = ` by ${payer}`;
       // With no history edge or date there is no reason to give; the chip already says Cancelled.
       if (!who && !at) return "";

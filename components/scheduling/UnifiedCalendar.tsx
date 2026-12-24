@@ -473,7 +473,7 @@ function computeClassFooter(params: {
 }
 
 export interface UnifiedCalendarProps {
-  consultantId: string;
+  expertId: string;
   eventType: "consultation" | "mentorship" | "webinar" | "class";
   eventId?: string;
   durationInMonths?: number;
@@ -524,7 +524,7 @@ export interface UnifiedCalendarProps {
   /** Where to be looking on open; applied once. */
   focus?: TimePickerFocus;
   /** A host's surface: the full legend, and every state painted apart. Defaults to the allocate mode. */
-  showConsultantLegend?: boolean;
+  showExpertLegend?: boolean;
   /** The viewer's profile zone; the grid is drawn in it unless they switch. */
   viewerZone?: string | null;
   /** False when the host renders the zone switch itself for the whole page. */
@@ -620,7 +620,7 @@ function useLatest<T>(value: T) {
 }
 
 export function UnifiedCalendar({
-  consultantId,
+  expertId,
   eventType,
   durationInHours,
   sessionDurationInHours,
@@ -651,7 +651,7 @@ export function UnifiedCalendar({
   totalSessions,
   schedulingTimezone,
   focus,
-  showConsultantLegend,
+  showExpertLegend,
   viewerZone,
   showZoneSwitch = true,
   onPaintedKeysChange,
@@ -659,7 +659,7 @@ export function UnifiedCalendar({
   outsideHoursAllowed = false,
   onUnsavedPicksChange,
 }: UnifiedCalendarProps) {
-  const audience = slotAudienceFor(showConsultantLegend, mode);
+  const audience = slotAudienceFor(showExpertLegend, mode);
   const { toast } = useToast();
   const outsideHoursId = useId();
   // Asked for per visit, and only where the surface offers it.
@@ -707,7 +707,7 @@ export function UnifiedCalendar({
   });
 
   const {
-    consultantDetails,
+    expertDetails,
     serverCells,
     cellsWindow,
     availableSlots,
@@ -728,7 +728,7 @@ export function UnifiedCalendar({
     refetchEventSlots,
     refetchAvailability,
   } = useCalendarData({
-    consultantId,
+    expertId,
     eventType,
     eventId,
     currentDate,
@@ -746,7 +746,7 @@ export function UnifiedCalendar({
   });
 
   const effectiveSchedulingTz =
-    schedulingTimezone ?? consultantDetails?.timezone ?? null;
+    schedulingTimezone ?? expertDetails?.timezone ?? null;
 
   // The matrix's clock moves only when a cell can change: a half-hour starts,
   // or now plus the lead time reaches one. The minute tick moves the now-line.
@@ -891,7 +891,7 @@ export function UnifiedCalendar({
     () => ({
       eventType,
       eventId: eventId || "",
-      consultantId,
+      expertId,
       durationInMonths,
       durationInHours,
       sessionsPerWeek,
@@ -914,7 +914,7 @@ export function UnifiedCalendar({
     [
       eventType,
       eventId,
-      consultantId,
+      expertId,
       durationInMonths,
       durationInHours,
       sessionsPerWeek,
@@ -1963,7 +1963,7 @@ export function UnifiedCalendar({
     );
   }
 
-  if (!consultantDetails) {
+  if (!expertDetails) {
     return (
       <div className={cn("p-8 text-center text-muted-foreground", className)}>
         <Calendar className="mx-auto mb-4 h-12 w-12 opacity-50" />
@@ -2520,7 +2520,7 @@ export function UnifiedCalendar({
                     </div>
                   )}
                   <a
-                    href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/availability`}
+                    href={`/dashboard/consultant/${encodeURIComponent(expertId)}/availability`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

@@ -19,9 +19,9 @@ vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { SendChequeButton } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/SendChequeButton";
-import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
+import { SendChequeButton } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/SendChequeButton";
+import { GetPaidView } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/GetPaidClient";
+import type { PayoutSetup } from "@/app/dashboard/consultant/[expertId]/(features)/settings/get-paid/get-paid-api";
 import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
@@ -142,7 +142,7 @@ it("a new default refused account gets a case naming it, not the one shown befor
     act(() =>
       root.render(
         <QueryClientProvider client={client}>
-          <GetPaidView consultantId="cp-1" setup={s} />
+          <GetPaidView expertId="cp-1" setup={s} />
         </QueryClientProvider>,
       ),
     );

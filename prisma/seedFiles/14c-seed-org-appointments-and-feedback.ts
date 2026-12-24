@@ -169,7 +169,7 @@ async function seedCompletedOrgConsultation(
 /**
  * Seeds organization-scoped Appointments, AppointmentOccurrences,
  * AppointmentParticipants, Payments + PaymentLegs, BookingUtilizations,
- * OverageEvents, OrganizationEarnings (with consultantProfileId), and
+ * OverageEvents, OrganizationEarnings (with expertProfileId), and
  * AppointmentFeedback across BUYER (Wipro), HOST (LearnPro Academy), and
  * HYBRID (IIT Madras) organizations so local dev and E2E suites have
  * non-empty datasets for `/sessions`, `/analytics`, `/utilization`,
@@ -260,14 +260,14 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // Helper to ensure an expert has a matching ConsultationPlan for the
   // target organization and price.
   async function ensureConsultationPlan(
-    consultantProfileId: string,
+    expertProfileId: string,
     title: string,
     pricePaise: number,
     organizationId?: string,
   ) {
     const existing = await prisma.consultationPlan.findFirst({
       where: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         organizationId: organizationId ?? null,
         pricePaise,
         archivedAt: null,
@@ -277,7 +277,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     if (existing) return existing;
     return await prisma.consultationPlan.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         organizationId: organizationId ?? null,
         title,
         description: "Enterprise coaching consultation session.",
@@ -342,8 +342,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     const endsAt = new Date(startsAt.getTime() + hourMs);
     const platformFeePaise = Math.round(totalPricePaise * 0.1);
     const orgSharePaise = Math.round(totalPricePaise * 0.1);
-    const consultantSharePaise =
-      totalPricePaise - platformFeePaise - orgSharePaise;
+    const expertSharePaise = totalPricePaise - platformFeePaise - orgSharePaise;
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
@@ -383,7 +382,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           ],
       platformFeePaise,
       orgSharePaise,
-      expertSharePaise: consultantSharePaise,
+      expertSharePaise,
       rating: 5 - i,
       comment:
         i === 0

@@ -30,8 +30,8 @@ vi.mock("../../lib/payments/payouts/payout-account-change", async () => {
   >("../../lib/payments/payouts/payout-account-change");
   return {
     ...actual,
-    consultantDefaultSwitchStamp: async (
-      ...args: Parameters<typeof actual.consultantDefaultSwitchStamp>
+    expertDefaultSwitchStamp: async (
+      ...args: Parameters<typeof actual.expertDefaultSwitchStamp>
     ) => {
       arrived += 1;
       if (arrived === 2) releaseBoth();
@@ -39,7 +39,7 @@ vi.mock("../../lib/payments/payouts/payout-account-change", async () => {
         bothArrived,
         new Promise((resolve) => setTimeout(resolve, 1_000)),
       ]);
-      return actual.consultantDefaultSwitchStamp(...args);
+      return actual.expertDefaultSwitchStamp(...args);
     },
   };
 });

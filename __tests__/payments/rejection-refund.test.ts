@@ -189,7 +189,7 @@ describe("refundRejectedRequest", () => {
       actor: "EXPERT",
     });
 
-    // Platform default consultantInitiatedPct — the buyer did nothing wrong.
+    // Platform default expertInitiatedPct — the buyer did nothing wrong.
     expect(result).toEqual({ refundPct: 100, amountRefundedPaise: 100_000 });
     expect(mockStamp).toHaveBeenCalledWith(
       expect.objectContaining({

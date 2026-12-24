@@ -44,7 +44,7 @@ interface PendingPayment {
   /** `trial` was missing here while the API had been emitting it since #1046. */
   type: "consultation" | "mentorship" | "webinar" | "class" | "trial";
   title: string;
-  consultantName: string;
+  expertName: string;
   amountPaise: number;
   currency: string;
   paymentUrl: string;
@@ -138,7 +138,7 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
       childPayments: [],
       sponsorOrgName: null,
       holdExpiresAt: payment.expiresAt,
-      names: { payer: "you", consultant: payment.consultantName },
+      names: { payer: "you", expert: payment.expertName },
     },
     "LEARNER",
     { viewerZone },
@@ -499,7 +499,7 @@ export function PendingPaymentsWidget({
                   </p>
                   <div className="mt-0.5 flex items-baseline gap-1 text-xs text-muted-foreground">
                     <p className="min-w-0 truncate">
-                      with {payment.consultantName}
+                      with {payment.expertName}
                     </p>
                     {detailsHref && (
                       <>

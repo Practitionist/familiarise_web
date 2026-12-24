@@ -289,7 +289,7 @@ function SoleSessionRating({
 }: {
   appointmentId: string;
   session: AppointmentVM["occurrences"][number];
-  role: "learner" | "consultant";
+  role: "learner" | "expert";
   feedback: ReturnType<typeof useSessionFeedback>;
 }) {
   const rating = feedback.ratings[session.occurrenceId] ?? null;
@@ -318,7 +318,7 @@ function SoleSessionRating({
 
 interface AppointmentDetailClientProps {
   appointmentId: string;
-  role: "learner" | "consultant";
+  role: "learner" | "expert";
   adapter: AppointmentActionAdapter;
   backHref: string;
   /** This booking's Documents workspace and Recording details pages in the viewer's tree. */
@@ -327,7 +327,7 @@ interface AppointmentDetailClientProps {
   participantsHref?: (detail: TAppointmentDetail) => string | null;
   joinWindowMs?: number;
   /** Consultant-only: the dashboard whose Requests/allocate pages answer a request. */
-  consultantId?: string;
+  expertId?: string;
   /** Extra buttons for the header action row, e.g. the learner's Book again / Add to calendar. */
   renderExtraActions?: (
     vm: AppointmentVM,
@@ -349,7 +349,7 @@ export function AppointmentDetailClient({
   resourceHrefs,
   participantsHref,
   joinWindowMs,
-  consultantId,
+  expertId,
   renderExtraActions,
   renderNotices,
   supportRequestsBase,
@@ -399,7 +399,7 @@ export function AppointmentDetailClient({
         detail,
         role,
         new Date(),
-        consultantId,
+        expertId,
         session?.user?.id ?? null,
       )
     : null;
@@ -477,7 +477,7 @@ export function AppointmentDetailClient({
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultant" &&
+      role === "expert" &&
       !operatorView &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
@@ -543,9 +543,7 @@ export function AppointmentDetailClient({
   // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    (role === "learner" ||
-      !consultantId ||
-      vm.expertProfileId === consultantId);
+    (role === "learner" || !expertId || vm.expertProfileId === expertId);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -580,7 +578,7 @@ export function AppointmentDetailClient({
       names,
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
-    role === "consultant" ? "EXPERT" : "LEARNER",
+    role === "expert" ? "EXPERT" : "LEARNER",
     // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
@@ -656,7 +654,7 @@ export function AppointmentDetailClient({
     ? AppointmentsType.CONSULTATION
     : AppointmentsType.MENTORSHIP;
   const decision =
-    role === "consultant" && request && consultantId
+    role === "expert" && request && expertId
       ? {
           request: {
             id: request.id,
@@ -669,8 +667,8 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
-          requestsHref: `/dashboard/consultant/${consultantId}/requests`,
+          allocateHref: `/dashboard/consultant/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
+          requestsHref: `/dashboard/consultant/${expertId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
               queryKey: ["appointment-detail", appointmentId],
@@ -711,7 +709,7 @@ export function AppointmentDetailClient({
   // live proposal; the card is the answer surface "Awaiting schedule
   // confirmation" never offered.
   const openProposal = detail.appointment.rescheduleRequests?.[0] ?? null;
-  const showSeatSummary = role === "consultant" && isGroup;
+  const showSeatSummary = role === "expert" && isGroup;
   // Which side of a 1:1 the viewer is a party to; an operator is neither.
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
@@ -951,7 +949,7 @@ export function AppointmentDetailClient({
   // Move every session 24 h or more away to a new weekly pattern: a sold class
   // with one to move. An unsold class is re-planned with Timings.
   const seriesMove =
-    role === "consultant" &&
+    role === "expert" &&
     classControls &&
     classSeriesMovable(vm, detail.appointment.occurrences, now) &&
     detail.appointment.class &&
@@ -1016,7 +1014,7 @@ export function AppointmentDetailClient({
           renderSessionExtra={(session) => {
             // The host side sees who attended each session.
             const attendance =
-              role === "consultant" ? (
+              role === "expert" ? (
                 <SessionAttendance
                   appointmentId={session.appointmentId ?? appointmentId}
                   occurrenceId={session.occurrenceId}
@@ -1106,7 +1104,7 @@ export function AppointmentDetailClient({
     </Section>
   );
 
-  const participantsCard = role === "consultant" && rosterVisible && (
+  const participantsCard = role === "expert" && rosterVisible && (
     <Section
       title={
         participants.length > 0
@@ -1480,7 +1478,7 @@ export function AppointmentDetailClient({
           }
           decision={decision}
           awaitingPayment={
-            role === "consultant" && requestPath
+            role === "expert" && requestPath
               ? {
                   reminderExpiresAt: detail.reminderExpiresAt,
                   remind: remindMutation.mutateAsync,
@@ -1710,7 +1708,7 @@ export function AppointmentDetailClient({
             {role === "learner" && (
               <SessionReviewCard
                 appointmentId={appointmentId}
-                consultantName={vm.counterpart.name}
+                expertName={vm.counterpart.name}
               />
             )}
             {sessionsCard}

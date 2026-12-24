@@ -30,10 +30,7 @@ import {
   generateMarkdownReport,
   resetBookingRegistry,
 } from "../../utilities/test-helpers.js";
-import {
-  generateConsultantId,
-  generateUserId,
-} from "../../utilities/fixtures.js";
+import { generateExpertId, generateUserId } from "../../utilities/fixtures.js";
 import type {
   TestConfig,
   SummaryReport,
@@ -48,7 +45,7 @@ async function runTest() {
     category: "04-validation-scenarios",
     concurrentUsers: 3,
     slotTime: "various-invalid",
-    consultantId: "",
+    expertId: "",
     // Unparseable times produce zero 30-minute atoms, and lockSlotInterval
     // refuses a zero-atom interval (fail closed) — the harness reports the
     // refusal as a 409, so all 3 attempts must land in the conflict column.
@@ -57,13 +54,13 @@ async function runTest() {
     expectedErrors: 0,
   };
 
-  const consultantId = generateConsultantId();
-  config.consultantId = consultantId;
+  const expertId = generateExpertId();
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Test Cases": "Invalid date string, empty, malformed ISO",
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome":
       "All 3 refused (unparseable time = zero lock atoms, fail closed)",
   });
@@ -71,13 +68,9 @@ async function runTest() {
   const startTime = Date.now();
 
   const results: BookingResult[] = await Promise.all([
-    simulateBookingAttempt("not-a-date", consultantId, generateUserId(1)),
-    simulateBookingAttempt("", consultantId, generateUserId(2)),
-    simulateBookingAttempt(
-      "2024-13-45T99:99:99",
-      consultantId,
-      generateUserId(3),
-    ),
+    simulateBookingAttempt("not-a-date", expertId, generateUserId(1)),
+    simulateBookingAttempt("", expertId, generateUserId(2)),
+    simulateBookingAttempt("2024-13-45T99:99:99", expertId, generateUserId(3)),
   ]);
 
   const duration = Date.now() - startTime;

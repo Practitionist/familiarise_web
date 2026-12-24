@@ -309,7 +309,7 @@ async function mintMentorship(held: boolean) {
 /** One confirmed hour-long session on the mentorship. */
 const addSession = (
   appointmentId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   at: {
     ordinal: number;
     startsAt: Date;
@@ -322,7 +322,7 @@ const addSession = (
       ...at,
       endsAt: new Date(at.startsAt.getTime() + HOUR_MS),
       isTentative: false,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
     },
   });
 
@@ -382,9 +382,9 @@ describe("a delivered mentorship tranche keeps its stamped date when a later cyc
   /** The expert places cycle 2 ten days out; allocation re-anchors the appointment's holds. */
   async function scheduleSecondCycle(
     appointmentId: string,
-    consultantProfileId: string,
+    expertProfileId: string,
   ) {
-    await addSession(appointmentId, consultantProfileId, {
+    await addSession(appointmentId, expertProfileId, {
       ordinal: 2,
       startsAt: new Date(Date.now() + 10 * DAY_MS),
       completionStatus: "SCHEDULED",

@@ -82,7 +82,7 @@ describe("an organisation's class form", () => {
     expect(
       nextStepAfterSave({
         type: "class",
-        consultantId: "ep-1",
+        expertId: "ep-1",
         saved: { id: "cls-1", appointment: null },
         organizationId: "org-1",
       }),
@@ -96,7 +96,7 @@ describe("where a save leads", () => {
     appointment: { occurrences },
   });
   const next = (type: "class" | "webinar", event: unknown) =>
-    nextStepAfterSave({ type, consultantId: "ep-1", saved: event });
+    nextStepAfterSave({ type, expertId: "ep-1", saved: event });
 
   it.each([
     ["no booking yet", { id: "cls-1", appointment: null }],

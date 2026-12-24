@@ -233,9 +233,9 @@ import {
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
-const CONSULTANT_USER = "consultant-1";
+const EXPERT_USER = "consultant-1";
 const LEARNER_USER = "consultee-1";
-const CONSULTANT_PROFILE = "cp-1";
+const EXPERT_PROFILE = "cp-1";
 const LEARNER_PROFILE = "ce-1";
 const HOST_ORG = "org-host";
 const OPERATOR_USER = "operator-1";
@@ -247,8 +247,8 @@ const OPERATOR_USER = "operator-1";
  */
 function appointmentRow(kind: "consultation" | "mentorship") {
   const expertProfile = {
-    userId: CONSULTANT_USER,
-    user: { id: CONSULTANT_USER, name: "Dr Who" },
+    userId: EXPERT_USER,
+    user: { id: EXPERT_USER, name: "Dr Who" },
   };
   const requestedBy = {
     userId: LEARNER_USER,
@@ -277,7 +277,7 @@ function appointmentRow(kind: "consultation" | "mentorship") {
         requestedBy,
         mentorshipPlan: {
           title: "Monthly plan",
-          expertProfileId: CONSULTANT_PROFILE,
+          expertProfileId: EXPERT_PROFILE,
           organizationId: HOST_ORG,
           expertProfile,
         },
@@ -297,7 +297,7 @@ function appointmentRow(kind: "consultation" | "mentorship") {
       requestedBy,
       consultationPlan: {
         title: "Strategy call",
-        expertProfileId: CONSULTANT_PROFILE,
+        expertProfileId: EXPERT_PROFILE,
         organizationId: HOST_ORG,
         expertProfile,
       },
@@ -308,7 +308,7 @@ function appointmentRow(kind: "consultation" | "mentorship") {
 /** A stored policy version, in the shape `POLICY_TERMS_INCLUDE` selects. */
 type PolicyFixture = {
   tiers: RefundTier[];
-  consultantInitiatedPct?: number;
+  expertInitiatedPct?: number;
   organizationId?: string | null;
 };
 
@@ -317,9 +317,7 @@ function policyRow(policy: PolicyFixture) {
     id: "policy-1",
     organizationId: policy.organizationId ?? null,
     version: 1,
-    expertInitiatedBps: Math.round(
-      (policy.consultantInitiatedPct ?? 100) * 100,
-    ),
+    expertInitiatedBps: Math.round((policy.expertInitiatedPct ?? 100) * 100),
     tiers: [...policy.tiers]
       .sort((a, b) => b.hoursBefore - a.hoursBefore)
       .map((tier) => ({
@@ -341,7 +339,7 @@ type Case = {
   completedSlotHours?: number[];
   grossPaise: number;
   priorRefundPaise?: number;
-  actor: "learner" | "consultant" | "operator";
+  actor: "learner" | "expert" | "operator";
   /** A session that ended this many hours ago and was voided: cut short, confirmed, not settled. */
   voidedHoursAgo?: number;
   /** The void's cut-short verdict is still waiting for its confirmation. */
@@ -419,7 +417,7 @@ function bookingRows(c: Case) {
   ];
 }
 
-function sessionAs(role: "learner" | "consultant" | "operator") {
+function sessionAs(role: "learner" | "expert" | "operator") {
   if (role === "operator") {
     return {
       user: {
@@ -432,11 +430,11 @@ function sessionAs(role: "learner" | "consultant" | "operator") {
   }
   return {
     user:
-      role === "consultant"
+      role === "expert"
         ? {
-            id: CONSULTANT_USER,
+            id: EXPERT_USER,
             name: "Dr Who",
-            expertProfileId: CONSULTANT_PROFILE,
+            expertProfileId: EXPERT_PROFILE,
             learnerProfileId: null,
           }
         : {
@@ -523,7 +521,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [1],
     grossPaise: 500_000,
-    actor: "consultant",
+    actor: "expert",
   },
   {
     name: "strict org tiers, four days out",
@@ -805,7 +803,7 @@ describe("a consultation whose only session was voided and is not settled", () =
     actor,
   });
 
-  it.each(["learner", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "is quoted and refunded in full when the %s cancels, once, and the cancel settles the session",
     async (actor) => {
       const { preview, cancelRes, cancelled } = await quoteThenCancel(
@@ -908,7 +906,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
     prismaOccurrences.findMany.mockReset().mockResolvedValue([]);
   });
 
-  it.each(["learner", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "refuses the %s at the preview and at the cancel with one sentence, and commits nothing",
     async (actor) => {
       const c = waiting(actor);
@@ -989,7 +987,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
     prismaOccurrences.findMany.mockReset().mockResolvedValue([]);
   });
 
-  it.each(["learner", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "refuses the %s at the preview and at the cancel with one sentence, and commits nothing",
     async (actor) => {
       const c = waiting(actor);
@@ -1060,7 +1058,7 @@ describe("preview and POST share one cancel actor", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultant",
+      actor: "expert",
     });
     expect(previewRes.status).toBe(403);
     expect(cancelRes.status).toBe(403);
@@ -1144,7 +1142,7 @@ describe("the cancel window refuses at both doors", () => {
       liveSlotHours: [],
       completedSlotHours: [-3],
       grossPaise: 500_000,
-      actor: "consultant",
+      actor: "expert",
     });
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("SESSION_ALREADY_DELIVERED");

@@ -23,7 +23,7 @@ const booking = {
   organizationId: "org-buyer",
   scope: "org",
   appointmentType: "Consultation",
-  consultantName: "Asha",
+  expertName: "Asha",
   learnerName: "Ravi",
   planTitle: "Career review",
   dashboardUrl: `${APP}/dashboard/organization/org-buyer/appointments`,

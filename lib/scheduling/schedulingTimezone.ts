@@ -35,9 +35,9 @@ export function isValidIanaTimezone(timezone: string): boolean {
  * exactly as it is today.
  */
 export function resolveSchedulingTimezone(
-  consultantTimezone: string | null | undefined,
+  expertTimezone: string | null | undefined,
 ): string {
-  const timezone = consultantTimezone?.trim();
+  const timezone = expertTimezone?.trim();
   if (!timezone || !isValidIanaTimezone(timezone)) {
     return ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;
   }

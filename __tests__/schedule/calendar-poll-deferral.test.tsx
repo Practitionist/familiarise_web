@@ -25,7 +25,7 @@ import {
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
-    fetchConsultantData: vi.fn(),
+    fetchExpertData: vi.fn(),
     fetchEventSlots: vi.fn(),
   },
 }));
@@ -58,7 +58,7 @@ import { AVAILABILITY_POLL_INTERVAL_MS } from "../../lib/scheduling/availability
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
 const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 
 type SlotResponse = { weekly: never[]; custom: never[] };
 
@@ -68,7 +68,7 @@ const EMPTY_RESPONSE: SlotResponse = { weekly: [], custom: [] };
 const CURRENT_DATE = new Date(2026, 2, 18, 12, 0, 0, 0);
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "consultant-1",
   view: "week",
   currentDate: CURRENT_DATE,
   mode: "select",
@@ -86,7 +86,7 @@ let root: Root;
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue(EMPTY_RESPONSE);
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
 
   // React's async `act` flushes its work through the microtask/immediate
   // queues; faking those deadlocks every `await act` below. Only the poll's

@@ -27,7 +27,7 @@ import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-nam
 import {
   expertAccountView,
   PAYOUT_ACCOUNT_READ,
-} from "@/lib/data/consultant-payout-setup";
+} from "@/lib/data/expert-payout-setup";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Validation schemas
@@ -77,7 +77,7 @@ export async function GET() {
     console.error("Error fetching payout accounts:", error);
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultant" } },
+      { tags: { subsystem: "expert" } },
     );
     return NextResponse.json(
       { error: "Failed to fetch payout accounts" },
@@ -279,7 +279,7 @@ export async function POST(req: NextRequest) {
     }
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultant" } },
+      { tags: { subsystem: "expert" } },
     );
     return NextResponse.json(
       { error: "Failed to create payout account" },

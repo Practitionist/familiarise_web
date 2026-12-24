@@ -20,7 +20,7 @@ import { readPayoutControls } from "./payout-controls";
 export interface CreatePayoutBatchesRun {
   success: boolean;
   batchId: string;
-  consultantPayoutsMinted: number;
+  expertPayoutsMinted: number;
   org: OrgBatchResult;
   failed: number;
   remaining: number;
@@ -46,7 +46,7 @@ export async function runCreatePayoutBatches(opts: {
     { failMode: "closed" },
     async ({ signal }) => {
       const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
-      const consultant = await createPayoutBatchSlice({
+      const expert = await createPayoutBatchSlice({
         limit: opts.limit,
         windowStart: opts.windowStart,
         createdBy: opts.createdBy,
@@ -59,20 +59,20 @@ export async function runCreatePayoutBatches(opts: {
         pastDeadline,
       });
       const notices = [
-        consultant.stopped || org.stopped
+        expert.stopped || org.stopped
           ? "payouts are stopped; the batch minted nothing more"
           : null,
-        consultant.capSplits.payouts > 0
-          ? `the cap per payout left ${consultant.capSplits.leftPaise} paise of ${consultant.capSplits.payouts} expert(s) for a later payout`
+        expert.capSplits.payouts > 0
+          ? `the cap per payout left ${expert.capSplits.leftPaise} paise of ${expert.capSplits.payouts} expert(s) for a later payout`
           : null,
       ].filter((n): n is string => n !== null);
       return {
         success: true,
-        batchId: consultant.batchId,
-        consultantPayoutsMinted: consultant.minted,
+        batchId: expert.batchId,
+        expertPayoutsMinted: expert.minted,
         org,
-        failed: consultant.failed + org.failed,
-        remaining: consultant.remaining + org.remaining,
+        failed: expert.failed + org.failed,
+        remaining: expert.remaining + org.remaining,
         notice: notices.length > 0 ? notices.join("; ") : null,
       };
     },

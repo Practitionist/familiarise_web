@@ -832,7 +832,7 @@ export const PLATFORM_FEE_PERCENTAGE = 0.2;
 /**
  * Expert share percentage (80%)
  */
-export const CONSULTANT_SHARE_PERCENTAGE = 0.8;
+export const EXPERT_SHARE_PERCENTAGE = 0.8;
 
 /**
  * Calculate platform fee from gross amount
@@ -848,7 +848,7 @@ export function calculatePlatformFee(grossAmount: number): number {
  * Calculate expert share from gross amount
  * @param grossAmount Amount in smallest currency unit (paise/cents)
  */
-export function calculateConsultantShare(grossAmount: number): number {
+export function calculateExpertShare(grossAmount: number): number {
   // Complement of the fee — two independent roundings could miss gross by a
   // paisa and unbalance the seeded booking journal (#773).
   return grossAmount - calculatePlatformFee(grossAmount);

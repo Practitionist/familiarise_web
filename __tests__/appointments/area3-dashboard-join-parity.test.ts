@@ -14,13 +14,13 @@ import {
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   getAppointmentLifecycleStatus,
-  mapConsultantAppointments,
-} from "@/lib/appointments/map-consultant";
+  mapExpertAppointments,
+} from "@/lib/appointments/map-expert";
 import {
   getAppointmentTypeAndPlan,
   getConsumeeName,
   getTodayAppointments,
-} from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
+} from "@/app/dashboard/consultant/[expertId]/utils/appointmentHelpers";
 import type { TAppointment } from "@/types/appointment";
 
 describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity", () => {
@@ -277,9 +277,9 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
 
   describe("Expert Trial helpers and VM mapping", () => {
     it("populates raw.appointment on mapped trials and resolves TRIAL helper fields", () => {
-      const vms = mapConsultantAppointments(
+      const vms = mapExpertAppointments(
         {
-          consultantId: "cp-1",
+          expertId: "cp-1",
           appointments: [],
           scheduledTrials: [
             {

@@ -180,7 +180,7 @@ export default [
   //
   // This regressed silently more than once before it was enforced. A shared
   // component ended up importing a calendar and a slot-allocation hook from
-  // `app/dashboard/consultant/[consultantId]/(features)/shared/`, through a
+  // `app/dashboard/consultant/[expertId]/(features)/shared/`, through a
   // dynamic route segment; `lib/dashboard-queries.ts` pulled types out of two
   // route folders; and `lib/data/explore-programs.ts` imported live functions
   // from `app/explore`. Each was reasonable in isolation and each made the

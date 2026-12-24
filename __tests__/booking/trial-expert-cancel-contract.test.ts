@@ -36,7 +36,7 @@ const trialDetail = {
 
 describe("the expert cancels a scheduled trial from its appointment page", () => {
   it("the detail view model carries the trial id the cancel door is keyed by", () => {
-    const { vm } = mapAppointmentDetail(trialDetail, "consultant");
+    const { vm } = mapAppointmentDetail(trialDetail, "expert");
     expect(vm.trialId).toBe("trial-row-1");
     expect(vm.status).toBe("SCHEDULED");
   });

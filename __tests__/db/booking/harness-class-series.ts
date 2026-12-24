@@ -174,7 +174,7 @@ export function hostCancels(
   return cancelAs(
     {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: host.expertProfileId,
       learnerProfileId: null,
       name: "Host",

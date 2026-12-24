@@ -33,7 +33,7 @@ vi.mock("@/lib/db/serializable-retry", () => ({
 vi.mock("@/lib/reviews", () => ({
   ModeratedReviewError: class extends Error {},
   pickExistingReview: () => null,
-  recomputeConsultantRating: async () => undefined,
+  recomputeExpertRating: async () => undefined,
   resolveRatingCausePatch: () => ({}),
   resolveReviewableSession: async () => ({
     appointmentId: "appt_held",

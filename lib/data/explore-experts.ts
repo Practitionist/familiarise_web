@@ -3,7 +3,7 @@ import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { runBounded } from "@/lib/db/bounded";
 import { Prisma } from "@prisma/client";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import {
   publicReviewSelect,
   sanitisePublicReviews,
@@ -35,7 +35,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
  * (user, domain, subDomains, tags, reviews, mentorshipPlans) without
  * requiring `as const` or runtime narrowing at the caller.
  */
-export const consultantListInclude = {
+export const expertListInclude = {
   user: {
     select: {
       id: true,
@@ -101,7 +101,7 @@ export const consultantListInclude = {
 // Separate include for org membership.
 //
 // Arch 4-Modified shape: an expert belongs to an org via `OrgMembership`
-// (relation name "ConsultantMembership"). "Expert" in the org context
+// (relation name "ExpertMembership"). "Expert" in the org context
 // is `OrgMembership.persona = EXPERT`, and a hosting org is `Organization.canHost=true`.
 //
 // Typed via `satisfies` so Prisma's generated include types validate the
@@ -132,7 +132,7 @@ export const orgMembershipInclude = {
           // push after this PR merges, and this include runs at build time
           // (getCuratedExperts prerenders /explore/experts) where the column
           // may not exist yet — selecting it fails the build with P2022.
-          // Re-add once the column is live; toConsultantCard already reads it
+          // Re-add once the column is live; toExpertCard already reads it
           // defensively.
           brandingProfile: { select: { logo: true } },
         },
@@ -145,18 +145,18 @@ export const orgMembershipInclude = {
 // Merged include for the public card-shaped reads (explore list route + curated
 // rows). Returning the raw row would carry the expert's statutory PII scalars
 // (residency/MSME/Udyam, ...) — so EVERY caller
-// must project through `toConsultantCard`, never spread the row. (#945)
-export const consultantCardInclude = {
-  ...consultantListInclude,
+// must project through `toExpertCard`, never spread the row. (#945)
+export const expertCardInclude = {
+  ...expertListInclude,
   ...orgMembershipInclude,
 } satisfies Prisma.ExpertProfileInclude;
 
 // Derived from the EXTENDED prisma delegate via Prisma.Result, NOT a vanilla
 // GetPayload: the money result-extension (lib/prisma.ts) changes the payload type,
 // so GetPayload wouldn't match what the extended findMany actually returns.
-type ConsultantCardRow = Prisma.Result<
+type ExpertCardRow = Prisma.Result<
   typeof prisma.expertProfile,
-  { include: typeof consultantCardInclude },
+  { include: typeof expertCardInclude },
   "findMany"
 >[number];
 
@@ -166,7 +166,7 @@ type ConsultantCardRow = Prisma.Result<
  * TDS, residency, MSME) that must NEVER reach a public response or the
  * Server→Client boundary. Add a field here only if a card actually renders it.
  */
-export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
+export function toExpertCard(row: ExpertCardRow): IExpertCardData {
   const { orgMemberships: memberships, ...c } = row;
   const firstOrg = memberships[0]?.organization ?? null;
   // The published score and its distinct reviewers; NULL renders as "not enough ratings yet", never 0.0.
@@ -265,7 +265,7 @@ export function orderByForSort(
 export async function fetchExpertsMetadata() {
   const [
     domainsWithSubs,
-    totalConsultants,
+    totalExperts,
     independentCount,
     agencyCount,
     ratedProfiles,
@@ -363,17 +363,17 @@ export async function fetchExpertsMetadata() {
     .sort((a, b) => a.localeCompare(b));
   const availableCompanies = companyRows.map((r) => r.company);
 
-  const consultantMetadata = {
-    totalConsultants,
+  const expertMetadata = {
+    totalExperts,
     affiliationCounts: {
-      all: totalConsultants,
+      all: totalExperts,
       independent: independentCount,
       agency: agencyCount,
     },
-    consultantsByDomain: domainsWithSubs.map((d) => ({
+    expertsByDomain: domainsWithSubs.map((d) => ({
       id: d.id,
       name: d.name,
-      consultantCount: d._count.expertProfiles,
+      expertCount: d._count.expertProfiles,
     })),
     ...deriveDirectoryRating(
       ratedProfiles.map((p) => ({
@@ -394,7 +394,7 @@ export async function fetchExpertsMetadata() {
       })),
     ),
     tags: domainsWithSubs.flatMap((d) => d.tags),
-    consultantMetadata,
+    expertMetadata,
     availableLanguages,
     availableCompanies,
   };
@@ -437,8 +437,8 @@ const getCachedRecentReviews = unstable_cache(
       orderBy: { createdAt: "desc" },
       take: limit,
       // #1300 — the allowlist, not a bare `include`. This one was the worst of the
-      // three: `consultantProfile: { include: … }` returned every ConsultantProfile
-      // scalar, so the statutory-PII columns `consultantPublicScalars` exists to
+      // three: `expertProfile: { include: … }` returned every ExpertProfile
+      // scalar, so the statutory-PII columns `expertPublicScalars` exists to
       // keep out of a public payload (#946) were being fetched and cached too.
       select: publicReviewSelect,
     });
@@ -518,11 +518,11 @@ export const getCuratedExperts = unstable_cache(
       relationLoadStrategy: "join",
       orderBy: orderByForSort(sort),
       take: limit,
-      include: consultantCardInclude,
+      include: expertCardInclude,
     });
     // Project through the allowlist — never spread the row (statutory PII
     // must not cross the Server→Client boundary).
-    return rows.map(toConsultantCard);
+    return rows.map(toExpertCard);
   },
   ["curated-experts", "v5"],
   { revalidate: 300, tags: ["experts", "reviews"] },
@@ -544,15 +544,15 @@ export const getTopExpertsInDomain = unstable_cache(
       relationLoadStrategy: "join",
       orderBy: orderByForSort("rating"),
       take: limit,
-      include: consultantCardInclude,
+      include: expertCardInclude,
     });
-    return rows.map(toConsultantCard);
+    return rows.map(toExpertCard);
   },
   ["top-experts-in-domain", "v5"],
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
-export const getDefaultConsultantsPage = unstable_cache(
+export const getDefaultExpertsPage = unstable_cache(
   async (
     sort: string,
     limit: number,
@@ -570,12 +570,12 @@ export const getDefaultConsultantsPage = unstable_cache(
         where,
         orderBy: orderByForSort(sort),
         take: limit,
-        include: consultantCardInclude,
+        include: expertCardInclude,
       }),
       prisma.expertProfile.count({ where }),
     ]);
     return {
-      data: rows.map(toConsultantCard),
+      data: rows.map(toExpertCard),
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },

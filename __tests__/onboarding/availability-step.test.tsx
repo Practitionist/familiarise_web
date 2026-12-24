@@ -23,7 +23,7 @@ vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: mockDeviceZone, isLoading: false }),
 }));
 
-import ConsultantAvailabilityStep from "@/app/form/onboarding/components/ConsultantAvailabilityStep";
+import ExpertAvailabilityStep from "@/app/form/onboarding/components/ExpertAvailabilityStep";
 import {
   PreferredScheduleFormSchema,
   type OnboardingFormData,
@@ -54,7 +54,7 @@ function renderStep(initialData: Stored = {}) {
   const onNext = vi.fn<(...args: [Stored]) => void>();
   const onBack = vi.fn();
   const view = render(
-    <ConsultantAvailabilityStep
+    <ExpertAvailabilityStep
       onNext={onNext}
       onBack={onBack}
       initialData={initialData}
@@ -256,7 +256,7 @@ describe("the wizard's stored hours and the step", () => {
     typeSlot("Monday", 1, "09:00", "11:30");
 
     rerender(
-      <ConsultantAvailabilityStep
+      <ExpertAvailabilityStep
         onNext={onNext}
         onBack={onBack}
         initialData={{ ...stored }}

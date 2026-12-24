@@ -162,10 +162,10 @@ export async function GET() {
           appointmentId: consultation.appointment?.id ?? null,
           type: "consultation" as const,
           title: consultation.consultationPlan?.title || "Consultation",
-          consultantName:
+          expertName:
             consultation.consultationPlan?.expertProfile?.user?.name ||
             "Unknown Expert",
-          consultantEmail:
+          expertEmail:
             consultation.consultationPlan?.expertProfile?.user?.email || "",
           learnerName:
             consultation.requestedBy?.user?.name || "Unknown Learner",
@@ -198,10 +198,10 @@ export async function GET() {
           appointmentId: mentorship.appointment?.id ?? null,
           type: "mentorship" as const,
           title: mentorship.mentorshipPlan?.title || "Mentorship",
-          consultantName:
+          expertName:
             mentorship.mentorshipPlan?.expertProfile?.user?.name ||
             "Unknown Expert",
-          consultantEmail:
+          expertEmail:
             mentorship.mentorshipPlan?.expertProfile?.user?.email || "",
           learnerName: mentorship.requestedBy?.user?.name || "Unknown Learner",
           learnerEmail: mentorship.requestedBy?.user?.email || "",
@@ -228,10 +228,9 @@ export async function GET() {
           appointmentId: trial.appointmentId,
           type: "trial" as const,
           title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
-          consultantName:
+          expertName:
             trial.mentorshipPlan?.expertProfile?.user?.name || "Unknown Expert",
-          consultantEmail:
-            trial.mentorshipPlan?.expertProfile?.user?.email || "",
+          expertEmail: trial.mentorshipPlan?.expertProfile?.user?.email || "",
           learnerName: trial.learnerProfile?.user?.name || "Unknown Learner",
           learnerEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),

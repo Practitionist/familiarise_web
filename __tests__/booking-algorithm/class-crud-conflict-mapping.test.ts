@@ -59,7 +59,7 @@ vi.mock("../../lib/auth-server", () => ({
 
 vi.mock("../../lib/verification", () => ({
   __esModule: true,
-  checkConsultantVerification: vi
+  checkExpertVerification: vi
     .fn()
     .mockResolvedValue({ isVerified: true, status: "VERIFIED" }),
 }));

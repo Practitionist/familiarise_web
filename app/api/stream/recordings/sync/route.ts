@@ -21,7 +21,7 @@ import { getSession } from "@/lib/auth-server";
 /** Each identity pages independently; omit a cursor to start from the newest meeting. */
 const syncBodySchema = z
   .object({
-    consultantCursor: z.string().min(1).optional(),
+    expertCursor: z.string().min(1).optional(),
     learnerCursor: z.string().min(1).optional(),
   })
   .strict()
@@ -44,14 +44,14 @@ export async function POST(req: NextRequest) {
     );
     if (limited) return limited;
 
-    const { consultantCursor, learnerCursor } =
+    const { expertCursor, learnerCursor } =
       (await parseJsonBody(req, syncBodySchema)) ?? {};
 
     // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is LEARNER still owns recordings they delivered.
-    const consultant = session.user.expertProfileId
-      ? await RecordingService.syncRecordingsForConsultant(
+    const expert = session.user.expertProfileId
+      ? await RecordingService.syncRecordingsForExpert(
           session.user.expertProfileId,
-          { cursor: consultantCursor },
+          { cursor: expertCursor },
         )
       : null;
     const learner = session.user.learnerProfileId
@@ -60,22 +60,22 @@ export async function POST(req: NextRequest) {
         })
       : null;
 
-    if (!consultant && !learner) return fileApiError("FORBIDDEN");
+    if (!expert && !learner) return fileApiError("FORBIDDEN");
 
     const recordings = [
-      ...(consultant?.recordings ?? []),
+      ...(expert?.recordings ?? []),
       ...(learner?.recordings ?? []),
     ];
     const nextCursors = {
-      consultantCursor: consultant?.nextCursor ?? null,
+      expertCursor: expert?.nextCursor ?? null,
       learnerCursor: learner?.nextCursor ?? null,
     };
 
     return NextResponse.json({
       success: true,
       synced: recordings.length,
-      failed: (consultant?.failed ?? 0) + (learner?.failed ?? 0),
-      more: Boolean(nextCursors.consultantCursor || nextCursors.learnerCursor),
+      failed: (expert?.failed ?? 0) + (learner?.failed ?? 0),
+      more: Boolean(nextCursors.expertCursor || nextCursors.learnerCursor),
       ...nextCursors,
       recordings: recordings.map((r) => ({
         id: r.id,

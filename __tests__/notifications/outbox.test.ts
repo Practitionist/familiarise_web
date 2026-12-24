@@ -115,7 +115,7 @@ import { resetThrottledCaptureForTesting } from "@/lib/observability/throttled-c
 const payload = {
   appointmentId: "appt-1",
   dashboardUrl: "/dashboard",
-  consultantName: "Asha",
+  expertName: "Asha",
 };
 
 const ACTIVE = { in: ["PENDING", "RETRY"] };

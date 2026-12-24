@@ -8,7 +8,7 @@
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { homeBoundaries } from "@/lib/data/consultant-dashboard";
+import { homeBoundaries } from "@/lib/data/expert-dashboard";
 
 const iso = ({
   startOfToday,

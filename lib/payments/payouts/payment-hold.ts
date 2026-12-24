@@ -50,7 +50,7 @@ async function earningsOf(
     select: { id: true, paymentId: true },
   };
   return {
-    consultant: await tx.expertEarnings.findMany(args),
+    expert: await tx.expertEarnings.findMany(args),
     org: await tx.organizationEarnings.findMany(args),
   };
 }
@@ -82,12 +82,7 @@ export async function holdPaymentEarnings(
     );
   const { OPERATOR } = EarningsHoldReason;
   try {
-    await placeHoldPerEarning(
-      tx,
-      "consultant",
-      keyed(earnings.consultant),
-      OPERATOR,
-    );
+    await placeHoldPerEarning(tx, "expert", keyed(earnings.expert), OPERATOR);
     await placeHoldPerEarning(tx, "org", keyed(earnings.org), OPERATOR);
   } catch (err) {
     if (err instanceof EarningsHoldRaceError) {
@@ -117,7 +112,7 @@ export async function holdForPersonsAnswer(
     holds.map((h) => h.paymentId),
     "Cancelled: a refund on a linked payment waits for a person",
   );
-  if (cancelled.consultant.length + cancelled.org.length > 0) {
+  if (cancelled.expert.length + cancelled.org.length > 0) {
     await holdPaymentEarnings(tx, holds);
   }
 }
@@ -133,10 +128,10 @@ export async function releasePaymentHolds(
   const held = await earningsOf(tx, paymentIds, [EarningStatus.HELD]);
   const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs };
   const opts = { releasedById };
-  const consultant = await releaseEarningsHolds(
+  const expert = await releaseEarningsHolds(
     tx,
-    "consultant",
-    held.consultant.map((r) => r.id),
+    "expert",
+    held.expert.map((r) => r.id),
     match,
     opts,
   );
@@ -147,5 +142,5 @@ export async function releasePaymentHolds(
     match,
     opts,
   );
-  return [...consultant.released, ...org.released];
+  return [...expert.released, ...org.released];
 }

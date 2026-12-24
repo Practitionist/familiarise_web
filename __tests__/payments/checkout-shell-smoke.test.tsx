@@ -80,19 +80,13 @@ vi.mock("@/app/checkout/components/RazorpayCheckout", () => ({
 vi.mock("@/app/checkout/components/OrgPayerSelector", () => ({
   OrgPayerSelector: () => null,
 }));
-vi.mock(
-  "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow",
-  () => ({
-    isSlotStillOffered: async () => true,
-  }),
-);
-vi.mock(
-  "@/app/explore/experts/[consultantId]/hooks/useChooseAnotherTime",
-  () => ({
-    chooseAnotherTimeHref: () => "/explore/experts/cp1?conflict=1",
-    useChooseAnotherTime: () => vi.fn(),
-  }),
-);
+vi.mock("@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow", () => ({
+  isSlotStillOffered: async () => true,
+}));
+vi.mock("@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime", () => ({
+  chooseAnotherTimeHref: () => "/explore/experts/cp1?conflict=1",
+  useChooseAnotherTime: () => vi.fn(),
+}));
 vi.mock("@/lib/booking/batch-cards", () => ({
   deriveBatchCards: () => [
     {

@@ -306,7 +306,7 @@ beforeEach(() => {
   world.refunds.length = 0;
   world.disputes.length = 0;
   world.transactions = 0;
-  holdStore.consultant.length = 0;
+  holdStore.expert.length = 0;
   holdStore.org.length = 0;
   holdStore.holds.length = 0;
   process.env.RAZORPAY_WEBHOOK_SECRET = SECRET;
@@ -540,7 +540,7 @@ describe("out-of-order delivery", () => {
 
   it("payment.dispute.won before payment.dispute.created defers; created then holds the earning once and the re-driven win releases it", async () => {
     seedPayment({ paymentStatus: "SUCCEEDED", gatewayPaymentId: PAY });
-    holdStore.consultant.push(earning("ce-1"));
+    holdStore.expert.push(earning("ce-1"));
 
     await deliver(disputeEvent("won", "won"), { eventId: "evt_won" });
     await flushAfter();
@@ -561,7 +561,7 @@ describe("out-of-order delivery", () => {
       disputeId: "disp_1",
       status: "NEEDS_RESPONSE",
     });
-    expect(holdStore.consultant[0].status).toBe("HELD");
+    expect(holdStore.expert[0].status).toBe("HELD");
     expect(holdStore.holds).toHaveLength(1);
 
     const row = eventRows("payment.dispute.won")[0];
@@ -580,7 +580,7 @@ describe("out-of-order delivery", () => {
         where: { id: "dsp-row-1", status: "NEEDS_RESPONSE" },
       }),
     );
-    expect(holdStore.consultant[0].status).toBe("READY");
+    expect(holdStore.expert[0].status).toBe("READY");
     expect(holdStore.activeReasons("ce-1")).toEqual([]);
 
     // A second re-drive of a terminal dispute is a legal-transition no-op.

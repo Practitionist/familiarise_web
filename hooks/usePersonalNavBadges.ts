@@ -9,11 +9,9 @@ interface InboxCountsResponse {
   toAnswer?: number;
 }
 
-async function fetchRequestsCount(
-  consultantProfileId: string,
-): Promise<number> {
+async function fetchRequestsCount(expertProfileId: string): Promise<number> {
   const params = new URLSearchParams({
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     countsOnly: "1",
   });
   const res = await fetch(`/api/bookings/inbox?${params.toString()}`);
@@ -29,14 +27,14 @@ async function fetchRequestsCount(
  * inbox's query-key prefix so the inbox's invalidations refresh the badge too.
  */
 export function usePersonalNavBadges(options: {
-  requestsForConsultantId?: string;
+  requestsForExpertId?: string;
 }): Record<string, number | undefined> {
   const messages = useChatUnreadCount();
-  const consultantId = options.requestsForConsultantId;
+  const expertId = options.requestsForExpertId;
   const { data: requests } = useQuery({
-    queryKey: ["requests-inbox", consultantId, "nav-count"],
-    queryFn: () => fetchRequestsCount(consultantId!),
-    enabled: !!consultantId,
+    queryKey: ["requests-inbox", expertId, "nav-count"],
+    queryFn: () => fetchRequestsCount(expertId!),
+    enabled: !!expertId,
     staleTime: 60_000,
     // Refresh on return to the tab; staleTime still caps it at once a minute.
     refetchOnWindowFocus: true,

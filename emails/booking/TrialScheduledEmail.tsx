@@ -9,7 +9,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface TrialScheduledEmailProps {
-  role: "learner" | "consultant";
+  role: "learner" | "expert";
   recipientName: string;
   otherPartyName: string;
   planTitle: string;

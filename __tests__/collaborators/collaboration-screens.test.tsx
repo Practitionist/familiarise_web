@@ -17,7 +17,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 import { ActiveCollaborationCard } from "@/components/collaborators/ActiveCollaborationCard";
 import { CollaboratorsTab } from "@/components/collaborators/CollaboratorsTab";
-import { ConsultantSearchInput } from "@/components/collaborators/ConsultantSearchInput";
+import { ExpertSearchInput } from "@/components/collaborators/ExpertSearchInput";
 import { EndCollaborationDialog } from "@/components/collaborators/EndCollaborationDialog";
 import {
   InviteDialog,
@@ -438,7 +438,7 @@ it("the expert search opens finished results only while its field has focus", as
   ];
   const onListOpenChange = vi.fn();
   render(
-    <ConsultantSearchInput
+    <ExpertSearchInput
       label="Expert"
       selected={null}
       onSelect={vi.fn()}

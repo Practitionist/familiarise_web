@@ -59,7 +59,7 @@ export type TTrialWithPlan = {
 
 type TEventQueryMode =
   | { type: "learner"; profileId: string }
-  | { type: "consultant"; profileId: string }
+  | { type: "expert"; profileId: string }
   | { type: "user"; userId: string };
 
 interface IEventsResult {
@@ -149,7 +149,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             setIsLoading(false);
             return;
           }
-        } else if (modeType === "consultant") {
+        } else if (modeType === "expert") {
           queryParam = `expertProfileId=${identifier}`;
         } else {
           queryParam = `learnerProfileId=${identifier}`;
@@ -222,8 +222,8 @@ export const useEventsByLearner = (learnerProfileId: string) =>
   useEventsInternal({ type: "learner", profileId: learnerProfileId });
 
 /** Fetch events for an expert profile */
-export const useEventsByConsultant = (expertProfileId: string) =>
-  useEventsInternal({ type: "consultant", profileId: expertProfileId });
+export const useEventsByExpert = (expertProfileId: string) =>
+  useEventsInternal({ type: "expert", profileId: expertProfileId });
 
 /** Fetch events for a user (auto-detects role) */
 export const useEventsByUser = (userId: string) =>

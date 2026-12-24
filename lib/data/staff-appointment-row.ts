@@ -183,7 +183,7 @@ export function formatStaffAppointment(
     id: apt.id,
     type: STAFF_TYPE[apt.appointmentType],
     title: headline.title,
-    consultant: participantOf(headline.expert),
+    expert: participantOf(headline.expert),
     learner: participantOf(learner),
     scheduledAt: slot ? slot.startsAt.toISOString() : null,
     endsAt: slot ? slot.endsAt.toISOString() : undefined,

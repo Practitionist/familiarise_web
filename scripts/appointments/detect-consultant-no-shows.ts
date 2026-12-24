@@ -1,7 +1,7 @@
 /**
  * An expert no-show is proposed, never claimed, here: the judged sessions are
  * parked UNVERIFIED with their verdicts, and the money step
- * (`lib/booking/consultant-no-show.ts`) runs only once HOST_ABSENT is confirmed.
+ * (`lib/booking/expert-no-show.ts`) runs only once HOST_ABSENT is confirmed.
  * Multi-session partial refunds are excluded.
  */
 
@@ -46,7 +46,7 @@ import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import {
   DECIDED_OR_PARKED,
   isOpsOwnedSibling,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 
 export interface NoShowResult {
   success: boolean;
@@ -66,7 +66,7 @@ export interface NoShowResult {
  */
 const MAX_CANDIDATES_PER_BITE = 10;
 
-export async function detectConsultantNoShows(opts?: {
+export async function detectExpertNoShows(opts?: {
   maxCandidates?: number;
   /** When the request began (ms epoch); defaults to this call. */
   startedAt?: number;
@@ -85,7 +85,7 @@ export async function detectConsultantNoShows(opts?: {
     "detect-consultant-no-shows",
     { failMode: "closed" },
     ({ signal }) =>
-      detectConsultantNoShowsUnlocked(
+      detectExpertNoShowsUnlocked(
         maxCandidates,
         untilAborted(pastDeadline, signal),
         settleDeadlineAt,
@@ -157,7 +157,7 @@ function noShowCandidateWhere(graceCutoff: Date) {
 const noShowGraceCutoff = (nowMs: number) =>
   new Date(nowMs - NO_SHOW_GRACE_MINUTES * 60 * 1000);
 
-export async function hasConsultantNoShowWork(
+export async function hasExpertNoShowWork(
   db: PrismaLike,
   now: Date,
   outOfTime: () => boolean,
@@ -264,16 +264,16 @@ export async function settledJudgedAttendance(
 // disagree: every judged session is HOST_ABSENT and the expert was present in none.
 // A booking with a neither-showed, no-room or consultee-no-show session is excluded:
 // no automatic consultant-fault refund there.
-export function evaluateConsultantNoShow(
+export function evaluateExpertNoShow(
   consultation: NoShowCandidate,
   outages: OutageWindow[],
   graceCutoff: Date,
   intervals: ReadonlyMap<string, readonly PresenceInterval[]>,
 ): NoShowParty | null {
-  const consultantUserId = consultation.consultationPlan?.expertProfile?.userId;
+  const expertUserId = consultation.consultationPlan?.expertProfile?.userId;
   const learnerUserId = consultation.requestedBy?.userId;
   const appointmentId = consultation.appointment?.id;
-  if (!consultantUserId || !learnerUserId || !appointmentId) {
+  if (!expertUserId || !learnerUserId || !appointmentId) {
     // Cannot attribute presence without both user ids, and an undefined
     // appointmentId would drop the where-filter on the slot updateMany below
     // (Prisma ignores undefined) — skip, don't guess.
@@ -289,7 +289,7 @@ export function evaluateConsultantNoShow(
   // Any settled presence of the expert on a judged call, even after the booked end, is not a no-show.
   if (
     judged.some((o) =>
-      (intervals.get(o.id) ?? []).some((i) => i.userId === consultantUserId),
+      (intervals.get(o.id) ?? []).some((i) => i.userId === expertUserId),
     )
   ) {
     return null;
@@ -302,7 +302,7 @@ export function evaluateConsultantNoShow(
     verdict: classifySessionOutcome({
       startsAt: o.startsAt,
       endsAt: o.endsAt,
-      hostUserIds: [consultantUserId],
+      hostUserIds: [expertUserId],
       intervals: intervals.get(o.id) ?? [],
       meeting: o.meeting,
       maintenanceWindows: outages,
@@ -334,7 +334,7 @@ async function reportOncePerRun(
  * report window never starts unannounced; a notice that cannot be prepared throws
  * and the candidate waits for the next run.
  */
-async function proposeConsultantNoShow(
+async function proposeExpertNoShow(
   consultation: NoShowCandidate,
   party: NoShowParty,
   now: Date,
@@ -422,7 +422,7 @@ async function handleNoShowCandidate(
       tally.unsettled.push({ consultationId: consultation.id });
       return;
     }
-    const party = evaluateConsultantNoShow(
+    const party = evaluateExpertNoShow(
       consultation,
       outages,
       graceCutoff,
@@ -430,7 +430,7 @@ async function handleNoShowCandidate(
     );
     if (!party) return;
 
-    if (!(await proposeConsultantNoShow(consultation, party, new Date()))) {
+    if (!(await proposeExpertNoShow(consultation, party, new Date()))) {
       console.log(`   ⏭️ Skipped — a session changed since scan`);
       return;
     }
@@ -445,7 +445,7 @@ async function handleNoShowCandidate(
   }
 }
 
-async function detectConsultantNoShowsUnlocked(
+async function detectExpertNoShowsUnlocked(
   maxCandidates: number,
   pastDeadline: () => boolean,
   settleDeadlineAt: number,

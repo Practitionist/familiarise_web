@@ -56,7 +56,7 @@ const FOREIGN_CONTRACT_CARD = {
 interface Captured {
   [k: string]: unknown;
 }
-const capturedConsultantEarnings: Captured[] = vi.hoisted(() => []);
+const capturedExpertEarnings: Captured[] = vi.hoisted(() => []);
 const capturedOrgEarnings: Captured[] = vi.hoisted(() => []);
 
 vi.mock("../../lib/collaborators/revenue-split", () => ({
@@ -94,7 +94,7 @@ vi.mock("../../lib/prisma", async () => {
       create: vi
         .fn()
         .mockImplementation(async ({ data }: { data: Captured }) => {
-          capturedConsultantEarnings.push(data);
+          capturedExpertEarnings.push(data);
           return { id: "earn-1", ...data };
         }),
     },
@@ -184,7 +184,7 @@ async function settle() {
 }
 
 beforeEach(() => {
-  capturedConsultantEarnings.length = 0;
+  capturedExpertEarnings.length = 0;
   capturedOrgEarnings.length = 0;
   delete process.env.RATE_CARD_SCOPED_RESOLUTION;
   tx.bookingUtilization.findUnique.mockResolvedValue(null);
@@ -226,7 +226,7 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       expertSharePaise: 70_000,
       orgSharePaise: 10_000,
     });
-    expect(capturedConsultantEarnings[0]).toMatchObject({
+    expect(capturedExpertEarnings[0]).toMatchObject({
       platformFeePaise: 20_000,
       expertSharePaise: 70_000,
     });
@@ -244,7 +244,7 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       expertSharePaise: 80_000,
       orgSharePaise: 10_000,
     });
-    expect(capturedConsultantEarnings[0]).toMatchObject({
+    expect(capturedExpertEarnings[0]).toMatchObject({
       platformFeePaise: 10_000,
       expertSharePaise: 80_000,
     });
@@ -257,7 +257,7 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
 
   it("an ORGANIZATION-recipient snapshot carries bps that sum to 10000 (#1584 P1-EC01)", async () => {
     // The org absorbs the expert slice; the persisted bps used to keep
-    // the card's 10/80 split next to consultantSharePaise: 0.
+    // the card's 10/80 split next to expertSharePaise: 0.
     tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-1",
       rateCardOverrideId: null,

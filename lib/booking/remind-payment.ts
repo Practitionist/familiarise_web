@@ -166,13 +166,13 @@ export async function remindApprovedPayment(args: {
     });
   }
 
-  const consultantName = plan?.expertProfile?.user?.name ?? "Consultant";
+  const expertName = plan?.expertProfile?.user?.name ?? "Expert";
   const paymentUrl = emailPayUrl(payment.id, row.pendingPaymentUrl);
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(
     PaymentLinkEmail({
       name: learner.name ?? "User",
-      consultantName,
+      expertName,
       appointmentType: "consultation",
       amount: payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
@@ -185,7 +185,7 @@ export async function remindApprovedPayment(args: {
   const message = {
     from: SENDERS.payments,
     to: learner.email,
-    subject: `Reminder: payment due - Consultation with ${consultantName}`,
+    subject: `Reminder: payment due - Consultation with ${expertName}`,
     ...rendered,
   };
   const [, bellResult] = await Promise.all([
@@ -205,7 +205,7 @@ export async function remindApprovedPayment(args: {
           appointmentId: row.appointment.id,
           amount: payment.amountPaise,
           currency: SETTLEMENT_CURRENCY,
-          consultantName,
+          expertName,
           appointmentType: "CONSULTATION",
           planTitle: plan?.title,
           paymentUrl,

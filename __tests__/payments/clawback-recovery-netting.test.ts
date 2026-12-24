@@ -106,7 +106,7 @@ function fakeLedger(seed: Txn[]) {
 const CP = "cp_1";
 const RECEIVABLE = `EXPERT_RECEIVABLE|_|${CP}|INR`;
 const PAYABLE = `EXPERT_PAYABLE|_|${CP}|INR`;
-const payee = { rail: "CONSULTANT" as const, expertProfileId: CP };
+const payee = { rail: "EXPERT" as const, expertProfileId: CP };
 
 it("nets the clawback from the next payout and carries the remainder", async () => {
   // A ₹1,500 refund landed after an earlier payout was paid.

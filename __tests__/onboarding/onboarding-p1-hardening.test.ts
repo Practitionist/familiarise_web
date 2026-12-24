@@ -83,14 +83,14 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: false,
-        hasConsultantProfile: true,
+        hasExpertProfile: true,
         user: expert,
       }),
     ).toBe(true);
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: false,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: onboarding,
       }),
     ).toBe(false);
@@ -100,7 +100,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: true,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: onboarding,
       }),
     ).toBe(true);
@@ -110,7 +110,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: true,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: learner,
       }),
     ).toBe(true);
@@ -120,7 +120,7 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
     expect(
       canUploadVerificationDoc({
         isOnboardingMode: true,
-        hasConsultantProfile: false,
+        hasExpertProfile: false,
         user: { role: "STAFF", onboardingCompleted: true },
       }),
     ).toBe(false);

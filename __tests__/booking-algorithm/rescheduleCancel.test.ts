@@ -1918,7 +1918,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({
-        cancelledBy: "consultant",
+        cancelledBy: "expert",
       }),
       // The host side cancelled: the buyer hears it whatever their switches say.
       { required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] } },

@@ -12,14 +12,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MAX_OPEN_REQUESTS_RANGE,
   parseMaxOpenRequests,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/BookingRequestsSection";
+} from "@/app/dashboard/consultant/[expertId]/(features)/settings/sections/BookingRequestsSection";
 import {
   bookingRequestSettingsChange,
   getInitialBookingRequestSettings,
   getInitialFormData,
   saveBookingRequestSettings,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
-import type { TConsultantProfile } from "@/types/consultant";
+} from "@/app/dashboard/consultant/[expertId]/(features)/settings/settings";
+import type { TExpertProfile } from "@/types/expert";
 
 describe("booking requests settings", () => {
   it("blank clears the cap; values clamp into the accepted range", () => {
@@ -41,13 +41,13 @@ describe("booking requests settings", () => {
       bookingMode: "REQUEST",
       isAcceptingRequests: false,
       maxOpenRequests: 5,
-    } as unknown as TConsultantProfile);
+    } as unknown as TExpertProfile);
     expect(seeded.bookingMode).toBe("REQUEST");
     expect(seeded.isAcceptingRequests).toBe(false);
     expect(seeded.maxOpenRequests).toBe(5);
 
     const bare = getInitialBookingRequestSettings(
-      {} as unknown as TConsultantProfile,
+      {} as unknown as TExpertProfile,
     );
     expect(bare.bookingMode).toBe("INSTANT");
     expect(bare.isAcceptingRequests).toBe(true);
@@ -58,7 +58,7 @@ describe("booking requests settings", () => {
   it("the whole-profile form no longer carries the booking settings", () => {
     const profile = getInitialFormData({
       isAcceptingRequests: false,
-    } as unknown as TConsultantProfile);
+    } as unknown as TExpertProfile);
     expect(profile).not.toHaveProperty("isAcceptingRequests");
     expect(profile).not.toHaveProperty("bookingMode");
     expect(profile).not.toHaveProperty("maxOpenRequests");

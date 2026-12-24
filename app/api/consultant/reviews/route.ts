@@ -7,7 +7,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
+import { requireOwnExpertProfile } from "@/lib/api/expert-profile";
 import { apiError } from "@/lib/errors/api-error";
 import { REVIEWS_PAGE_SIZE, readOwnReviews } from "@/lib/reviews-inbox";
 
@@ -20,7 +20,7 @@ function ratingParam(raw: string | null): number | null {
 
 export async function GET(request: NextRequest) {
   try {
-    const { profileId, error } = await requireOwnConsultantProfile();
+    const { profileId, error } = await requireOwnExpertProfile();
     if (error) return error;
     const params = request.nextUrl.searchParams;
     const rawTrack = params.get("track");

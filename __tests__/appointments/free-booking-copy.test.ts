@@ -94,7 +94,7 @@ describe("the refund step on a ₹0 booking", () => {
         childPayments: [],
         sponsorOrgName: null,
         holdExpiresAt: null,
-        names: { payer: "Rachel", consultant: "Ethan" },
+        names: { payer: "Rachel", expert: "Ethan" },
       } as BookingPresentationInput,
       "LEARNER",
       { viewerZone: "UTC", now: NOW },

@@ -278,7 +278,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -359,7 +359,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -435,7 +435,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -499,7 +499,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
       },
     });
@@ -569,7 +569,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
       },
     });
@@ -660,7 +660,7 @@ describe("provisionAppointmentMeeting", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "host-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-host",
         },
       });
@@ -742,7 +742,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -877,7 +877,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },

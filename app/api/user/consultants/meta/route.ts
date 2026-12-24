@@ -16,6 +16,6 @@ export async function GET(_req: NextRequest) {
       },
     );
   } catch (error) {
-    return apiError({ tag: "[ConsultantsMeta.GET]", error, subsystem: "auth" });
+    return apiError({ tag: "[ExpertsMeta.GET]", error, subsystem: "auth" });
   }
 }

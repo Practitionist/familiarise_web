@@ -253,7 +253,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
     };
     expect(mockPlaceHolds).toHaveBeenCalledWith(
       expect.anything(),
-      "consultant",
+      "expert",
       new Map([["ce-1", hold]]),
       "OPERATOR",
     );
@@ -276,7 +276,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
 
   it("an earning that keeps moving rolls the door back with a plain retryable 409", async () => {
     mockPlaceHolds.mockRejectedValueOnce(
-      new EarningsHoldRaceError("consultant", ["ce-1"]),
+      new EarningsHoldRaceError("expert", ["ce-1"]),
     );
     await expect(
       stampOwedOrHeld(txWith({ heldKey: HELD_KEY }), MARKER),

@@ -96,12 +96,12 @@ export function oneOnOnePlanDiscoverableWhere() {
  * archived rows it restores from; every other viewer gets the discovery filter.
  */
 export function oneOnOnePlanListWhere(
-  consultantId: string | null,
-  viewerConsultantProfileId: string | null | undefined,
+  expertId: string | null,
+  viewerExpertProfileId: string | null | undefined,
 ) {
-  const isOwner = !!consultantId && consultantId === viewerConsultantProfileId;
+  const isOwner = !!expertId && expertId === viewerExpertProfileId;
   return {
-    ...(consultantId ? { expertProfileId: consultantId } : {}),
+    ...(expertId ? { expertProfileId: expertId } : {}),
     // Only the owner sees plans while their profile is unverified or deleted.
     ...(isOwner
       ? marketplaceVisibilityWhere()
@@ -113,7 +113,7 @@ export function oneOnOnePlanListWhere(
 }
 
 /** Every query key the 1:1 and mentorship list GETs read. */
-const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "consultantId"] as const;
+const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "expertId"] as const;
 
 /**
  * a list filtered to one expert may be the owner's view with
@@ -121,9 +121,9 @@ const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "consultantId"] as const;
  * query it reads so no page or filter is answered with another's entry.
  */
 export function oneOnOnePlanListCacheHeaders(
-  consultantId: string | null,
+  expertId: string | null,
 ): Record<string, string> {
-  return consultantId
+  return expertId
     ? { "Cache-Control": "private, no-store" }
     : publicCacheHeaders({
         sMaxAge: 60,
@@ -189,14 +189,14 @@ export async function isPlanViewable(
    * rather than a second renderer that can drift from it. It deliberately does
    * NOT widen anything for anyone else — a non-owner still gets a 404.
    */
-  viewerConsultantProfileId?: string | null,
+  viewerExpertProfileId?: string | null,
 ): Promise<boolean> {
   if (!plan) return false;
 
   const isOwner =
-    !!viewerConsultantProfileId &&
+    !!viewerExpertProfileId &&
     !!plan.expertProfileId &&
-    plan.expertProfileId === viewerConsultantProfileId;
+    plan.expertProfileId === viewerExpertProfileId;
   if (isOwner) return true;
 
   // An unverified or deleted expert's plan, like a draft, is visible to its author only.

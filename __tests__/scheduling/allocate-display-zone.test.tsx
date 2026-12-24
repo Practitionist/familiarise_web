@@ -65,7 +65,7 @@ function Grid() {
   const value = useEventSlotAllocation({
     eventType: "class",
     eventId: CLASS_ID,
-    consultantId: "consultant-1",
+    expertId: "consultant-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 1,
     startDate: new Date(Date.UTC(2030, 5, 10)),
@@ -105,7 +105,7 @@ it("the weekly pattern's save", async () => {
     <QueryClientProvider client={new QueryClient()}>
       <ClassPatternScheduler
         classId={CLASS_ID}
-        consultantId="cp-1"
+        expertId="cp-1"
         zone="America/New_York"
         sessionMinutes={30}
         totalSessions={1}

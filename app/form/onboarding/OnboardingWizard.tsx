@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  addConsultantIdentityAction,
+  addExpertIdentityAction,
   updateOnboardingInformationAction,
   loadIdentitySeedAction,
 } from "@/actions/forms/onboarding.action";
@@ -70,20 +70,20 @@ function StepLoading() {
   );
 }
 
-const ConsultantAvailabilityStep = dynamic(
-  () => import("./components/ConsultantAvailabilityStep"),
+const ExpertAvailabilityStep = dynamic(
+  () => import("./components/ExpertAvailabilityStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsultantProfessionalStep = dynamic(
-  () => import("./components/ConsultantProfessionalStep"),
+const ExpertProfessionalStep = dynamic(
+  () => import("./components/ExpertProfessionalStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsultantAgreementAndVerificationStep = dynamic(
-  () => import("./components/ConsultantAgreementAndVerificationStep"),
+const ExpertAgreementAndVerificationStep = dynamic(
+  () => import("./components/ExpertAgreementAndVerificationStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsultantReviewForm = dynamic(
-  () => import("./components/ConsultantReviewForm"),
+const ExpertReviewForm = dynamic(
+  () => import("./components/ExpertReviewForm"),
   { ssr: false, loading: () => <StepLoading /> },
 );
 const LearnerAgreementForm = dynamic(
@@ -180,7 +180,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "professional",
       label: "Professional Profile",
       render: (ctx) => (
-        <ConsultantProfessionalStep
+        <ExpertProfessionalStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           onDraftChange={ctx.onDraftChange}
@@ -210,7 +210,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       // The weekly slot grid does not fit the default card width.
       wide: true,
       render: (ctx) => (
-        <ConsultantAvailabilityStep
+        <ExpertAvailabilityStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           initialData={ctx.formData}
@@ -221,7 +221,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "agreement",
       label: "Agreement & Verification",
       render: (ctx) => (
-        <ConsultantAgreementAndVerificationStep
+        <ExpertAgreementAndVerificationStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           onDraftChange={ctx.onDraftChange}
@@ -233,7 +233,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "review",
       label: "Review",
       render: (ctx) => (
-        <ConsultantReviewForm
+        <ExpertReviewForm
           onSubmit={ctx.onSubmit}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -907,7 +907,7 @@ export function OnboardingWizard({
       });
 
       const result = addIdentity
-        ? await addConsultantIdentityAction(id, requestBody)
+        ? await addExpertIdentityAction(id, requestBody)
         : await updateOnboardingInformationAction(id, requestBody);
 
       if (!result.success || !result.user) {

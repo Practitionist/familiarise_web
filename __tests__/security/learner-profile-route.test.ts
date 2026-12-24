@@ -47,7 +47,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import * as route from "@/app/api/user/learners/[id]/route";
-import { publicProfileUserSelect } from "@/lib/data/consultant-public";
+import { publicProfileUserSelect } from "@/lib/data/expert-public";
 
 const { DELETE, GET, PATCH } = route;
 

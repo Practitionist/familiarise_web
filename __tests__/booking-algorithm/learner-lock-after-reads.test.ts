@@ -28,11 +28,11 @@ describe.each(MODES)("%s", (rel) => {
 
   it("takes the learner key once, after validation and before the slot batch", () => {
     expect(src.match(/\blockLearnerBooking\(/g)).toHaveLength(1);
-    const consultant = at("lockAutoAllocate(");
+    const expert = at("lockAutoAllocate(");
     const validated = at(".validate(");
     const learner = at("lockLearnerBooking(");
     const batch = at("lockPickedSlots(");
-    expect(consultant).toBeLessThan(validated);
+    expect(expert).toBeLessThan(validated);
     expect(validated).toBeLessThan(learner);
     expect(learner).toBeLessThan(batch);
   });

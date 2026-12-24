@@ -17,26 +17,24 @@ function toMinutesSinceMidnight(hour: number, minute: number): number {
   return hour * 60 + minute;
 }
 
-export async function createSlotsOfAvailability(
-  consultants: UserWithProfiles[],
-) {
+export async function createSlotsOfAvailability(experts: UserWithProfiles[]) {
   console.log(
-    `Creating slots of availability for ${consultants.length} experts...`,
+    `Creating slots of availability for ${experts.length} experts...`,
   );
 
-  for (let i = 0; i < consultants.length; i++) {
-    const consultant = consultants[i];
-    if (!consultant.expertProfile) {
-      console.warn(`Skipping expert ${consultant.id} - no profile found`);
+  for (let i = 0; i < experts.length; i++) {
+    const expert = experts[i];
+    if (!expert.expertProfile) {
+      console.warn(`Skipping expert ${expert.id} - no profile found`);
       continue;
     }
 
     try {
-      const slotType = consultant.expertProfile.scheduleType;
-      const utcOffsetMinutes = consultant.timezone
-        ? getTimezoneOffsetMinutes(consultant.timezone)
+      const slotType = expert.expertProfile.scheduleType;
+      const utcOffsetMinutes = expert.timezone
+        ? getTimezoneOffsetMinutes(expert.timezone)
         : 0;
-      const rowTimezone = consultant.timezone ?? "UTC";
+      const rowTimezone = expert.timezone ?? "UTC";
 
       if (slotType === ScheduleType.WEEKLY) {
         // Create weekly slots for each day with business hours focus
@@ -72,7 +70,7 @@ export async function createSlotsOfAvailability(
             faker.helpers.arrayElement(SEED_WINDOW_MINUTES),
           )) {
             weeklySlots.push({
-              expertProfileId: consultant.expertProfile.id,
+              expertProfileId: expert.expertProfile.id,
               startDay: dayOfWeek,
               endDay: dayOfWeek,
               ...row,
@@ -98,7 +96,7 @@ export async function createSlotsOfAvailability(
               );
 
               weeklySlots.push({
-                expertProfileId: consultant.expertProfile.id,
+                expertProfileId: expert.expertProfile.id,
                 startDay: dayOfWeek,
                 endDay: dayOfWeek, // Same day since it's a 1-hour slot
                 startTimeUtc: startMinutes,
@@ -166,7 +164,7 @@ export async function createSlotsOfAvailability(
             );
             if (slotDate > startDate && slotDate < endDate && !overlaps) {
               customSlots.push({
-                expertProfileId: consultant.expertProfile.id,
+                expertProfileId: expert.expertProfile.id,
                 startsAt: slotDate,
                 endsAt,
               });
@@ -179,13 +177,10 @@ export async function createSlotsOfAvailability(
         });
       }
     } catch (error) {
-      console.error(
-        `Failed to create slots for expert ${consultant.id}:`,
-        error,
-      );
+      console.error(`Failed to create slots for expert ${expert.id}:`, error);
     }
 
-    if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
+    if ((i + 1) % 10 === 0 || i === experts.length - 1) {
       console.log(`Created availability slots for ${i + 1} experts`);
     }
   }

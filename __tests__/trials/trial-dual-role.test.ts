@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const session = vi.hoisted(() => ({
   user: {
     id: "u-dual",
-    role: "CONSULTANT",
+    role: "EXPERT",
     learnerProfileId: "cee-dual" as string | undefined,
     expertProfileId: "cp-dual",
   },
@@ -232,7 +232,7 @@ const post = (body: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  session.user.role = "CONSULTANT";
+  session.user.role = "EXPERT";
   session.user.expertProfileId = "cp-dual";
   state.planOwner = "cp-other";
   state.maxOpenRequests = null;
@@ -291,12 +291,12 @@ it("counts and creates under the expert's request-cap lock, then releases it", a
   expect(lock.events).toEqual(["lock:cp-other", "create", "unlock"]);
 });
 
-it("refuses at the cap with 409 CONSULTANT_AT_CAPACITY and still releases the lock", async () => {
+it("refuses at the cap with 409 EXPERT_AT_CAPACITY and still releases the lock", async () => {
   state.maxOpenRequests = 1;
   state.openRequests = 1;
   const res = await post();
   expect(res.status).toBe(409);
-  expect((await res.json()).code).toBe("CONSULTANT_AT_CAPACITY");
+  expect((await res.json()).code).toBe("EXPERT_AT_CAPACITY");
   expect(trialCreate).not.toHaveBeenCalled();
   expect(lock.events).toEqual(["lock:cp-other", "unlock"]);
 });
@@ -307,7 +307,7 @@ it("decides on the expert's settings as the locked read finds them: a cap lowere
   state.lockedSettings = { isAcceptingRequests: true, maxOpenRequests: 1 };
   const capped = await post();
   expect(capped.status).toBe(409);
-  expect((await capped.json()).code).toBe("CONSULTANT_AT_CAPACITY");
+  expect((await capped.json()).code).toBe("EXPERT_AT_CAPACITY");
 
   state.lockedSettings = { isAcceptingRequests: false, maxOpenRequests: null };
   const paused = await post();

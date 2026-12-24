@@ -60,9 +60,9 @@ function previewLine(row: InboxRowInput, zone: string): string {
   return `Requested ${formatInViewerZone(new Date(row.requestedAt), zone, "d MMM, h:mm a")}`;
 }
 
-function previewQueryArgs(consultantProfileId: string, type: InboxType) {
+function previewQueryArgs(expertProfileId: string, type: InboxType) {
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     scope: "personal",
     type,
     chip: null,
@@ -104,17 +104,17 @@ async function fetchPreviewTab(
  * the inbox counts rows on it, so a paid plan waiting for times is listed.
  */
 export function RequestsInboxPreview({
-  expertProfileId: consultantProfileId,
+  expertProfileId,
 }: Readonly<{ expertProfileId?: string }>) {
-  const params = useParams<{ consultantId: string }>();
-  const consultantId = consultantProfileId ?? params?.consultantId ?? "";
+  const params = useParams<{ expertId: string }>();
+  const expertId = expertProfileId ?? params?.expertId ?? "";
   const viewer = useViewerZone();
-  const consultationArgs = previewQueryArgs(consultantId, "consultation");
-  const mentorshipArgs = previewQueryArgs(consultantId, "mentorship");
+  const consultationArgs = previewQueryArgs(expertId, "consultation");
+  const mentorshipArgs = previewQueryArgs(expertId, "mentorship");
   const query = useQuery({
     queryKey: inboxQueryKey(consultationArgs),
     queryFn: ({ signal }) => fetchPreviewTab(consultationArgs, signal),
-    enabled: consultantId !== "",
+    enabled: expertId !== "",
     staleTime: 30_000,
     retry: 1,
   });
@@ -128,7 +128,7 @@ export function RequestsInboxPreview({
   });
 
   // A disabled query never leaves pending; nothing to show without an id.
-  if (consultantId === "") return null;
+  if (expertId === "") return null;
   const reads = readsMentorships ? [query, mentorships] : [query];
   if (reads.some((read) => read.isPending)) {
     return (
@@ -202,7 +202,7 @@ export function RequestsInboxPreview({
               </p>
             </div>
             <Link
-              href={`/dashboard/consultant/${consultantId}/requests?type=${row.kind}`}
+              href={`/dashboard/consultant/${expertId}/requests?type=${row.kind}`}
               className="shrink-0"
             >
               <StatusBadge {...badge} size="sm" />

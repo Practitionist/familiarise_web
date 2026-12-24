@@ -530,12 +530,12 @@ describe("the expert payout read never names gateway internals", () => {
       join(process.cwd(), "lib/payments/payouts/payout-service.ts"),
       "utf8",
     );
-    const start = src.indexOf("export const CONSULTANT_PAYOUT_SELECT");
+    const start = src.indexOf("export const EXPERT_PAYOUT_SELECT");
     const select = src.slice(start, src.indexOf("} as const;", start));
     expect(select).toContain("gatewayUtr: true");
     expect(select).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
     const reader = src.slice(
-      src.indexOf("export async function getConsultantPayouts"),
+      src.indexOf("export async function getExpertPayouts"),
     );
     expect(reader.slice(0, reader.indexOf("\n}\n"))).toContain(
       "withSubmittedFlag",

@@ -145,13 +145,12 @@ async function rotateTrial(trialId: string): Promise<void> {
 async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
   const learnerUserId = trial.learnerProfile.user.id;
   const dashboardUrl = goHref("client", "appointments");
-  const consultantName =
-    trial.mentorshipPlan.expertProfile.user.name || "Consultant";
+  const expertName = trial.mentorshipPlan.expertProfile.user.name || "Expert";
   const learnerName = trial.learnerProfile.user.name || "User";
   const startsAt = trial.appointment?.occurrences[0]?.startsAt;
   const cancelBellInput = {
     organizationId: trial.appointment?.organizationId ?? undefined,
-    consultantName,
+    expertName,
     learnerName,
     planTitle: trial.mentorshipPlan.title,
     status: TrialStatus.CANCELLED,
@@ -164,7 +163,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     attendeeUserIds: [learnerUserId],
     kind: "TRIAL_CANCELLED",
     planTitle: trial.mentorshipPlan.title,
-    consultantName,
+    expertName,
     learnerName,
     startsAt,
     dashboardUrl,

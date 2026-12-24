@@ -15,7 +15,7 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { Prisma } from "@prisma/client";
 import { validateSlotTiming } from "@/lib/payments/utils/slot-validation";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildDeadSeatFilter,
   buildDeadHoldFilter,
   buildOccupiedAppointmentFilter,
@@ -44,7 +44,7 @@ export async function validateSlotAvailability(
   tx: Tx,
   data: CheckoutInput,
   buyerUserId?: string,
-  consultantUserId?: string, // NEW: Filter by consultant to prevent blocking across different consultants
+  expertUserId?: string, // NEW: Filter by consultant to prevent blocking across different consultants
   /**
    * #1465-triage — the SERVER-resolved org scope for this request, which is
    * what `findReusablePendingOrderPayment` matches on. Defaults to null
@@ -53,14 +53,14 @@ export async function validateSlotAvailability(
    * request that could never resume it.
    */
   organizationId: string | null = null,
-  consultantProfileId?: string,
+  expertProfileId?: string,
 ): Promise<{ selfHoldAppointmentIds: string[] }> {
   if (!data.startsAt || !data.endsAt) return { selfHoldAppointmentIds: [] };
 
   // LCY-2 consent cascade (#701/#1230) — an expert who withdrew
   // SESSION_BOOKING consent must not receive new bookings. Fail-closed:
   // no artifact or withdrawn artifact ⇒ block.
-  if (consultantUserId) {
+  if (expertUserId) {
     // #1421 — `tx`, not the global client. Every caller of this helper is
     // already inside an interactive transaction, and under PG_POOL_MAX=1 that
     // transaction holds the pool's only connection: a global-client read here
@@ -71,7 +71,7 @@ export async function validateSlotAvailability(
     if (
       !(await checkConsent(
         {
-          userId: consultantUserId,
+          userId: expertUserId,
           purposeCode: PURPOSE_CODES.SESSION_BOOKING,
         },
         tx,
@@ -103,7 +103,7 @@ export async function validateSlotAvailability(
   // expert's rows: every 30-minute atom of the window must fall inside
   // some published row. The named id, when present, still proves ownership
   // and catches a soft-deleted profile (B13); it is no longer the boundary.
-  let resolvedProfileId = consultantProfileId;
+  let resolvedProfileId = expertProfileId;
   if (data.availabilityWindowWeeklyId || data.availabilityWindowCustomId) {
     // Both row kinds are read for the same three facts, so they share one
     // include; a checkout names at most one of them.
@@ -133,7 +133,7 @@ export async function validateSlotAvailability(
       if (named.expertProfile.deletedAt) {
         throw new Error("This expert is no longer accepting bookings");
       }
-      if (consultantUserId && named.expertProfile.userId !== consultantUserId) {
+      if (expertUserId && named.expertProfile.userId !== expertUserId) {
         throw new Error(
           "Availability slot does not belong to the specified expert",
         );
@@ -142,12 +142,12 @@ export async function validateSlotAvailability(
     const profileId =
       named?.expertProfile.id ??
       resolvedProfileId ??
-      (consultantUserId
+      (expertUserId
         ? (
             await tx.expertProfile?.findFirst({
               // The named row got its deletedAt check above; this fallback
               // runs when there is no named row, so it carries its own.
-              where: { userId: consultantUserId, deletedAt: null },
+              where: { userId: expertUserId, deletedAt: null },
               select: { id: true },
             })
           )?.id
@@ -187,10 +187,10 @@ export async function validateSlotAvailability(
         "Selected slot does not fall within the specified availability window",
       );
     }
-  } else if (!resolvedProfileId && consultantUserId) {
+  } else if (!resolvedProfileId && expertUserId) {
     resolvedProfileId = (
       await tx.expertProfile?.findFirst({
-        where: { userId: consultantUserId, deletedAt: null },
+        where: { userId: expertUserId, deletedAt: null },
         select: { id: true },
       })
     )?.id;
@@ -222,7 +222,7 @@ export async function validateSlotAvailability(
   // FIX #540: Only check slots belonging to occupied (active) appointments.
   // Cancelled/rejected/expired appointment slots should NOT block new bookings.
   // #1688: Also include ACCEPTED co-host commitments on webinars and classes
-  // via buildConsultantOccupancyWhere when resolvedProfileId is available.
+  // via buildExpertOccupancyWhere when resolvedProfileId is available.
   const existingBooking = await tx.appointmentOccurrence.findFirst({
     where: {
       AND: [
@@ -237,12 +237,12 @@ export async function validateSlotAvailability(
         // live holds and drops released/expired ones by status, and
         // cleanup-tentative-occurrences bounds any stale remainder. Re-adding a
         // confirmed-only predicate here reopens the double-charge.
-        ...(resolvedProfileId && consultantUserId
+        ...(resolvedProfileId && expertUserId
           ? [
               {
-                appointment: buildConsultantOccupancyWhere(
+                appointment: buildExpertOccupancyWhere(
                   resolvedProfileId,
-                  consultantUserId,
+                  expertUserId,
                   now,
                 ),
               },
@@ -250,13 +250,13 @@ export async function validateSlotAvailability(
           : [
               // Filter by expert — only rows whose booking seats this expert
               // (#1554: the roster is the appointment's participant list).
-              ...(consultantUserId
+              ...(expertUserId
                 ? [
                     {
                       appointment: {
                         participants: {
                           some: {
-                            ...liveParticipant(consultantUserId),
+                            ...liveParticipant(expertUserId),
                             ...NOT_COLLABORATOR_ROW,
                           },
                         },
@@ -306,13 +306,13 @@ export async function validateSlotAvailability(
           { isTentative: true },
           // Filter by expert — only tentative rows whose booking seats
           // this expert.
-          ...(consultantUserId
+          ...(expertUserId
             ? [
                 {
                   appointment: {
                     participants: {
                       some: {
-                        ...liveParticipant(consultantUserId),
+                        ...liveParticipant(expertUserId),
                         ...NOT_COLLABORATOR_ROW,
                       },
                     },
@@ -355,7 +355,7 @@ export async function validateSlotAvailability(
  *
  * The contention key is the consulee's User id plus the requested window, and
  * nothing in the database enforces it. `occurrence_no_confirmed_overlap` is
- * keyed on `consultantProfileId`, so a learner who books two DIFFERENT
+ * keyed on `expertProfileId`, so a learner who books two DIFFERENT
  * experts for the same hour is invisible to the only DB-level backstop in
  * the system. This predicate is therefore load-bearing, and it holds only for
  * as long as it is read inside a transaction that WRITES the window: read in a
@@ -416,7 +416,7 @@ export async function findLearnerOverlaps<W extends SessionWindow>(
   const now = new Date();
   const overlapping = {
     // The buyer's calendar is arbitrated by the same occurrence rule as the
-    // expert's (buildConsultantOccupancyWhere).
+    // expert's (buildExpertOccupancyWhere).
     ...OCCUPYING_OCCURRENCE_WHERE,
     // Each window on its own: a session in the gap between two never matches.
     OR: windows.map((window) => ({
@@ -429,7 +429,7 @@ export async function findLearnerOverlaps<W extends SessionWindow>(
     where: {
       AND: [
         buyerProfile
-          ? buildConsultantOccupancyWhere(buyerProfile.id, userId, now)
+          ? buildExpertOccupancyWhere(buyerProfile.id, userId, now)
           : { OR: buildOccupiedAppointmentFilter() },
         // Parity with step 1 of validateSlotAvailability.
         { NOT: buildDeadHoldFilter(now) },

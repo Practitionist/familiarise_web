@@ -20,13 +20,11 @@ export async function reconnectEnrolledUsers(
   tx: Tx,
   appointments: AppointmentWithSlots[],
   enrolledUserIds: string[],
-  consultantUserId: string,
+  expertUserId: string,
   organizationId: string | null | undefined,
 ): Promise<void> {
   // Filter out the expert (already seated via createAppointments)
-  const userIdsToConnect = enrolledUserIds.filter(
-    (id) => id !== consultantUserId,
-  );
+  const userIdsToConnect = enrolledUserIds.filter((id) => id !== expertUserId);
   if (userIdsToConnect.length === 0) return;
 
   for (const appointment of appointments) {

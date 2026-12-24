@@ -19,7 +19,7 @@ export interface MeetingSlot {
  * Minimal appointment interface the join surfaces pass around.
  *
  * #1270 — nothing on it reaches Stream any more. The room's title, its
- * organization tag and the `consultantUserId` the meeting UI derives host-ness
+ * organization tag and the `expertUserId` the meeting UI derives host-ness
  * from are all resolved server-side from the slot's own rows, because a value
  * the browser supplies is a value the browser can choose. What remains is what
  * the CALLERS use it for: picking a slot to join and naming the appointment in
@@ -30,7 +30,7 @@ export interface MeetingAppointment {
   appointmentType: AppointmentsType;
   occurrences: MeetingSlot[];
   organizationId?: string | null;
-  consultantUserId?: string | null;
+  expertUserId?: string | null;
   learnerUserId?: string | null;
   consultation?: {
     requestedBy?: { user?: { name?: string | null } | null } | null;

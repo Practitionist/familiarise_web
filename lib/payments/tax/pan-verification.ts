@@ -24,10 +24,10 @@ export function personNamesMatch(
 /** The bank-registered holder name on the expert's verified payout account, default first. */
 export async function verifiedPayoutHolderName(
   db: PrismaLike,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<string | null> {
   const account = await db.payoutAccount.findFirst({
-    where: { expertProfileId: consultantProfileId, isVerified: true },
+    where: { expertProfileId, isVerified: true },
     orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
     select: { accountHolderName: true },
   });

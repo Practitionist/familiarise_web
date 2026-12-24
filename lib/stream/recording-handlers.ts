@@ -385,11 +385,11 @@ type RecordingNotificationAppointment = Parameters<
 
 function resolveRecordingNotificationMeta(
   appointment: RecordingNotificationAppointment | null | undefined,
-): { appointmentType: string; consultantName: string } {
+): { appointmentType: string; expertName: string } {
   if (appointment?.consultation) {
     return {
       appointmentType: "consultation",
-      consultantName:
+      expertName:
         appointment.consultation.consultationPlan?.expertProfile?.user?.name ??
         "Unknown Expert",
     };
@@ -397,7 +397,7 @@ function resolveRecordingNotificationMeta(
   if (appointment?.mentorship) {
     return {
       appointmentType: "MENTORSHIP",
-      consultantName:
+      expertName:
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ??
         "Unknown Expert",
     };
@@ -405,7 +405,7 @@ function resolveRecordingNotificationMeta(
   if (appointment?.trial) {
     return {
       appointmentType: "trial",
-      consultantName:
+      expertName:
         appointment.trial.mentorshipPlan?.expertProfile?.user?.name ??
         "Unknown Expert",
     };
@@ -413,7 +413,7 @@ function resolveRecordingNotificationMeta(
   if (appointment?.webinar) {
     return {
       appointmentType: "webinar",
-      consultantName:
+      expertName:
         appointment.webinar.webinarPlan?.expertProfile?.user?.name ??
         "Unknown Expert",
     };
@@ -421,14 +421,14 @@ function resolveRecordingNotificationMeta(
   if (appointment?.class) {
     return {
       appointmentType: "class",
-      consultantName:
+      expertName:
         appointment.class.classPlan?.expertProfile?.user?.name ??
         "Unknown Expert",
     };
   }
   return {
     appointmentType: "consultation",
-    consultantName: "Unknown Expert",
+    expertName: "Unknown Expert",
   };
 }
 
@@ -483,7 +483,7 @@ export async function stageAndSendRecordingReadyNotifications(
   );
   if (userIds.length === 0) return;
 
-  const { appointmentType, consultantName } =
+  const { appointmentType, expertName } =
     resolveRecordingNotificationMeta(appointment);
   const dashboardUrl = appointmentRecordingsHref(appointment.id);
 
@@ -498,7 +498,7 @@ export async function stageAndSendRecordingReadyNotifications(
           ...notificationScope(appointment.organizationId),
           appointmentId: appointment.id,
           appointmentType,
-          consultantName,
+          expertName,
           dashboardUrl,
         },
         `recording.ready:${recordingId}`,

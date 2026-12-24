@@ -4,12 +4,12 @@ import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { toPlain } from "@/lib/data/serialize";
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import {
   planCollaboratorScalars,
-  planConsultantUserSelect,
-} from "@/lib/api/plans/consultant-projection";
+  planExpertUserSelect,
+} from "@/lib/api/plans/expert-projection";
 
 /**
  * Server-side data access for the four plan detail pages.
@@ -67,10 +67,10 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
       materials: publicMaterialsInclude,
       expertProfile: {
         select: {
-          ...consultantPublicScalars,
+          ...expertPublicScalars,
           // The detail gate hides an unverified expert's plan from all but its author.
           ...publicProfileFacts,
-          user: planConsultantUserSelect,
+          user: planExpertUserSelect,
           domain: true,
           subDomains: true,
           tags: true,
@@ -99,7 +99,7 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
           ...planCollaboratorScalars,
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               // `planTeamForViewer` lists a member to the public only when this is public.
               ...publicProfileFacts,
               user: {
@@ -138,10 +138,10 @@ export async function fetchClassPlanDetail(classPlanId: string) {
       materials: publicMaterialsInclude,
       expertProfile: {
         select: {
-          ...consultantPublicScalars,
+          ...expertPublicScalars,
           // The detail gate hides an unverified expert's plan from all but its author.
           ...publicProfileFacts,
-          user: planConsultantUserSelect,
+          user: planExpertUserSelect,
           domain: true,
           subDomains: true,
           tags: true,
@@ -173,7 +173,7 @@ export async function fetchClassPlanDetail(classPlanId: string) {
           ...planCollaboratorScalars,
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               // `planTeamForViewer` lists a member to the public only when this is public.
               ...publicProfileFacts,
               user: {
@@ -216,9 +216,9 @@ export const getClassPlanDetail = cache(fetchClassPlanDetail);
  */
 const planOwnerSelect = {
   select: {
-    ...consultantPublicScalars,
+    ...expertPublicScalars,
     ...publicProfileFacts,
-    user: planConsultantUserSelect,
+    user: planExpertUserSelect,
     domain: true,
     subDomains: true,
     tags: true,
@@ -255,8 +255,8 @@ export const getMentorshipPlanDetail = cache(fetchMentorshipPlanDetail);
  * limit is reached and they hold none of the expert's plans. Per request only.
  */
 export const getPlanBuyBlockedFor = cache(
-  (consultantProfileId: string, viewerUserId: string | null) =>
-    planBuyBlockedFor(prisma, consultantProfileId, viewerUserId),
+  (expertProfileId: string, viewerUserId: string | null) =>
+    planBuyBlockedFor(prisma, expertProfileId, viewerUserId),
 );
 
 // ---------------------------------------------------------------------------

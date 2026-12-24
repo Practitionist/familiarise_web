@@ -28,7 +28,7 @@ export async function GET(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
-    Sentry.captureException(error, { tags: { subsystem: "consultants" } });
+    Sentry.captureException(error, { tags: { subsystem: "experts" } });
     return NextResponse.json(
       { error: "Couldn't load your reliability record" },
       { status: 500 },

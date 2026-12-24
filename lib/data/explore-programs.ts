@@ -26,9 +26,9 @@ import type {
  *
  * Public explore-programs surface — explicit `select` (not bare `include`) so
  * we never leak India statutory PII (udyamNumber, MSME status, etc.) into a
- * client component. Mirrors the `ProgramConsultantProfile` shape in
+ * client component. Mirrors the `ProgramExpertProfile` shape in
  * app/explore/programs/utils.ts. */
-const planConsultantInclude = {
+const planExpertInclude = {
   select: {
     // The host's published score, shown labelled "Instructor" while the plan's own is below the gate.
     publishedRating: true,
@@ -78,13 +78,13 @@ const planCollaboratorsInclude = {
 
 // Only a verified, live owner's plans are listed. The owner relation is nullable on
 // Webinar/ClassPlan, so an ownerless plan stays.
-const liveConsultantWhere = {
+const liveExpertWhere = {
   OR: [{ expertProfile: null }, { expertProfile: publicExpertProfileWhere }],
 } satisfies Prisma.ClassPlanWhereInput & Prisma.WebinarPlanWhereInput;
 
 /** What the program catalog lists: discoverable plans of a verified, live owner or none. */
 export function listedProgramWhere() {
-  return { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere };
+  return { ...eventPlanDiscoverableWhere(), ...liveExpertWhere };
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ const getTrendingClassPlanIds = unstable_cache(
   async (): Promise<string[]> => {
     const [plans, slots] = await Promise.all([
       prisma.classPlan.findMany({
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
@@ -166,7 +166,7 @@ const getTrendingWebinarPlanIds = unstable_cache(
   async (): Promise<string[]> => {
     const [plans, slots] = await Promise.all([
       prisma.webinarPlan.findMany({
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
@@ -226,10 +226,10 @@ async function readCuratedPrograms(
           where: {
             id: { in: sortedIds },
             ...eventPlanDiscoverableWhere(),
-            ...liveConsultantWhere,
+            ...liveExpertWhere,
           }, // #726
           include: {
-            expertProfile: planConsultantInclude,
+            expertProfile: planExpertInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
             classContents: true,
@@ -246,9 +246,9 @@ async function readCuratedPrograms(
     } else {
       classPlans = await prisma.classPlan.findMany({
         relationLoadStrategy: "join",
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         include: {
-          expertProfile: planConsultantInclude,
+          expertProfile: planExpertInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
           classContents: true,
@@ -285,10 +285,10 @@ async function readCuratedPrograms(
           where: {
             id: { in: sortedIds },
             ...eventPlanDiscoverableWhere(),
-            ...liveConsultantWhere,
+            ...liveExpertWhere,
           }, // #726
           include: {
-            expertProfile: planConsultantInclude,
+            expertProfile: planExpertInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
           },
@@ -302,9 +302,9 @@ async function readCuratedPrograms(
     } else {
       webinarPlans = await prisma.webinarPlan.findMany({
         relationLoadStrategy: "join",
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         include: {
-          expertProfile: planConsultantInclude,
+          expertProfile: planExpertInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
         },
@@ -380,7 +380,7 @@ export const getTopicsWithCount = unstable_cache(
                   classPlans: {
                     where: {
                       ...eventPlanDiscoverableWhere(),
-                      ...liveConsultantWhere,
+                      ...liveExpertWhere,
                     },
                   },
                 }
@@ -390,7 +390,7 @@ export const getTopicsWithCount = unstable_cache(
                   webinarPlans: {
                     where: {
                       ...eventPlanDiscoverableWhere(),
-                      ...liveConsultantWhere,
+                      ...liveExpertWhere,
                     },
                   },
                 }

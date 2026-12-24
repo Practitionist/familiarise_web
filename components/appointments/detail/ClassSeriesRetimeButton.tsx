@@ -31,7 +31,7 @@ const MovableSchema = z.object({
 export function ClassSeriesRetimeButton({
   appointmentId,
   classId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   schedulingTimezone,
   sessionsPerWeek,
   onMoved,
@@ -111,7 +111,7 @@ export function ClassSeriesRetimeButton({
               mode="retime"
               appointmentId={appointmentId}
               classId={classId}
-              consultantId={consultantProfileId}
+              expertId={expertProfileId}
               zone={schedulingTimezone}
               sessionMinutes={movable.data.sessionMinutes}
               totalSessions={movable.data.count}

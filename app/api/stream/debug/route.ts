@@ -164,7 +164,7 @@ export async function GET(req: NextRequest) {
         id: user.id,
         name: user.name,
         role: user.role,
-        isConsultant: !!user.expertProfileId,
+        isExpert: !!user.expertProfileId,
         isLearner: !!user.learnerProfileId,
       },
       stream: {
