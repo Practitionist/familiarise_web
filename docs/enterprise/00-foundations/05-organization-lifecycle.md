@@ -97,7 +97,7 @@ sequenceDiagram
   Note over W,A: A retry skips the create
 ```
 
-The wizard posts no rate card: the rate-card route requires an `ACTIVE` organisation and a new one is pending. A host is told to set its split under **Payouts**, **Rate cards & routing** once a platform admin approves it, and the standard 10/10/80 split applies until then. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
+The wizard posts no rate card: the rate-card route requires an `ACTIVE` organisation and a new one is pending. A host is told to set its split under **Payouts**, **Rate cards & routing** once a platform admin approves it, and the standard 10/10/80 split applies until then. A `MEMBER` it invites takes part as a learner, or as an expert when the organisation sponsors nothing. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
 
 ## Membership status
 

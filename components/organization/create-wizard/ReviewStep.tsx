@@ -123,6 +123,7 @@ export function ReviewStep({
   const canSponsor = initialData.canSponsor ?? true;
   const canHost = initialData.canHost ?? false;
   const capability = deriveCapabilityKind(canSponsor, canHost);
+  const memberPersona = canSponsor ? "LEARNER" : "EXPERT";
 
   const addressBody =
     initialData.registeredAddress &&
@@ -203,11 +204,11 @@ export function ReviewStep({
           emails.map(async (email) => {
             const invitePayload = validateOutboundPayload(
               CreateInvitationPayloadSchema,
-              // A MEMBER invited from the wizard joins as a learner.
+              // A MEMBER joins as a learner, or as an expert where nothing is sponsored.
               {
                 email,
                 role: inviteRoleNarrowed,
-                persona: inviteRoleNarrowed === "MEMBER" ? "LEARNER" : null,
+                persona: inviteRoleNarrowed === "MEMBER" ? memberPersona : null,
               },
             );
             const res = await fetchWithIdentity(

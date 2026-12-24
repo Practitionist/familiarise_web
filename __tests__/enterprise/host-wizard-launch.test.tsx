@@ -1,6 +1,7 @@
 /**
  * A new organisation is pending, so it cannot hold a rate card yet: the host
- * wizard posts none, says when the split can be set, and still sends the invitations.
+ * wizard posts none, says when the split can be set, and still sends the invitations,
+ * a member as an expert since an organisation that only hosts takes no learner.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -67,7 +68,7 @@ it("launches a host organisation and sends its invitations", async () => {
         orgBps: 500,
         expertBps: 8500,
         inviteEmails: ["expert@host.test"],
-        inviteRole: "MAINTAINER",
+        inviteRole: "MEMBER",
       }}
     />,
   );
@@ -82,4 +83,8 @@ it("launches a host organisation and sends its invitations", async () => {
     "/api/organizations",
     "/api/organizations/org-1/invitations",
   ]);
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({
+    role: "MEMBER",
+    persona: "EXPERT",
+  });
 });
