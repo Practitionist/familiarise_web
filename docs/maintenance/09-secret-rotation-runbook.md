@@ -263,7 +263,7 @@ The token is a personal access token created at <https://supabase.com/dashboard/
 
 ## 5. Restate: revoke, do not rotate
 
-Restate was used only in a deleted lab experiment ([job-runtime experiments](../decisions/2026-10-31-job-runtime-experiments.md)). Evidence that production does not depend on it: no variable with `RESTATE` in its name exists in the Netlify production, deploy-preview or branch-deploy contexts on 2026-11-05; the GitHub secrets list has none; a repository search for `RESTATE`, the Restate SDK package and `restate.dev` or `restate.cloud` outside `docs/jobs/experiments/` finds nothing in `app/`, `lib/`, `netlify/`, `scripts/`, `package.json` or `.env.sample`.
+Restate was used only in a deleted lab experiment ([why the ticker at launch](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options)). Evidence that production does not depend on it: no variable with `RESTATE` in its name exists in the Netlify production, deploy-preview or branch-deploy contexts on 2026-11-05; the GitHub secrets list has none; a repository search for `RESTATE`, the Restate SDK package and `restate.dev` or `restate.cloud` outside `docs/jobs/experiments/` finds nothing in `app/`, `lib/`, `netlify/`, `scripts/`, `package.json` or `.env.sample`.
 
 1. In Restate Cloud, open the **Developers** tab ([Restate Cloud getting started](https://docs.restate.dev/cloud/getting-started) says API keys are created there), delete both API keys, and delete the lab environment. The pages read describe creating a key but not deleting or revoking one **(vendor docs silent)**; use the Developers tab's own controls and confirm the keys no longer list.
 2. Remove the two values from every local `.env` and from the password manager.
