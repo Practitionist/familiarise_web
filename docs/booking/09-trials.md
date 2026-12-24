@@ -121,7 +121,7 @@ Valid transitions, as `TRIAL_ALLOWED_FROM` in `lib/booking/transitions.ts` encod
 | `CONVERTED`        | (terminal)               |
 | `CANCELLED`        | (terminal)               |
 
-The table is the shared map. `freeTrialPair` (`lib/trials/free-trial-pair.ts`) adds `COMPLETED` to `CANCELLED`: for a trial a platform outage stopped, and for a free trial whose expert's absence is confirmed. It frees the pair for a new trial.
+The table is the shared map. `freeTrialPair` (`lib/trials/free-trial-pair.ts`) adds `COMPLETED` to `CANCELLED`: for a trial a platform outage stopped, and for a free trial whose expert's absence is confirmed. It frees the pair for a new trial. While that absence waits for its confirmation the trial is not completed, and a trial the expert missed never sends the completed notice.
 
 One more edge exists that the map does not hold: `COMPLETED` to `SCHEDULED`. The incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` to `transitionTrial` and clears `completedAt`, so a trial whose only session a declared platform incident voided can be rebooked and complete a second time. For a paid trial it also clears the earnings hold that the first completion started. Only that door may take the edge; every other caller gets the map above.
 
