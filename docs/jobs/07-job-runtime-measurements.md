@@ -176,8 +176,8 @@ Not measured: Inngest Cloud itself; any Mumbai virtual machine; the app's latenc
 The reports and `source-code.md`, which holds the scripts with credentials redacted, are kept in history: commit `d227cf2388` holds them. The scripts for report 16 were never stored.
 
 ```bash
-git ls-tree --name-only d227cf2388 docs/jobs/experiments/2026-10-31-job-runtime/
-git show d227cf2388:docs/jobs/experiments/2026-10-31-job-runtime/source-code.md
+git ls-tree --name-only d227cf2388 docs/jobs/07-job-runtime-measurements.md
+git show d227cf2388:docs/jobs/07-job-runtime-measurements.md
 ```
 
 1. Copy a script into a scratch directory outside the repository.
