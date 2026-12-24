@@ -103,7 +103,7 @@ describe("reply takedown attribution (#1562)", () => {
     replyDeletedAt: null,
     replyRemovedBy: null,
     expertProfileId: "cp-1",
-    expertProfile: { userId: "consultant-user" },
+    expertProfile: { userId: "expert-user" },
   };
   const call = () =>
     DELETE(new NextRequest("http://x/api/user/reviews/rev-1/reply"), {
@@ -146,7 +146,7 @@ describe("reply takedown attribution (#1562)", () => {
 
   it("the expert: AUTHOR and no audit row", async () => {
     mockedAuth.mockResolvedValue({
-      session: { user: { id: "consultant-user", role: "EXPERT" } },
+      session: { user: { id: "expert-user", role: "EXPERT" } },
     } as never);
     const res = await call();
     expect(res.status).toBe(200);

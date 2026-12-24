@@ -223,7 +223,7 @@ export default function ExpertsInteractiveContent({
             <FieldGuideBanner fieldName={selectedFieldName} />
           )}
 
-          {/* Single-column results: ConsultantCard is a two-column card
+          {/* Single-column results: ExpertCard is a two-column card
               (profile + plan tabs) that collapses badly inside a narrow
               grid cell, so the sidebar grid was removed. */}
           <ExpertResults

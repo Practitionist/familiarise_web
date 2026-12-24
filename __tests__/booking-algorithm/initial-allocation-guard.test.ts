@@ -55,7 +55,7 @@ const MENTORSHIP_ROW = {
   mentorshipPlan: {
     expertProfileId: "cp-1",
     expertProfile: {
-      user: { id: "consultant-user-1" },
+      user: { id: "expert-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],
@@ -270,7 +270,7 @@ function wireRequestedMentorship() {
     mentorshipPlan: {
       expertProfileId: "cp-1",
       expertProfile: {
-        user: { id: "consultant-user-1" },
+        user: { id: "expert-user-1" },
         scheduleType: "WEEKLY",
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: [],
@@ -384,7 +384,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
       mentorshipPlan: {
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-user-1" },
+          user: { id: "expert-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],
           availabilityWindowsCustom: [],
@@ -500,7 +500,7 @@ describe("expected refusals report as expected", () => {
       mentorshipPlan: {
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-user-1" },
+          user: { id: "expert-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],
           availabilityWindowsCustom: [],

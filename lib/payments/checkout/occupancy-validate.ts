@@ -44,7 +44,7 @@ export async function validateSlotAvailability(
   tx: Tx,
   data: CheckoutInput,
   buyerUserId?: string,
-  expertUserId?: string, // NEW: Filter by consultant to prevent blocking across different consultants
+  expertUserId?: string, // NEW: Filter by expert to prevent blocking across different experts
   /**
    * #1465-triage — the SERVER-resolved org scope for this request, which is
    * what `findReusablePendingOrderPayment` matches on. Defaults to null

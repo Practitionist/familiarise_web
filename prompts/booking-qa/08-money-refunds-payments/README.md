@@ -89,6 +89,6 @@ For every case that moves money, check and record each surface:
 | 018 Phases 1–3 (duplicate / reordered webhooks, pre-mint adoption, wrong amount, unknown order) | MO-63, MO-64, MO-65 |
 | 018 Phases 4–5 (abandoned sweep scope, sweep vs capture) | SW-02, CC-12; late-capture money MO-66 |
 | 019 Phases 1–5 (marker happy path, dropped drive, grace, key shapes, definitive ×3, ambiguous PENDING) | MO-55, MO-56, MO-57, MO-29, MO-58, MO-59 |
-| 020 money parts (return moves no money; no-show refund `consultant-no-show:`) | SU-68 (return), MO-29 key table, SW-21 |
+| 020 money parts (return moves no money; no-show refund `expert-no-show:`) | SU-68 (return), MO-29 key table, SW-21 |
 | 013 Phase 7 (seat re-buy after lapse, `PAYMENT_ALREADY_EXISTS`) | MO-13 |
 | 008 Phase 2.3 (one refund, one clawback, one journal after re-drives) | MO-30 invariants; the freeze itself is CC-67 – CC-70 and SW-33 |

@@ -4,7 +4,7 @@
 
 /**
  * An archived product leaves discovery but stays reachable to its buyers: a
- * consultant-only buyer (no learner library) follows the receipt's product
+ * expert-only buyer (no learner library) follows the receipt's product
  * link to their purchases page, opens the archived product and downloads; a
  * taken-down product never loads.
  */
@@ -142,7 +142,7 @@ import {
 import { prepareDigitalProductReceipt } from "../../lib/digital-products/purchase-email";
 import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
 
-it("opens an archived product's download view to a consultant-only buyer and nobody else", async () => {
+it("opens an archived product's download view to an expert-only buyer and nobody else", async () => {
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
   await prepareDigitalProductReceipt({
     purchaseId: "dpp_1",

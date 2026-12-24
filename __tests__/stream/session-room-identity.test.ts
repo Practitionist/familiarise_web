@@ -163,7 +163,7 @@ function slotRow(
     isTentative: false,
     completionStatus: "SCHEDULED",
     deletedAt: null,
-    user: [{ id: "user-consultant" }, { id: "user-consultee" }],
+    user: [{ id: "user-expert" }, { id: "user-learner" }],
     ...extra,
   };
 }
@@ -176,7 +176,7 @@ const consultationAppointment = {
   consultation: {
     consultationPlan: {
       title: "Career strategy deep dive",
-      expertProfile: profile("cp-1", "user-consultant"),
+      expertProfile: profile("cp-1", "user-expert"),
     },
   },
 };
@@ -216,7 +216,7 @@ let mockCallPayloads: CallData[] = vi.hoisted(() => []);
 function seed(
   slotRows: SlotRow[],
   appointment: Record<string, unknown> | null = consultationAppointment,
-  caller: Caller | null = { id: "user-consultee" },
+  caller: Caller | null = { id: "user-learner" },
 ) {
   rows = slotRows;
   appointmentRow = appointment;
@@ -499,17 +499,17 @@ describe("the call describes the session it belongs to", () => {
     await join(a);
 
     expect(members()).toEqual([
-      { user_id: "user-consultant", role: "host" },
-      { user_id: "user-consultee", role: "call_member" },
+      { user_id: "user-expert", role: "host" },
+      { user_id: "user-learner", role: "call_member" },
     ]);
-    expect(custom().consultantUserId).toBe("user-consultant");
-    expect(custom().learnerUserId).toBe("user-consultee");
+    expect(custom().consultantUserId).toBe("user-expert");
+    expect(custom().learnerUserId).toBe("user-learner");
   });
 
   it("makes the server's own user the call's owner, whoever clicked Join, and never a member", async () => {
     const [a] = [slotRow("A", "10:00", "11:00")];
     // The learner is the one joining, as they are for half of all sessions.
-    seed([a], consultationAppointment, { id: "user-consultee" });
+    seed([a], consultationAppointment, { id: "user-learner" });
 
     await join(a);
 
@@ -520,7 +520,7 @@ describe("the call describes the session it belongs to", () => {
     );
     // A learner session may only sync itself unless the server vouches.
     expect(upsertUsersToStream).toHaveBeenCalledWith(
-      ["user-consultant", "user-consultee"],
+      ["user-expert", "user-learner"],
       { serverTrusted: Symbol.for("familiarise.stream.serverTrusted") },
     );
   });
@@ -687,12 +687,12 @@ describe("only people involved in the booking may resolve it", () => {
   });
 
   it("gives a participating learner the anchor and the profile", async () => {
-    seed(twoRows(), consultationAppointment, { id: "user-consultee" });
+    seed(twoRows(), consultationAppointment, { id: "user-learner" });
 
     expect(await join(rows[0])).toBe("occurrence-A");
     expect(mockCallPayloads[0].data?.members).toEqual([
-      { user_id: "user-consultant", role: "host" },
-      { user_id: "user-consultee", role: "call_member" },
+      { user_id: "user-expert", role: "host" },
+      { user_id: "user-learner", role: "call_member" },
     ]);
   });
 
@@ -700,9 +700,9 @@ describe("only people involved in the booking may resolve it", () => {
     // Not connected to any slot row, so participation cannot be what lets
     // this caller through — `resolvePlanOwnerIds` is.
     seed(
-      [slotRow("A", "10:00", "11:00", { user: [{ id: "user-consultee" }] })],
+      [slotRow("A", "10:00", "11:00", { user: [{ id: "user-learner" }] })],
       consultationAppointment,
-      { id: "user-consultant", expertProfileId: "cp-1" },
+      { id: "user-expert", expertProfileId: "cp-1" },
     );
 
     expect(await join(rows[0])).toBe("occurrence-A");
@@ -713,7 +713,7 @@ describe("only people involved in the booking may resolve it", () => {
 
   it("does not let an unrelated expert in on their profile id", async () => {
     seed(twoRows(), consultationAppointment, {
-      id: "user-other-consultant",
+      id: "user-other-expert",
       expertProfileId: "cp-999",
     });
 
@@ -744,7 +744,7 @@ describe("only people involved in the booking may resolve it", () => {
     );
 
     seed(twoRows(), consultationAppointment, {
-      id: "user-consultee",
+      id: "user-learner",
       banned: true,
     });
     await expect(join(rows[0])).rejects.toThrow(

@@ -285,8 +285,8 @@ import { declineProposal } from "../../lib/booking/reschedule-respond";
 import { notifyAppointmentRescheduled } from "../../lib/novu";
 
 const ATOM = 30 * 60 * 1000;
-const INITIATOR = "user-consultee";
-const EXPERT = "user-consultant";
+const INITIATOR = "user-learner";
+const EXPERT = "user-expert";
 const FIRST_SESSION = "2026-10-01T09:00:00.000Z";
 
 const at = (iso: string) => new Date(iso);
@@ -547,7 +547,7 @@ describe("the propose response's outcome code", () => {
   });
 
   it("keeps the expert sentence for an expert's own proposal", () => {
-    // Auto-confirm is asymmetric on purpose: a consultant-initiated proposal
+    // Auto-confirm is asymmetric on purpose: an expert-initiated proposal
     // NEVER confirms without the learner, so this is "waiting", not a failure
     // to place the times.
     expect(

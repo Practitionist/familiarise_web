@@ -8,7 +8,7 @@
  * ADR 20 classifies a member's rating of a session as CONTENT, and the aggregate
  * is the one exception that lets an organisation answer "is this expert worth
  * re-booking". The exception is only defensible if the aggregate is genuinely
- * anonymous, and once a per-consultant breakdown is published beside an org total,
+ * anonymous, and once a per-expert breakdown is published beside an org total,
  * subtraction is the attack: hide exactly one cohort and its value is the total
  * minus the published ones.
  *

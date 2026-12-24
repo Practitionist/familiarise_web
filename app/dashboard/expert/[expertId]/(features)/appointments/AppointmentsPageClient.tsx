@@ -162,7 +162,7 @@ export default function AppointmentsPageClient({
   } = useQuery({
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
-    queryKey: ["consultant-classes", expertId] as const,
+    queryKey: ["expert-classes", expertId] as const,
     queryFn: async () => {
       const res = await fetch(
         `/api/bookings/classes?expertProfileId=${expertId}&unscheduled=1`,
@@ -180,7 +180,7 @@ export default function AppointmentsPageClient({
   } = useQuery({
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
-    queryKey: ["consultant-webinars-unscheduled", expertId] as const,
+    queryKey: ["expert-webinars-unscheduled", expertId] as const,
     queryFn: async () => {
       const res = await fetch(
         `/api/bookings/webinars?expertProfileId=${expertId}&unscheduled=1`,

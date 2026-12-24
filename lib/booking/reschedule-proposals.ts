@@ -10,7 +10,7 @@
  * proposal may confirm with no approval step, because publishing availability
  * is standing consent to be booked inside it — confirming there asks nothing
  * new of the expert. The reverse does not hold: a learner merely being
- * free at a time is not consent to be moved to it, so a consultant-initiated
+ * free at a time is not consent to be moved to it, so an expert-initiated
  * proposal always waits for the learner.
  *
  * Kept free of Prisma-client imports so the policy is unit-testable without a
@@ -149,7 +149,7 @@ export function mayAutoConfirm(
 
 /**
  * Group events have no coherent "other side" to accept or counter — a webinar
- * has N attendees — so they keep the existing consultant/organizer-only
+ * has N attendees — so they keep the existing expert/organizer-only
  * whole-event reschedule and never open a proposal.
  */
 export function supportsProposals(
@@ -328,7 +328,7 @@ export type RescheduleProposeCode =
   | "AWAITING_ANSWER"
   /**
    * Auto-confirmation refused the times themselves, so the request dropped them
-   * and the session is released for the consultant to place.
+   * and the session is released for the expert to place.
    */
   | "NOT_PLACEABLE"
   /** The proposal is no longer answerable: it was answered, expired or lost. */

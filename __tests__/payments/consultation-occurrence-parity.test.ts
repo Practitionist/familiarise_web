@@ -10,7 +10,7 @@
  * (`createConsultation`, reached when a capture arrives with no
  * `appointmentId` on the payment) both write ONE occurrence row with the real
  * end (#1554) and seat both parties on AppointmentParticipant. The fallback
- * used to seat only the buyer, which the consultant-scoped conflict filter
+ * used to seat only the buyer, which the expert-scoped conflict filter
  * could not see, so the allocator would double-book on it.
  *
  * Both call `buildOccurrenceForWindow`. This pins that they still agree, for
@@ -46,9 +46,9 @@ vi.mock("@sentry/nextjs", () => ({
   captureMessage: vi.fn(),
 }));
 
-const EXPERT_USER = "consultant-user-1";
+const EXPERT_USER = "expert-user-1";
 const LEARNER_USER = "user-1";
-const EXPERT_PROFILE = "consultant-profile-1";
+const EXPERT_PROFILE = "expert-profile-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T11:00:00.000Z"); // exactly two hours
 
@@ -232,7 +232,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
       id: LEARNER_USER,
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
   webhookTx.consultationPlan.findUnique.mockResolvedValue({
@@ -312,7 +312,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
       startsAt: START.toISOString(),
       endsAt: END.toISOString(),
     } as unknown as CheckoutInput,
-    "consultee-profile-1",
+    "learner-profile-1",
     LEARNER_USER,
     false,
     null,

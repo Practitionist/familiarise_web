@@ -281,7 +281,7 @@ export async function buildSupportContext(
     select: { id: true },
   });
 
-  // Policy refund % if cancelled now (consultee-initiated). Only meaningful when
+  // Policy refund % if cancelled now (learner-initiated). Only meaningful when
   // there is a start time to measure notice against; the caller re-derives the real
   // amount at execution time (this is a preview for the flow). #1499 — the guard no
   // longer requires a stored policy: a booking with none is governed by the platform

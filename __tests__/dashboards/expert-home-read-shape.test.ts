@@ -3,7 +3,7 @@
  */
 
 /**
- * Pins the consultant-Home read regressions that produce quietly-wrong
+ * Pins the expert-Home read regressions that produce quietly-wrong
  * numbers rather than errors: the slot-time ranking anchored at the
  * expert's own today, the empty-id guard on the display read, and the
  * Available tile from one grouped earnings read.

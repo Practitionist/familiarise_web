@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 You've built a great course. Students buy it. Some finish it. Some don't.
 
@@ -68,7 +68,7 @@ P.S. - Keep your existing course where it is if you want. Use Familiarise to add
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Sign-up URL
 

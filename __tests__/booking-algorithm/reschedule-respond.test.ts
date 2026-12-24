@@ -110,7 +110,7 @@ vi.mock("../../lib/prisma", () => ({
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
-    // The host side of a consultee-side proposal: the plan's own expert.
+    // The host side of a learner-side proposal: the plan's own expert.
     consultation: {
       findUnique: async () => ({
         consultationPlan: { expertProfileId: "cp-1", organizationId: null },
@@ -238,8 +238,8 @@ const NOTHING_MOVED = {
   placed: [],
 };
 const REQ = "resched-1";
-const EXPERT_USER = "consultant-user-1";
-const LEARNER_USER = "consultee-user-1";
+const EXPERT_USER = "expert-user-1";
+const LEARNER_USER = "learner-user-1";
 /** The sessions the proposal released, and the ones a decline has to put back. */
 const RELEASED_IDS = ["released-slot-1", "released-slot-2"];
 
@@ -273,7 +273,7 @@ function proposalRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The row the route reads: a CONSULTANT-initiated proposal on a consultation. */
+/** The row the route reads: an EXPERT-initiated proposal on a consultation. */
 function openRequestRow(overrides: Record<string, unknown> = {}) {
   return {
     id: REQ,

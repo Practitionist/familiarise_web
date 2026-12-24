@@ -12,7 +12,7 @@ vi.mock("../../../lib/booking/allocation", () => ({
 const resolveEventHostActor = vi.hoisted(() => vi.fn());
 vi.mock("../../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u-consultee", role: "LEARNER" } },
+    session: { user: { id: "u-learner", role: "LEARNER" } },
   }),
   authorizeEventAccess: async () => null,
   resolveEventHostActor: (...a: unknown[]) => resolveEventHostActor(...a),

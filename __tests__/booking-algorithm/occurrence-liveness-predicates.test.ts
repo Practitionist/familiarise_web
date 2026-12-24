@@ -103,7 +103,7 @@ const mentorshipRow = {
     // BEFORE the guard under test — so a fixture without it makes every
     // assertion in this file pass or fail for the wrong reason.
     expertProfile: {
-      user: { id: "consultant-user-1", name: "Expert", timezone: "UTC" },
+      user: { id: "expert-user-1", name: "Expert", timezone: "UTC" },
       scheduleType: ScheduleType.CUSTOM,
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],

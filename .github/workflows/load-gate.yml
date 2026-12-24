@@ -78,7 +78,7 @@ jobs:
       BUYER_COOKIES: ${{ secrets.LOAD_GATE_AUTH_TOKEN }}
       ORG_ADMIN_COOKIES: ${{ secrets.LOAD_GATE_ORG_ADMIN_TOKEN }}
       VERIFY_COOKIE: ${{ secrets.LOAD_GATE_VERIFY_TOKEN }}
-      # The consultant is the COUNTERPARTY on a reschedule the buyer opened, so
+      # The expert is the COUNTERPARTY on a reschedule the buyer opened, so
       # the respond leg needs its own credential; a buyer answering their own
       # proposal is refused 404 by design.
       EXPERT_COOKIES: ${{ secrets.LOAD_GATE_CONSULTANT_TOKEN }}
@@ -335,7 +335,7 @@ jobs:
             fail=1
           fi
           if [ "${VERIFY_OUTCOME}" = "failure" ]; then
-            echo "::error::booking integrity violated — a consultant-minute or an event is over-subscribed"
+            echo "::error::booking integrity violated — an expert-minute or an event is over-subscribed"
             fail=1
           fi
           if [ "${CLEANUP_OUTCOME}" = "failure" ]; then

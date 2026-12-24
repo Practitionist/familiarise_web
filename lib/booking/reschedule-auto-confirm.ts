@@ -4,7 +4,7 @@
  * free, publishing availability is the consent, so nothing is asked of them.
  * The proposed times go to the allocator (`manual`), which validates them
  * under the booking's locks and writes nothing unless it commits. A
- * consultant-initiated proposal never takes this path.
+ * expert-initiated proposal never takes this path.
  */
 
 import prisma from "@/lib/prisma";

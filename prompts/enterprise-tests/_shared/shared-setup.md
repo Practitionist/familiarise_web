@@ -60,7 +60,7 @@ version of this table swapped the IIT/LearnPro shapes and listed
 | `wipro` | Sponsor (canSponsor=true, canHost=false) | `INVOICE` | LICENSED_SEAT |
 | `learnpro-academy` | Host (canSponsor=false, canHost=true) | — | — |
 | `iit-madras` | Hybrid (canSponsor=true, canHost=true) | `WALLET` | CREDIT_POOL |
-| Rahul solo (personal org) | Host (single-consultant) | — | — |
+| Rahul solo (personal org) | Host (single-expert) | — | — |
 
 Owner/expert/learner accounts are picked deterministically from the
 index-based user pool (`firstname.lastname@<domain>` addresses such as

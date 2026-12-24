@@ -200,7 +200,7 @@ async function settleWithTimers<T>(p: Promise<T>): Promise<T | Error> {
 }
 
 describe("lockSlotInterval — one atomic batch over every atom", () => {
-  const CID = "consultant-1";
+  const CID = "expert-1";
   const key = (iso: string) => `slot-booking:${CID}:${iso}`;
   const START = "2026-09-01T10:00:00.000Z";
 

@@ -117,7 +117,7 @@ describe("#1163 — the expert inbox answers proposals", () => {
     expect(inboxRow).toContain("rescheduledSlotCount === 0");
   });
 
-  it("only a PENDING_REVIEW consultee-initiated proposal with times is answerable", () => {
+  it("only a PENDING_REVIEW learner-initiated proposal with times is answerable", () => {
     expect(inboxRow).toContain('p?.status !== "PENDING_REVIEW"');
     expect(inboxRow).toContain('p.initiatorRole !== "LEARNER"');
     expect(inboxRow).toContain("p.proposedTimes.length === 0");

@@ -125,7 +125,7 @@ export function ReviewComposer({
       });
       // AWAITED: until this resolves `existing` is still null and the button
       // still reads "Post review", so a second press would POST again and take
-      // a 409 off the one-review-per-consultant unique. `isPending` stays true
+      // a 409 off the one-review-per-expert unique. `isPending` stays true
       // for the duration, which is what keeps the button disabled.
       await Promise.all(
         invalidateKeys.map((queryKey) => qc.invalidateQueries({ queryKey })),

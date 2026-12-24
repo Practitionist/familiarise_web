@@ -10,7 +10,7 @@
  * cancel route 409s and the money simply stayed captured.
  *
  * A rejection is the expert's act and nothing has been delivered, so the
- * policy's consultant-initiated percentage applies to the whole amount — the
+ * policy's expert-initiated percentage applies to the whole amount — the
  * same rule trials already use when an expert rejects
  * (`lib/trials/cancellation.ts`).
  *
@@ -93,7 +93,7 @@ type RejectionArgs = {
 
 /**
  * Quotes the rejection on the reject transaction and stamps the refund owed
- * beside the status move. A learner actor stamps nothing: the consultant-
+ * beside the status move. A learner actor stamps nothing: the expert-
  * initiated tier is 100% and ignores notice, so it is never theirs to trigger.
  */
 export async function stampRejectionRefundOwed(
@@ -112,7 +112,7 @@ export async function stampRejectionRefundOwed(
   if (!paid) return null;
   const refundPct = computeRefundPct(
     ctx.policy,
-    // Irrelevant on the consultant-initiated branch, but pass the real value
+    // Irrelevant on the expert-initiated branch, but pass the real value
     // so a future policy that tiers expert cancellations still works.
     ctx.hoursUntilNextSession ?? -1,
     true,
@@ -171,9 +171,9 @@ export async function refundRejectedRequest(
       organizationId: null,
       category: "PAYMENT",
       summary:
-        `A consultee-initiated REJECT reached the rejection refund for ` +
+        `A learner-initiated REJECT reached the rejection refund for ` +
         `${args.kind} ${args.requestId}; refusing to refund at the ` +
-        `consultant-initiated tier`,
+        `expert-initiated tier`,
       err: new Error("REJECTION_REFUND_WRONG_ACTOR"),
       context: { kind: args.kind, requestId: args.requestId },
     });

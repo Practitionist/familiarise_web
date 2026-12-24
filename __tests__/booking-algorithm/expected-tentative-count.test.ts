@@ -29,7 +29,7 @@ const richMentorship = {
   mentorshipPlan: {
     expertProfileId: "cp-1",
     expertProfile: {
-      user: { id: "consultant-user-1" },
+      user: { id: "expert-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],

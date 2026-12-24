@@ -441,7 +441,7 @@ export async function POST(req: NextRequest) {
     // (classic ABBA). The learner arm is the piece the audit flagged (B8a):
     // without it the same user could race this route against their own
     // checkout on a DIFFERENT expert and double-book themselves — the
-    // GiST guard is consultant-keyed and cannot see it.
+    // GiST guard is expert-keyed and cannot see it.
     let requestCapLock: Awaited<ReturnType<typeof lockRequestCap>> | null =
       null;
     let learnerLock: Awaited<ReturnType<typeof lockLearnerBooking>> | null =
@@ -898,7 +898,7 @@ export async function POST(req: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
-    // Consultee-lock failures surface here (the inner catch only wraps the
+    // Learner-lock failures surface here (the inner catch only wraps the
     // slot-atom section). Map them to the SAME structured responses the slot
     // arm uses — a raw 500 for "someone else is booking as you" reads as our
     // fault and hides the retry (CodeRabbit triage).

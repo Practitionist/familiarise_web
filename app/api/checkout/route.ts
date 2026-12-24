@@ -302,7 +302,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // #1169 PR 1 — the slot/consultee booking locks fail closed the same way;
+    // The slot/learner booking locks fail closed the same way;
     // without this branch classifyError mislabelled the outage as a 500.
     if (error instanceof BookingLockUnavailableError) {
       return NextResponse.json(

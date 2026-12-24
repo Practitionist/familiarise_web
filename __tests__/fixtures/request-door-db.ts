@@ -19,7 +19,7 @@ export function requestDoorProfile(): RequestDoorProfile {
     deletedAt: null,
     bookingMode: "REQUEST",
     maxOpenRequests: null,
-    user: { id: "user_consultant", name: "Olivia" },
+    user: { id: "user_expert", name: "Olivia" },
   };
 }
 

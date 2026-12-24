@@ -320,7 +320,7 @@ describe("notes and deadline", () => {
     expect(text).not.toContain("Stripe");
     expect(text).not.toMatch(/payment intent/i);
     expect(text).not.toMatch(/\bdoors?\b/i);
-    expect(text).not.toContain("Expert");
+    expect(text).not.toContain("Consultant");
     // The order id is named as one.
     expect(text).toContain("Order id");
   });

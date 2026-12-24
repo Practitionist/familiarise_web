@@ -136,9 +136,9 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         raw: {
           appointment: {
             consultation: {
-              requestedBy: { user: { id: "u-consultee-1" } },
+              requestedBy: { user: { id: "u-learner-1" } },
               consultationPlan: {
-                expertProfile: { user: { id: "u-consultant-1" } },
+                expertProfile: { user: { id: "u-expert-1" } },
               },
             },
           },
@@ -156,7 +156,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         expect.objectContaining({
           key: "message",
           label: "Message Expert",
-          href: "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
+          href: "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-expert-1",
         }),
       ]);
 
@@ -170,7 +170,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         expect.objectContaining({
           key: "message",
           label: "Message Learner",
-          href: "/dashboard/expert/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultee-1",
+          href: "/dashboard/expert/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-learner-1",
         }),
       ]);
 

@@ -93,7 +93,7 @@ describe("the parked-consultation sweep", () => {
     expect(row.status).toBe("APPROVED");
   });
 
-  it("cancels 48 h past the original start with a full refund and a strike on a consultant-started move", async () => {
+  it("cancels 48 h past the original start with a full refund and a strike on an expert-started move", async () => {
     const { host, booking } = await seedParked({
       startsInHours: -50,
       resolvedHoursAgo: 24,
@@ -117,7 +117,7 @@ describe("the parked-consultation sweep", () => {
     expect(await strikesFor(host.expertProfileId)).toBe(1);
   });
 
-  it("cancels 7 days after the park with no strike on a consultee-started move", async () => {
+  it("cancels 7 days after the park with no strike on a learner-started move", async () => {
     const { host, booking } = await seedParked({
       startsInHours: 24 * 10,
       resolvedHoursAgo: 24 * 7 + 1,

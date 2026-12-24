@@ -87,7 +87,7 @@ function allocateOptions(
   currentDate: Date,
 ): UseCalendarDataOptions & { allowedEnd: Date } {
   return {
-    expertId: "consultant-1",
+    expertId: "expert-1",
     view: "week",
     currentDate,
     mode: "allocate",
@@ -98,7 +98,7 @@ function allocateOptions(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
 
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -160,7 +160,7 @@ describe("calendar availability window — the period never narrows the view", (
 
   it("windows a select-mode week the same way, with or without bounds", async () => {
     await renderHookWith({
-      expertId: "consultant-1",
+      expertId: "expert-1",
       view: "week",
       currentDate: WEEK_OF_PERIOD_END,
       mode: "select",

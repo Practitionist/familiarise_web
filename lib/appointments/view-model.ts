@@ -63,7 +63,7 @@ export interface OccurrenceLike {
  * `readAppointmentDetail`'s occurrences are built with `include`, so each row
  * also drags along the session's recording URLs. Those rows are fine to READ
  * on the server, but handing one to a client component serializes all of it
- * into the RSC payload. Same class of leak as the consultant-PII one #946
+ * into the RSC payload. Same class of leak as the expert-PII one #946
  * fixed with a select-allowlist; this is that allowlist, applied on the way
  * out.
  */
@@ -131,7 +131,7 @@ export interface AppointmentVM {
   appointmentId: string | null;
   kind: AppointmentKind;
   title: string;
-  /** The "other side" — expert for learner views, consultee/host for expert views. */
+  /** The "other side" — expert for learner views, learner/host for expert views. */
   counterpart: PersonVM;
   /**
    * The expert delivering this booking, for surfaces that need to load

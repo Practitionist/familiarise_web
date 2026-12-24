@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 Quick question: How much did you pay in platform fees last year?
 
@@ -59,7 +59,7 @@ P.S. - We're not naive. We know we need to earn your trust. That's why we're sta
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Sign-up URL
 

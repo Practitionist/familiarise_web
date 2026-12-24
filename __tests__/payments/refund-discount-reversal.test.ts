@@ -220,7 +220,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
       payment: {
         ...payment,
         appointmentId: null,
-        appointment: { expertProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "expert-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],

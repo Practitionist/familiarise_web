@@ -68,7 +68,7 @@ const EMPTY_RESPONSE: SlotResponse = { weekly: [], custom: [] };
 const CURRENT_DATE = new Date(2026, 2, 18, 12, 0, 0, 0);
 
 const OPTIONS: UseCalendarDataOptions = {
-  expertId: "consultant-1",
+  expertId: "expert-1",
   view: "week",
   currentDate: CURRENT_DATE,
   mode: "select",
@@ -86,7 +86,7 @@ let root: Root;
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue(EMPTY_RESPONSE);
-  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
 
   // React's async `act` flushes its work through the microtask/immediate
   // queues; faking those deadlocks every `await act` below. Only the poll's

@@ -40,7 +40,7 @@ export const ORG_ERROR_COPY: Record<string, string> = {
   // Symmetric to NOT_AN_EXPERT — the org dashboard refuses to
   // lazy-create a LearnerProfile for a stranger being added as
   // Learner. The target must already have a consumer-side identity on
-  // Familiarise (most users do by default, but consultant-only or SSO-
+  // Familiarise (most users do by default, but expert-only or SSO-
   // provisioned accounts may not).
   NOT_A_LEARNER:
     "This person doesn't have a learner profile on Familiarise yet. They need to sign up or finish setting up their account before they can be added as a Learner.",

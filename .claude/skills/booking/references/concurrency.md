@@ -79,7 +79,7 @@ manual in `modes/manual.ts`, requested in `modes/use-requested.ts`), so a
 buyer's own checkout never reads "another booking in progress on your account"
 because an expert is picking times for them. The in-transaction
 `revalidateConflicts` reads the learner's calendar under the key, so holding
-it from the batch to the commit is enough to stop a cross-consultant double
+it from the batch to the commit is enough to stop a cross-expert double
 booking.
 
 Every writer that moves one booking's lifecycle takes the `appointment-lock:`

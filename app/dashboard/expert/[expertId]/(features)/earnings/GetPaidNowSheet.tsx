@@ -179,7 +179,7 @@ export function GetPaidNowSheet({ expertId }: Readonly<{ expertId: string }>) {
         ...(shown.destructive ? { variant: "destructive" as const } : {}),
       });
       void queryClient.invalidateQueries({
-        queryKey: ["consultant-earnings", expertId],
+        queryKey: ["expert-earnings", expertId],
       });
     },
     onError: (error) => {

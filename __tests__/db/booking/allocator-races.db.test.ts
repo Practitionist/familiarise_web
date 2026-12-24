@@ -394,7 +394,7 @@ describe("availability shrink × allocator", () => {
   });
 });
 
-describe("consultant-as-client × own allocator", () => {
+describe("expert-as-client × own allocator", () => {
   it("U's allocator placing U's client at T and U booking expert E at T: U's own atoms let only one commit", async () => {
     const dualU = await seedDualRole();
     await prisma.learnerProfile.update({

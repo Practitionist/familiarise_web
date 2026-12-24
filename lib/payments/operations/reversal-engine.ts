@@ -55,7 +55,7 @@ type ReversalSource =
       organizationId: string;
       orgEarningsId: string;
     }
-  // Consultant mirror of PAYOUT_CLAWBACK, also booked as a receivable.
+  // Expert mirror of PAYOUT_CLAWBACK, also booked as a receivable.
   | {
       kind: "EXPERT_CLAWBACK";
       expertPayoutId: string;
@@ -516,7 +516,7 @@ export async function postExpertPayoutClawback(
       err,
       context: {
         expertPayoutId,
-        consultantProfileId: expertProfileId,
+        expertProfileId,
         refundId: input.refundId,
       },
     });

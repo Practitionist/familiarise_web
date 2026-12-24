@@ -7,7 +7,7 @@
  * output. An organisation-owned product (no expert, organisation id on the
  * shim) writes one OrganizationEarnings OWNER row, no expert row, and one
  * balanced BOOKING journal; the fee follows the organisation's default rate
- * card or, without one, the default platform fee. A consultant-owned product
+ * card or, without one, the default platform fee. An expert-owned product
  * keeps its single-owner path, organisation expert or not.
  *
  * Worked example: ₹500 list price + 18% GST = 59,000 paise charged.
@@ -15,7 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const ORG = "org-seller";
-const AUTHOR = "consultant-author";
+const AUTHOR = "expert-author";
 const PAYMENT_ID = "pay-dp-1";
 const HOLD_MS = 168 * 3600_000;
 
@@ -319,7 +319,7 @@ describe("an organisation-owned product sale", () => {
   });
 });
 
-describe("a consultant-owned product sale (unchanged)", () => {
+describe("an expert-owned product sale (unchanged)", () => {
   it("an independent author: one expert row on the default fee", async () => {
     await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
@@ -378,7 +378,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
   });
 });
 
-describe("a consultant-owned product sale on an approved fee schedule", () => {
+describe("an expert-owned product sale on an approved fee schedule", () => {
   const schedule = (
     tx as unknown as { platformFeeSchedule: { findFirst: Mock } }
   ).platformFeeSchedule.findFirst;

@@ -39,17 +39,17 @@ function consultationDetail(
       consultation: {
         id: consultationId,
         requestedBy: {
-          id: "consultee-1",
-          userId: "user-consultee-1",
-          user: { id: "user-consultee-1", name: "Buyer", image: null },
+          id: "learner-1",
+          userId: "user-learner-1",
+          user: { id: "user-learner-1", name: "Buyer", image: null },
         },
         consultationPlan: {
           title: "Career chat",
           durationInHours: 2,
           expertProfile: {
             id: expertProfileId,
-            userId: "user-consultant-1",
-            user: { id: "user-consultant-1", name: "Expert", image: null },
+            userId: "user-expert-1",
+            user: { id: "user-expert-1", name: "Expert", image: null },
           },
         },
       },
@@ -83,17 +83,17 @@ function mentorshipDetail(): TAppointmentDetail {
       mentorship: {
         id: "clxxxxxxxxxxxxxxxxxxxxxxx",
         requestedBy: {
-          id: "consultee-1",
-          userId: "user-consultee-1",
-          user: { id: "user-consultee-1", name: "Buyer", image: null },
+          id: "learner-1",
+          userId: "user-learner-1",
+          user: { id: "user-learner-1", name: "Buyer", image: null },
         },
         mentorshipPlan: {
           title: "Weekly coaching",
           sessionDurationInHours: 1,
           expertProfile: {
             id: "cp-uuid-1",
-            userId: "user-consultant-1",
-            user: { id: "user-consultant-1", name: "Expert", image: null },
+            userId: "user-expert-1",
+            user: { id: "user-expert-1", name: "Expert", image: null },
           },
         },
       },

@@ -43,7 +43,7 @@ const fetchExpertData = AllocationService.fetchExpertData as Mock;
 const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 const OPTIONS: UseCalendarDataOptions = {
-  expertId: "consultant-1",
+  expertId: "expert-1",
   eventType: "mentorship",
   eventId: "sub-1",
   view: "week",
@@ -102,7 +102,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
   fetchAvailabilitySlots.mockResolvedValue(body("fully-booked", '"a"'));
   fetchEventSlots.mockResolvedValue(ONE_OWN_SESSION);
   vi.useFakeTimers({

@@ -96,7 +96,7 @@ async function readRescheduleOrigin(
 
 /**
  * Where a restored request goes back to. A never-approved PENDING request
- * must not come back APPROVED (consultant-gate bypass) and an unpaid
+ * must not come back APPROVED (expert-gate bypass) and an unpaid
  * APPROVED_PENDING_PAYMENT one must not come back APPROVED (payment bypass).
  * `null` writes nothing: the parent never left PENDING, or its origin is unknown.
  */
@@ -206,7 +206,7 @@ export async function settleParentAfterReschedule(
       // No origin row and the parent sits in PENDING: the request row cannot
       // tell a whole-booking flip from a PARTIAL proposal on a never-approved
       // mentorship (#448 leaves that parent untouched), so the safe
-      // direction is no write — promoting it would be the consultant-gate
+      // direction is no write — promoting it would be the expert-gate
       // bypass this restore exists to prevent.
       const to = restoreTargetFor(origin);
       if (to) {

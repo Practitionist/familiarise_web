@@ -18,7 +18,7 @@ it.each(["ORG", "EXPERT"] as const)(
     const account =
       rail === "ORG"
         ? { organizationId: "org-1", expertProfileId: null }
-        : { expertProfileId: "consultant-1", organizationId: null };
+        : { expertProfileId: "expert-1", organizationId: null };
     const entries = [
       {
         direction: owedDirection,

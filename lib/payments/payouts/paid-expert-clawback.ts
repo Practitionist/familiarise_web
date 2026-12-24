@@ -64,7 +64,7 @@ export async function postExpertPayoutClawback(
       err,
       context: {
         expertPayoutId,
-        consultantProfileId: expertProfileId,
+        expertProfileId,
         refundId: input.refundId,
       },
     });

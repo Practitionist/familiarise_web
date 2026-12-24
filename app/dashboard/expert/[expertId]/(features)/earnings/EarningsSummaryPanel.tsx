@@ -45,7 +45,7 @@ export function EarningsSummaryPanel({
 
   const { data, isLoading, isPlaceholderData, error, refetch } =
     useQuery<EarningsResponse>({
-      queryKey: ["consultant-earnings", expertId],
+      queryKey: ["expert-earnings", expertId],
       queryFn: async () => {
         const res = await fetch(
           `/api/expert/earnings?limit=${EARNINGS_FETCH_CAP}`,

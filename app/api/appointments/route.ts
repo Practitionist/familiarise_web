@@ -14,7 +14,7 @@
  * Default scope is `personal` — backwards-compatible with any caller
  * that doesn't pass the param.
  *
- * NOT TO BE CONFUSED WITH `/api/dashboard/{learner|consultant}/[id]/events`
+ * NOT TO BE CONFUSED WITH `/api/dashboard/{learner|expert}/[id]/events`
  * which is the pre-existing 5-type-union "all my bookings widget"
  * endpoint. That one returns
  * `{consultations, mentorships, webinars, classes, trials}` flattened

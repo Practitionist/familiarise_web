@@ -39,7 +39,7 @@ import type { BookingRefundResult } from "@/lib/payments/operations/booking-refu
  * The cancellation quote with every rung replaced by `tierOverridePct`: the
  * same proration and the same clamp to the refundable balance, so an override
  * can lift or lower the percentage but never the base it applies to. The
- * override rides the consultant-initiated rung, which the ladder applies to
+ * override rides the expert-initiated rung, which the ladder applies to
  * every session whatever its notice.
  */
 export async function ladderOverrideAmount(

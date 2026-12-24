@@ -152,7 +152,7 @@ describe("the aged-park predicate", () => {
 });
 
 describe("cancelAgedParkedConsultations", () => {
-  it("cancels with the predicate in the CAS, owes the full balance, and strikes a consultant-started move", async () => {
+  it("cancels with the predicate in the CAS, owes the full balance, and strikes an expert-started move", async () => {
     mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
 
     const result = await cancelAgedParkedConsultations({ now: NOW });

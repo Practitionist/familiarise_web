@@ -65,7 +65,7 @@ export async function recomputeProfileCompletion(
   expertProfileId: string,
   now: Date = new Date(),
 ): Promise<number> {
-  // join-loading: allow read inside the consultant-experience write transaction; joining a write-path read is a separate, named decision
+  // join-loading: allow read inside the expert-experience write transaction; joining a write-path read is a separate, named decision
   const profile = await db.expertProfile.findUnique({
     where: { id: expertProfileId },
     select: {

@@ -294,14 +294,14 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
     mockedPrisma.organizationPayout.findUnique.mockResolvedValue(null);
 
     await handleRazorpayPayoutWebhook("payout.failed", {
-      id: "pout_consultant",
+      id: "pout_expert",
       status: "failed",
       failure_reason: "Insufficient bank balance",
     });
 
     expect(mockedHandlePayoutWebhook).toHaveBeenCalledWith(
       "RAZORPAY",
-      "pout_consultant",
+      "pout_expert",
       "FAILED",
       "Insufficient bank balance",
       undefined,

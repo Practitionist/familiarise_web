@@ -169,7 +169,7 @@ describe("public plan reads select an allowlist of collaborator fields", () => {
 
 describe("the learner's events read selects an allowlist of collaborator fields", () => {
   it("for webinars and for classes", async () => {
-    await readLearnerEvents("consultee_1", { kind: "personal" });
+    await readLearnerEvents("learner_1", { kind: "personal" });
     expect(collaboratorProjectionOf(webinarFindMany)).toEqual(ALLOWLISTED);
     expect(collaboratorProjectionOf(classFindMany)).toEqual(ALLOWLISTED);
   });

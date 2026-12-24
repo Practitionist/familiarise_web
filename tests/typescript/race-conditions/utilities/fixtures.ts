@@ -53,9 +53,9 @@ export function generateMultipleTestSlots(count: number): TestSlot[] {
  */
 export function generateExpertId(index?: number): string {
   if (index !== undefined) {
-    return `test-consultant-${String(index).padStart(3, "0")}`;
+    return `test-expert-${String(index).padStart(3, "0")}`;
   }
-  return "test-consultant-123";
+  return "test-expert-123";
 }
 
 /**

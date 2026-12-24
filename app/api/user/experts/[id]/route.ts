@@ -298,7 +298,7 @@ export async function GET(
       },
     );
   } catch (error) {
-    return apiError({ tag: "[Consultant.GET]", error, subsystem: "auth" });
+    return apiError({ tag: "[Expert.GET]", error, subsystem: "auth" });
   }
 }
 
@@ -663,7 +663,7 @@ export async function PUT(
 
     return NextResponse.json({ data: { id }, uncoveredUpcoming });
   } catch (error) {
-    return apiError({ tag: "[Consultant.PUT]", error, subsystem: "auth" });
+    return apiError({ tag: "[Expert.PUT]", error, subsystem: "auth" });
   }
 }
 
@@ -737,7 +737,7 @@ export async function PATCH(
     return NextResponse.json({ data });
   } catch (error) {
     return apiError({
-      tag: "[Consultant.PATCH]",
+      tag: "[Expert.PATCH]",
       error,
       subsystem: "experts",
     });
@@ -836,10 +836,7 @@ export async function DELETE(
           endedByUserId: session.user.id,
         });
       });
-      await afterCollaborationEnded(
-        collaborationsRemoved,
-        "consultant.deactivate",
-      );
+      await afterCollaborationEnded(collaborationsRemoved, "expert.deactivate");
       // The profile has just left the public surfaces, its quoted reviews included.
       purgeReviewSurfaces(id);
       return NextResponse.json({
@@ -904,11 +901,11 @@ export async function DELETE(
         { status: 409 },
       );
     }
-    await afterCollaborationEnded(hardRemoved, "consultant.delete");
+    await afterCollaborationEnded(hardRemoved, "expert.delete");
     purgeReviewSurfaces(id);
     return NextResponse.json({ message: "Expert deleted successfully" });
   } catch (error) {
     if (isMembershipRestrictError(error)) return profileInMembershipResponse();
-    return apiError({ tag: "[Consultant.DELETE]", error, subsystem: "auth" });
+    return apiError({ tag: "[Expert.DELETE]", error, subsystem: "auth" });
   }
 }

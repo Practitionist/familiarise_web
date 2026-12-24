@@ -19,7 +19,7 @@ export async function GET() {
     });
   } catch (error) {
     return apiError({
-      tag: "[Consultant.PayoutSetup.GET]",
+      tag: "[Expert.PayoutSetup.GET]",
       error,
       fallbackMessage: "Failed to load payout setup",
     });

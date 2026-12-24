@@ -46,7 +46,7 @@ function put(body: unknown) {
 }
 
 describe("expert-side cancel refund is pinned to 100%", () => {
-  it("the org policy API refuses a consultant-initiated figure below 100", async () => {
+  it("the org policy API refuses an expert-initiated figure below 100", async () => {
     const res = await put({ tiers: LADDER, expertInitiatedPct: 0 });
     expect(res.status).toBe(400);
     expect(mockTransaction).not.toHaveBeenCalled();

@@ -258,7 +258,7 @@ export function HomeTab({
         >
           {firstRun && <SetupChecklist steps={firstRun.steps} />}
 
-          {/* What's actually blocked on this consultant, above everything
+          {/* What's actually blocked on this expert, above everything
               else. Renders nothing when the queue is clear. */}
           <ActionRequiredPanel
             items={actionItems}
@@ -646,7 +646,7 @@ export function HomeTab({
                 viewAllLink={`/dashboard/expert/${expertId}/requests`}
                 viewAllText="Open Requests"
               >
-                {/* #1703 D4 — a consultant's own number, no ranking use yet. */}
+                {/* an expert's own number, no ranking use yet. */}
                 {responseRate?.withinTargetPct !== null &&
                   responseRate?.withinTargetPct !== undefined && (
                     <p className="mb-3 text-xs text-muted-foreground">
@@ -663,7 +663,7 @@ export function HomeTab({
                 </div>
               </DataCard>
 
-              {/* #1703 B13 — org-funded sessions this consultant delivers.
+              {/* org-funded sessions this expert delivers.
                   Home pins personal scope everywhere else (ADR 19), so
                   without this strip a session they must show up for never
                   appeared. Metadata only (ADR 20): org, time, join state. */}

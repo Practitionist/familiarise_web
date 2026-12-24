@@ -21,7 +21,7 @@ describe("isId / idSchema", () => {
     CUID,
     "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU",
     "not-a-uuid",
-    "consultant-1",
+    "expert-1",
     "qa2186_w6",
     "' OR 1=1 --",
     `${UUID_V7}x`,

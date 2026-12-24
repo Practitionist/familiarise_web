@@ -17,7 +17,7 @@ export default function ExpertDashboardError({
       error={error}
       reset={reset}
       scope="dashboard/expert"
-      event="consultant_dashboard_error"
+      event="expert_dashboard_error"
       entityKey="expertId"
       entityId={params?.expertId ?? "unknown"}
       title="Something went wrong in your dashboard"

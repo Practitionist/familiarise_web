@@ -25,7 +25,7 @@ export function ProfileReviewComposer({
   const viewerId = authSession?.user?.id ?? null;
   // Keyed by viewer so a sign-out and sign-in on one tab never reuses another account's answer.
   const queryKey = [
-    "reviewable-for-consultant",
+    "reviewable-for-expert",
     expertProfileId,
     viewerId,
   ] as const;

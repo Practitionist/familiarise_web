@@ -82,7 +82,7 @@ export const ORG_ADMIN_COOKIES = optional("ORG_ADMIN_COOKIES", "")
   .filter(Boolean);
 
 /**
- * The consultants that own the reschedule fixtures. Cookie-only on purpose: the
+ * The experts that own the reschedule fixtures. Cookie-only on purpose: the
  * sign-in limiter's ten-per-fifteen-minutes budget is already spent on the
  * buyer and org-admin pools, so a third fallback pool could not be minted in
  * the same run. Without these the respond leg is skipped rather than sent to a
@@ -98,7 +98,7 @@ export const EXPERT_IDS = list("EXPERT_IDS");
 
 /**
  * ConsultationPlan ids, positionally paired with EXPERT_IDS. Checkout takes
- * a planId and derives the consultant from it, so index i of one list must
+ * a planId and derives the expert from it, so index i of one list must
  * belong to index i of the other.
  */
 export const PLAN_IDS = list("PLAN_IDS");
@@ -111,10 +111,10 @@ export const EVENT_TYPE = optional("EVENT_TYPE", "WEBINAR");
 export const CLASS_SESSIONS_SHOWN = list("CLASS_SESSIONS_SHOWN").map(Number);
 
 /**
- * The single consultant-minute every scenario-17 buyer fights over. Both are
+ * The single expert-minute every scenario-17 buyer fights over. Both are
  * ISO-8601 with an offset (`z.string().datetime()`), and checkout demands the
  * whole window sit inside published availability, so pick a time the target
- * consultant actually publishes.
+ * expert actually publishes.
  */
 export const HOT_SLOT_STARTS_AT = optional("HOT_SLOT_STARTS_AT", "");
 export const HOT_SLOT_ENDS_AT = optional("HOT_SLOT_ENDS_AT", "");
@@ -123,7 +123,7 @@ export const HOT_PLAN_ID = optional("HOT_PLAN_ID", "");
 
 /**
  * Exactly one of these must be set on a consultation checkout: the id proves
- * the named availability row belongs to a live consultant. Since #1320 it is no
+ * the named availability row belongs to a live expert. It is no
  * longer the window boundary, but it is still validated.
  */
 export const SLOT_AVAILABILITY_WEEKLY_ID = optional(
@@ -171,9 +171,9 @@ export const HOT_EVENT_BUYERS = int("HOT_EVENT_BUYERS", 200);
 export const ORG_ADMIN_RACERS = int("ORG_ADMIN_RACERS", 10);
 
 /**
- * A privileged session — the consultant who owns the fixtures, or an ADMIN /
+ * A privileged session — the expert who owns the fixtures, or an ADMIN /
  * STAFF account. `verify-integrity.js` and `cleanup.js` need it because the two
- * routes that can answer "is this consultant-minute double-booked" are both
+ * routes that can answer "is this expert-minute double-booked" are both
  * self-scoped: `GET /api/slots/appointments` answers 403 unless the caller
  * filters by their own profile, and `GET /api/participants/webinar/[id]` is
  * owner/collaborator/privileged only.
@@ -216,7 +216,7 @@ export const SEARCH_RPM = int("SEARCH_RPM", 50);
  * User ids to discount from an event's registered count. The participants route
  * de-duplicates by user id but does NOT exclude the host, while the server's own
  * capacity arithmetic does, so the host would otherwise read as one seat of
- * over-booking. Put the consultant's user id here.
+ * over-booking. Put the expert's user id here.
  */
 export const EVENT_EXCLUDE_USER_IDS = list("EVENT_EXCLUDE_USER_IDS");
 

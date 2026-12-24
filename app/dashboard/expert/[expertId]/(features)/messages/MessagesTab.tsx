@@ -6,7 +6,7 @@ import { ChatSurface } from "@/components/chat/ChatSurface";
  * Full-bleed chat surface: cancels PageScaffold padding and fills the
  * content column under the context bar (and above the mobile tab bar).
  *
- * Takes no props: the page above used to run a whole consultant-details query
+ * Takes no props: the page above used to run a whole expert-details query
  * to feed a `userId`/`userRole` pair this component immediately discarded.
  */
 export function MessagesTab() {

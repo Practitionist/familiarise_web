@@ -1,5 +1,5 @@
 /**
- * Consultant-side TDS service — Section 194J + Form 26Q audit trail.
+ * Expert-side TDS service — Section 194J + Form 26Q audit trail.
  *
  * This is the production pipeline for expert payouts
  * (`lib/payments/payouts/payout-service.ts`). It owns:
@@ -290,7 +290,7 @@ export async function recordTdsReversal(
     refundId?: string;
   },
 ) {
-  // Original withholding for this payout/consultant.
+  // Original withholding for this payout/expert.
   const original = await tx.tDSRecord.findFirst({
     where: {
       payoutId: params.payoutId,
@@ -618,7 +618,7 @@ export async function getTDSSummary(financialYear: string) {
 }
 
 /**
- * Get per-consultant TDS breakdown for a financial year.
+ * Get per-expert TDS breakdown for a financial year.
  */
 export async function getExpertTDSBreakdown(financialYear: string) {
   const rows = await prisma.tDSRecord.groupBy({

@@ -95,7 +95,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       consultationPlan: {
         title: "Test Plan",
         expertProfileId: "cp-001",
-        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfile: { user: { id: "expert-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -118,7 +118,7 @@ function makeMentorshipAppointment(slotOverrides?: SlotRow[]) {
       mentorshipPlan: {
         title: "Monthly Plan",
         expertProfileId: "cp-001",
-        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfile: { user: { id: "expert-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -221,7 +221,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     // Authenticated as expert (participant)
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "EXPERT",
@@ -284,7 +284,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     vi.clearAllMocks();
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "EXPERT",
@@ -428,7 +428,7 @@ describe("Reschedule — Response shape", () => {
     vi.clearAllMocks();
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "EXPERT",

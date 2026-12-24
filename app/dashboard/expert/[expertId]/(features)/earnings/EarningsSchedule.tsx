@@ -18,7 +18,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
 export const earningsScheduleQueryKey = (expertId: string) =>
-  ["consultant-earnings-schedule", expertId] as const;
+  ["expert-earnings-schedule", expertId] as const;
 
 /** The "When you get paid" list: one card per booking, one line per part and state. */
 export function EarningsScheduleView({

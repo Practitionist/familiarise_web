@@ -291,7 +291,7 @@ export const userEdgeCases = {
    * Brand new expert with no reviews
    */
   newExpert: {
-    name: "new_consultant_no_reviews",
+    name: "new_expert_no_reviews",
     description: "New expert with 0 reviews and no rating",
     getRating: () => null,
     getReviewCount: () => 0,
@@ -302,7 +302,7 @@ export const userEdgeCases = {
    * Highly experienced expert (max experience)
    */
   veteranExpert: {
-    name: "veteran_consultant",
+    name: "veteran_expert",
     description: "Expert with maximum experience (25 years)",
     getExperience: () => 25,
     getRating: () => 5.0,
@@ -320,7 +320,7 @@ export const userCornerCases = {
    * Note: This requires special handling as the schema may not support it directly
    */
   dualRole: {
-    name: "consultant_and_consultee",
+    name: "expert_and_learner",
     description: "User who operates as both expert and learner",
     note: "Requires two separate user accounts with same contact info",
   },
@@ -329,7 +329,7 @@ export const userCornerCases = {
    * Expert with all 4 plan types
    */
   allPlanTypes: {
-    name: "all_plan_types_consultant",
+    name: "all_plan_types_expert",
     description: "Expert offering all 4 plan types",
     getPlanTypes: () =>
       ["consultation", "mentorship", "webinar", "class"] as const,
@@ -339,7 +339,7 @@ export const userCornerCases = {
    * Expert with only 1 plan type
    */
   singlePlanType: {
-    name: "single_plan_type_consultant",
+    name: "single_plan_type_expert",
     description: "Expert offering only 1 plan type",
     getPlanTypes: () => ["consultation"] as const,
   },

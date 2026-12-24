@@ -15,7 +15,7 @@ export interface ValidationVerdictSource extends SlotConflictResult {
 export type SlotVerdict =
   | { kind: "checking" }
   | { kind: "free" }
-  /** `appointmentId` is set only for the viewing consultant's own booking. */
+  /** `appointmentId` is set only for the viewing expert's own booking. */
   | { kind: "conflict"; existing: string; appointmentId?: string }
   | { kind: "outsideAvailability" }
   | { kind: "tooSoon" }

@@ -24,11 +24,11 @@ async function testConcurrentLockAcquisition() {
   console.log("\n🧪 TESTING SLOT BOOKING RACE CONDITION FIX");
   console.log("=" + "=".repeat(60) + "\n");
 
-  const expertId = "test-consultant-123";
+  const expertId = "test-expert-123";
   const slotTime = new Date("2025-12-01T10:30:00.000Z").toISOString();
 
   console.log("📋 Test Configuration:");
-  console.log(`   Consultant ID: ${expertId}`);
+  console.log(`   Expert ID: ${expertId}`);
   console.log(`   Slot Time: ${slotTime}`);
   console.log(`   Concurrent Attempts: 3`);
   console.log("\n" + "-".repeat(62) + "\n");

@@ -5,7 +5,7 @@
 // holds the attendee list (`user[]`: id, name, image) and the session's
 // recording URLs. On a class or webinar every enrolled user is connected to
 // every slot, so spreading a term of sessions into an RSC payload ships the
-// whole roster several hundred times over. Same shape as the consultant-PII
+// whole roster several hundred times over. Same shape as the expert-PII
 // leak #946 fixed with a select-allowlist.
 
 import {
@@ -33,8 +33,8 @@ vi.mock("../../lib/data/appointment-detail", () => ({
 }));
 
 vi.mock("../../lib/booking/plan-owners", () => ({
-  resolvePlanOwnerIds: vi.fn(() => ["consultant-1"]),
-  resolvePrimaryPlanOwnerIds: vi.fn(() => ["consultant-1"]),
+  resolvePlanOwnerIds: vi.fn(() => ["expert-1"]),
+  resolvePrimaryPlanOwnerIds: vi.fn(() => ["expert-1"]),
 }));
 
 import prisma from "../../lib/prisma";
@@ -67,7 +67,7 @@ function pollutedSlot(id: string, startsAt: string) {
     isTentative: false,
     completionStatus: "SCHEDULED",
     completedAt: null,
-    expertProfileId: "consultant-1",
+    expertProfileId: "expert-1",
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -171,7 +171,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -217,7 +217,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -249,7 +249,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -326,7 +326,7 @@ describe("readAllocationRequest mentorship entitlement", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       mentorshipPlan: {
         title: "Intensive",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         sessionsPerWeek: 4,
         sessionDurationInHours: 1,
         durationInMonths: 3,
@@ -361,7 +361,7 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
   const cls = {
     id: "class-1",
     schedulingTimezone: "America/New_York",
-    classPlan: { title: "Cohort", expertProfileId: "consultant-1" },
+    classPlan: { title: "Cohort", expertProfileId: "expert-1" },
   };
   vi.mocked(prisma.class.findUnique, { deep: true }).mockResolvedValueOnce(
     cls as never,
@@ -378,7 +378,7 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
     const target = await readManageTimingsTarget(id);
     if (target?.door !== "timings") throw new Error("no timings target");
     const { subject } = buildManageTimingsSubject(
-      "consultant-1",
+      "expert-1",
       target.appointment,
     );
     expect(subject.schedulingTimezone).toBe("America/New_York");

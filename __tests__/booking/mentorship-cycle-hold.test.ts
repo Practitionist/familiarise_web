@@ -64,7 +64,7 @@ function wrapperWith(statuses: string[], sessionsRefunded = 0) {
       sessionsRefunded,
       schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
       schedulingTimezone: "UTC",
-      requestedBy: { userId: "consultee-user" },
+      requestedBy: { userId: "learner-user" },
       mentorshipPlan: {
         title: "Intensive",
         totalSessions: 12,
@@ -105,7 +105,7 @@ function makeTx(
         transactionId: "t",
         workflowId: "mentorship-renewed",
         kind: "SINGLE",
-        recipients: ["consultee-user"],
+        recipients: ["learner-user"],
         payload: {},
         attempts: 0,
         status: "PENDING",

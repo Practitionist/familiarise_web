@@ -57,10 +57,10 @@ const appointmentRow = vi.hoisted(() => ({
       id: "plan-1",
       title: "Plan",
       organizationId: null,
-      expertProfileId: "consultant-profile",
-      expertProfile: { user: { id: "u-consultant", name: "C" } },
+      expertProfileId: "expert-profile",
+      expertProfile: { user: { id: "u-expert", name: "C" } },
     },
-    requestedBy: { user: { id: "u-consultee", name: "E" } },
+    requestedBy: { user: { id: "u-learner", name: "E" } },
   },
   mentorship: null,
   webinar: null,
@@ -85,7 +85,7 @@ vi.mock("../../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
       user: {
-        id: "u-consultee",
+        id: "u-learner",
         role: "LEARNER",
         learnerProfileId: "learner-profile",
         expertProfileId: null,

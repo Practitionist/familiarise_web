@@ -42,7 +42,7 @@ import { planCollaboratorScalars } from "@/lib/api/plans/expert-projection";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 /**
- * the live proposal, so the learner SEES a consultant-initiated
+ * the live proposal, so the learner SEES an expert-initiated
  * reschedule and can answer it (accept / decline / withdraw), instead of
  * "Awaiting schedule confirmation" forever.
  *

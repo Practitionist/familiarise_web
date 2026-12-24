@@ -17,7 +17,7 @@ vi.mock("../../lib/booking/allocation", () => ({
 }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u-consultant", role: "EXPERT" } },
+    session: { user: { id: "u-expert", role: "EXPERT" } },
   }),
   authorizeEventAccess: async () => null,
   resolveEventHostActor: async () => "expert",

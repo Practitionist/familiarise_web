@@ -78,7 +78,7 @@ const wrapper = {
   organizationId: null,
   cancellationPolicyId: null,
   payments: [],
-  participants: [{ userId: "consultee-1" }],
+  participants: [{ userId: "learner-1" }],
   occurrences: CYCLE_ONE,
 };
 
@@ -91,19 +91,19 @@ const mentorship = {
   schedulingTimezone: "UTC",
   mentorshipPlan: {
     title: "Intensive",
-    expertProfileId: "consultant-profile-1",
+    expertProfileId: "expert-profile-1",
     durationInMonths: 3,
     sessionsPerWeek: 4,
     sessionDurationInHours: 1,
     totalSessions: 12,
     expertProfile: {
-      user: { id: "consultant-1", name: "Expert", timezone: "UTC" },
+      user: { id: "expert-1", name: "Expert", timezone: "UTC" },
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],
     },
   },
-  requestedBy: { user: { id: "consultee-1", name: "Learner" } },
+  requestedBy: { user: { id: "learner-1", name: "Learner" } },
   appointment: wrapper,
 };
 
@@ -116,7 +116,7 @@ const mockTx = {
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   expertProfile: {
-    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
   },
   appointment: {
     findUnique: vi.fn().mockResolvedValue(null),
@@ -148,7 +148,7 @@ const mockTx = {
   appointmentParticipant: {
     createMany: vi.fn().mockResolvedValue({ count: 2 }),
     updateMany: vi.fn().mockResolvedValue({ count: 0 }),
-    findMany: vi.fn().mockResolvedValue([{ userId: "consultee-1" }]),
+    findMany: vi.fn().mockResolvedValue([{ userId: "learner-1" }]),
   },
   bookingStatusHistory: {
     create: vi.fn().mockResolvedValue({}),

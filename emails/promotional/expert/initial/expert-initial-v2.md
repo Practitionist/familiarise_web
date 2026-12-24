@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 I'll get straight to the point: **we're building a platform for experts, and we need your help.**
 
@@ -47,7 +47,7 @@ We're in launch mode and offering free access to experts who want to help us bui
 
 Sound fair?
 
-**[Join as a Founding Consultant]**
+**[Join as a Founding Expert]**
 
 Let's build this together.
 
@@ -60,7 +60,7 @@ P.S. - This isn't a beta test where feedback disappears into the void. You'll se
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Sign-up URL
 

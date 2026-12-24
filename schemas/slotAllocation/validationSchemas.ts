@@ -127,7 +127,7 @@ export const allocationRequestSchema = z
 
     // #1206 — "place the sessions that are still missing and leave everything
     // already booked alone". Distinct from a plain re-allocation, which deletes
-    // the confirmed sessions and re-plans the whole event. Consultant-only for
+    // the confirmed sessions and re-plans the whole event. Expert-only for
     // the same reason as `allowPartial`.
     topUp: z
       .boolean({

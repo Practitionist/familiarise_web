@@ -152,7 +152,7 @@ describe("reportAppointmentAnomalies", () => {
   });
 
   it("does nothing for no anomalies", async () => {
-    await reportAppointmentAnomalies([], "consultant-appointments");
+    await reportAppointmentAnomalies([], "expert-appointments");
     expect(reportStandingFinding).not.toHaveBeenCalled();
   });
 });

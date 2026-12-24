@@ -60,7 +60,7 @@ vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   __esModule: true,
   recordOverageAtCheckout: vi.fn(async function () {
     return {
-      userId: "consultee-1",
+      userId: "learner-1",
       programAssignmentId: "assign-live",
       marginalPaise: 50_000,
       currency: "INR",
@@ -100,13 +100,13 @@ function mentorshipFixture(occurrences: ReturnType<typeof occurrence>[] = []) {
   return {
     id: "sub-1",
     mentorshipPlan: {
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 1,
       expertProfile: {
-        user: { id: "consultant-user-1", timezone: "UTC" },
+        user: { id: "expert-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
           {
@@ -121,7 +121,7 @@ function mentorshipFixture(occurrences: ReturnType<typeof occurrence>[] = []) {
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
     schedulingPeriodEndsAt: new Date("2025-01-10T00:00:00Z"),
     appointment: {
@@ -140,7 +140,7 @@ const mockTx = {
     update: vi.fn(),
   },
   expertProfile: {
-    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
   },
   collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   orgMembership: { findUnique: vi.fn() },

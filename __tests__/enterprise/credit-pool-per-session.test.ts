@@ -363,7 +363,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   /** One allocation batch; `replace` re-places the whole plan with these sessions. */
   const allocate = (ids: string[], replace = false) => {
     s.live = replace ? [...ids] : [...s.live, ...ids];
-    return recordMentorshipAllocationCap(tx, "sub-1", "consultee-1", ids);
+    return recordMentorshipAllocationCap(tx, "sub-1", "learner-1", ids);
   };
   return { s, tx, allocate, holds };
 }

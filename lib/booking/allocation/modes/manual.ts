@@ -1,5 +1,5 @@
 // MANUAL mode: the expert's chosen times, under the same lock envelope as
-// AUTO (one consultant-wide key, then the learner, then the slot batch).
+// AUTO (one expert-wide key, then the learner, then the slot batch).
 
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -174,7 +174,7 @@ export async function manualAllocate(
     };
   }
 
-  // One consultant-wide key for every mode and event, so two allocations for
+  // One expert-wide key for every mode and event, so two allocations for
   // the same expert never both clear a count (weekly cap) the other has not
   // committed; the slot batch below serialises the times themselves.
   // #1697 item 3 — the loser's fast exit. Mirrors checkout's EventFullError

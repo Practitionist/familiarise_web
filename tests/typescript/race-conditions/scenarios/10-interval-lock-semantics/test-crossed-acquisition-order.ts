@@ -122,7 +122,7 @@ async function runTest() {
     category: "10-interval-lock-semantics",
     concurrentUsers: ROUNDS * 2,
     slotTime: early.start.toISOString(),
-    expertId: "test-consultant-001..004",
+    expertId: "test-expert-001..004",
     // Per round: 1 winner + 1 loser-retry + 1 assertion; plus 1 global ceiling.
     expectedSuccesses: ROUNDS * 3 + 1,
     expectedConflicts: ROUNDS,

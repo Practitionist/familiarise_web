@@ -369,7 +369,7 @@ function webinarRow() {
       visibility: "PUBLIC",
       expertProfile: {
         id: "cp-1",
-        userId: "consultant-u1",
+        userId: "expert-u1",
         verificationStatus: "VERIFIED",
       },
     },
@@ -1175,11 +1175,11 @@ function mentorshipPlanRow() {
     expertProfileId: "cp-1",
     expertProfile: {
       id: "cp-1",
-      userId: "consultant-u1",
+      userId: "expert-u1",
       deletedAt: null,
       verificationStatus: "VERIFIED",
       isAcceptingRequests: true,
-      user: { id: "consultant-u1", timezone: "Asia/Kolkata" },
+      user: { id: "expert-u1", timezone: "Asia/Kolkata" },
     },
   };
 }

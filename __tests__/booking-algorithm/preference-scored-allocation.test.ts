@@ -87,7 +87,7 @@ function weeklyExpert(
   rows: Array<{ day: DayOfWeek; startUtc: number; endUtc: number }>,
 ): ExpertAllocationData {
   return {
-    userId: "consultant-user",
+    userId: "expert-user",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: rows.map((r, i) => ({
       id: `weekly-${i}`,
@@ -389,7 +389,7 @@ describe("a partly satisfiable day preference tops itself up", () => {
    */
   function customExpert(days: Date[]): ExpertAllocationData {
     return {
-      userId: "consultant-user",
+      userId: "expert-user",
       scheduleType: "CUSTOM",
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: days.map((startsAt, i) => ({

@@ -63,7 +63,7 @@ export default async function HomePage({ params }: Readonly<PageProps>) {
         />
       )}
       {/* fallback={null}, not a skeleton: NeedsYouCard renders nothing for a
-          consultant with no org contexts, so a placeholder would flash a card
+          expert with no org contexts, so a placeholder would flash a card
           that then vanishes. */}
       {!access.isInspecting && (
         <Suspense fallback={null}>
@@ -97,7 +97,7 @@ async function NeedsYouSection({
 /**
  * #890 — SSR prefetch the dashboard so the client useQuery hydrates without a
  * fetch waterfall. Key MUST match createExpertQueries(...).dashboard:
- * ["consultant-dashboard", id]. The Home query is NOT org-scoped (the route
+ * ["expert-dashboard", id]. The Home query is NOT org-scoped (the route
  * filters by expertProfileId only), so there is a single deterministic
  * payload to prefetch.
  *
@@ -114,7 +114,7 @@ async function DashboardSection({ expertId }: Readonly<{ expertId: string }>) {
   // fetch rather than surfacing the Suspense error boundary for the whole tab.
   await queryClient
     .prefetchQuery({
-      queryKey: ["consultant-dashboard", expertId],
+      queryKey: ["expert-dashboard", expertId],
       queryFn: () => getExpertDashboard(expertId),
     })
     .catch(() => undefined);

@@ -1,5 +1,5 @@
 /**
- * Shared consultant-facing archive (withdraw) toggle for the four plan
+ * Shared expert-facing archive (withdraw) toggle for the four plan
  * families — ConsultationPlan, MentorshipPlan, WebinarPlan, ClassPlan.
  *
  * The org-catalog bulk archive (`app/api/organizations/[orgId]/catalog/route.ts`)

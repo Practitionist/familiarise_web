@@ -237,7 +237,7 @@ export async function POST(
     // to new times. The sibling cancel and reschedule routes already serialize
     // on the `appointment-lock:` atom, so an accept that ran outside it was the
     // one mover that could interleave with a concurrent cancel — the allocator's
-    // own consultant/consultee locks are keyed by person, not by appointment,
+    // own expert/learner locks are keyed by person, not by appointment,
     // and never contend with a cancel at all. Lock order is unchanged: the
     // appointment atom is the coarsest and is taken before the allocator's.
     const result = await withAppointmentLock(appointmentId, (lock) =>

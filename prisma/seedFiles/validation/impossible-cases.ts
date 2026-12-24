@@ -97,7 +97,7 @@ export const impossibleCases: ValidationTestCase[] = [
   },
 
   {
-    name: "invalid_foreign_key_consultant_profile",
+    name: "invalid_foreign_key_expert_profile",
     description: "Creating an expert profile with non-existent domain ID",
     category: "constraint",
     expectedError: "Foreign key constraint failed",
@@ -452,7 +452,7 @@ export const impossibleCases: ValidationTestCase[] = [
   },
 
   {
-    name: "consultant_booking_own_session",
+    name: "expert_booking_own_session",
     description: "Expert attempting to book their own consultation",
     category: "data_integrity",
     expectedError: "Expert cannot book their own session",

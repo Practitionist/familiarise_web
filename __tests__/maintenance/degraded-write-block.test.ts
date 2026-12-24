@@ -48,7 +48,7 @@ const BLOCKED = [
   // Slots: approval-rail bookings and the weekly zone conversion.
   "/api/scheduling/request-for-approval",
   "/api/scheduling/availability/weekly/zone",
-  "/api/scheduling/availability/consultant_1",
+  "/api/scheduling/availability/expert_1",
 
   // Org money rails, none of which were reachable by the old list.
   "/api/organizations/org_1/billing-account/wallet/top-ups",
@@ -130,7 +130,7 @@ const NOT_BLOCKED = [
   "/api/organizations/org_1/settings",
   "/api/organizations/org_1/support-threads",
   // A different prefix that merely starts with a blocked one.
-  "/api/scheduling/availability-with-allocation/consultant_1",
+  "/api/scheduling/availability-with-allocation/expert_1",
   // `/api/scheduling/appointments` was removed from the list: both of its routes
   // are GET-only, so the pattern only ever pretended to guard something.
   "/api/scheduling/appointments",

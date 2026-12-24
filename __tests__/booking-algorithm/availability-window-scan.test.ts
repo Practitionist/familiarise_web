@@ -76,7 +76,7 @@ function weeklyExpert(
   rows: Array<{ day: DayOfWeek; startUtc: number; endUtc: number }>,
 ): ExpertAllocationData {
   return {
-    userId: "consultant-user",
+    userId: "expert-user",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: rows.map((r, i) => ({
       id: `weekly-${i}`,
@@ -267,7 +267,7 @@ describe("findAvailableSlots — scanning within an availability row", () => {
   it("scans within a CUSTOM availability row too", async () => {
     const start = nextUtcDayAt(UTC_MONDAY, MON_0900_UTC);
     const custom: ExpertAllocationData = {
-      userId: "consultant-user",
+      userId: "expert-user",
       scheduleType: "CUSTOM",
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [
@@ -298,7 +298,7 @@ describe("findAvailableSlots — an overnight row's post-midnight tail", () => {
   it("places a session at 00:30 when the evening half is booked", async () => {
     // IST Monday 22:00 → Tuesday 02:00 is UTC Monday 16:30 → 20:30.
     const overnight: ExpertAllocationData = {
-      userId: "consultant-user",
+      userId: "expert-user",
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [
         {

@@ -305,7 +305,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
         };
       }) =>
         args.where.appointment.participants.some.userId.in.includes("booker")
-          ? { id: "slot-elsewhere", appointmentId: "appt-other-consultant" }
+          ? { id: "slot-elsewhere", appointmentId: "appt-other-expert" }
           : null,
     );
     await expect(

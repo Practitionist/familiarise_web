@@ -59,7 +59,7 @@ RazorpayX returns two different result object keys depending on validation mode 
 
 ## 4. Dual Completion Path: Client Polling + `fund_account.validation.*` Webhooks
 
-On mobile or desktop QR flows, consultants frequently scan the ₹1 UPI Intent QR code (`gpayUrl`, `phonepeUrl`, `paytmUrl`, `bhimUrl`, or `encodedQrCode`), approve the ₹1 payment in their UPI app, and **close or background the browser tab before returning to Familiarise**. Relying on client polling alone (`settleReversePennyDrop`) orphaned verified accounts whenever the browser tab disconnected.
+On mobile or desktop QR flows, experts frequently scan the ₹1 UPI Intent QR code (`gpayUrl`, `phonepeUrl`, `paytmUrl`, `bhimUrl`, or `encodedQrCode`), approve the ₹1 payment in their UPI app, and **close or background the browser tab before returning to Familiarise**. Relying on client polling alone (`settleReversePennyDrop`) orphaned verified accounts whenever the browser tab disconnected.
 
 To guarantee zero-loss payout account onboarding:
 
@@ -97,6 +97,6 @@ Rules when changing these functions:
 
 ## Deprecated & Superseded Approaches
 
-- **Client-Polling-Only RPD Settlement**: Superseded by dual client-polling + `fund_account.validation.{completed,failed}` webhook settlement because consultants scanning ₹1 UPI QR codes on mobile routinely close the browser tab after approving payment in their UPI app.
+- **Client-Polling-Only RPD Settlement**: Superseded by dual client-polling + `fund_account.validation.{completed,failed}` webhook settlement because experts scanning ₹1 UPI QR codes on mobile routinely close the browser tab after approving payment in their UPI app.
 - **Rejecting `fund_account.*` Webhooks Under `RAZORPAYX_WEBHOOK_SECRET`**: Superseded by extending `isPayoutEventName` to accept `fund_account.*` alongside `payout.*`.
 - **An active account was a verified one**: any account the bank called active was paid, whoever held it. Superseded by the holder-name check against the confirmed PAN name.

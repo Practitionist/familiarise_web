@@ -323,10 +323,10 @@ interface AppointmentDetailClientProps {
   backHref: string;
   /** This booking's Documents workspace and Recording details pages in the viewer's tree. */
   resourceHrefs: ResourceHrefs;
-  /** Consultant-only: participants management link resolver. */
+  /** Expert-only: participants management link resolver. */
   participantsHref?: (detail: TAppointmentDetail) => string | null;
   joinWindowMs?: number;
-  /** Consultant-only: the dashboard whose Requests/allocate pages answer a request. */
+  /** Expert-only: the dashboard whose Requests/allocate pages answer a request. */
   expertId?: string;
   /** Extra buttons for the header action row, e.g. the learner's Book again / Add to calendar. */
   renderExtraActions?: (

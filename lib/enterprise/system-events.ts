@@ -374,7 +374,7 @@ function reportSystemEventWriteFailure(
  * that recorded a plain event had to hand-roll its own guard. Almost all of
  * them wrote `void recordSystemEvent({...}).catch(() => {})` — which throws
  * the diagnostic away entirely, and does so at exactly the sites that matter
- * most: the CRITICAL_DISPUTE_UNLINKED page, the consultant-paid-earnings
+ * most: the CRITICAL_DISPUTE_UNLINKED page, the expert-paid-earnings
  * clawback, the missing-booking-ledger-transaction page, and the
  * overage-base restore. The mechanism that exists to record a money-path fault
  * was itself the thing quietly failing. `console.error` in the replacement

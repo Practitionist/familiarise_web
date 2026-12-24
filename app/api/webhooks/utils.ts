@@ -3303,7 +3303,7 @@ async function recordWebhookStatus(
  * which already handles audit log + earnings release + Novu fire.
  *
  * On miss (no matching OrganizationPayout), fall through to the
- * consultant-payout path (`handlePayoutWebhook`). The expert path
+ * expert-payout path (`handlePayoutWebhook`). The expert path
  * already soft-skips orphan IDs and returns 200 to prevent gateway
  * retry storms.
  *
@@ -3449,7 +3449,7 @@ export async function handleRazorpayPayoutWebhook(
     return;
   }
 
-  // Fall through to the consultant-payout path. Map RazorpayX status to
+  // Fall through to the expert-payout path. Map RazorpayX status to
   // our internal enum.
   const statusMap: Record<
     string,

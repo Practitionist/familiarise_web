@@ -385,7 +385,7 @@ Create test user with `role = 'EXPERT'`, suffix `phase3`.
    - Bio: "Expert engineer and mentor"
 3. Click the **"Expert"** role card
 4. Verify the role card shows as selected (highlighted border/background)
-5. Take screenshot: **"phase3-step1-consultant-selected"**
+5. Take screenshot: **"phase3-step1-expert-selected"**
 6. Click "Continue"
 7. Verify step 2 shows "Professional Profile" in the stepper
 
@@ -652,16 +652,16 @@ Create test user with `role = 'LEARNER'`, suffix `phase6`.
 3. Fill step 1 with name "Switcher Test", select Learner role, click Continue
 4. Fill step 2 learner profile (occupation, aboutMe), click Continue
 5. You should be on step 3 (Preferences)
-6. Take screenshot: **"phase6-at-step3-consultee"**
+6. Take screenshot: **"phase6-at-step3-learner"**
 7. Click "Back" to return to step 2
 8. Click "Back" again to return to step 1
 9. Take screenshot: **"phase6-back-at-step1"**
 10. Click the **"Expert"** role card
-11. Take screenshot: **"phase6-switched-to-consultant"**
+11. Take screenshot: **"phase6-switched-to-expert"**
 12. Click "Continue"
 13. **Verify:** Step 2 should now show the EXPERT professional profile form (with tabs "Expertise & Domain" / "Experience & Credentials"), NOT the learner profile form
 14. Verify the stepper labels changed to: "Personal Info", "Professional Profile", "Availability", "Agreement & Verification", "Review"
-15. Take screenshot: **"phase6-consultant-step2-after-switch"**
+15. Take screenshot: **"phase6-expert-step2-after-switch"**
 
 ### Cleanup
 

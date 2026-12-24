@@ -111,7 +111,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
     const count = vi.fn().mockResolvedValue(0);
     await countActiveConsultationRequests(
       { consultation: { count } },
-      "consultee-1",
+      "learner-1",
       NOW,
     );
     return count.mock.calls[0][0].where;

@@ -45,12 +45,12 @@ export default async function EarningsPage({ params }: Readonly<PageProps>) {
   if (earnings) {
     // Mirrors EarningsSummaryPanel's fetch: the same cap, personal scope, and
     // the server-only flag the client cannot read.
-    queryClient.setQueryData(["consultant-earnings", expertId], {
+    queryClient.setQueryData(["expert-earnings", expertId], {
       ...earnings.summary,
       livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
     });
     queryClient.setQueryData(
-      ["consultant-earnings-analytics", expertId],
+      ["expert-earnings-analytics", expertId],
       earnings.analytics,
     );
   }

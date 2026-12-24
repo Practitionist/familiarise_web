@@ -111,14 +111,14 @@ function classWith(rows: ReturnType<typeof customRows>) {
     classPlanId: "plan-1",
     classPlan: {
       id: "plan-1",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       organizationId: null,
       durationInMonths: 12,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 8,
       expertProfile: {
-        user: { id: "consultant-user-1", timezone: "UTC" },
+        user: { id: "expert-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.CUSTOM,
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: rows,
@@ -148,7 +148,7 @@ const mockTx = {
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   expertProfile: {
-    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
   },
   collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   appointmentWaitlist: { findFirst: async () => null },
@@ -362,8 +362,8 @@ describe("the search's time budget", () => {
     expect(budgetWarnings()).toHaveLength(1);
     expect(budgetWarnings()[0][1]).toMatchObject({
       budgetMs: 10_000,
-      expertUserId: "consultant-user-1",
-      expertProfileId: "consultant-profile-1",
+      expertUserId: "expert-user-1",
+      expertProfileId: "expert-profile-1",
       eventType: "class",
       eventId: "class-1",
       customRows: 120,

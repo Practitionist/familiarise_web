@@ -34,7 +34,7 @@ function customExpert(
   rows: { startsAt: string; endsAt: string }[],
 ): ExpertAllocationData {
   return {
-    userId: "consultant-user",
+    userId: "expert-user",
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: rows.map((row, i) => ({

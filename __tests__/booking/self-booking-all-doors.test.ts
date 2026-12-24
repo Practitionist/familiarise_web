@@ -6,7 +6,7 @@
  * Nobody books, requests, trials or waits on their own plan: every buyer door
  * refuses with 409 SELF_BOOKING through the one `assertNotSelfBooking` rule,
  * and request-for-approval tags an org only through a LEARNER membership.
- * Collaborators are boundary-mocked as in consultant-request-gate.test.ts.
+ * Collaborators are boundary-mocked as in expert-request-gate.test.ts.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -69,7 +69,7 @@ vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
       mockCheckSlotAvailability(...(a as []));
   },
 }));
-// The expert's notices are pinned in consultant-request-gate.test.ts.
+// The expert's notices are pinned in expert-request-gate.test.ts.
 vi.mock("../../lib/booking/request-notices", () => ({
   prepareNewRequestNotices: vi.fn(async function () {
     return {};
@@ -112,7 +112,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const mockSessionUser: { id: string; expertProfileId?: string } = vi.hoisted(
   () => ({
-    id: "user_consultee",
+    id: "user_learner",
   }),
 );
 const mockOrgMembership: { status: string; persona: string | null } =

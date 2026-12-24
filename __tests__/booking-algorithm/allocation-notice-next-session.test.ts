@@ -81,9 +81,9 @@ const tx = {
       return {
         mentorshipPlan: {
           title: "Weekly coaching",
-          expertProfile: { user: { id: "consultant-1", name: "Host" } },
+          expertProfile: { user: { id: "expert-1", name: "Host" } },
         },
-        requestedBy: { user: { id: "consultee-1", name: "Buyer" } },
+        requestedBy: { user: { id: "learner-1", name: "Buyer" } },
         appointment: {
           id: "appt-1",
           organizationId: null,
@@ -254,7 +254,7 @@ describe("a booking paid before its time was set gets its confirmation at the fi
       const [, args] = mockStageBooked.mock.calls[0];
       expect(args).toMatchObject({
         appointmentId: "appt-1",
-        learnerUserId: "consultee-1",
+        learnerUserId: "learner-1",
         expertUserId: null,
         startsAt: OCCURRENCES[3].startsAt,
       });
@@ -331,13 +331,13 @@ describe("a plan's first approval stages the learner's started bell and email", 
 
       const [learner, payload, key, opts] = (notifyMentorshipStarted as Mock)
         .mock.calls[0];
-      expect([learner, key]).toEqual(["consultee-1", "sub:sub-1:started"]);
+      expect([learner, key]).toEqual(["learner-1", "sub:sub-1:started"]);
       expect(opts).toHaveProperty("tx");
       expect(payload.dashboardUrl).toContain(link);
       const [, emailArgs] = mockStageStarted.mock.calls[0];
       expect(emailArgs).toMatchObject({
         mentorshipId: "sub-1",
-        userIds: ["consultee-1"],
+        userIds: ["learner-1"],
         kind: "MENTORSHIP_STARTED",
         planTitle: "Weekly coaching",
         expertName: "Host",

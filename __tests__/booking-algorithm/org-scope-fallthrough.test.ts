@@ -108,7 +108,7 @@ describe("fall-through 2 — the learner events read", () => {
     const { readLearnerEvents } =
       await import("../../lib/data/learner-events-read");
 
-    await readLearnerEvents("consultee-1", resolveAsLearner());
+    await readLearnerEvents("learner-1", resolveAsLearner());
 
     // Five reads, every one carrying the org pin somewhere in its where.
     expect(findMany).toHaveBeenCalledTimes(5);
@@ -139,7 +139,7 @@ describe("fall-through 3 — the trial list", () => {
           user: {
             id: USER,
             role: "LEARNER",
-            learnerProfileId: "consultee-1",
+            learnerProfileId: "learner-1",
           },
         };
       }),
@@ -159,7 +159,7 @@ describe("fall-through 3 — the trial list", () => {
     // The learner's own trials are pinned to the org's tag.
     const where = trialFindMany.mock.calls[0][0].where;
     expect(JSON.stringify(where)).toContain(`"organizationId":"${ORG}"`);
-    expect(JSON.stringify(where)).toContain('"learnerProfileId":"consultee-1"');
+    expect(JSON.stringify(where)).toContain('"learnerProfileId":"learner-1"');
   });
 });
 
@@ -185,7 +185,7 @@ describe("fall-through 4 — the consultation request list", () => {
             user: {
               id: USER,
               role: "LEARNER",
-              learnerProfileId: "consultee-1",
+              learnerProfileId: "learner-1",
             },
           },
         };
@@ -231,7 +231,7 @@ describe("fall-through 5 — the expert appointments list", () => {
             user: {
               id: USER,
               role: "LEARNER",
-              learnerProfileId: "consultee-1",
+              learnerProfileId: "learner-1",
             },
           },
         };
@@ -246,7 +246,7 @@ describe("fall-through 5 — the expert appointments list", () => {
 
     const res = await GET(
       new Request(
-        `http://localhost/api/scheduling/appointments?learnerProfileId=consultee-1&orgScope=${ORG}`,
+        `http://localhost/api/scheduling/appointments?learnerProfileId=learner-1&orgScope=${ORG}`,
       ) as never,
     );
 

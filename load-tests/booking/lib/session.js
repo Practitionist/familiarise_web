@@ -120,10 +120,10 @@ export function establishSessions() {
     );
   }
   // Cookie-only: the sign-in allowance is already committed to the two pools
-  // above, so there is no e-mail fallback to mint a consultant with.
+  // above, so there is no e-mail fallback to mint an expert with.
   if (EXPERT_COOKIES.length > 0) {
     console.log(
-      `consultants: using ${EXPERT_COOKIES.length} pre-minted session cookie(s)`,
+      `experts: using ${EXPERT_COOKIES.length} pre-minted session cookie(s)`,
     );
   }
   return { buyers, orgAdmins, experts: EXPERT_COOKIES };
@@ -132,7 +132,7 @@ export function establishSessions() {
 /**
  * Pick a credential for this virtual user. Spreading VUs across the pool
  * matters for more than realism: the checkout limiter keys on the user id at 5
- * per minute, and the consultee booking lock is per account, so a single
+ * per minute, and the learner booking lock is per account, so a single
  * identity would measure those two guards instead of the booking path.
  */
 export function pick(pool, index) {

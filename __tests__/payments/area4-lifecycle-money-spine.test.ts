@@ -127,7 +127,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           },
         ],
         mentorship: null,
-        consultation: { requestedBy: { userId: "consultee-1" } },
+        consultation: { requestedBy: { userId: "learner-1" } },
         trial: null,
       });
       // The release record the reschedule wrote; the released row itself is
@@ -178,7 +178,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           },
         ],
         mentorship: null,
-        consultation: { requestedBy: { userId: "consultee-1" } },
+        consultation: { requestedBy: { userId: "learner-1" } },
         trial: null,
       });
 

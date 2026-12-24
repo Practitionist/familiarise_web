@@ -25,7 +25,7 @@ export async function GET() {
     return NextResponse.json({ data }, { headers: NO_STORE });
   } catch (error) {
     return apiError({
-      tag: "[Consultant.Experience.GET]",
+      tag: "[Expert.Experience.GET]",
       error,
       fallbackMessage: "Failed to load your experience",
     });
@@ -57,7 +57,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ data }, { headers: NO_STORE });
   } catch (error) {
     return apiError({
-      tag: "[Consultant.Experience.PUT]",
+      tag: "[Expert.Experience.PUT]",
       error,
       fallbackMessage: "Failed to save your experience",
     });

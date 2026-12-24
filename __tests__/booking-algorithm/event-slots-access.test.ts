@@ -39,23 +39,23 @@ describe("canReadEventSlots", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mentorshipFindUnique.mockResolvedValue({
-      requestedById: "consultee-1",
-      mentorshipPlan: { expertProfileId: "consultant-1" },
+      requestedById: "learner-1",
+      mentorshipPlan: { expertProfileId: "expert-1" },
     });
   });
 
   it("admits the expert whose fresh profile id matches the filter", async () => {
     userFindUnique.mockResolvedValue({
-      expertProfileId: "consultant-1",
+      expertProfileId: "expert-1",
       learnerProfileId: null,
-      expertProfile: { id: "consultant-1" },
+      expertProfile: { id: "expert-1" },
       learnerProfile: null,
     });
     await expect(
       canReadEventSlots({
         userId: "u1",
         filter: {
-          expertProfileId: "consultant-1",
+          expertProfileId: "expert-1",
           learnerProfileId: null,
         },
         eventIds: noEvent,
@@ -66,15 +66,15 @@ describe("canReadEventSlots", () => {
   it("admits the requesting learner of a named mentorship", async () => {
     userFindUnique.mockResolvedValue({
       expertProfileId: null,
-      learnerProfileId: "consultee-1",
+      learnerProfileId: "learner-1",
       expertProfile: null,
-      learnerProfile: { id: "consultee-1" },
+      learnerProfile: { id: "learner-1" },
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
-          expertProfileId: "consultant-1",
+          expertProfileId: "expert-1",
           learnerProfileId: null,
         },
         eventIds: { ...noEvent, mentorshipId: "sub-1" },
@@ -84,16 +84,16 @@ describe("canReadEventSlots", () => {
 
   it("refuses a stranger, and refuses the learner without an event id", async () => {
     userFindUnique.mockResolvedValue({
-      expertProfileId: "consultant-9",
-      learnerProfileId: "consultee-9",
-      expertProfile: { id: "consultant-9" },
-      learnerProfile: { id: "consultee-9" },
+      expertProfileId: "expert-9",
+      learnerProfileId: "learner-9",
+      expertProfile: { id: "expert-9" },
+      learnerProfile: { id: "learner-9" },
     });
     await expect(
       canReadEventSlots({
         userId: "u3",
         filter: {
-          expertProfileId: "consultant-1",
+          expertProfileId: "expert-1",
           learnerProfileId: null,
         },
         eventIds: { ...noEvent, mentorshipId: "sub-1" },
@@ -102,15 +102,15 @@ describe("canReadEventSlots", () => {
 
     userFindUnique.mockResolvedValue({
       expertProfileId: null,
-      learnerProfileId: "consultee-1",
+      learnerProfileId: "learner-1",
       expertProfile: null,
-      learnerProfile: { id: "consultee-1" },
+      learnerProfile: { id: "learner-1" },
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
-          expertProfileId: "consultant-1",
+          expertProfileId: "expert-1",
           learnerProfileId: null,
         },
         eventIds: noEvent,
@@ -120,14 +120,14 @@ describe("canReadEventSlots", () => {
 
   it("admits the named expert of an organisation's webinar only while an active expert of that organisation", async () => {
     userFindUnique.mockResolvedValue({
-      expertProfileId: "consultant-1",
+      expertProfileId: "expert-1",
       learnerProfileId: null,
-      expertProfile: { id: "consultant-1" },
+      expertProfile: { id: "expert-1" },
       learnerProfile: null,
     });
     (prisma.webinar.findUnique as Mock).mockResolvedValue({
       webinarPlan: {
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         organizationId: "org-1",
       },
     });
@@ -144,7 +144,7 @@ describe("canReadEventSlots", () => {
     expect(membershipCount).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         status: "ACTIVE",
         persona: "EXPERT",
       },
@@ -156,14 +156,14 @@ describe("canReadEventSlots", () => {
 
   it("reads no membership for a personal plan's expert", async () => {
     userFindUnique.mockResolvedValue({
-      expertProfileId: "consultant-1",
+      expertProfileId: "expert-1",
       learnerProfileId: null,
-      expertProfile: { id: "consultant-1" },
+      expertProfile: { id: "expert-1" },
       learnerProfile: null,
     });
     (prisma.webinar.findUnique as Mock).mockResolvedValue({
       webinarPlan: {
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         organizationId: null,
       },
     });

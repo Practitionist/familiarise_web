@@ -39,9 +39,9 @@ export const SCHEDULING_INTERVAL_MS = 30 * 60 * 1000;
 
 export const DEFAULT_MEETING_DURATION_MS = 60 * 60 * 1000;
 
-/** Pre-start join window for consultees/attendees (15 minutes, symmetric with hosts and backstage). */
+/** Pre-start join window for learners/attendees (15 minutes, symmetric with hosts and backstage). */
 export const LEARNER_JOIN_WINDOW_MS = 15 * 60 * 1000;
-/** Pre-start join window for consultants/hosts (15 minutes). */
+/** Pre-start join window for experts/hosts (15 minutes). */
 export const EXPERT_JOIN_WINDOW_MS = 15 * 60 * 1000;
 /** Post-end rejoin and overrun grace window (30 minutes). */
 export const REJOIN_GRACE_MS = 30 * 60 * 1000;

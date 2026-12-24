@@ -51,7 +51,7 @@ describe("DM eligibility rules", () => {
     mockUserFindUnique.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
-          where.id === "consultant-u1"
+          where.id === "expert-u1"
             ? { expertProfile: { id: "cp-1" }, learnerProfile: null }
             : { expertProfile: null, learnerProfile: { id: "ce-2" } },
         ),
@@ -77,7 +77,7 @@ describe("DM eligibility rules", () => {
       await import("../../lib/stream/dm-eligibility");
     mockWebinarFindFirst.mockResolvedValueOnce({ id: "web-1" });
 
-    const allowed = await canDirectMessage("consultant-u1", "attendee-u2");
+    const allowed = await canDirectMessage("expert-u1", "attendee-u2");
     expect(allowed).toBe(true);
     expect(mockWebinarFindFirst).toHaveBeenCalledTimes(1);
     expect(mockClassFindFirst).toHaveBeenCalledTimes(1);
@@ -105,7 +105,7 @@ describe("DM eligibility rules", () => {
       },
     ]);
 
-    const contexts = await pairBookingContexts("consultant-u1", "attendee-u2");
+    const contexts = await pairBookingContexts("expert-u1", "attendee-u2");
     expect(contexts).toEqual({
       personalAllowed: true,
       organizations: ["org-web-1"],
@@ -126,7 +126,7 @@ describe("DM eligibility rules", () => {
     ]);
     mockClassFindMany.mockResolvedValueOnce([]);
 
-    const contexts = await pairBookingContexts("consultant-u1", "attendee-u2");
+    const contexts = await pairBookingContexts("expert-u1", "attendee-u2");
     expect(contexts).toEqual({
       personalAllowed: false,
       organizations: ["org-sponsor"],
@@ -144,9 +144,9 @@ describe("DM eligibility rules", () => {
           : { id: "consultation-from-trial" },
     );
 
-    await expect(
-      canDirectMessage("consultant-u1", "consultee-u2"),
-    ).resolves.toBe(false);
+    await expect(canDirectMessage("expert-u1", "learner-u2")).resolves.toBe(
+      false,
+    );
   });
 
   it("never lets a booking whose client seat was refunded keep a DM open", async () => {
@@ -167,7 +167,7 @@ describe("DM eligibility rules", () => {
     mockMentorshipFindMany.mockImplementation(refundedOnly);
 
     await expect(
-      pairBookingContexts("consultant-u1", "consultee-u2"),
+      pairBookingContexts("expert-u1", "learner-u2"),
     ).resolves.toEqual({ personalAllowed: false, organizations: [] });
     expect(mockConsultationFindMany).toHaveBeenCalled();
   });
@@ -177,7 +177,7 @@ describe("DM eligibility rules", () => {
       await import("../../lib/stream/dm-eligibility");
     const { paidParticipant } = await import("../../lib/booking/participants");
 
-    await canDirectMessage("consultant-u1", "attendee-u2");
+    await canDirectMessage("expert-u1", "attendee-u2");
 
     const where = mockWebinarFindFirst.mock.calls[0][0].where;
     expect(where.OR[0].appointment.participants.some).toEqual({

@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 I'm reaching out because we're launching **Familiarise** — a comprehensive platform designed to help experts like you manage your entire practice in one place.
 
@@ -57,7 +57,7 @@ P.S. - We're committed to making this work for you. If you encounter any quirks 
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Sign-up URL
 

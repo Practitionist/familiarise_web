@@ -81,7 +81,7 @@ export type MoneyStateKind = (typeof MONEY_STATE_KINDS)[number];
 
 export type NextActionKind =
   | "APPROVE_OR_DECLINE"
-  /** #1775 — the consultant's actions on an unpaid approval. */
+  /** the expert's actions on an unpaid approval. */
   | "REMIND_OR_WITHDRAW"
   /** #1775 C-5 — a paid plan waiting for cycle 1, or for its next cycle. */
   | "ALLOCATE"

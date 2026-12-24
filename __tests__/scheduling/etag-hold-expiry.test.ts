@@ -45,7 +45,7 @@ const key = (
   endIso: "2026-09-14T00:00:00.000Z",
   timezone: "Asia/Kolkata",
   includeAppointmentDetails: false,
-  learnerUserId: "user-consultee",
+  learnerUserId: "user-learner",
   leadBucket: 1000,
   leadMs: 15 * 60_000,
   ...overrides,
@@ -150,7 +150,7 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     await readAvailabilityGridMarker(
       db,
       "cp-1",
-      "user-consultee",
+      "user-learner",
       {
         startsAt: new Date("2026-09-07T00:00:00.000Z"),
         endsAt: new Date("2026-09-14T00:00:00.000Z"),
@@ -168,7 +168,7 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     );
     // `reach` spans the expert, learner and co-host arms, in the window.
     expect(sql).toContain('WHERE p."userId" = $?');
-    expect(values).toContain("user-consultee");
+    expect(values).toContain("user-learner");
     expect(sql).toContain(
       'JOIN "Collaborator" cb ON cb."webinarPlanId" = w."webinarPlanId"',
     );

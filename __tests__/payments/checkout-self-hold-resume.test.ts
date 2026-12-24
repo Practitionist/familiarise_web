@@ -68,7 +68,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 const BUYER = "buyer-user-1";
-const EXPERT = "consultant-user-1";
+const EXPERT = "expert-user-1";
 const PLAN = "plan-1";
 
 /** The held window: 48 h out, one hour long, stored as two 30-minute atoms. */

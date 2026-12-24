@@ -44,8 +44,8 @@ describe("#1688 — buildExpertOccupancyWhere includes co-host commitments", () 
   it("includes collaborator filters when expertProfileId is provided", () => {
     const now = new Date("2025-06-01T12:00:00.000Z");
     const where = buildExpertOccupancyWhere(
-      "consultant-profile-1",
-      "consultant-user-1",
+      "expert-profile-1",
+      "expert-user-1",
       now,
     ) as { AND: Array<{ OR?: Array<Record<string, unknown>> }> };
 

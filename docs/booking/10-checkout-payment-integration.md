@@ -190,7 +190,7 @@ Example: Charlotte Brown opens Hannah Anderson's free 30-minute consultation for
 | ------------------------------ | ------------------- | ---------------------------------------- | ----------- |
 | Consultation                   | `lockSlotBooking`   | `slot-booking:{expertUserId}:{startsAt}` | 60s         |
 | Mentorship (with slots)        | `lockSlotBooking`   | `slot-booking:{expertUserId}:{startsAt}` | 60s         |
-| Mentorship (scheduling period) | `lockEventCheckout` | `event-checkout:MENTORSHIP:{planId}`     | 60s         |
+| Mentorship (scheduling period) | `lockEventCheckout` | `event-checkout:SUBSCRIPTION:{planId}`   | 60s         |
 | Webinar                        | `lockEventCheckout` | `event-checkout:WEBINAR:{eventId}`       | 60s         |
 | Class                          | `lockEventCheckout` | `event-checkout:CLASS:{eventId}`         | 60s         |
 

@@ -10,7 +10,7 @@ import { expertDemandSchema } from "@/schemas/expert-demand";
 const demandResponseSchema = z.object({ data: expertDemandSchema });
 
 export const expertDemandQueryKey = (expertId: string) =>
-  ["consultant-demand", expertId] as const;
+  ["expert-demand", expertId] as const;
 
 /** The expert's own booking load: the demand banner and the live counts in Settings → Booking. */
 export function useExpertDemand(expertId: string) {

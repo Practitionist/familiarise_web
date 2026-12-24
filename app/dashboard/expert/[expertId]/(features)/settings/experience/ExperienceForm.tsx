@@ -51,7 +51,7 @@ const fileOf = (value: unknown): CertificateFileView | null => {
 };
 
 const EXPERIENCE_URL = "/api/expert/experience";
-const experienceKey = ["consultant-experience"] as const;
+const experienceKey = ["expert-experience"] as const;
 
 const toDate = (value: unknown) => (value ? new Date(value as string) : null);
 

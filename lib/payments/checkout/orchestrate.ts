@@ -293,10 +293,10 @@ export async function handleCheckout(
     // STEP 2: ACQUIRE DISTRIBUTED LOCK (prevents race conditions)
     // #898 follow-up — also serialize on the learner so the SAME person can't
     // book two DIFFERENT experts at overlapping times via concurrent direct
-    // checkout. The GiST overlap guard is consultant-keyed, so the consultee-slot
+    // checkout. The GiST overlap guard is expert-keyed, so the learner-slot
     // conflict in revalidateInsideLock below is otherwise a check-then-write
     // (TOCTOU) window. Global lock order (a total order ⇒ deadlock-free):
-    // event/consultant → learner → slot. So for a slot-based checkout
+    // event/expert → learner → slot. So for a slot-based checkout
     // (consultation) the learner lock is taken BEFORE the slot lock; for an
     // event-based checkout it is taken AFTER the event lock.
     const isSlotBasedCheckout = !!validatedData.startsAt;
@@ -969,7 +969,7 @@ export async function handleCheckout(
         "ended",
         "not been scheduled",
         "already have a pending or active mentorship",
-        "already have a session booked", // consultee double-book (FAMILIARISE_WEB-P)
+        "already have a session booked", // learner double-book (FAMILIARISE_WEB-P)
         "overlapping dates",
         "insufficient credits",
         "session cap", // ProgramAssignmentLimitError-derived message, above
@@ -1117,7 +1117,7 @@ export async function handleCheckout(
           "ended",
           "not been scheduled",
           "already have a pending or active mentorship",
-          "already have a session booked", // consultee double-book (FAMILIARISE_WEB-P)
+          "already have a session booked", // learner double-book (FAMILIARISE_WEB-P)
           "overlapping dates",
           "insufficient credits",
           // #1132 — validateSlotAvailability throws these from INSIDE the

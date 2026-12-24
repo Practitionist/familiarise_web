@@ -43,7 +43,7 @@ vi.mock("@sentry/nextjs", () => ({
   captureMessage: vi.fn(),
 }));
 
-const EXPERT_USER = "consultant-user-1";
+const EXPERT_USER = "expert-user-1";
 const LEARNER_USER = "user-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T10:00:00.000Z");
@@ -62,8 +62,8 @@ const webhookTx = vi.hoisted(() => ({
   consultationPlan: {
     findUnique: vi.fn(async function () {
       return {
-        expertProfileId: "consultant-profile-1",
-        expertProfile: { userId: "consultant-user-1" },
+        expertProfileId: "expert-profile-1",
+        expertProfile: { userId: "expert-user-1" },
       };
     }),
   },
@@ -283,13 +283,13 @@ function primePhase1() {
       id: LEARNER_USER,
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       expertProfile: { userId: EXPERT_USER },
     },
   });
@@ -475,7 +475,7 @@ describe("the split time a capture hands to earnings", () => {
       capturedAt: new Date("2026-09-30T08:00:00.000Z"),
     },
     earningsAppointmentType: "CONSULTATION",
-    expertProfileId: "consultant-profile-1",
+    expertProfileId: "expert-profile-1",
   };
 
   beforeEach(() => {

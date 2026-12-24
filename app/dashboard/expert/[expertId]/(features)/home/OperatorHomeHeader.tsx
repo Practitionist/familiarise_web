@@ -11,7 +11,7 @@ export function OperatorHomeHeader({
 }: Readonly<{ expertId: string }>) {
   // The layout reads the same key, so this is a cache hit.
   const { data } = useQuery({
-    queryKey: ["consultant-data", expertId],
+    queryKey: ["expert-data", expertId],
     queryFn: () => expertFetchers.details(expertId),
   });
   const owner = data

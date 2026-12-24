@@ -25,7 +25,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     });
   } catch (error) {
     return apiError({
-      tag: "[Consultant.ReversePennyDrop.GET]",
+      tag: "[Expert.ReversePennyDrop.GET]",
       error,
       fallbackMessage: "Could not check the ₹1 verification",
     });

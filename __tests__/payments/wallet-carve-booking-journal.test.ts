@@ -181,7 +181,7 @@ function makeWorld(legPaise: number) {
         organizationId: ORG,
         billingAccountId: "ba-iitm",
         createdAt: new Date("2026-10-18T17:57:57Z"),
-        appointment: { expertProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "expert-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],

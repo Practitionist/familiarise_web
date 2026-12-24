@@ -259,7 +259,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
         title: "Test Plan",
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-1", name: "Dr. Smith" },
+          user: { id: "expert-1", name: "Dr. Smith" },
         },
       },
       requestedBy: {
@@ -290,7 +290,7 @@ function makeMentorshipAppointment(overrides: Record<string, unknown> = {}) {
         title: "Monthly Plan",
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-1", name: "Dr. Smith" },
+          user: { id: "expert-1", name: "Dr. Smith" },
         },
       },
       requestedBy: {
@@ -874,7 +874,7 @@ describe("Reschedule Route Handler - POST", () => {
 
     it("refuses an expert's third reschedule, proposal or not", async () => {
       (getSession as Mock).mockResolvedValue({
-        user: { id: "consultant-1", expertProfileId: "cp-1" },
+        user: { id: "expert-1", expertProfileId: "cp-1" },
       });
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment(),
@@ -906,7 +906,7 @@ describe("Reschedule Route Handler - POST", () => {
       "counts an expert's moves per session on a plan: moved $moved, moving $target answers $status",
       async ({ moved, target, status, code }) => {
         (getSession as Mock).mockResolvedValue({
-          user: { id: "consultant-1", expertProfileId: "cp-1" },
+          user: { id: "expert-1", expertProfileId: "cp-1" },
         });
         mockTx.appointment.findUnique.mockResolvedValue(
           makeMentorshipAppointment({
@@ -1656,7 +1656,7 @@ describe("Cancel Route Handler - POST", () => {
     await cancelHandler(req, makeParams("apt-1"));
 
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
-      expect.arrayContaining(["consultant-1", "user-1"]),
+      expect.arrayContaining(["expert-1", "user-1"]),
       expect.objectContaining({
         appointmentType: "CONSULTATION",
         reason: "OTHER",
@@ -1678,7 +1678,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Intro to X",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1702,7 +1702,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(bellRecipients().sort()).toEqual([
       "attendee-1",
       "attendee-2",
-      "consultant-1",
+      "expert-1",
     ]);
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.any(Array),
@@ -1724,7 +1724,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Weekly Cohort",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1740,7 +1740,7 @@ describe("Cancel Route Handler - POST", () => {
     const req = makeCancelRequest("apt-1");
     await cancelHandler(req, makeParams("apt-1"));
 
-    expect(bellRecipients().sort()).toEqual(["attendee-9", "consultant-1"]);
+    expect(bellRecipients().sort()).toEqual(["attendee-9", "expert-1"]);
   });
 
   it("revokes the seats its own commit released, never a seat that ended earlier", async () => {
@@ -1753,7 +1753,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Weekly Cohort",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1774,7 +1774,7 @@ describe("Cancel Route Handler - POST", () => {
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
       { userId: "attendee-9", role: "LEARNER" },
       { userId: "attendee-late", role: "LEARNER" },
-      { userId: "consultant-1", role: "EXPERT" },
+      { userId: "expert-1", role: "EXPERT" },
     ]);
 
     await cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
@@ -1850,7 +1850,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Weekly Cohort",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1903,7 +1903,7 @@ describe("Cancel Route Handler - POST", () => {
     // Session user is the expert
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         name: "Dr. Smith",
         expertProfileId: "cp-1",
       },

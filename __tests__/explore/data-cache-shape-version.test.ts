@@ -58,7 +58,7 @@ import {
 import { getCuratedPrograms } from "@/lib/data/explore-programs";
 
 const db = prisma as unknown as Record<string, Record<string, Mock>>;
-const OLD_SHAPE = [{ id: "stale", subscriptionPlans: [{ price: 50000 }] }];
+const OLD_SHAPE = [{ id: "stale", mentorshipPlans: [{ price: 50000 }] }];
 
 const cases: {
   name: string;
@@ -83,7 +83,7 @@ const cases: {
   },
   {
     name: "default experts page",
-    oldKey: "default-consultants-page",
+    oldKey: "default-experts-page",
     args: ["rating", 12, null],
     read: () => getDefaultExpertsPage("rating", 12, null),
     reader: () => db.expertProfile.findMany,
@@ -169,7 +169,7 @@ describe("Data Cache keys after the single review score", () => {
     ],
     [
       "default experts page",
-      "default-consultants-page",
+      "default-experts-page",
       "v3",
       ["rating", 12, null],
       () => getDefaultExpertsPage("rating", 12, null),

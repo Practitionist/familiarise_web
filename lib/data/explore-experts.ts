@@ -273,7 +273,7 @@ export async function fetchExpertsMetadata() {
     languageRows,
     companyRows,
   ] = await runBounded([
-    // Domains with subdomains, tags and verified-consultant counts in one join read.
+    // Domains with subdomains, tags and verified-expert counts in one join read.
     () =>
       prisma.expertiseDomain.findMany({
         relationLoadStrategy: "join",
@@ -332,7 +332,7 @@ export async function fetchExpertsMetadata() {
       }),
     // Available languages — distinct across verified experts. ORM read + JS
     // dedupe (no raw SQL): pull the verified profiles' `languages` arrays and
-    // flatten/unique/sort in app code. The verified-consultant set is small enough
+    // flatten/unique/sort in app code. The verified-expert set is small enough
     // that this is cheaper than it looks and avoids a Postgres `unnest`.
     () =>
       prisma.expertProfile.findMany({
@@ -579,6 +579,6 @@ export const getDefaultExpertsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-consultants-page", "v5"],
+  ["default-experts-page", "v5"],
   { revalidate: 60, tags: ["experts", "reviews"] },
 );

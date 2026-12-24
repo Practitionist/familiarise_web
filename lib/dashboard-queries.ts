@@ -174,7 +174,7 @@ export function createExpertQueries(
   return {
     // Primary data for home dashboard
     dashboard: {
-      queryKey: ["consultant-dashboard", expertId] as const,
+      queryKey: ["expert-dashboard", expertId] as const,
       queryFn: () => expertFetchers.dashboard(expertId),
       staleTime: STALE_TIMES.MEDIUM,
       gcTime: GC_TIME,
@@ -183,7 +183,7 @@ export function createExpertQueries(
 
     // Appointments with all statuses, last 12 months + future (#1703 B12).
     appointments: {
-      queryKey: ["consultant-appointments", expertId, scopeKey] as const,
+      queryKey: ["expert-appointments", expertId, scopeKey] as const,
       queryFn: () => expertFetchers.appointments(expertId, orgScope),
       staleTime: STALE_TIMES.SHORT,
       gcTime: GC_TIME,
@@ -192,12 +192,7 @@ export function createExpertQueries(
 
     // "Load older": keyset pages of past rows; the server says where the next starts.
     appointmentsOlder: {
-      queryKey: [
-        "consultant-appointments",
-        expertId,
-        scopeKey,
-        "older",
-      ] as const,
+      queryKey: ["expert-appointments", expertId, scopeKey, "older"] as const,
       queryFn: ({ pageParam }: { pageParam: string | null }) =>
         expertFetchers.olderAppointments(expertId, orgScope, pageParam),
       initialPageParam: null as string | null,
@@ -210,7 +205,7 @@ export function createExpertQueries(
 
     // Expert profile details
     details: {
-      queryKey: ["consultant-details", expertId] as const,
+      queryKey: ["expert-details", expertId] as const,
       queryFn: () => expertFetchers.details(expertId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,
@@ -219,7 +214,7 @@ export function createExpertQueries(
 
     // Planner/calendar data
     planner: {
-      queryKey: ["consultant-planner", expertId, scopeKey] as const,
+      queryKey: ["expert-planner", expertId, scopeKey] as const,
       queryFn: () => expertFetchers.planner(expertId, orgScope),
       // Slot freshness without realtime: a booking/cancellation made in another
       // tab, on another device, or by another user shows up when this view

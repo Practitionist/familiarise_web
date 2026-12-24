@@ -45,7 +45,7 @@ export async function GET() {
   } catch (error) {
     if (error instanceof InstantPayoutError) return instantPayoutRefusal(error);
     return apiError({
-      tag: "[Consultant.InstantPayout.Preview.GET]",
+      tag: "[Expert.InstantPayout.Preview.GET]",
       error,
       fallbackMessage: "Could not load the instant payout preview",
     });

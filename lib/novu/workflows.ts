@@ -66,7 +66,7 @@ export const NOVU_WORKFLOWS = {
   MENTORSHIP_RENEWED: "mentorship-renewed",
   MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
-  // Consultant-specific
+  // Expert-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
   VERIFICATION_STATUS_CHANGED: "verification-status-changed",
   BLOG_SUBMISSION_STATUS: "blog-submission-status",

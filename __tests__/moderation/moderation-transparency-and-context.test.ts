@@ -588,17 +588,17 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("GET /api/appointments/[appointmentId]/feedback supportOpen signal", () => {
     it("returns supportOpen=true when an unresolved AppointmentSupportThread exists", async () => {
       mockAuthorizeAppointment.mockResolvedValue({
-        userId: "consultee-1",
+        userId: "learner-1",
         detail: {
           appointment: { id: "550e8400-e29b-41d4-a716-446655440010" },
         },
       });
       mockAppointmentOccurrence.findMany.mockResolvedValue([]);
       mockAppointmentFeedback.findMany.mockResolvedValue([]);
-      // Only consultee-1's own case is open; another attendee's is not visible.
+      // Only learner-1's own case is open; another attendee's is not visible.
       mockSupportCase.findFirst.mockImplementation(
         async ({ where }: { where: { requesterUserId: string } }) =>
-          where.requesterUserId === "consultee-1" ? { id: "case-1" } : null,
+          where.requesterUserId === "learner-1" ? { id: "case-1" } : null,
       );
 
       const req = new NextRequest(

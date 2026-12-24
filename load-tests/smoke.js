@@ -103,8 +103,8 @@ export default function (data) {
 
   sleep(0.5);
 
-  // 3. Consultant search (browse hot path)
-  group("consultant_search", function () {
+  // 3. Expert search (browse hot path)
+  group("expert_search", function () {
     const res = http.get(`${BASE_URL}/api/user/experts?limit=20&page=1`, {
       headers,
     });

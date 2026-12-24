@@ -47,7 +47,7 @@ describe("computeRefundPct — platform default tiers", () => {
     expect(computeRefundPct(null, -3, false)).toBe(0);
   });
 
-  it("consultant-initiated always refunds 100%, even past start", () => {
+  it("expert-initiated always refunds 100%, even past start", () => {
     expect(computeRefundPct(null, 1, true)).toBe(100);
     expect(computeRefundPct(null, -3, true)).toBe(100);
   });
@@ -184,7 +184,7 @@ describe("quoteBookingRefund: a voided session not yet settled", () => {
   };
 
   it.each([false, true])(
-    "comes back in full whoever cancels, whatever the ladder (consultant-initiated: %s)",
+    "comes back in full whoever cancels, whatever the ladder (expert-initiated: %s)",
     (isExpertInitiated) => {
       const quote = quoteBookingRefund({
         ...voided,
@@ -238,7 +238,7 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
     expect(quote.refundPct).toBe(87.5);
   });
 
-  it("consultant-initiated pays every undelivered session in full", () => {
+  it("expert-initiated pays every undelivered session in full", () => {
     expect(plan({ isExpertInitiated: true }).refundPaise).toBe(8_000);
   });
 

@@ -38,7 +38,7 @@ const DAYS: DayOfWeek[] = [
 /** IST 10:00–12:00 on each of `days`. */
 function expertOn(days: DayOfWeek[]): ExpertAllocationData {
   return {
-    userId: "consultant-user",
+    userId: "expert-user",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: days.map((day, i) => ({
       id: `weekly-${i}`,

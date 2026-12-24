@@ -85,7 +85,7 @@ beforeEach(() => {
   ]);
   (prisma.expertProfile.findUnique as Mock).mockResolvedValue({
     id: EXPERT_ID,
-    userId: "user-consultant",
+    userId: "user-expert",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: [
       makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),

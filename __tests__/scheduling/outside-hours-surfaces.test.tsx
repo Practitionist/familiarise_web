@@ -51,7 +51,7 @@ async function offered(
     <TimePicker
       policy={policy}
       subject={{
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         eventType,
         eventId: `${eventType}-1`,
         sessionDurationInHours: 1,

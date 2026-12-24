@@ -117,7 +117,7 @@ const txStub = await vi.hoisted(async () => ({
   consultationPlan: {
     findUnique: vi.fn().mockResolvedValue({
       expertProfileId: "expert-1",
-      expertProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "expert-10" },
     }),
   },
   // The capture recheck reads whether the payer is an expert too.
@@ -277,7 +277,7 @@ function makeCancelledClass() {
       pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      expertProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "expert-10" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -321,7 +321,7 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
   (validateWebhookMetadata as Mock).mockReturnValue(VALID_METADATA);
@@ -475,7 +475,7 @@ describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        learnerProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "learner-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
@@ -564,7 +564,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        learnerProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "learner-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first

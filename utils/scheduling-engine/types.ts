@@ -227,7 +227,7 @@ export interface SlotConflictResult {
  */
 export type AllocationErrorCode =
   | "VALIDATION_ERROR" // bad input from caller — 400
-  | "NOT_FOUND" // event/consultant missing — 400
+  | "NOT_FOUND" // event/expert missing — 400
   | "INVALID_MODE" // unknown allocation mode — 400
   | "LOCK_CONTENTION" // Redis lock busy / replay in flight — 409
   | "EVENT_CHECKOUT_BUSY" // a seat checkout holds the event while it is re-planned — 409

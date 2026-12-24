@@ -135,7 +135,7 @@ export function slotStatus(
   if (slot.outcome === "CUT_SHORT") return "cutShort";
   if (
     slot.outcome === "EXPERT_NO_SHOW" ||
-    slot.outcome === "CONSULTEE_NO_SHOW" ||
+    slot.outcome === "LEARNER_NO_SHOW" ||
     slot.outcome === "BOTH_NO_SHOW"
   ) {
     return "noShow";

@@ -91,7 +91,7 @@ const NO_AVAILABILITY: { startTime: Date }[] = [];
 
 function setCalendarData(overrides: Record<string, unknown> = {}) {
   calendarData = {
-    expertDetails: { id: "consultant-1" },
+    expertDetails: { id: "expert-1" },
     availableSlots: NO_AVAILABILITY,
     serverCells: PUBLISHED_WEEK,
     // A settled read whose window covers whatever week is shown.
@@ -198,7 +198,7 @@ describe("UnifiedCalendar focus effect", () => {
     act(() => {
       root.render(
         <UnifiedCalendar
-          expertId="consultant-1"
+          expertId="expert-1"
           eventType="consultation"
           eventId="event-1"
           mode="allocate"
@@ -263,7 +263,7 @@ describe("UnifiedCalendar focus effect", () => {
   });
 });
 
-// The allocate page's consultant-facing states: a skeleton before the empty state, one
+// The allocate page's expert-facing states: a skeleton before the empty state, one
 // note instead of scattered outside-the-dates cells, and a cycle-honest heading.
 describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   let host: HTMLElement;
@@ -297,7 +297,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     act(() => {
       root.render(
         <UnifiedCalendar
-          expertId="consultant-1"
+          expertId="expert-1"
           eventType="consultation"
           eventId="event-1"
           mode="allocate"

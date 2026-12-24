@@ -15,13 +15,13 @@ it("reads only custom rows still ending in the future, and selects rather than i
     consultationPlan: {
       durationInHours: 1,
       expertProfile: {
-        user: { id: "consultant-1", timezone: null },
+        user: { id: "expert-1", timezone: null },
         scheduleType: "CUSTOM",
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     appointment: null,
   });
   const db = { consultation: { findUnique } } as unknown as PrismaLike;
@@ -43,7 +43,7 @@ it("reads only custom rows still ending in the future, and selects rather than i
 
 it("an expert whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
   const expert = {
-    userId: "consultant-1",
+    userId: "expert-1",
     scheduleType: "CUSTOM" as const,
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],

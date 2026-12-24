@@ -248,7 +248,7 @@ const RATE_LIMIT_RULES: RateRule[] = [
     skipLocalhost: true,
   },
   {
-    label: "public: consultant search / explore",
+    label: "public: expert search / explore",
     match: (p) => p.startsWith("/api/user/experts"),
     limiter: searchLimiter,
     skipLocalhost: false,

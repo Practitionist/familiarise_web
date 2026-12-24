@@ -65,16 +65,16 @@ function consultationWithRow(row: ReturnType<typeof customRow>) {
   return {
     id: "consult-1",
     consultationPlan: {
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInHours: 1,
       expertProfile: {
-        user: { id: "consultant-user-1", timezone: "UTC" },
+        user: { id: "expert-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.CUSTOM,
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: [row],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     appointment: null,
   };
 }

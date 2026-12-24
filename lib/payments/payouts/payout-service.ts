@@ -3194,7 +3194,7 @@ async function parkExpertPayoutTx(
     message: `PAYOUT_NEEDS_RECONCILIATION: expert payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
     context: {
       payoutId: row.id,
-      consultantProfileId: row.expertProfileId,
+      expertProfileId: row.expertProfileId,
       cause,
       detail,
       retryCount: row.retryCount,
@@ -3741,7 +3741,7 @@ async function completeExpertPayoutInTx(
         message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amountPaise}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
         context: {
           payoutId: matched.id,
-          consultantProfileId: matched.expertProfileId,
+          expertProfileId: matched.expertProfileId,
           disbursedPaise: matched.amountPaise,
           owedPaise,
           shortfallPaise,
@@ -4491,7 +4491,7 @@ export async function markExpertPayoutReversed(
               message: `PAYOUT_REVERSED_CLAWBACK_ALREADY_RECOVERED: payout ${payout.id} was reversed after ${voided.alreadyRecoveredPaise}p of the clawbacks raised on it had been recovered from later payouts; that sum is owed back to the expert`,
               context: {
                 payoutId: payout.id,
-                consultantProfileId: payout.expertProfileId,
+                expertProfileId: payout.expertProfileId,
                 ...voided,
               },
             });
@@ -4537,7 +4537,7 @@ export async function markExpertPayoutReversed(
               message: `PAYOUT_REVERSED_NO_ACCOUNT_SNAPSHOT: payout ${payout.id} was returned by the bank and names no payout account, so none was frozen`,
               context: {
                 payoutId: payout.id,
-                consultantProfileId: payout.expertProfileId,
+                expertProfileId: payout.expertProfileId,
               },
             });
           }
@@ -4668,7 +4668,7 @@ export async function getPayoutStats() {
   };
 }
 
-/** Consultant-safe payout projection excluding internal gateway and dedupe identifiers. */
+/** Expert-safe payout projection excluding internal gateway and dedupe identifiers. */
 export const EXPERT_PAYOUT_SELECT = {
   id: true,
   status: true,
