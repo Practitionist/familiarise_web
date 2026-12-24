@@ -377,16 +377,14 @@ export async function commitClassMove<Outcome>(
 }
 
 /** Co-hosts free and open, the host open when the move asks it, and the host free, at every new time. */
-export async function assertTimesOpen(
+async function assertTimesOpen(
   tx: Tx,
   move: Pick<ClassMove<unknown>, "hosted" | "viewer" | "withinHostHours"> & {
     windows: readonly { startsAt: Date; endsAt: Date }[];
-    /** A session the class does not have yet, so the class's own sessions are in its way too. */
-    isNew?: true;
   },
   hostProfileId: string | null,
 ): Promise<void> {
-  const appointmentId = move.isNew ? null : move.hosted.appointment.id;
+  const appointmentId = move.hosted.appointment.id;
   const plan = move.hosted.cls.classPlan;
   const windows = [...move.windows];
   await verifyCohostsFreeForMove(tx, {
@@ -412,7 +410,7 @@ export async function assertTimesOpen(
 }
 
 /** The attendees who already hold another booking at one of the new times. */
-export async function clashingAttendees(
+async function clashingAttendees(
   db: Parameters<typeof attendeeClashes>[0],
   appointmentId: string,
   seatUserIds: string[],

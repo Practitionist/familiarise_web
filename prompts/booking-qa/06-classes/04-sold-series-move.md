@@ -257,7 +257,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-50d — The host adds and cancels a free extra session
 
-**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/class-extra-session.ts`.
+**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`.
 
 **Setup:** a published class of eight one-hour sessions with B1 (paid) and B3 (free) seated; H3 an accepted co-host.
 

@@ -21,7 +21,10 @@ vi.mock("@tanstack/react-query", () => ({
         ? currentDetail
         : queryKey[0] === "reviewable-session"
           ? currentReviewable
-          : [],
+          : // Not read yet, so the page shows no extra sessions.
+            queryKey[0] === "extra-sessions"
+            ? undefined
+            : [],
     isLoading: false,
     isError: false,
     error: null,
