@@ -10,8 +10,11 @@ const DAY = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   timeZone: "Asia/Kolkata",
 });
-const MONTH = new Intl.DateTimeFormat("en-IN", {
+const WEEKDAY = new Intl.DateTimeFormat("en-IN", {
   weekday: "short",
+  timeZone: "Asia/Kolkata",
+});
+const MONTH = new Intl.DateTimeFormat("en-IN", {
   month: "short",
   timeZone: "Asia/Kolkata",
 });
@@ -53,7 +56,7 @@ export function UpcomingRow({
             {DAY.format(starts)}
           </span>
           <span className="block text-sm font-semibold">
-            {MONTH.format(starts)}
+            {WEEKDAY.format(starts)}, {MONTH.format(starts)}
           </span>
           <span className="block text-sm text-zinc-600">
             {TIME.format(starts)} IST
