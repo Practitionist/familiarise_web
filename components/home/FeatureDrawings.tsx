@@ -20,7 +20,7 @@ function Panel({
   return (
     <div
       className={cn(
-        "flex w-full max-w-[600px] flex-col justify-center rounded-[20px] bg-white p-4 text-left text-[#17131a] lg:min-h-[330px] lg:p-[clamp(1rem,2.4vw,1.875rem)] [@media(min-width:1280px)]:lg:[zoom:1.25] [@media(min-width:1800px)]:lg:[zoom:1.65]",
+        "flex w-full max-w-[600px] flex-col justify-center rounded-[20px] bg-white p-4 text-left text-[#17131a] lg:min-h-[330px] lg:p-[clamp(1rem,2.4vw,1.875rem)] [@media(min-width:1280px)_and_(min-height:800px)]:lg:[zoom:1.25] [@media(min-width:1800px)_and_(min-height:930px)]:lg:[zoom:1.65]",
         className,
       )}
     >
