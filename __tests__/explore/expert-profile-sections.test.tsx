@@ -189,6 +189,10 @@ const headings = () =>
 it("shows a full profile in order, with three separate history sections", () => {
   renderProfile(full, [product]);
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  // The name alone: the verified tick stands beside the heading, not in it.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveAccessibleName(
+    "Asha Rao",
+  );
   expect(screen.getByText("Senior engineer at Payrail")).toBeInTheDocument();
   expect(headings()).toEqual([
     "About",

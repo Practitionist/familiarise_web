@@ -165,8 +165,8 @@ export function ProfileHeader({
           )}
         </div>
         <div className="min-w-0 pt-5 md:col-span-2 md:pt-6">
-          <h1 className="break-words font-headline text-[clamp(3.25rem,17vw,6rem)] font-extrabold leading-[0.92] tracking-[-0.045em] md:text-[clamp(3.5rem,8vw,13rem)]">
-            {userDetails.name}
+          <div className="break-words font-headline text-[clamp(3.25rem,17vw,6rem)] font-extrabold leading-[0.92] tracking-[-0.045em] md:text-[clamp(3.5rem,8vw,13rem)]">
+            <h1 className="inline">{userDetails.name}</h1>
             {expertDetails.isVerified && (
               <span
                 role="img"
@@ -176,7 +176,7 @@ export function ProfileHeader({
                 <BadgeCheck aria-hidden="true" className="h-[1em] w-[1em]" />
               </span>
             )}
-          </h1>
+          </div>
           {job && (
             <p className="mt-3.5 break-words text-[clamp(1.3125rem,1.6vw,2.125rem)] font-semibold leading-snug">
               {job.title} at {job.company}
