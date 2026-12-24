@@ -616,6 +616,14 @@ it is written, and its release in every way it closes. A held top-up counts in a
 released seat's figure as if it had been sent: `settleTopUpsIntoSeatSharesTx`
 settles that part and leaves the rest owed.
 
+**One refund closes one obligation.** A refund whose own key names an obligation
+(`paysOnlyItsKey`) pays that one, and settles the owed marker only when the marker
+is for the same key or the same session number (`namesSameObligation`); any other
+marker stays owed. On a plan or a consultation, a session's refund settles its part
+of the close's marker. A refund that names a held top-up is refused in its own
+transaction when it would pass what the top-up still owes (409
+`REFUND_QUOTE_CHANGED`).
+
 **An operator's refund settles the owed refund by hand.** Every operator door
 passes `settlesOwedByHand` to `refundBookingPayment`: the issue and ladder
 override door (`app/api/admin/refunds/issue/route.ts`), the admin single-payment

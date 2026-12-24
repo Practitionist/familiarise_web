@@ -9,6 +9,7 @@ import {
   sessionPrices,
   type SessionRefund,
 } from "./class-series";
+import { expertAbsentSessionOf } from "./expert-absent-refund";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { SESSION_REFUND_FAILED_PREFIX } from "@/lib/payments/operations/owed-refund-failure";
 
@@ -22,6 +23,30 @@ export function sessionKeyOccurrence(
   const own = ownSessionOf(key);
   if (own) return own.paymentId === paymentId ? own.occurrenceId : null;
   return incidentSessionOf(key);
+}
+
+/** The occurrence a refund or marker key of this payment pays for, an operator's expert-absent ruling included; else null. */
+export const sessionNamedBy = (key: string, paymentId: string) =>
+  sessionKeyOccurrence(key, paymentId) ?? expertAbsentSessionOf(key);
+
+/** Whether two keys of a payment name one obligation: the same key, or one session number, its original and make-ups alike. */
+export async function namesSameObligation(
+  db: Pick<PrismaLike, "appointmentOccurrence">,
+  paymentId: string,
+  keyA: string,
+  keyB: string,
+): Promise<boolean> {
+  if (keyBase(keyA) === keyBase(keyB)) return true;
+  const ids = [keyA, keyB].flatMap(
+    (key) => sessionNamedBy(key, paymentId) ?? [],
+  );
+  if (ids.length < 2) return false;
+  if (ids[0] === ids[1]) return true;
+  const [a, b] = await db.appointmentOccurrence.findMany({
+    where: { id: { in: ids } },
+    select: { appointmentId: true, ordinal: true },
+  });
+  return !!a && a.appointmentId === b?.appointmentId && a.ordinal === b.ordinal;
 }
 
 /** A payment's owed marker and live refunds, as {@link paymentReturnsSession} reads them. */
