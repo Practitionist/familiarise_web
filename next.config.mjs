@@ -54,6 +54,11 @@ const CI_LEAN_BUILD = process.env.CI_LEAN_BUILD === "true";
 const SKIP_BUILD_CHECKS =
   (process.env.NETLIFY === "true" || CI_LEAN_BUILD) && !STRICT_BUILD;
 
+// Netlify previews, branch deploys and the lean build have nowhere to upload source maps.
+const SKIP_SOURCE_MAPS =
+  CI_LEAN_BUILD ||
+  (process.env.NETLIFY === "true" && process.env.CONTEXT !== "production");
+
 /**
  * CSP violations go straight to Sentry's security-report endpoint, derived
  * from the DSN (`https://<key>@<host>/<project>` →
@@ -311,6 +316,9 @@ const nextConfig = {
         }
       : {}),
     webpackMemoryOptimizations: true,
+    // Turbopack builds server source maps even when none are uploaded, at about 2.5 GB of
+    // build memory, so Sentry's `sourcemaps.disable` alone does not save it.
+    ...(SKIP_SOURCE_MAPS ? { turbopackSourceMaps: false } : {}),
     // Disables NextNodeServer's cold-start `unstable_preloadEntries()` and
     // `preloadAppDocument()` loops (`next/dist/server/next-server.js`).
     //
@@ -593,13 +601,8 @@ export default withSentryConfig(withBundleAnalyzer(nextConfig), {
   // container RSS — not heap — is the constraint. The widened client upload
   // holds the full client source-map set in memory during the finalize phase;
   // CI/dev keeps it for stack-trace quality, Netlify skips it for survival.
-  // Skip generating hidden-source-map buffers on non-production Netlify previews to stay under the 8 GB container RSS cap.
   sourcemaps: {
-    // Production builds with Turbopack, whose maps fit the 8 GB Netlify builder (webpack's did not).
-    // Previews, branch deploys and CI's lean build skip them: they are never uploaded there.
-    disable:
-      CI_LEAN_BUILD ||
-      (process.env.NETLIFY === "true" && process.env.CONTEXT !== "production"),
+    disable: SKIP_SOURCE_MAPS,
   },
   widenClientFileUpload: process.env.NETLIFY !== "true" && !CI_LEAN_BUILD,
   // A CI PR build is never deployed, so it must not create or finalize a
