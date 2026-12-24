@@ -567,10 +567,9 @@ describe("paid trial capture", async () => {
     .split("if (metadata.trialId) {")[1]
     .split("const confirmResult = await confirmExistingAppointment(")[0];
 
-  it("refunds a capture whose held trial session already started, before scheduling it", () => {
-    const [beforeSchedule] = arm.split("to: TrialStatus.SCHEDULED");
-    const refusal = beforeSchedule.split("if (startedHold) {")[1];
-    expect(beforeSchedule).toContain("startsAt: { lte: new Date() }");
+  it("refunds a capture whose held trial session already started, before confirming it", () => {
+    const refusal = arm.split("if (startedHold) {")[1];
+    expect(arm).toContain("startsAt: { lte: confirmNow }");
     expect(refusal).toContain("to: TrialStatus.CANCELLED");
     expect(refusal).toContain("fromIn: [TrialStatus.AWAITING_PAYMENT]");
     expect(refusal).toContain("autoRefundPendingDescription(");
@@ -578,8 +577,21 @@ describe("paid trial capture", async () => {
     expect(refusal).toContain('outcome: "captured_after_release"');
   });
 
-  it("answers captured_after_release when the CAS missed (a CANCELLED trial)", () => {
-    const miss = arm.split("if (scheduled.count === 0) {")[1];
+  it("schedules the trial only after the overlap re-check let it through", () => {
+    expect(arm).not.toContain("scheduleTrialAtCapture(");
+    const [, afterConfirm] = handlers.split(
+      "const confirmResult = await confirmExistingAppointment(",
+    );
+    const [blockedArm, bookedArm] = afterConfirm
+      .split("if (blocked) {")[1]
+      .split("await createEarningsFromPayment(")[0]
+      .split(/\} else \{\s+\/\//);
+    expect(blockedArm).not.toContain("scheduleTrialAtCapture(");
+    expect(bookedArm).toContain("scheduleTrialAtCapture(");
+  });
+
+  it("answers captured_after_release when the trial no longer awaits payment (a CANCELLED trial)", () => {
+    const miss = arm.split("if (!trialAwaitsPayment) {")[1];
     expect(miss).toContain("if (!alreadyOurs) {");
     // A SCHEDULED trial already bound to another payment does not own this one.
     expect(miss).toContain("trial.paymentId === null");

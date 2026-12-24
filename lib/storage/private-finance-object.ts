@@ -45,11 +45,9 @@ const BUCKET_FILE_SIZE_LIMIT_BYTES = 25 * 1024 * 1024;
  * broken the same way since the name was introduced: the comment here used to
  * say "must exist, create it via the Supabase dashboard" and nobody ever did.
  *
- * Deliberately not `ensureBucketExists` from the same core module. That helper
- * probes with the ANON client via an object list, which cannot answer reliably
- * for a bucket that is private by design, and it reports failure as `false` —
- * so a caller would fail later at the upload with the same opaque error.
- * `getBucket` on the admin client is a management-API read and answers directly.
+ * Deliberately not `ensureBucketExists` from the same core module: that helper
+ * reports failure as `false`, so a caller would fail later at the upload with an
+ * opaque error.
  */
 let bucketReady: Promise<void> | null = null;
 
