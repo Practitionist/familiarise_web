@@ -13,7 +13,7 @@ How will the first staged read test run, and when does it stop? It measures whet
 
 **Nothing on this page has been run, and the ten-route script does not exist yet (planned).**
 
-> **Run only against a target that uses `familiarise-dev`, never production.** No tool here enforces that. `.github/workflows/load-test.yml` sends the load-test account's e-mail and password, then the traffic, to whatever `base_url` it is given, and `k6 run` by hand does the same. Read the URL twice. Even on the right target, a run loads the development database's pooler, which other people are using.
+> **Run it only against this project's own preview or `dev` site, never production, and check the address twice.** No tool here enforces that. Even on the right target, a run loads the development database's pooler, which other people are using.
 
 ## 1. Before the first stage
 
@@ -94,6 +94,8 @@ A stage passes only if all four hold.
 | 2   | p95 under 5 s on each of the ten routes, counted on successful answers only, so fast errors cannot pass for speed |
 | 3   | On each route at least 95 % of requests answer without 429, and at least 99 % of those are 2xx or 3xx             |
 | 4   | No job answers `CRON_LOCK_UNAVAILABLE`, the 503 that means user traffic starved the jobs of connections           |
+
+A stage in which limiters refused more than 5 % of a route's requests is run again from more source addresses before it counts. A route that mostly errors, with 404s included, fails the stage.
 
 **Criterion 4 cannot be measured on an allowed target today.** Only the production-context deploy runs jobs, and its database is production's; a preview refuses every job with `JOB_RUN_PRODUCTION_ONLY` before asking for a lease. Record the criterion as not run. When it can be measured, count the ticker's answers with that code. It counts only if every ticker slot in the hold shows completed `SystemJobExecution` rows, with job timeouts and other failures recorded beside it.
 

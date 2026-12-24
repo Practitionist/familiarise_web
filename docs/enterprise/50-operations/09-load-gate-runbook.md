@@ -23,19 +23,15 @@ The scripts have fallen behind the application. A run today could report a pass 
 | `cleanup.js` looks for `slotsOfAppointment` on each row. `GET /api/appointments` returns `occurrences`                                     | Cleanup finds nothing and reports `CLEAN`                                                                                          |
 | `verify-integrity.js` calls `GET /api/slots/appointments`, a route that does not exist (the route is `/api/scheduling/appointments`)       | The expert-time check fails whenever `EXPERT_PROFILE_IDS` is set                                                                   |
 | Sign-in by e-mail looks for the cookie `better-auth.session_token`. The app sets `__Secure-better-auth.session_token`                      | Setup stops with an error. Cookies supplied in advance are not affected                                                            |
+| `verify-integrity.js` also reads `slotsOfAppointment`, but that route returns `occurrences`                                                | With only the address repaired, the double-booking check passes having seen nothing                                                |
 
-Fix the first two together. Repairing checkout alone would create consultations that cleanup cannot find.
+Fix the first two together, because repairing checkout alone would create consultations that cleanup cannot find. Fix the address and the field in `verify-integrity.js` together too.
 
 ## 2. What a run writes, and where
 
 A run writes real rows into the database of the deploy it targets: appointments on an expert's calendar, event seats and, on a development server, `SUCCEEDED` payments with `ExpertEarnings` rows.
 
-| How you run it   | What stops a production target                                                                                                                           |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The workflow     | `base_url` must be `https://`, a `<context>--<site>.netlify.app` host and not the production hostname. It does not check which database that deploy uses |
-| `k6 run` by hand | **Nothing.** `BASE_URL` takes any host (default `http://localhost:3000`)                                                                                 |
-
-The host rule exists because every request carries a session cookie, which whatever host you name receives. Widening the rule means editing the workflow.
+Run it only against this project's own preview or `dev` site, and check the address twice. A `k6 run` by hand checks no address at all (default `http://localhost:3000`), and the workflow cannot tell which database a deploy uses.
 
 So, before every run:
 
@@ -88,7 +84,7 @@ sequenceDiagram
 | Development server | A confirmed booking and a `SUCCEEDED` payment in one request. The mock sleeps 500 ms | The whole path. Subtract 500 ms from checkout latency        |
 | Deploy preview     | A `PENDING` payment with a deadline and held sessions                                | Locks, capacity checks and the transaction, not confirmation |
 
-Record which one you ran. The workflow accepts only deploy hosts, so a development server means running k6 by hand.
+Record which one you ran. A development server on your machine means running k6 by hand.
 
 ## 5. Prepare
 
@@ -97,6 +93,10 @@ Install k6 0.52 or newer. The workflow installs its own.
 ### 5.1 Credentials
 
 The write routes accept only a signed-in session, so every virtual user replays a session cookie. Supply cookies in advance: the sign-in limit is 30 per 15 minutes per IP and a whole run comes from one runner. Each value is a full cookie pair, `__Secure-better-auth.session_token=…`, and several are separated by `|`.
+
+Drill 14c needs several different organisation administrators. `ORG_ADMIN_RACERS` virtual users (default 10) share the cookies you supply, and one administrator retrying is not the race. The e-mail fallback signs in at most four.
+
+The seeded password is `SEED_PASSWORD` as it was when the project was seeded, else `DEFAULT_SEED_PASSWORD` in `prisma/seedFiles/config.ts`. Operator accounts use `SEED_OPERATOR_PASSWORD` instead (ask the lead).
 
 A deploy preview trusts its own origin (`next.config.mjs` adds it at build), so leave `LOAD_GATE_AUTH_ORIGIN` unset unless sign-in answers 403 `INVALID_ORIGIN`.
 
@@ -191,7 +191,7 @@ A losing racer is supposed to fail. What is graded is how:
 | 503                              | Fail: the run measured the lock store                                                                   |
 | 502, 504, no answer, other 5xx   | Fail. A 504 means a lock or its retries outlived the platform limit                                     |
 
-While drill 6 runs, also watch pooler connections in Supabase and lock retries in Upstash. The summary cannot show them.
+Drill 6 records four gauges. The summary gives function duration, as latency, and the retry-exhaustion count (`p2034Conflicts`). Watch pooler connections in Supabase and lock retries in Upstash while it runs. Exhaustion is the launch metric.
 
 **Worked example** (once the faults in section 1 are fixed). On Monday 11 January 2027 at 15:00 IST you dispatch `17` against a preview, with 200 buyer cookies. The window is pinned to 04:00 UTC (09:30 IST) on Tuesday. Fifty buyers ask for the same 30 minutes of Hannah's time: one gets 200 and holds it with a `PENDING` payment, and 49 get 409 or 400. Two hundred ask for a 20-seat webinar: 20 get seats and 180 are told it is sold out or busy.
 
@@ -199,15 +199,16 @@ While drill 6 runs, also watch pooler connections in Supabase and lock retries i
 
 These shape every run (`lib/rate-limit.ts`, `lib/auth/rate-limit.ts`).
 
-| Limit              | Budget                                | Effect                                                        |
-| ------------------ | ------------------------------------- | ------------------------------------------------------------- |
-| Sign-in            | 30 per 15 minutes per IP              | Supply cookies                                                |
-| Availability grid  | 120 per minute per IP                 | Browse reads run at their own rate, `BROWSE_RPM` (default 25) |
-| Expert search      | 60 per minute per IP                  | `SEARCH_RPM`, default 50                                      |
-| Checkout           | 5 per minute per user                 | Sustained load needs many buyers                              |
-| Event changes      | 10 per minute per user                | Caps cancel, reschedule, allocate and cleanup                 |
-| Reschedule         | 5 per 10 minutes per booking and user | A short fixture list soon measures 429                        |
-| Participant roster | 30 per minute per user                | Caps the integrity check                                      |
+| Limit                  | Budget                                | Effect                                                        |
+| ---------------------- | ------------------------------------- | ------------------------------------------------------------- |
+| Sign-in                | 30 per 15 minutes per IP              | Supply cookies                                                |
+| Availability grid      | 120 per minute per IP                 | Browse reads run at their own rate, `BROWSE_RPM` (default 25) |
+| Expert search          | 60 per minute per IP                  | `SEARCH_RPM`, default 50                                      |
+| Checkout               | 5 per minute per user                 | Sustained load needs many buyers                              |
+| Event changes          | 10 per minute per user                | Caps cancel, reschedule, allocate and cleanup                 |
+| Reschedule             | 5 per 10 minutes per booking and user | A short fixture list soon measures 429                        |
+| Participant roster     | 30 per minute per user                | Caps the integrity check                                      |
+| Cancel unpaid checkout | 10 per minute per user                | Paces cleanup pass 3                                          |
 
 Virtual users share the cookies you supply. With only a few, most answers in a storm are 429 from the checkout limit, the k6 checks still pass and little was measured, so read the rate-limited count. One runner also cannot measure read capacity beyond the per-IP limits.
 
@@ -219,7 +220,7 @@ Virtual users share the cookies you supply. With only a few, most answers in a s
 - Every seat counts, unpaid holds included.
 - The public availability route lists only free times, so it cannot prove a double booking.
 
-The check exists because a 2xx is only a claim. The storm's thresholds count winners from the request side, and this reads what was written.
+The check exists because a 2xx is only a claim. The storm's thresholds count winners from the request side, and this check is meant to read what was written (today it cannot, see section 1).
 
 **Cleanup** finds its own rows by time, because checkout returns no appointment id. Every consultation is booked inside one window of 48 half-hours. The workflow pins its start once, to 04:00 UTC the next day, so a run that crosses midnight cleans what it booked. A run by hand must set `WINDOW_START` itself, the same for all three scripts.
 
@@ -233,14 +234,44 @@ Cleanup reads at most five pages of 100 appointments per buyer and cancels at mo
 
 ```bash
 k6 run --env BASE_URL=… --env BUYER_COOKIES=… --env WINDOW_START=… \
-  --env EVENT_ID=… load-tests/booking/cleanup.js
+  --env EVENT_ID=… --env EVENT_TYPE=WEBINAR load-tests/booking/cleanup.js
 ```
 
-`CLEAN` means only that no call failed. It covers the supplied buyers and that window, so look at the fixtures' calendar afterwards.
+For a class fixture set `EVENT_TYPE=CLASS`, or its seats are not released. `CLEAN` means only that no call failed. It covers the supplied buyers and that window, so look at the fixtures' calendar afterwards.
 
 ## 10. Record the result
 
-The run summary holds latency, outcomes, integrity and cleanup. The artifacts are kept for 7 days, so download them. Add by hand: the target and its mode, the pooler peak, the lock-retry peak and the verdict.
+Post one block per drill on issue #874, with the link to the workflow run. The run summary and artifacts hold most of the figures. The artifacts are kept for 7 days, so download them.
+
+| Target and mode | Expected peak | Plateau | Workflow run |
+| --------------- | ------------- | ------- | ------------ |
+|                 |               |         |              |
+
+| Path               |   n | p50 | p95 | p99 | max |
+| ------------------ | --: | --: | --: | --: | --: |
+| checkout           |     |     |     |     |     |
+| allocate           |     |     |     |     |     |
+| cancel             |     |     |     |     |     |
+| reschedule         |     |     |     |     |     |
+| reschedule/respond |     |     |     |     |     |
+| reads (browse)     |     |     |     |     |     |
+
+| Result                            | Value |
+| --------------------------------- | ----- |
+| Winners (2xx)                     |       |
+| Conflicts (409), and busy         |       |
+| Serialization conflicts (`P2034`) |       |
+| Sold out                          |       |
+| Rate limited (429)                |       |
+| Lock unavailable (503)            |       |
+| Timeouts (502/504)                |       |
+| Other 5xx                         |       |
+| Pooler connections at peak        |       |
+| Redis lock retries at peak        |       |
+| Integrity (`PASS` or `FAIL`)      |       |
+| Cleanup (`CLEAN` or not)          |       |
+| Thresholds breached               |       |
+| Verdict and notes                 |       |
 
 ## Where in code
 
@@ -252,5 +283,3 @@ The run summary holds latency, outcomes, integrity and cleanup. The artifacts ar
 
 - A deploy preview once refused sign-in from its own origin, so the production URL had to be sent. Previews now trust their own.
 - The availability read the harness uses was limited to 30 a minute. It is the grid route, at 120.
-
-Related issues: #874.
