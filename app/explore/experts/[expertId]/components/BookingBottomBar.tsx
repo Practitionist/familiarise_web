@@ -7,17 +7,17 @@ import { cn } from "@/utils/tailwind";
 /** The booking card itself, where Book lands. */
 export const BOOKING_CARD_ID = "booking-card";
 
-/** The booking panel's heading, focused when there is nowhere better to land. */
+/** The booking panel's heading, where focus lands. */
 export const BOOKING_PANEL_HEADING_ID = "booking-panel-heading";
 
-/** Scrolls to the booking card and moves focus to its chosen plan. */
-export function bringPanelIntoView() {
-  const card = document.getElementById(BOOKING_CARD_ID);
-  card?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const target =
-    card?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
-    document.getElementById(BOOKING_PANEL_HEADING_ID);
-  target?.focus({ preventScroll: true });
+/** Scrolls to the booking card and moves focus to its heading. */
+function bringPanelIntoView() {
+  document
+    .getElementById(BOOKING_CARD_ID)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  document
+    .getElementById(BOOKING_PANEL_HEADING_ID)
+    ?.focus({ preventScroll: true });
 }
 
 /**

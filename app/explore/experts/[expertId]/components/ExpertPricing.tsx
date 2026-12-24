@@ -2,11 +2,10 @@
 
 import type { ExpertDetailData } from "../types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ConsultationPricingToggle from "./ConsultationPricingToggle";
 import MentorshipPricingToggle from "./MentorshipPricingToggle";
 import Link from "next/link";
-import type { MutableRefObject } from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
@@ -15,16 +14,9 @@ import {
   EXPERT_PAUSED_HINT,
   bookingModeBadge,
 } from "@/lib/booking/booking-mode";
-import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { TEXT_LINK } from "@/components/explore/details/styles";
-import { hoursLong, hoursShort } from "@/lib/explore/plan-facts";
-import { planDurationText } from "@/lib/offerings/plan-length-copy";
-import { PLAN_EMAIL_SUPPORT_TEXT } from "@/lib/labels/plan-labels";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
-import {
-  serviceTabSchema,
-  type ServiceTab,
-} from "@/lib/explore/plan-selection";
+import type { ServiceTab } from "@/lib/explore/plan-selection";
 
 type ConsultationRow = ExpertDetailData["consultationPlans"][number];
 type MentorshipRow = ExpertDetailData["mentorshipPlans"][number];
@@ -52,98 +44,24 @@ const mentorshipOption = (plan: MentorshipRow): PricingOption => ({
   sessionDurationInHours: plan.sessionDurationInHours,
 });
 
-interface PanelFact {
-  label: string;
-  value: string;
-}
-
-/** The selected plan's facts and what stands behind the payment. */
-function PanelFacts({
-  expert,
-  tab,
-  planId,
-}: Readonly<{
-  expert: ExpertDetailData;
-  tab: ServiceTab;
-  planId: string;
-}>) {
-  const { formatBuyerPriceLabel } = useBuyerPrice();
-  const facts: PanelFact[] = [];
-  if (tab === "consultation") {
-    const plan =
-      expert.consultationPlans.find((p) => p.id === planId) ??
-      expert.consultationPlans[0];
-    if (!plan) return null;
-    facts.push(
-      { label: "Length", value: hoursLong(plan.durationInHours) },
-      { label: "Where", value: "Video call" },
-      ...(plan.language ? [{ label: "Language", value: plan.language }] : []),
-      { label: "Recording", value: "Only if you both agree" },
-    );
-  } else {
-    const plan =
-      expert.mentorshipPlans.find((p) => p.id === planId) ??
-      expert.mentorshipPlans[0];
-    if (!plan) return null;
-    facts.push(
-      { label: "Length", value: planDurationText(plan) },
-      {
-        label: "In total",
-        value: hoursShort(plan.totalSessions * plan.sessionDurationInHours),
-      },
-      ...(plan.emailSupport
-        ? [
-            {
-              label: "Support",
-              value: PLAN_EMAIL_SUPPORT_TEXT[plan.emailSupport],
-            },
-          ]
-        : []),
-      ...(plan.trialEnabled
-        ? [
-            {
-              label: "Trial",
-              value: [
-                plan.trialPricePaise
-                  ? formatBuyerPriceLabel(plan.trialPricePaise)
-                  : "Free",
-                plan.trialDurationMinutes && `${plan.trialDurationMinutes} min`,
-              ]
-                .filter(Boolean)
-                .join(", "),
-            },
-          ]
-        : []),
-    );
-  }
-  const promises = [
-    "Profile and documents reviewed",
-    "Secure payment",
-    tab === "consultation"
-      ? "Money back if your expert cancels"
-      : "Unscheduled sessions refunded in full",
-  ];
+/** The way to the other plans, while they are off the screen. */
+function OtherPlansLink({ count }: Readonly<{ count: number }>) {
+  const [plansInView, setPlansInView] = useState(false);
+  useEffect(() => {
+    const plans = document.getElementById("plans");
+    if (!plans) return;
+    const observer = new IntersectionObserver((entries) => {
+      const last = entries.at(-1);
+      if (last) setPlansInView(last.isIntersecting);
+    });
+    observer.observe(plans);
+    return () => observer.disconnect();
+  }, []);
+  if (count < 2) return null;
   return (
-    <div className="mt-4 border-t-[1.5px] border-page-line pt-4">
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-        {facts.map((fact) => (
-          <div key={fact.label} className="min-w-0">
-            <dt className="text-[0.8125rem] text-zinc-600">{fact.label}</dt>
-            <dd className="break-words font-bold">{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <ul className="mt-4 grid gap-1 text-sm">
-        {promises.map((promise) => (
-          <li key={promise}>
-            <span aria-hidden="true" className="font-bold text-page-deep">
-              ✓{" "}
-            </span>
-            {promise}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <a href="#plans" className={cn(TEXT_LINK, plansInView && "invisible")}>
+      See all {count} plans
+    </a>
   );
 }
 
@@ -165,13 +83,11 @@ interface ExpertPricingProps {
   onDurationChange?: (durationInHours: number) => void;
   /** The earliest bookable time for the selected duration, already formatted in the viewer's zone. */
   nextAvailableLabel?: string | null;
-  /** The page's one selection: chosen here, followed by the Plans section. */
+  /** The page's one selection, made in the Plans section. */
   activeServiceTab: ServiceTab;
-  onServiceTabChange: (tab: ServiceTab) => void;
   selectedConsultationPlanId: string;
   onSelectConsultationPlanId: (planId: string) => void;
   selectedMentorshipPlanId: string;
-  onSelectMentorshipPlanId: (planId: string) => void;
 }
 
 export function ExpertPricing({
@@ -186,11 +102,9 @@ export function ExpertPricing({
   onDurationChange,
   nextAvailableLabel,
   activeServiceTab,
-  onServiceTabChange,
   selectedConsultationPlanId,
   onSelectConsultationPlanId,
   selectedMentorshipPlanId,
-  onSelectMentorshipPlanId,
 }: Readonly<ExpertPricingProps>) {
   const consultationOptions =
     expertDetails.consultationPlans.map(consultationOption);
@@ -204,7 +118,6 @@ export function ExpertPricing({
       ? "mentorship"
       : "consultation";
   const paused = expertDetails.isAcceptingRequests === false;
-  const hasPlans = hasConsultations || hasMentorships;
 
   return (
     <>
@@ -243,61 +156,7 @@ export function ExpertPricing({
         </div>
       )}
       <div className="mt-3.5">
-        {hasConsultations && hasMentorships ? (
-          <Tabs
-            value={activeServiceTab}
-            onValueChange={(value) => {
-              const tab = serviceTabSchema.safeParse(value);
-              if (tab.success) onServiceTabChange(tab.data);
-            }}
-            className="w-full"
-          >
-            <TabsList className="relative mb-3.5 grid h-auto w-full grid-cols-2 rounded-full bg-white p-1">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-full bg-page-deep transition-transform duration-500 ease-[cubic-bezier(.3,1.45,.5,1)] motion-reduce:transition-none",
-                  activeServiceTab === "mentorship" && "translate-x-full",
-                )}
-              />
-              {(["consultation", "mentorship"] as const).map((value) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                  className="relative min-h-11 rounded-full text-[0.9375rem] font-bold text-zinc-950 focus-visible:ring-page-deep data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
-                >
-                  {value === "consultation" ? "One-time" : "Mentorship"}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-
-            <TabsContent value="consultation">
-              <ConsultationPricingToggle
-                consultationOptions={consultationOptions}
-                selectedPlanId={selectedConsultationPlanId}
-                onSelectPlanId={onSelectConsultationPlanId}
-                expertDetails={expertDetails}
-                handleConsultationBooking={handleConsultationBooking}
-                displayZone={displayZone}
-                learnerUserId={learnerUserId}
-                bypassRef={bypassRef}
-                onRefreshSlots={onRefreshSlots}
-                onDurationChange={onDurationChange}
-              />
-            </TabsContent>
-            <TabsContent value="mentorship">
-              <MentorshipPricingToggle
-                mentorshipOptions={mentorshipOptions}
-                selectedPlanId={selectedMentorshipPlanId}
-                onSelectPlanId={onSelectMentorshipPlanId}
-                expertDetails={expertDetails}
-                handleMentorshipBooking={handleMentorshipBooking}
-                timezone={displayZone.zone}
-                autoOpenTrial={autoOpenTrial}
-              />
-            </TabsContent>
-          </Tabs>
-        ) : hasConsultations ? (
+        {tab === "consultation" && hasConsultations ? (
           <ConsultationPricingToggle
             consultationOptions={consultationOptions}
             selectedPlanId={selectedConsultationPlanId}
@@ -314,7 +173,6 @@ export function ExpertPricing({
           <MentorshipPricingToggle
             mentorshipOptions={mentorshipOptions}
             selectedPlanId={selectedMentorshipPlanId}
-            onSelectPlanId={onSelectMentorshipPlanId}
             expertDetails={expertDetails}
             handleMentorshipBooking={handleMentorshipBooking}
             timezone={displayZone.zone}
@@ -327,17 +185,9 @@ export function ExpertPricing({
         )}
       </div>
 
-      {hasPlans && (
-        <PanelFacts
-          expert={expertDetails}
-          tab={tab}
-          planId={
-            tab === "consultation"
-              ? selectedConsultationPlanId
-              : selectedMentorshipPlanId
-          }
-        />
-      )}
+      <OtherPlansLink
+        count={consultationOptions.length + mentorshipOptions.length}
+      />
     </>
   );
 }

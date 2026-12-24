@@ -1,6 +1,6 @@
 import React from "react";
 
-import { Shell } from "@/components/marketing/Shell";
+import { LoadingShell } from "@/components/explore/details/LoadingShell";
 import { PALETTES } from "@/components/marketing/palettes";
 import { WRAP } from "@/components/marketing/Section";
 import { cn } from "@/utils/tailwind";
@@ -16,7 +16,7 @@ const Block = ({ className }: Readonly<{ className: string }>) => (
 
 /** The profile's shape while it loads: the opening, the content and the panel. */
 export const ExpertSkeletonLoader: React.FC = () => (
-  <Shell palette={PALETTES.wine}>
+  <LoadingShell palette={PALETTES.wine}>
     <div className={cn(WRAP, "pb-14 pt-3")} aria-busy="true">
       <span className="sr-only">Loading the profile</span>
       <Block className="h-11 w-36" />
@@ -37,5 +37,5 @@ export const ExpertSkeletonLoader: React.FC = () => (
         <Block className="h-[32rem] rounded-[26px] bg-page-soft" />
       </div>
     </div>
-  </Shell>
+  </LoadingShell>
 );

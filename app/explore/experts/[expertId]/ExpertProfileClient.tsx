@@ -19,17 +19,15 @@ import { authHref } from "@/lib/navigation/auth-return";
 import { aboutContent, AboutSection } from "./components/AboutSection";
 import { ClassesAndWebinars } from "./components/ClassesAndWebinars";
 import { ProfileProducts } from "./components/ProfileProducts";
-import { SessionOptions } from "./components/SessionOptions";
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { ExperienceSection } from "./components/ExperienceSection";
 import { ExpertPricing } from "./components/ExpertPricing";
 import {
   BookingBottomBar,
   BOOKING_CARD_ID,
-  bringPanelIntoView,
 } from "./components/BookingBottomBar";
 import { bookingBlockFor } from "./components/booking-access";
-import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
+import { PlanRows } from "./components/PlanRows";
 import {
   planSelection,
   withPlanSelection,
@@ -109,13 +107,6 @@ export function ExpertProfileClient({
     },
     [writeSelection],
   );
-  const changeServiceTab = (tab: ServiceTab) =>
-    writeSelection(
-      tab,
-      tab === "consultation"
-        ? selection.consultationPlanId
-        : selection.mentorshipPlanId,
-    );
   const hasOneOnOnePlans =
     expertDetails.consultationPlans.length > 0 ||
     expertDetails.mentorshipPlans.length > 0;
@@ -295,11 +286,9 @@ export function ExpertProfileClient({
     expertDetails.isAcceptingRequests === false ||
     (Boolean(selectedMentorship) && expertDetails.planClientsFull === true);
 
-  // A card in Sessions selects its plan, then shows it in the panel.
-  const chooseSession = (tab: ServiceTab, planId: string) => {
+  const choosePlan = (tab: ServiceTab, planId: string) => {
     if (tab === "consultation") selectConsultationPlan(planId);
     else selectMentorshipPlan(planId);
-    requestAnimationFrame(bringPanelIntoView);
   };
 
   const menu = menuOf([
@@ -309,7 +298,6 @@ export function ExpertProfileClient({
       present: aboutContent(expertDetails).present,
     },
     { id: "plans", label: "Plans", present: hasOneOnOnePlans },
-    { id: "sessions", label: "Sessions", present: hasOneOnOnePlans },
     { id: "programs", label: "Programs", present: hasPrograms },
     { id: "products", label: "Products", present: digitalProducts.length > 0 },
     {
@@ -341,15 +329,12 @@ export function ExpertProfileClient({
               education={userDetails.educations || []}
               certifications={userDetails.certifications}
             />
-            {hasOneOnOnePlans && (
-              <PlanDetailsSnapshot
-                consultationPlans={expertDetails.consultationPlans}
-                mentorshipPlans={expertDetails.mentorshipPlans}
-                activeServiceTab={selection.tab}
-                selectedConsultationPlanId={selection.consultationPlanId}
-                selectedMentorshipPlanId={selection.mentorshipPlanId}
-              />
-            )}
+            <PlanRows
+              consultationPlans={expertDetails.consultationPlans}
+              mentorshipPlans={expertDetails.mentorshipPlans}
+              chosenPlanId={selectedPlan?.id ?? ""}
+              onChoose={choosePlan}
+            />
           </>
         }
         panel={
@@ -366,20 +351,13 @@ export function ExpertProfileClient({
               onDurationChange={setSelectedDuration}
               nextAvailableLabel={nextAvailableLabel}
               activeServiceTab={selection.tab}
-              onServiceTabChange={changeServiceTab}
               selectedConsultationPlanId={selection.consultationPlanId}
               onSelectConsultationPlanId={selectConsultationPlan}
               selectedMentorshipPlanId={selection.mentorshipPlanId}
-              onSelectMentorshipPlanId={selectMentorshipPlan}
             />
           </DetailsPanel>
         }
       >
-        <SessionOptions
-          consultationPlans={expertDetails.consultationPlans}
-          mentorshipPlans={expertDetails.mentorshipPlans}
-          onChoose={chooseSession}
-        />
         {hasPrograms && (
           <ClassesAndWebinars
             classPlans={expertDetails.classPlans}

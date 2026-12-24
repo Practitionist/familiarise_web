@@ -1,7 +1,7 @@
 /**
  * The phone and tablet bottom bar: it names the selected plan and its price,
  * hides while the booking panel or the site footer is on screen, scrolls to
- * the panel and focuses its chosen plan on a press, and is absent without a plan.
+ * the panel and focuses its heading on a press, and is absent without a plan.
  */
 
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -42,9 +42,7 @@ beforeEach(() => {
   panel.id = "booking-card";
   panel.scrollIntoView = vi.fn();
   panel.innerHTML = `
-    <h2 id="booking-panel-heading" tabindex="-1">Book a session</h2>
-    <button role="radio" aria-checked="false">Quick call</button>
-    <button role="radio" aria-checked="true">Deep dive</button>`;
+    <h2 id="booking-panel-heading" tabindex="-1">Book a session</h2>`;
   footer = document.createElement("footer");
   document.body.append(panel, footer);
 });
@@ -87,21 +85,13 @@ it("hides while the site footer is in view, so it covers nothing there", () => {
   expect(bookButton()).toBeNull();
 });
 
-it("The button scrolls to the panel and focuses its chosen plan", () => {
+it("The button scrolls to the panel and focuses its heading", () => {
   render(<BookingBottomBar plan={PLAN} />);
   fireEvent.click(bookButton() as HTMLElement);
   expect(panel.scrollIntoView).toHaveBeenCalledWith({
     behavior: "smooth",
     block: "start",
   });
-  expect(document.activeElement).toHaveTextContent("Deep dive");
-  expect(document.activeElement).toHaveAttribute("role", "radio");
-});
-
-it("Book focuses the panel heading when there is no picker", () => {
-  panel.querySelectorAll('[role="radio"]').forEach((el) => el.remove());
-  render(<BookingBottomBar plan={PLAN} />);
-  fireEvent.click(bookButton() as HTMLElement);
   expect(document.activeElement).toHaveAttribute("id", "booking-panel-heading");
 });
 

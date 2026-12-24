@@ -43,7 +43,7 @@ vi.mock(
 );
 
 import { ExpertPricing } from "@/app/explore/experts/[expertId]/components/ExpertPricing";
-import { PlanDetailsSnapshot } from "@/app/explore/experts/[expertId]/components/PlanDetailsSnapshot";
+import { PlanRows } from "@/app/explore/experts/[expertId]/components/PlanRows";
 import type { ExpertDetailData } from "@/app/explore/experts/[expertId]/types";
 
 const plan = (
@@ -66,6 +66,10 @@ const plan = (
 
 // The price provider's media queries.
 beforeAll(() => {
+  globalThis.IntersectionObserver = class {
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
   window.matchMedia = () =>
     ({
       matches: false,
@@ -102,12 +106,11 @@ function panel(
   } as unknown as ExpertDetailData;
   return render(
     <>
-      <PlanDetailsSnapshot
+      <PlanRows
         consultationPlans={details.consultationPlans}
         mentorshipPlans={[]}
-        activeServiceTab="consultation"
-        selectedConsultationPlanId={plans[0]?.id ?? ""}
-        selectedMentorshipPlanId=""
+        chosenPlanId={plans[0]?.id ?? ""}
+        onChoose={vi.fn()}
       />
       <ExpertPricing
         expertDetails={details}
@@ -123,11 +126,9 @@ function panel(
         activeServiceTab={
           mentorshipPlans.length > 0 ? "mentorship" : "consultation"
         }
-        onServiceTabChange={vi.fn()}
         selectedConsultationPlanId={plans[0]?.id ?? ""}
         onSelectConsultationPlanId={vi.fn()}
         selectedMentorshipPlanId=""
-        onSelectMentorshipPlanId={vi.fn()}
       />
     </>,
   );
@@ -138,7 +139,7 @@ it.each([1, 2, 3, 4])(
   (hours) => {
     const { container } = panel([plan("bare", hours, [])]);
     expect(screen.queryByText("What’s included")).toBeNull();
-    // The mocked picker's one option and the panel's three promises.
+    // The mocked panel's one option and the section's three promises.
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
     for (const invented of [
       "Document verification",

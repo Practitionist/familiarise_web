@@ -12,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PlanPicker } from "./PlanPicker";
 import { mentorshipKeyFacts } from "@/lib/explore/plan-facts";
 import { useSession } from "@/lib/auth-client";
 import {
@@ -21,7 +20,6 @@ import {
   readTrialEligibility,
 } from "./booking-access";
 import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
-import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { PricingOption } from "../defaults";
 import { useToast } from "@/hooks/use-toast";
@@ -35,11 +33,7 @@ import {
 } from "@/lib/time/grid-zone";
 import { MentorshipTrialStep } from "./MentorshipTrialStep";
 import { usePlanBuyBlocked } from "../hooks/usePlanBuyBlocked";
-import {
-  OUTLINE,
-  PRIMARY,
-  TEXT_LINK,
-} from "@/components/explore/details/styles";
+import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
 import { cn } from "@/utils/tailwind";
 import {
@@ -91,7 +85,6 @@ interface MentorshipPricingToggleProps {
   mentorshipOptions: PricingOption[];
   /** The plan the page has selected; an id not in `mentorshipOptions` reads as the first. */
   selectedPlanId: string;
-  onSelectPlanId: (planId: string) => void;
   expertDetails: ExpertDetailsForMentorship;
   handleMentorshipBooking: (
     option: PricingOption,
@@ -218,7 +211,6 @@ function MentorshipReviewStep({
 export default function MentorshipPricingToggle({
   mentorshipOptions,
   selectedPlanId,
-  onSelectPlanId,
   handleMentorshipBooking,
   timezone,
   expertDetails,
@@ -393,18 +385,15 @@ export default function MentorshipPricingToggle({
     );
   }
 
-  const picker = (
-    <PlanPicker
-      label="Mentorship plan"
-      choices={mentorshipOptions.map((option) => ({
-        id: option.id,
-        name: option.title,
-        length: planDurationText(option),
-        pricePaise: option.pricePaise,
-      }))}
-      value={activeMentorshipOption}
-      onChange={onSelectPlanId}
-    />
+  const chosenPlan = (
+    <p className="border-t-[1.5px] border-page-line pt-3.5">
+      <b className="block break-words text-lg leading-snug">
+        {selectedOption?.title}
+      </b>
+      <span className="text-zinc-600">
+        {selectedOption && planDurationText(selectedOption)}
+      </span>
+    </p>
   );
 
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
@@ -412,7 +401,7 @@ export default function MentorshipPricingToggle({
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full">
-        {picker}
+        {chosenPlan}
         <div className="mt-3.5 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
           <h3 className="text-lg font-bold">{copy.title}</h3>
           <p>{copy.body}</p>
@@ -429,7 +418,7 @@ export default function MentorshipPricingToggle({
 
   return (
     <div className="w-full">
-      {picker}
+      {chosenPlan}
 
       <div>
         {mentorshipOptions.map((option) => {
@@ -507,15 +496,6 @@ export default function MentorshipPricingToggle({
               <p className="mt-2 text-sm">
                 No booking fee. The total is shown before you pay.
               </p>
-              {/* The panel chooses a plan; its roadmap and questions are on the plan page. */}
-              {selectedPlanDetails?.id && (
-                <Link
-                  href={`/explore/programs/plans/mentorships/${selectedPlanDetails.id}`}
-                  className={TEXT_LINK}
-                >
-                  Open details
-                </Link>
-              )}
             </div>
           );
         })}

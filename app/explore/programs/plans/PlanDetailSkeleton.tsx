@@ -1,6 +1,6 @@
 import { WRAP } from "@/components/marketing/Section";
 import { PALETTES } from "@/components/marketing/palettes";
-import { Shell } from "@/components/marketing/Shell";
+import { LoadingShell } from "@/components/explore/details/LoadingShell";
 import type { Palette } from "@/components/marketing/types";
 import { cn } from "@/utils/tailwind";
 
@@ -15,7 +15,7 @@ export function PlanDetailSkeleton({
 }: Readonly<{ palette?: Palette }>) {
   const bar = cn(BLOCK, palette ? "bg-white/15" : "bg-white");
   return (
-    <Shell palette={palette ?? PALETTES.wine}>
+    <LoadingShell palette={palette ?? PALETTES.wine}>
       <div aria-busy="true" aria-label="Loading">
         <div className={cn(palette ? "bg-page-deep" : "bg-page-soft")}>
           <div className={cn(WRAP, "space-y-4 pb-12 pt-6")}>
@@ -42,6 +42,6 @@ export function PlanDetailSkeleton({
           </div>
         </div>
       </div>
-    </Shell>
+    </LoadingShell>
   );
 }

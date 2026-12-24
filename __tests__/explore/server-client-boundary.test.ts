@@ -74,3 +74,42 @@ it("never calls a client module's function from a page or layout's own module tr
   }
   expect(offenders).toEqual([]);
 });
+
+/**
+ * Next renders a loading file's own styles and scripts ahead of its content,
+ * and scrolls to the first of them. With either, a page opened by a link keeps
+ * the last page's scroll position until the next address change.
+ */
+it("gives the explore pages' loading files no font, stylesheet or client part", () => {
+  const STATIC_IMPORT =
+    /^(?:import|export)\s(?!type\b)[^;]*?from\s+"([^"]+)"/gm;
+  const offenders: string[] = [];
+  const visit = (loading: string, file: string, seen: Set<string>) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    if (isClient(source)) {
+      offenders.push(`${loading} renders the client module ${file}`);
+      return;
+    }
+    for (const [, target] of source.matchAll(STATIC_IMPORT)) {
+      if (/^next\/(font|link|image)|\.css$/.test(target)) {
+        offenders.push(`${loading} loads ${target} through ${file}`);
+      }
+      if (!/^(@\/|\.)/.test(target)) continue;
+      const base = target.startsWith("@/")
+        ? target.slice(2)
+        : join(dirname(file), target);
+      const next = [".tsx", ".ts", "/index.ts", "/index.tsx"]
+        .map((end) => base + end)
+        .find(existsSync);
+      if (next) visit(loading, next, seen);
+    }
+  };
+  const loadings = filesUnder("app/explore").filter((file) =>
+    file.endsWith("/loading.tsx"),
+  );
+  expect(loadings.length).toBeGreaterThan(6);
+  for (const file of loadings) visit(file, file, new Set());
+  expect(offenders).toEqual([]);
+});

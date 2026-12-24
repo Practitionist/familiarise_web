@@ -1,7 +1,7 @@
 /**
  * The expert profile with a full, a partial and an almost empty profile: a
  * section and its menu entry show only when there is something in them, the
- * three history sections stay separate, a Sessions card selects its plan, and
+ * three history sections stay separate, choosing a plan row selects it, and
  * the section menu marks the section being read.
  */
 
@@ -201,7 +201,6 @@ it("shows a full profile in order, with three separate history sections", () => 
     "Certifications1",
     "Plans",
     "Book a session",
-    "Sessions",
     "Programs by this expert",
     "Digital products",
     "Reviews",
@@ -215,17 +214,12 @@ it("shows a full profile in order, with three separate history sections", () => 
     within(menu)
       .getAllByRole("link")
       .map((a) => a.textContent),
-  ).toEqual(["About", "Plans", "Sessions", "Programs", "Products"]);
+  ).toEqual(["About", "Plans", "Programs", "Products"]);
 });
 
 it("leaves out what a partial profile does not hold", () => {
   renderProfile({ ...bare, consultationPlans: [consultation] });
-  expect(headings()).toEqual([
-    "Plans",
-    "Book a session",
-    "Sessions",
-    "Reviews",
-  ]);
+  expect(headings()).toEqual(["Plans", "Book a session", "Reviews"]);
   expect(screen.queryByRole("blockquote")).toBeNull();
 });
 
@@ -243,13 +237,14 @@ it("still offers the panel and the empty reviews on an almost empty profile", ()
   expect(screen.queryByRole("img", { name: "Verified" })).not.toBeNull();
 });
 
-it("a Sessions card selects its plan", () => {
-  renderProfile(full);
+it("choosing a plan row selects its plan", () => {
+  const review = { ...consultation, id: "c2", title: "Resume review" };
+  renderProfile({ ...full, consultationPlans: [consultation, review] });
   fireEvent.click(
-    screen.getByRole("button", { name: "Choose Mock interview" }),
+    screen.getByRole("button", { name: "Choose Resume review", hidden: true }),
   );
   expect(mockReplace).toHaveBeenLastCalledWith(
-    "/explore/experts/cp-1?tab=consultation&plan=c1",
+    "/explore/experts/cp-1?tab=consultation&plan=c2",
   );
 });
 

@@ -1,13 +1,13 @@
 import { PALETTES } from "@/components/marketing/palettes";
 import { WRAP } from "@/components/marketing/Section";
-import { Shell } from "@/components/marketing/Shell";
+import { LoadingShell } from "@/components/explore/details/LoadingShell";
 import { cn } from "@/utils/tailwind";
 
 const BAR = "rounded-xl bg-zinc-100 motion-safe:animate-pulse";
 
 export default function Loading() {
   return (
-    <Shell palette={PALETTES.butter}>
+    <LoadingShell palette={PALETTES.butter}>
       <div
         aria-hidden="true"
         className={cn(
@@ -31,6 +31,6 @@ export default function Loading() {
         </div>
         <div className="h-80 rounded-[26px] bg-page-soft motion-safe:animate-pulse" />
       </div>
-    </Shell>
+    </LoadingShell>
   );
 }

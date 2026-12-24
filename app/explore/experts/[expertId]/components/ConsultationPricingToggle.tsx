@@ -15,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PlanPicker } from "./PlanPicker";
 import * as Sentry from "@sentry/nextjs";
 import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
@@ -29,7 +28,6 @@ import {
   isExpectedRefusal,
   userMessageFrom,
 } from "@/lib/errors/client-refusal";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
 import {
@@ -45,7 +43,7 @@ import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import { formatDayLabel } from "@/lib/time/display";
 import { canonicalZone } from "@/lib/time/viewer-zone";
-import { consultationKeyFacts, hoursShort } from "@/lib/explore/plan-facts";
+import { consultationKeyFacts, hoursLong } from "@/lib/explore/plan-facts";
 import { cn } from "@/utils/tailwind";
 import {
   consumePurchaseIntent,
@@ -58,11 +56,7 @@ import {
   EXPERT_PAUSED_HINT,
   consultationCtaFor,
 } from "@/lib/booking/booking-mode";
-import {
-  OUTLINE,
-  PRIMARY,
-  TEXT_LINK,
-} from "@/components/explore/details/styles";
+import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
 import {
   DIALOG_BOX,
@@ -367,14 +361,6 @@ export default function ConsultationPricingToggle({
   const paused = expertDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
-  const choosePlan = (planId: string) => {
-    onSelectPlanId(planId);
-    setPlanPick(null);
-    setHeld(NO_HELD);
-    setSent(null);
-    setStep(DATE_STEP);
-  };
-
   const closeDialog = () => {
     // The visitor is done with the linked time: a reload must not reopen it.
     const query = new URLSearchParams(window.location.search);
@@ -640,7 +626,6 @@ export default function ConsultationPricingToggle({
   };
 
   const handleBookNowClick = (planId: string) => {
-    if (planId !== activeConsultationOption) choosePlan(planId);
     setStep(DATE_STEP);
     setDialogPlanId(planId);
   };
@@ -653,18 +638,13 @@ export default function ConsultationPricingToggle({
     );
   }
 
-  const picker = (
-    <PlanPicker
-      label="Consultation plan"
-      choices={consultationOptions.map((option) => ({
-        id: option.id,
-        name: option.title,
-        length: hoursShort(option.durationInHours ?? 1),
-        pricePaise: option.pricePaise,
-      }))}
-      value={activeConsultationOption}
-      onChange={choosePlan}
-    />
+  const chosenPlan = (
+    <p className="border-t-[1.5px] border-page-line pt-3.5">
+      <b className="block break-words text-lg leading-snug">
+        {activePlanOption?.title}
+      </b>
+      <span className="text-zinc-600">{hoursLong(selectedDuration)}</span>
+    </p>
   );
 
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
@@ -672,7 +652,7 @@ export default function ConsultationPricingToggle({
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full">
-        {picker}
+        {chosenPlan}
         <div className="mt-3.5 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
           <h3 className="text-lg font-bold">{copy.title}</h3>
           <p>{copy.body}</p>
@@ -683,7 +663,7 @@ export default function ConsultationPricingToggle({
 
   return (
     <div className="w-full">
-      {picker}
+      {chosenPlan}
 
       <div>
         {consultationOptions.map((option) => {
@@ -728,18 +708,6 @@ export default function ConsultationPricingToggle({
                   confirm.
                 </p>
               )}
-              {!userId && (
-                <p className="mt-2 text-sm">
-                  Pick a time first and sign in at the end. Your time is still
-                  selected when you come back.
-                </p>
-              )}
-              <Link
-                href={`/explore/programs/plans/consultations/${option.id}`}
-                className={TEXT_LINK}
-              >
-                Open details
-              </Link>
               <Dialog
                 open={dialogPlanId === option.id}
                 onOpenChange={(open) => {

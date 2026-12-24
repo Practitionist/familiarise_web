@@ -259,8 +259,13 @@ function renderProfile() {
 }
 
 const snapshot = () => within(screen.getByRole("region", { name: "Plans" }));
-const snapshotPlanHeading = () =>
-  snapshot().getByRole("heading", { level: 3 }).textContent;
+/** The plan marked as chosen in the Plans section. */
+const chosenRow = () =>
+  snapshot().getByRole("button", { pressed: true }).textContent;
+const choose = (title: string) =>
+  fireEvent.click(
+    snapshot().getByRole("button", { name: `Choose ${title}`, hidden: true }),
+  );
 
 /** Opens the profile on this query, as a fresh visit would. */
 function visit(query: Record<string, string> = {}) {
@@ -293,40 +298,44 @@ beforeEach(() => {
   mockSession.data = null;
 });
 
-describe("the booking panel drives the Plans section", () => {
-  it("adds a Plans tab for an expert with 1:1 plans", () => {
+describe("the Plans section drives the booking panel", () => {
+  it("adds one Plans entry to the menu for an expert with 1:1 plans", () => {
     renderProfile();
     expect(
       screen.getByRole("navigation", { name: "Profile sections" }),
-    ).toHaveTextContent("AboutPlansSessions");
+    ).toHaveTextContent(/^AboutPlans$/);
   });
 
-  it("the Plans section has no picker of its own", () => {
+  it("a plan chosen in its row is the one the panel books", () => {
     renderProfile();
-    expect(snapshot().queryAllByRole("button")).toHaveLength(0);
-    expect(snapshot().queryAllByRole("tab")).toHaveLength(0);
-  });
-
-  it("a plan chosen in the panel is shown in the Plans section", () => {
-    renderProfile();
-    expect(snapshotPlanHeading()).toBe("Quick call");
-    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    expect(chosenRow()).toBe("Chosen Quick call");
+    choose("Deep dive");
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
-    expect(snapshotPlanHeading()).toBe("Deep dive");
+    expect(chosenRow()).toBe("Chosen Deep dive");
   });
 
-  it("switching the panel to Mentorship switches the Plans section", () => {
+  it("choosing a mentorship switches the panel to it", () => {
     renderProfile();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
-    expect(screen.getByText("mentorship sidebar: m1")).toBeInTheDocument();
-    expect(snapshotPlanHeading()).toBe("Starter");
-    fireEvent.click(screen.getByRole("button", { name: "sidebar m2" }));
-    expect(snapshotPlanHeading()).toBe("Growth");
+    choose("Growth");
+    expect(screen.getByText("mentorship sidebar: m2")).toBeInTheDocument();
+    expect(screen.queryByText(/consultation sidebar/)).toBeNull();
+  });
+
+  it("choosing a plan never scrolls the page", () => {
+    const into = vi.fn();
+    const to = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    window.scrollTo = to;
+    renderProfile();
+    choose("Deep dive");
+    choose("Growth");
+    expect(into).not.toHaveBeenCalled();
+    expect(to).not.toHaveBeenCalled();
   });
 
   it("the phone bar names the panel's choice", () => {
     renderProfile();
-    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    choose("Deep dive");
     expect(
       screen.getByRole("button", { name: "See times" }).parentElement,
     ).toHaveTextContent("Deep dive");
@@ -346,51 +355,42 @@ describe("the URL seeds the selection", () => {
   it("?tab=mentorship&plan= preselects that plan in both places", () => {
     visit({ tab: "mentorship", plan: "m2" });
     renderProfile();
-    expect(snapshotPlanHeading()).toBe("Growth");
+    expect(chosenRow()).toBe("Chosen Growth");
     expect(screen.getByText("mentorship sidebar: m2")).toBeInTheDocument();
   });
 
   it("?tab=consultation&plan= preselects a consultation", () => {
     visit({ tab: "consultation", plan: "c2" });
     renderProfile();
-    expect(snapshotPlanHeading()).toBe("Deep dive");
+    expect(chosenRow()).toBe("Chosen Deep dive");
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
   });
 
   it("a choice is written to the URL, keeping its other parameters", () => {
     visit({ action: "book" });
     renderProfile();
-    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    choose("Deep dive");
     expect(Object.fromEntries(mockUrl.search)).toEqual({
       action: "book",
       tab: "consultation",
       plan: "c2",
     });
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
+    choose("Starter");
     expect(mockUrl.search.get("tab")).toBe("mentorship");
     expect(mockUrl.search.get("plan")).toBe("m1");
-  });
-
-  it("switching back to a tab keeps the plan last chosen there", () => {
-    renderProfile();
-    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
-    fireEvent.mouseDown(screen.getByRole("tab", { name: /One-time/ }));
-    expect(snapshotPlanHeading()).toBe("Deep dive");
-    expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
   });
 
   it("a URL change on the open profile moves both selections", () => {
     renderProfile();
     act(() => mockUrl.set(new URLSearchParams({ plan: "m2" })));
-    expect(snapshotPlanHeading()).toBe("Growth");
+    expect(chosenRow()).toBe("Chosen Growth");
     expect(screen.getByText("mentorship sidebar: m2")).toBeInTheDocument();
   });
 
   it("an unknown tab and a plan this expert doesn't sell fall back to the defaults", () => {
     visit({ tab: "webinar", plan: "someone-else" });
     renderProfile();
-    expect(snapshotPlanHeading()).toBe("Quick call");
+    expect(chosenRow()).toBe("Chosen Quick call");
     expect(screen.getByText("consultation sidebar: c1")).toBeInTheDocument();
   });
 });

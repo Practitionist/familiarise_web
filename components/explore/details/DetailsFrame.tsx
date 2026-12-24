@@ -61,7 +61,7 @@ export function DetailsPanel({
       id={id}
       aria-label={label}
       className={cn(
-        "scroll-mt-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4.5rem)] rounded-[26px] bg-page-soft p-6 text-[0.9375rem] leading-normal lg:sticky lg:top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4.5rem)] lg:max-h-[calc(100vh-var(--maintenance-banner-height,0px)-var(--header-height,5rem)-5.5rem)] lg:overflow-y-auto lg:overscroll-contain [@media(min-width:1600px)]:top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+1rem)] [@media(min-width:1600px)]:max-h-[calc(100vh-var(--maintenance-banner-height,0px)-var(--header-height,5rem)-2rem)]",
+        "scroll-mt-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4.5rem)] rounded-[26px] bg-page-soft p-6 text-[0.9375rem] leading-normal lg:sticky lg:top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4.5rem)] lg:max-h-[calc(100vh-var(--maintenance-banner-height,0px)-var(--header-height,5rem)-5.5rem)] lg:overflow-y-auto lg:overscroll-contain lg:[scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(min-width:1600px)]:top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+1rem)] [@media(min-width:1600px)]:max-h-[calc(100vh-var(--maintenance-banner-height,0px)-var(--header-height,5rem)-2rem)]",
         className,
       )}
     >
