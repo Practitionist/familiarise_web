@@ -19,15 +19,16 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: nomaps-base, context: deploy-preview, heap: 6144 }
-          - { name: maps-base, context: production, heap: 6144 }
-          - { name: maps-uncapped, context: production, heap: 6144, limit: 14G }
-          - { name: maps-heap4096, context: production, heap: 4096 }
-          - { name: maps-heap3072, context: production, heap: 3072 }
-          - { name: maps-cpus2, context: production, heap: 6144, prefix: "taskset -c 0,1" }
-          - { name: maps-threads2, context: production, heap: 6144, extra: "TOKIO_WORKER_THREADS=2 RAYON_NUM_THREADS=2" }
-          - { name: maps-purge0, context: production, heap: 6144, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: maps-memlimit, context: production, heap: 6144, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMemoryLimit: 4294967296,/" }
+          - { name: u-maps, context: production, heap: 6144, limit: 14G }
+          - { name: u-nomaps, context: deploy-preview, heap: 6144, limit: 14G }
+          - { name: u-no-sourcemaps-at-all, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
+          - { name: u-maps-nominify, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMinify: false,/" }
+          - { name: u-maps-noscopehoist, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackScopeHoisting: false,/" }
+          - { name: u-maps-treeshake, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackTreeShaking: true,/" }
+          - { name: u-maps-keepexports, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackRemoveUnusedExports: false,/" }
+          - { name: u-maps-purge0, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: u-maps-cpus2, context: production, heap: 6144, limit: 14G, prefix: "taskset -c 0,1" }
+          - { name: u-maps-memlimit, context: production, heap: 6144, limit: 14G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMemoryLimit: 4294967296,/" }
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -98,8 +99,11 @@ jobs:
           }
           sampler & spid=$!
           start=$(date +%s)
-          sudo -E systemd-run --scope --quiet --unit=bm -p MemoryMax="$LIMIT" -p MemorySwapMax=0 -p OOMPolicy=continue \
-            --uid="$(id -u)" --gid="$(id -g)" -- env "PATH=$PATH" "HOME=$HOME" bash /tmp/inner.sh || true
+          cg=/sys/fs/cgroup/bm
+          sudo mkdir -p "$cg"
+          echo "$LIMIT" | sudo tee "$cg/memory.max" > /dev/null
+          echo 0 | sudo tee "$cg/memory.swap.max" > /dev/null
+          bash -c 'echo "$$" | sudo tee /sys/fs/cgroup/bm/cgroup.procs > /dev/null && exec bash /tmp/inner.sh' || true
           secs=$(( $(date +%s) - start ))
           kill "$spid"
           rc=$(cat /tmp/rc 2>/dev/null || echo "none")
@@ -115,5 +119,17 @@ jobs:
           echo "::notice title=$NAME top::$(awk '{printf "%s%%0A", $0}' /tmp/top)"
           echo "::notice title=$NAME times::$(grep -E 'Compiled successfully|After Production Compile|Generating static pages \([0-9]+/[0-9]+\)$|✓ Generating|Sentry|sentry|Killed|SIGKILL|heap' /tmp/build.log | cut -c1-200 | awk -v s="$start" '{t=$1-s; $1=""; printf "%ds%s%%0A", t, $0}' | head -c 3000)"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" = 0 ]; then
+            nft=$(find .next -name '*.nft.json' -print0 | xargs -0 node -e '
+              const fs=require("fs");let n=0,t=0,top=[],seen=new Map();
+              for(const f of process.argv.slice(1)){const l=JSON.parse(fs.readFileSync(f)).files||[];n++;t+=l.length;top.push([l.length,f]);
+                for(const x of l){const k=x.replace(/^(\.\.\/)+/,"").split("/").slice(0,2).join("/");seen.set(k,(seen.get(k)||0)+1)}}
+              top.sort((a,b)=>b[0]-a[0]);
+              console.log("traces="+n+" entries="+t+" distinct-roots="+seen.size);
+              for(const [c,f] of top.slice(0,4))console.log(c+" "+f);
+              for(const [k,c] of [...seen].sort((a,b)=>b[1]-a[1]).slice(0,25))console.log(c+" "+k);' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=$NAME nft::$nft"
+            echo "::notice title=$NAME size::$(du -sm .next .next/server .next/static | awk '{printf "%s=%sMB ", $2, $1}')"
+          fi
           tail -40 /tmp/build.log
           cat /tmp/samples
