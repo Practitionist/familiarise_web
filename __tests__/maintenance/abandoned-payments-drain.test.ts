@@ -133,7 +133,14 @@ function lapsedLink(n: number) {
     appointment: {
       id: `apt_${n}`,
       organizationId: null,
-      payments: [{ id: `pay_${n}` }],
+      payments: [
+        {
+          id: `pay_${n}`,
+          paymentIntent: `order_${n}`,
+          paymentGateway: "RAZORPAY",
+          description: null,
+        },
+      ],
       occurrences: [{ startsAt: LAPSED_AT }],
     },
   };

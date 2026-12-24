@@ -853,6 +853,7 @@ export async function GET(
     const LIVE_OCCUPANCY_SELECT = {
       consultation: { select: { status: true, bookingSource: true } },
       mentorship: { select: { status: true, bookingSource: true } },
+      trial: { select: { status: true, paymentDueAt: true } },
       payments: { select: { expiresAt: true, paymentStatus: true } },
     } as const;
 
@@ -963,6 +964,8 @@ export async function GET(
             },
             trial: {
               select: {
+                status: true,
+                paymentDueAt: true,
                 learnerProfile: {
                   select: { user: { select: { name: true } } },
                 },
