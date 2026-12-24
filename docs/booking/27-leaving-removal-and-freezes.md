@@ -49,7 +49,7 @@ A session under way when the learner leaves is theirs to forfeit, and a session 
 
 **Example.** An ₹8,000.00 seat of eight sessions. Five hours before session 1 the learner leaves: half of ₹1,000.00 for session 1 and all of the other seven, ₹7,500.00.
 
-A **webinar** is refused inside the host's window (409 `REFUND_WINDOW_CLOSED`, default 24 hours) and refunded in full outside it. A next session moved after the purchase waives the window.
+A **webinar** is refused inside the host's window (409 `REFUND_WINDOW_CLOSED`, default 24 hours) and refunded in full outside it. While the event has not been re-timed (`retimeDeadlineAt` is null), a next session moved after the purchase waives the window; after a re-time the waiver is the free leave below, which ends at that deadline.
 
 ### The exit right
 
@@ -60,9 +60,11 @@ A class host who misses too often loses the ladder. A **miss** is a session the 
 
 The learner then leaves with `?mode=exit` and every undelivered session is refunded in full (`EXIT_NOT_AVAILABLE` without the right). The right stays until it is used; only an operator correcting a miss can withdraw an unused one. Seat holders are told once, when the right first trips. The same rule over host misses alone raises the host's reliability flag (`class-reliability:<classId>`), which an operator may clear and a later host miss raises again.
 
+Apart from classes, every strike on an expert's record is counted over 90 days, and 3 mark the expert for operations review. The expert sees their own record in Settings, Booking; no public page shows it. Softer public wording was rejected, because reviews are the public signal.
+
 ### A move's free leave
 
-A webinar re-time or a class series move opens a free leave for every seat bought before it: every undelivered session refunded in full until `retimeDeadlineAt`, the earlier of 7 days and the moved start. It is only extended, never shortened. A host moving **one** class session does not open it: an earlier buyer may instead take back that session's share and keep the seat, until it starts (`.../occurrences/[occurrenceId]/give-up`). Moves are in [rescheduling](./07-rescheduling-flow.md).
+A webinar re-time, a class series move or a class make-up opens a free leave for every seat bought before it: every undelivered session refunded in full until `retimeDeadlineAt`, the earlier of 7 days and the new start. A missed webinar's new date, and any later one, gives until the new start. The deadline is only extended, never shortened. A host moving **one** class session does not open it: an earlier buyer may instead take back that session's share and keep the seat, until it starts (`.../occurrences/[occurrenceId]/give-up`). Moves are in [rescheduling](./07-rescheduling-flow.md).
 
 ### A share taken back is never charged again
 
@@ -120,12 +122,12 @@ sequenceDiagram
 
 A ban cancels what the person booked and hosts, and refunds by what was delivered, **whoever was banned**:
 
-| Booked                  | Refund                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| 1:1 not yet held        | The full amount                                                                      |
-| Plan, any with sessions | Every undelivered session, nothing for delivered ones                                |
-| Class seat              | Undelivered sessions. A host's cancelled class refunds each seat from its own ledger |
-| Webinar seat            | Only if the webinar has not ended                                                    |
+| Booked                         | Refund                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------ |
+| 1:1 not yet held               | The full amount                                                                      |
+| Every live plan, placed or not | Every undelivered session, nothing for delivered ones                                |
+| Class seat                     | Undelivered sessions. A host's cancelled class refunds each seat from its own ledger |
+| Webinar seat                   | Only if the webinar has not ended                                                    |
 
 An operator may add a goodwill refund by hand. Each engagement is written under its appointment lock, so a ban cannot interleave with a cancel; a run that runs out of budget reports what is left and can be run again.
 
@@ -152,7 +154,7 @@ flowchart TD
 | Booking    | While frozen                                                                                                                                                                                                                                            | Lost                                                                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Plan       | An open move proposal closes at no cost to either cap; future and released sessions return to the plan with no strike; no door places one (409 `DISPUTE_ACTIVE`). A history row marks the pause (`PAYMENT_DISPUTE_PAUSED`) and both sides are told once | The end is set to the verdict time, free extra sessions ahead end, and the plan-end pass refunds only what is undelivered                       |
-| 1:1        | Cancel, move and session return refused; the session is judged normally                                                                                                                                                                                 | The money is reversed; the booking stays                                                                                                        |
+| 1:1        | Cancel, move and session return refused; the session is judged normally                                                                                                                                                                                 | What a loss reverses is on [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md#what-a-loss-reverses)                                 |
 | Group seat | Only the disputing seat is refused at the door. The host can still cancel or re-time the event                                                                                                                                                          | The seat is `CANCELLED` (`payment_dispute_lost`), its place opens to the waiting list and what is undelivered, less what the bank took, is owed |
 
 A verdict for the platform moves the plan end by the time it was paused, only if it was paused, and only when no other live dispute holds it. A late freeze (a redelivery or the poll) pauses from then, so the extension counts from then. A partly lost dispute follows the lost rule, netting what the bank took. A verdict with no figure books nothing and leaves the booking frozen. What the dispute does to money, evidence and deadlines is [chargebacks](../finance/30-refunds-disputes/02-chargebacks.md#the-booking-follows-the-money).

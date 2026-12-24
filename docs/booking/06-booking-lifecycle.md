@@ -37,7 +37,7 @@ flowchart TD
 | Pay window                      | 30 minutes, or a pay link of 24 hours     | 30 minutes                                            | 15 minutes                                                                                                   | 24 hours, closing 15 minutes ahead             |
 | Expert's first move             | Answer a request within 48 hours          | Place cycle 1 within 48 hours                         | Publish                                                                                                      | None                                           |
 | Learner gives it up             | 100, 50 or 0 % by notice                  | The same ladder over the sessions sold                | Webinar: full outside the host's window (default 24 hours), refused inside. Class: per session on the ladder | The ladder                                     |
-| Expert cancels or does not come | Full refund                               | Undelivered sessions refunded, or one returns to plan | Every seat refunded; a class session gets a 14-day make-up                                                   | Full refund; a paid no-show is a person's call |
+| Expert cancels or does not come | Full refund                               | Undelivered sessions refunded, or one returns to plan | A cancel refunds every seat. A missed webinar gets one new date first, a class session a 14-day make-up      | Full refund; a paid no-show is a person's call |
 | Earnings held after delivery    | 48 hours                                  | 7 days, week by week                                  | Webinar 48 hours, class 24 hours                                                                             | 7 days                                         |
 | Read more                       | [requests](./11-requests-and-approval.md) | [plans and classes](./16-recurring-events-journey.md) | [checkout](./10-checkout-payment-integration.md), [late joiners](./24-late-joiners.md)                       | [trials](./09-trials.md)                       |
 
@@ -78,7 +78,7 @@ sequenceDiagram
 | Verdict         | Session `COMPLETED` with outcome `HELD`, consultation `COMPLETED`                      | Completed                                    |
 | Wed 13 January  | The 48-hour hold is over, so `release-earnings` marks the earning `READY` for payout   | Completed                                    |
 
-The capture is applied by one writer, and a second delivery changes nothing ([capture and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md)).
+The capture is applied by one writer, and a second delivery changes nothing ([capture and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md)). Paying an approved request confirms only its live sessions, never a released one: a `RESCHEDULED` row keeps the time the learner asked to leave.
 
 **What if.** Had Priya cancelled on Saturday, more than 24 hours ahead, the full ₹1,000.00 would go back. Had she not paid, the time would be free at 09:30, and a later capture would be confirmed or refunded ([from hold to booking](./10-checkout-payment-integration.md#3-from-hold-to-booking)). Had Hannah never joined, the verdict would only be proposed until confirmed ([session outcomes](./26-session-outcomes.md)).
 
@@ -93,20 +93,22 @@ The capture is applied by one writer, and a second delivery changes nothing ([ca
 | Leaving a seat, removal, ban or dispute | Leave, organiser removal, moderation, dispute freeze          | [Leaving and freezes](./27-leaving-removal-and-freezes.md)                          |
 | Session missed                          | The outcome pass                                              | [Session outcomes](./26-session-outcomes.md)                                        |
 
+There is no "unschedule" action, on purpose: a learner moves a session, or returns a plan session. Parallel requests for one time, with automatic decline, were deferred.
+
 The abandon door answers one 404 for a missing booking and for someone else's, and refuses a paid one with `ALREADY_PAID`.
 
 ## 4. What the buyer and expert are told
 
-| Moment                                        | Who hears                                                   |
-| --------------------------------------------- | ----------------------------------------------------------- |
-| A request is sent                             | The expert, with the answer deadline                        |
-| An unpaid request is approved                 | The learner, with the pay link, and a reminder near hour 12 |
-| Confirmation by capture or a free booking     | Both. A plan's expert hears that sessions need scheduling   |
-| 24 hours, 1 hour and 15 minutes before        | Both, paid seats only                                       |
-| The host joins the room                       | Paid learners                                               |
-| Completion                                    | Both                                                        |
-| A plan week is used up and more can be placed | The learner, once per plan week                             |
-| A proposed negative verdict                   | Both, with the close of the report window                   |
+| Moment                                        | Who hears                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------- |
+| A request is sent                             | The expert, with the answer deadline                                            |
+| An unpaid request is approved                 | The learner, with the pay link, and a reminder near hour 12                     |
+| Confirmation by capture or a free booking     | Both. A plan's expert hears that sessions need scheduling                       |
+| 24 hours, 1 hour and 15 minutes before        | Both, paid seats only                                                           |
+| The host joins the room                       | Paid learners                                                                   |
+| Completion                                    | Both for a 1:1, plan or trial; a webinar or class sends none unless ended early |
+| A plan week is used up and more can be placed | The learner, once per plan week                                                 |
+| A proposed negative verdict                   | Both, with the close of the report window                                       |
 
 A booking's notices are staged in the transaction that makes the change, so a committed booking has them owed and a replayed `Idempotency-Key` sends nothing. A plan's "week done" notice is claimed per plan week in the verdict's transaction, and is not sent when nothing could be placed. Events and templates are in [workflows and API](../notifications/02-workflows-and-api.md).
 
@@ -114,19 +116,20 @@ A booking's notices are staged in the transaction that makes the change, so a co
 
 The stored statuses belong to four different machines, so one function, `bookingStatus` (`lib/appointments/booking-status.ts`), turns a booking into the same words for learner, expert, organisation and staff ([why](./00-architecture-decisions.md#why-screens-share-status-words-and-the-stored-statuses-stay)). It adds one reason line for the viewer, with deadlines in their zone.
 
-| Word                              | When                                                                                         |
-| --------------------------------- | -------------------------------------------------------------------------------------------- |
-| Requested                         | A request nobody has answered                                                                |
-| Awaiting payment                  | An open pay window: a checkout, a pay link, a trial or a held seat                           |
-| Confirmed (Registered for a seat) | A live booking, and a paid plan still waiting for its sessions to be placed                  |
-| Being moved                       | An open reschedule proposal; the line names both times and who must answer                   |
-| Waiting on a decision             | A past session is parked for a person, on a booking that is over or stored `COMPLETED`       |
-| Completed                         | Stored `COMPLETED` or `CONVERTED`, or every session held. A plan completes only past its end |
-| Missed                            | The session of a completed or confirmed one-off was voided; the line says why                |
-| Cancelled                         | Cancelled, declined, expired or lapsed; the line says which                                  |
-| Partly refunded, Refunded         | An ended booking where some, or all, of what was paid has come back                          |
+| Word                              | When                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| Requested                         | A request nobody has answered                                                          |
+| Awaiting payment                  | An open pay window: a checkout, a pay link, a trial or a held seat                     |
+| Confirmed (Registered for a seat) | A live booking, and a paid plan still waiting for its sessions to be placed            |
+| Being moved                       | An open reschedule proposal; the line names both times and who must answer             |
+| Waiting on a decision             | A past session is parked for a person, on a booking that is over or stored `COMPLETED` |
+| Completed                         | Stored `COMPLETED` or `CONVERTED`, or every session over                               |
+| Missed                            | The session of a completed or confirmed one-off was voided; the line says why          |
+| Cancelled                         | Cancelled, declined, expired or lapsed; the line says which                            |
+| Partly refunded, Refunded         | An ended booking where some, or all, of what was paid has come back                    |
 
 - A live plan or class with a parked session keeps its word and names the parked sessions in its line. A host's own webinar or class keeps the event words, except Waiting on a decision and Missed.
+- A plan is stored `COMPLETED` as soon as nothing is left to deliver. Before that, the word read from its placed sessions waits for the plan's end.
 - "Approved" appears only in a timeline, when an expert really approved.
 - A plan's header counts the sessions that hold a place, so a voided one is not counted beside its replacement. A class counts by session number.
 - Times are formatted in the user's saved zone, falling back to the scheduling zone and then UTC, with a zone label only when it is not their own ([time zones](./19-dst-and-timezone-posture.md)).
@@ -172,6 +175,10 @@ A request or trial holds its time from creation, so the held session already rec
 - `lib/booking/sold-terms.ts`, `lib/booking/abandon.ts`, `lib/booking/transitions.ts`
 - `scripts/appointments/auto-complete-appointments.ts`, `lib/meetings/settle-attendance.ts`
 - Tests: `__tests__/appointments/booking-status-surfaces.test.ts`, `__tests__/booking/request-mode-blocks-direct-checkout.test.ts`
+
+## Related issues
+
+#1778 (parallel requests for one time).
 
 ## Deprecated & Superseded Approaches
 

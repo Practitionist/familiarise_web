@@ -197,7 +197,7 @@ The picture and the two doors with their own edges (`COMPLETED` back to `SCHEDUL
 | `CONVERTED` | `COMPLETED`                     |
 | `CANCELLED` | `AWAITING_PAYMENT`, `SCHEDULED` |
 
-Neither entry state has an edge into it. Moving a trial leaves it `SCHEDULED` and moves only its session.
+`AWAITING_PAYMENT` has no edge into it. Moving a trial leaves it `SCHEDULED` and moves only its session.
 
 ## 6. Move proposals
 
@@ -206,9 +206,9 @@ A proposal is one question with one answer: there is no counter-round.
 ```mermaid
 stateDiagram-v2
   accTitle: Reschedule proposal states
-  accDescr: A proposal opens awaiting review, or is accepted automatically. The other side accepts or declines it, the opener withdraws it, or it expires.
+  accDescr: A proposal opens awaiting review. It is accepted automatically, accepted or declined by the other side, withdrawn by its opener, or expires.
   [*] --> PENDING_REVIEW: opened
-  [*] --> AUTO_ACCEPTED: times already free
+  PENDING_REVIEW --> AUTO_ACCEPTED: times already free
   PENDING_REVIEW --> ACCEPTED
   PENDING_REVIEW --> DECLINED
   PENDING_REVIEW --> WITHDRAWN
@@ -216,7 +216,7 @@ stateDiagram-v2
 ```
 
 - `PENDING_REVIEW` is the only open state (`RESCHEDULE_OPEN_STATUSES`). Every other state is terminal.
-- `AUTO_ACCEPTED` has no from-state: it is written only at creation, when a learner's times sit in the expert's published hours and both calendars are free ([rescheduling](./07-rescheduling-flow.md) has the notice rule).
+- `AUTO_ACCEPTED` has an empty from-set in the map, because one door writes it: when a learner's proposed times sit in the expert's published hours and both calendars are free, the confirming move closes the new proposal from `PENDING_REVIEW` (`closeConfirmedProposal`; [rescheduling](./07-rescheduling-flow.md) has the notice rule).
 - Reaching a terminal state clears `openForAppointmentId`, which is unique, so one booking has at most one open proposal.
 - A confirming move and the proposal's close commit together: the allocator flips the row inside its own transaction, and if it is no longer open the whole move rolls back with 409 `RESCHEDULE_NO_LONGER_OPEN`. Placing times also closes every other open request on the same sessions: `ACCEPTED` if it named no times, `DECLINED` if it named other ones.
 - `expiresAt` is fixed when the proposal opens. An accept after it is refused (`PROPOSAL_EXPIRED`), and `reschedule-proposals` (every 15 minutes) expires the row.

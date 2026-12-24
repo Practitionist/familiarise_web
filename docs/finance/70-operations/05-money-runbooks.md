@@ -45,7 +45,7 @@ flowchart LR
 **Confirm.** Four lists show it.
 
 - A `SystemEvent` with correlation id `orphaned-payment:<paymentId>`, filed by `alert-orphaned-payments` for payments of the last 7 days. That job answers 500 while any exist, so it shows as failed in the tick log.
-- Backlog, "Captures parked for manual recovery": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it.
+- Backlog, "Captures parked for manual recovery": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it. The log names `CRITICAL_PAYMENT_WITHOUT_APPOINTMENT`, or `CRITICAL_PAYMENT_BOOKING_UNCONFIRMED` when a booking exists.
 - Backlog, "Captures no booking or invoice can take": no payment can accept the money.
 - A `SystemEvent` `double-booking-blocked:<appointmentId>`: the booking exists but was never confirmed (step 2).
 
