@@ -165,7 +165,7 @@ export const allSessionsSelected = (): AllocationToast => ({
   variant: "destructive",
   title: "All sessions selected",
   description:
-    "You've selected all the required time slots. Click 'Allocate' to confirm.",
+    "You've selected all the required time slots. Save them to confirm.",
 });
 
 export const completeSessionFirst = (): AllocationToast => ({
@@ -428,7 +428,7 @@ export const savedClassSession = (): AllocationToast => ({
     "That time is one of this class's scheduled sessions. Pick free times for the sessions still missing; to change the scheduled ones, plan the class again from the weekly pattern.",
 });
 
-/** `title` names the action that failed; the Timings page's is the default. */
+/** `title` names the action that failed; the Set times page's is the default. */
 export const allocationFailed = (
   reason: string,
   title = "Couldn't save timings",
@@ -542,7 +542,7 @@ export const allocationFailedWithCode = (
 };
 
 /**
- * Why a sold webinar or class is not re-planned on Timings, and what moves it:
+ * Why a sold webinar or class is not planned again there, and what moves it:
  * the event page's move control, which is not offered inside the reschedule lead.
  */
 export function soldEventMoveCopy(
@@ -556,15 +556,17 @@ export function soldEventMoveCopy(
     liveSeats === undefined
       ? "booked seats"
       : `${liveSeats} booked seat${plural}`;
-  const control =
-    eventType === "class" ? "Move upcoming sessions" : "Move to a new date";
+  const one =
+    eventType === "class"
+      ? '"Move this session" beside a session moves just that one. '
+      : "";
   const inside =
     eventType === "class"
       ? `A session that starts within ${leadHours} hours can't be moved: cancel that session and schedule a make-up instead.`
       : `Inside ${leadHours} hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full.`;
   return (
-    `This ${eventType} already has ${seats}, so its times can't be re-planned here. ` +
-    `Use "${control}" on the event page: attendees are told and may leave with a full refund. ${inside}`
+    `This ${eventType} already has ${seats}, so its times can't be set again here. ` +
+    `Use "Move" on the event page: attendees are told and may leave with a full refund. ${one}${inside}`
   );
 }
 

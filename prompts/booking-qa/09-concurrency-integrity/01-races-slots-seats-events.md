@@ -115,7 +115,7 @@ Repeat each race **three times** with fresh fixtures (timing varies). Report eac
 
 **Why it matters:** both write future class sessions; a make-up must not land where the series is moving, and the overlap constraint must hold.
 
-**Setup:** H2's sold class (06) with one host-cancelled session owing a make-up. Pages: H2 (series move dialog, "Move upcoming sessions" by 2 days) and H2 in a second page (make-up picker).
+**Setup:** H2's sold class (06) with one host-cancelled session owing a make-up. Pages: H2 (series move dialog, "Move" by 2 days) and H2 in a second page (make-up picker).
 
 **Steps:** pick a make-up time that collides with a moved session's new time; submit both at once.
 
@@ -143,7 +143,7 @@ Repeat each race **three times** with fresh fixtures (timing varies). Report eac
 
 **Steps:** at once: B3 Mock Pay; H2 saves the pattern.
 
-**Expect:** either the re-plan wins and B3 buys the new sessions (B3's seat lists the new times), or the seat wins and the re-plan answers `409` `USE_RETIME` with copy pointing to "Move upcoming sessions". The seat is never orphaned on deleted sessions; a `HELD` seat is never auto-confirmed.
+**Expect:** either the re-plan wins and B3 buys the new sessions (B3's seat lists the new times), or the seat wins and the re-plan answers `409` `USE_RETIME` with copy pointing to "Move". The seat is never orphaned on deleted sessions; a `HELD` seat is never auto-confirmed.
 
 **Probe further:** B3's confirmation email: does it carry the final times?
 

@@ -183,7 +183,7 @@ describe("org appointment detail binds both ids", () => {
     );
     expect(src).toContain("appointment.consultation ?? appointment.mentorship");
     expect(src).toMatch(
-      /canReschedule=\{\s*mayReschedule &&\s*status !== null &&\s*fundedByOrg &&/,
+      /reschedule=\{\s*mayReschedule &&\s*status !== null &&\s*fundedByOrg &&/,
     );
   });
 

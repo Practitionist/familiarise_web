@@ -26,6 +26,6 @@ export function newTimeDoor(args: {
 }): { label: string; href: string } {
   const href = isApprovedStatus(args.status) ? allocatePageHref(args) : null;
   return href
-    ? { label: "Place a new time", href }
+    ? { label: "Set times", href }
     : { label: "Contact support", href: SUPPORT_PATH };
 }

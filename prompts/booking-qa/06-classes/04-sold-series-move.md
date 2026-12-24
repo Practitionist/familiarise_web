@@ -4,9 +4,9 @@
 **Personas:** H2 (IST) host; B2 (Europe/London), B3 (America/Los_Angeles), B1 (IST) buyers; H3 (America/New_York) co-host; ST.
 **Docs under test:** decisions 1 and 5 of the scheduling ADR; `lib/booking/allocation/guards.ts` (`assertGroupEventUnsoldInTx`); `lib/booking/class-retime.ts` (`retimeClassSeries`, `movableClassSessions`); `app/api/appointments/[appointmentId]/retime-series/route.ts`; `components/appointments/detail/ClassSeriesRetimeButton.tsx`; `lib/booking/retime-leave.ts`.
 
-**Rule:** once a class has a live buyer seat, the allocator refuses a re-plan with 409 `USE_RETIME` (a top-up that only appends sessions is allowed). The host moves future sessions with **Move upcoming sessions** on the class detail page: every session at least 24 h away moves **in place** (same ids and ordinals) to a new pattern; nearer sessions keep their time; `movedAt` set, `isTentative = false`; **no** `hostCancelledAt` (a move is not a miss); `Class.retimeBy` = min(now + 7 days, the first new start); every seat bought before the move may leave with a full refund until `retimeBy`.
+**Rule:** once a class has a live buyer seat, the allocator refuses a re-plan with 409 `USE_RETIME` (a top-up that only appends sessions is allowed). The host moves future sessions with **Move** on the class detail page: every session at least 24 h away moves **in place** (same ids and ordinals) to a new pattern; nearer sessions keep their time; `movedAt` set, `isTentative = false`; **no** `hostCancelledAt` (a move is not a miss); `Class.retimeBy` = min(now + 7 days, the first new start); every seat bought before the move may leave with a full refund until `retimeBy`.
 
-Dialog text: title "Move upcoming sessions", "Pick a new weekly pattern. Every session at least 24 hours away moves to it; anything sooner keeps its time. Learners are told, keep their seats, and anyone who can't make the new times can leave with a full refund." The pattern scheduler inside runs in re-time mode (Too soon = inside 24 h) and its button reads **Move <k> sessions**. With nothing movable: "No session is at least 24 hours away. Cancel a session and schedule a make-up instead."
+Dialog text: title "Move", "Pick a new weekly pattern. Every session at least 24 hours away moves to it; anything sooner keeps its time. Learners are told, keep their seats, and anyone who can't make the new times can leave with a full refund." The pattern scheduler inside runs in re-time mode (Too soon = inside 24 h) and its button reads **Move <k> sessions**. With nothing movable: "No session is at least 24 hours away. Cancel a session and schedule a make-up instead."
 
 After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
@@ -19,11 +19,11 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Expect:**
 
-- Menu: no **Timings** (record what is there). While a session is at least 24 hours away it has **Move upcoming sessions**, above **Cancel booking**, and it opens the class's detail page.
-- Detail page: no **Timings** either; **Move upcoming sessions** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Timings** and no **Move upcoming sessions**; either page showing both is a **BUG** (P2).
+- Menu: no **Set times** (record what is there). While a session is at least 24 hours away it has **Move**, above **Cancel booking**, and it opens the class's detail page.
+- Detail page: no **Set times** either; **Move** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Set times** and no **Move**; either page showing both is a **BUG** (P2).
 - API: 409 `errorCode: "USE_RETIME"`, "This class already has 2 booked seats, so its times can't be re-planned. Use \"Move upcoming sessions\" to move it: attendees are told and may leave with a full refund." No change (R-03).
 
-**Probe further:** the refusal now names the button, "Move upcoming sessions". A refusal that still says "Use Re-time" is **COPY** (P2), as CL-26; the toast title is the known remaining one.
+**Probe further:** the refusal now names the button, "Move". A refusal that still says "Use Re-time" is **COPY** (P2), as CL-26; the toast title is the known remaining one.
 
 ## CL-39 — A top-up is still allowed on a sold class
 
@@ -41,7 +41,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:**
 
-1. As H2, open `qa-CL-38`'s detail page → **Move upcoming sessions**. Read the dialog.
+1. As H2, open `qa-CL-38`'s detail page → **Move**. Read the dialog.
 2. Check `GET /api/appointments/[aid]/retime-series` in the network panel.
 
 **Expect:** GET → 200 `{ count: 8, sessionMinutes: 60, firstStartsAt }` with `Cache-Control: private, no-store`. The scheduler asks for 8 times (header "<k> of 8 sessions"), First possible day = today + 24 h in IST, rows defaulting to the plan cadence.
@@ -90,7 +90,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 3. Send one start 10 h from now.
 4. Send one start at :15 UTC.
 5. Move a DRAFT class.
-6. Move a class whose sessions are all inside 24 h (its detail page shows no **Move upcoming sessions**, so send the POST).
+6. Move a class whose sessions are all inside 24 h (its detail page shows no **Move**, so send the POST).
 7. Send a start where H2 is busy (an H2 1:1 or webinar).
 8. As ST, as B2.
 9. Send `{ "starts": ["monday"] }`.
@@ -134,9 +134,9 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:** as H2, open `qa-CL-38` in the editor and look for a date. Then PATCH `crud-with-plan` with another `startDate` via `evaluate_script`. Then change only the title in the editor.
 
-**Expect:** the editor has no date. The hand-made date change → 409 "Cannot modify class schedule with enrolled participants. Use the reschedule workflow instead."; title → 200.
+**Expect:** the editor has no date. The hand-made date change → 400 "People have booked this class, so its dates can't change here. Use Move on the booking page: everyone is told and may leave with a full refund."; title → 200.
 
-**Probe further:** the copy points to "the reschedule workflow"; for a class the reschedule route answers 400 `USE_SESSION_CANCEL` ("Move a class session by cancelling it and scheduling a make-up."). Neither names **Move upcoming sessions**. **COPY** (P2).
+**Probe further:** `POST …/reschedule` on the class answers 400 `USE_SESSION_CANCEL`, "A class session is moved, not rescheduled. Use Move this session beside it, or cancel it and schedule a make-up." With every session left inside 24 hours, **Move** stays in the row menu, greyed, with "Every session left starts in less than 24 hours. Cancel one and schedule a make-up instead."
 
 ## CL-45 — Swap-style move: session 2 takes session 3's old time
 
@@ -174,7 +174,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Expect:** 409 `SCHEDULE_CONFLICT` with the co-host's clash (record the copy). No change.
 
-**Probe further:** the move's scheduler folds H3's busy time into its preview, so the clash should be labelled before saving; a clean preview that the server then refuses is a **BUG** (P2). If the refusal copy says "your calendar", it misleads H2 (see WE-51). Also sign in as H3 and open the class's detail page: H3 must not see "Move upcoming sessions", Timings, per-session Cancel or the make-up scheduler (the routes refuse a co-instructor); H2 and anyone acting on H2's dashboard do.
+**Probe further:** the move's scheduler folds H3's busy time into its preview, so the clash should be labelled before saving; a clean preview that the server then refuses is a **BUG** (P2). If the refusal copy says "your calendar", it misleads H2 (see WE-51). Also sign in as H3 and open the class's detail page: H3 must not see "Move", "Set times", per-session Cancel or the make-up scheduler (the routes refuse a co-instructor); H2 and anyone acting on H2's dashboard do.
 
 ## CL-48b — A co-host's published hours block a series move
 
@@ -182,7 +182,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:**
 
-1. As H2, open **Move upcoming sessions** and pick the pattern. Read the row for the date H3 has not published.
+1. As H2, open **Move** and pick the pattern. Read the row for the date H3 has not published.
 2. Pick a pattern whose sessions end exactly when H3's window ends. Move.
 3. Pick a pattern that fits, leave the form open, remove one of those hours as H3, then move.
 4. Send the POST by hand with a start at the instant H3's window ends.

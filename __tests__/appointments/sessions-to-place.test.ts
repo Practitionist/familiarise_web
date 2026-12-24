@@ -1,6 +1,6 @@
 /**
  * `sessionsToPlace` on a mentorship row: what the allocate page would place
- * now, so the list and the booking page offer "Schedule remaining sessions"
+ * now, so the list and the booking page offer "Set times"
  * only where that page takes it.
  */
 import { describe, expect, it } from "vitest";
