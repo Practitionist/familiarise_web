@@ -103,7 +103,7 @@ function makeTx(
       upsert: vi.fn().mockResolvedValue({
         id: "outbox-1",
         transactionId: "t",
-        workflowId: "subscription-renewed",
+        workflowId: "mentorship-renewed",
         kind: "SINGLE",
         recipients: ["consultee-user"],
         payload: {},

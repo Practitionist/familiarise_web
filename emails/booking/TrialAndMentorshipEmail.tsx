@@ -11,8 +11,8 @@ import {
 export type TrialAndMentorshipEmailKind =
   | "TRIAL_COMPLETED"
   | "TRIAL_CANCELLED"
-  | "SUBSCRIPTION_STARTED"
-  | "SUBSCRIPTION_RENEWED";
+  | "MENTORSHIP_STARTED"
+  | "MENTORSHIP_RENEWED";
 
 export interface TrialAndMentorshipEmailProps {
   kind: TrialAndMentorshipEmailKind;
@@ -39,9 +39,9 @@ export function trialAndMentorshipSubject(
       return `Continue with ${args.expertName ?? "your expert"}: ${args.planTitle}`;
     case "TRIAL_CANCELLED":
       return `Trial cancelled: ${args.planTitle}`;
-    case "SUBSCRIPTION_STARTED":
+    case "MENTORSHIP_STARTED":
       return `Your mentorship is active: ${args.planTitle}`;
-    case "SUBSCRIPTION_RENEWED":
+    case "MENTORSHIP_RENEWED":
       return `Next sessions ready to schedule: ${args.planTitle}`;
   }
 }
@@ -126,7 +126,7 @@ function renderTrialAndMentorshipBody(args: {
           has been cancelled.
         </Text>
       );
-    case "SUBSCRIPTION_STARTED":
+    case "MENTORSHIP_STARTED":
       return (
         <Text style={paragraph}>
           Your mentorship <strong>{planTitle}</strong>
@@ -140,7 +140,7 @@ function renderTrialAndMentorshipBody(args: {
           dashboard.
         </Text>
       );
-    case "SUBSCRIPTION_RENEWED":
+    case "MENTORSHIP_RENEWED":
       return (
         <Text style={paragraph}>
           {/* True whether or not the last session is verified yet: it names what can be booked, never what was delivered. */}

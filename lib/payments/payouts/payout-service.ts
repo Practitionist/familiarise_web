@@ -581,7 +581,7 @@ function resolveMintedPayoutCreator(
     return draft.createdBy;
   }
   if (draft.isInstant) {
-    return msmeUserId ?? "CONSULTANT_SELF";
+    return msmeUserId ?? "EXPERT_SELF";
   }
   return "SYSTEM_CRON";
 }
@@ -3613,7 +3613,7 @@ async function loadCompletionEarningsForShortfall(
 function isTdsCatchUpRace(err: unknown): boolean {
   return (
     isUniqueViolationOn(err, "tdsCatchUpFy") ||
-    isUniqueViolationOn(err, "consultant_payout_one_tds_catch_up_per_fy")
+    isUniqueViolationOn(err, "expert_payout_one_tds_catch_up_per_fy")
   );
 }
 

@@ -452,7 +452,7 @@ export interface ExpireStaleRequestsResult {
  * arm with the wrong relation.
  */
 type ExpiredRefundArm =
-  "pending-consultation" | "pending-subscription" | "approved-unallocated";
+  "pending-consultation" | "pending-mentorship" | "approved-unallocated";
 
 class ExpiredRefundMarkerRaceError extends Error {
   constructor(arm: ExpiredRefundArm) {
@@ -475,7 +475,7 @@ const PARTIAL_REFUND_MARKER_PAYMENT = {
 
 const ARM_WRAPPER: Record<ExpiredRefundArm, "consultation" | "mentorship"> = {
   "pending-consultation": "consultation",
-  "pending-subscription": "mentorship",
+  "pending-mentorship": "mentorship",
   "approved-unallocated": "mentorship",
 };
 
@@ -915,7 +915,7 @@ async function expirePendingMentorships(
       } catch (error) {
         if (!(error instanceof IllegalTransitionError)) {
           // One row's failure is its own: the rows after it still run.
-          run.failures.add("expire-pending-subscription", error, {
+          run.failures.add("expire-pending-mentorship", error, {
             mentorshipId: mentorship.id,
           });
           failed++;
@@ -936,7 +936,7 @@ async function expirePendingMentorships(
     );
 
     const refunds = await refundPaymentsForExpired(
-      "pending-subscription",
+      "pending-mentorship",
       expiredIds,
     );
     errors.push(...refunds.failureMsgs);
@@ -1869,7 +1869,7 @@ export function mentorshipNudgeDedupeKey(
   mentorshipId: string,
   stage: MentorshipNudgeStage,
 ): string {
-  return `subscription-unscheduled:${mentorshipId}:h${stage}`;
+  return `mentorship-unscheduled:${mentorshipId}:h${stage}`;
 }
 
 /**
@@ -2395,7 +2395,7 @@ async function expirePaymentPendingRequests(
         if (notice) await notifyLearnerRequestExpired(notice);
       } catch (error) {
         // One row's failure is its own: the rows after it still run.
-        run.failures.add("expire-payment-pending-subscription", error, {
+        run.failures.add("expire-payment-pending-mentorship", error, {
           mentorshipId: mentorship.id,
         });
         failed++;

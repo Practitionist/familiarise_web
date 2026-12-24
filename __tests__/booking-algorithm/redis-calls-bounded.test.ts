@@ -201,7 +201,7 @@ it("a SET that lands after its acquire gave up is given back", async () => {
     error: "BookingLockUnavailableError",
   });
   await vi.advanceTimersByTimeAsync(1_000);
-  expect(await client.get("consultee-booking:user-1")).toBeNull();
+  expect(await client.get("learner-booking:user-1")).toBeNull();
 });
 
 describe("a lifecycle door's tiers share the request deadline", () => {

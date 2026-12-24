@@ -715,7 +715,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
       "cutShort",
     );
     expect(
-      slotStatus({ ...baseVm, outcome: "CONSULTANT_NO_SHOW" }, 15 * MINUTE),
+      slotStatus({ ...baseVm, outcome: "EXPERT_NO_SHOW" }, 15 * MINUTE),
     ).toBe("noShow");
     expect(
       slotStatus({ ...baseVm, outcome: "INCONCLUSIVE" }, 15 * MINUTE),

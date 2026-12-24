@@ -354,7 +354,7 @@ describe("expert reliability strikes", () => {
     const db = {
       systemEvent: {
         findMany: vi.fn(async () => [
-          strike("CONSULTANT_NO_SHOW", "2026-10-30T10:00:00Z", {
+          strike("EXPERT_NO_SHOW", "2026-10-30T10:00:00Z", {
             appointmentId: "appt-1",
             occurrenceIds: ["occ-1"],
           }),
@@ -372,7 +372,7 @@ describe("expert reliability strikes", () => {
       recent: [
         {
           at: "2026-10-30T10:00:00.000Z",
-          cause: "CONSULTANT_NO_SHOW",
+          cause: "EXPERT_NO_SHOW",
           planTitle: "Career chat",
           sessionAt: "2026-10-21T04:30:00.000Z",
         },
@@ -397,7 +397,7 @@ describe("expert reliability strikes", () => {
     });
     await recordExpertStrike({ systemEvent: { create } } as never, {
       expertProfileId: "cp-1",
-      cause: "CONSULTANT_NO_SHOW",
+      cause: "EXPERT_NO_SHOW",
       appointmentId: "appt-1",
       occurrenceIds: ["occ-new"],
     });

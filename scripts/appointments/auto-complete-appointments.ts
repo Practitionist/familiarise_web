@@ -13,7 +13,7 @@
  * Registered in lib/cron/cleanup-registry.ts; the ticker runs it every 30 minutes.
  *
  * One consultation it deliberately does not complete: a paid session the
- * expert never joined belongs to `detect-consultant-no-shows` (:57), which
+ * expert never joined belongs to `detect-expert-no-shows` (:57), which
  * cancels and refunds it. Both jobs classify presence through
  * `lib/booking/session-outcome.ts` so their candidate sets partition instead of
  * racing (#1504, #1569).
@@ -706,7 +706,7 @@ async function completeConsultations(
       );
 
       // #1569 — the slot pass decides each session first and leaves a
-      // consultation host no-show SCHEDULED for detect-consultant-no-shows
+      // consultation host no-show SCHEDULED for detect-expert-no-shows
       // until the handoff (#1504), so an undecided session holds the parent.
       if (
         consultation.appointment?.occurrences.some(
@@ -983,7 +983,7 @@ async function completeMentorships(
             ],
             emails: [
               { rows: email.staged.rows, emailType: "CLASS_SESSION_COMPLETED" },
-              { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
+              { rows: cycle.emails, emailType: "MENTORSHIP_RENEWED" },
             ],
           },
           "auto-complete.subscription",

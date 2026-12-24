@@ -114,7 +114,7 @@ export function MentorshipsTab() {
   const { basePath, can } = useBackofficeCapability();
   const pathname = usePathname();
   const canOpenUsers = can("users.read");
-  const canCancel = can("subscriptions.manage");
+  const canCancel = can("mentorships.manage");
   const [cancelling, setCancelling] = useState<MentorshipListItem | null>(null);
   const mentorships = useMoneyList({
     endpoint: MENTORSHIPS_ENDPOINT,

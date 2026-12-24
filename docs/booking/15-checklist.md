@@ -74,7 +74,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] A booking interval takes one `slot-booking:<expertProfileId>:<atomStartISO>` lock per 30-minute atom it covers (`lockSlotInterval` / `slotAtomStarts`), with starts floored to the half-hour grid so an unaligned booking still collides with the aligned ones it overlaps
 - [ ] Locks for one booking are acquired in ascending atom order (a total order, so two overlapping intervals can never deadlock against each other)
 - [ ] Trials take the shared `slot-booking:` atom keys through `lockSlotBooking`, not a namespace of their own — the retired `trial-slot-booking:` prefix must never reappear (`__tests__/booking-algorithm/trial-slot-integrity.test.ts` asserts this)
-- [ ] Learner-side dedupe locks under `consultee-booking:<userId>` (`lockLearnerBooking`)
+- [ ] Learner-side dedupe locks under `learner-booking:<userId>` (`lockLearnerBooking`)
 - [ ] Event checkout (webinar/class) locks a single mutex per event under `event-checkout:<type>:<eventOrPlanId>` (`lockEventCheckout`) — this is a mutex, not a counting semaphore; capacity is re-checked inside the write transaction, not by the lock
 - [ ] The allocator keeps its coarser expert-wide `auto-allocate:<expertProfileId>[:scope]` lock (`lockAutoAllocate`), because it discovers slots dynamically under that lock; its write transaction re-validates conflicts and absorbs the `occurrence_no_confirmed_overlap` exclusion constraint
 - [ ] Cancel and reschedule take `lockAppointment` (`APPOINTMENT_LOCK_TTL_MS`) so a stale tab and a live cancel serialize instead of racing the CAS write

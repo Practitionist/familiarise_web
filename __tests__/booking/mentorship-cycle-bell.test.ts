@@ -96,7 +96,7 @@ function makeTx(statuses: string[]) {
       const staged = existing ?? {
         id: `outbox-${rows.size + 1}`,
         transactionId: create.transactionId,
-        workflowId: "subscription-renewed",
+        workflowId: "mentorship-renewed",
         kind: "SINGLE",
         recipients: ["consultee-user"],
         payload: create.payload,
@@ -148,7 +148,7 @@ it("stages one row when the last live occurrence completes with 8 left", async (
 
   expect(bells).toHaveLength(1);
   const { create } = upsert.mock.calls[0][0];
-  expect(create.workflowId).toBe("subscription-renewed");
+  expect(create.workflowId).toBe("mentorship-renewed");
   expect(create.payload).toEqual(
     expect.objectContaining({
       remainingSessions: 8,
@@ -195,7 +195,7 @@ it("stages the subscriber's required email on the settling transaction, and no o
   expect(stageRenewedEmail).toHaveBeenCalledWith(tx, {
     mentorshipId: "sub-1",
     userIds: ["consultee-user"],
-    kind: "SUBSCRIPTION_RENEWED",
+    kind: "MENTORSHIP_RENEWED",
     planTitle: "Intensive",
     expertName: "Asha",
     nextBatch: 4,
@@ -240,7 +240,7 @@ it("a closing verdict whose plan week's notice another verdict already claimed s
   expect(await settle(tx)).toEqual({ bells: [], emails: [] });
   expect(tx.idempotencyRecord.createMany).toHaveBeenCalledWith({
     data: expect.objectContaining({
-      scope: "subscription-cycle-notice",
+      scope: "mentorship-cycle-notice",
       key: "sub:sub-1:cycle:1",
       userId: "consultee-user",
     }),
@@ -288,7 +288,7 @@ it("stays silent while a session is still live or the plan is spent", async () =
 // mid-week, so neither the bell nor the email claims the sessions are done or a week is over.
 it("words the cycle notice as the next batch being ready to book, with no completion or week claim", () => {
   const bell = B2C_TEMPLATES.find(
-    (t) => t.workflowId === NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
+    (t) => t.workflowId === NOVU_WORKFLOWS.MENTORSHIP_RENEWED,
   );
   expect(bell?.inApp.body).toContain(
     "{{payload.expertName}} can now schedule your next",
@@ -297,7 +297,7 @@ it("words the cycle notice as the next batch being ready to book, with no comple
 
   const html = renderToStaticMarkup(
     React.createElement(TrialAndMentorshipEmail, {
-      kind: "SUBSCRIPTION_RENEWED",
+      kind: "MENTORSHIP_RENEWED",
       planTitle: "Intensive",
       expertName: "Asha",
       nextBatch: 2,

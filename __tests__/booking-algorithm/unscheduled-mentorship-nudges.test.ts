@@ -75,9 +75,9 @@ const mockNudgeEmail = vi.hoisted(() =>
 );
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUBSCRIPTION_UNSCHEDULED_NUDGE",
+  MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE: "MENTORSHIP_UNSCHEDULED_NUDGE",
   unscheduledNudgeEntityRef: (id: string, hour: number) =>
-    `subscription:${id}:h${hour}`,
+    `mentorship:${id}:h${hour}`,
   stageUnscheduledMentorshipNudgeEmail: (...a: unknown[]) =>
     mockNudgeEmail(...a),
 }));
@@ -177,7 +177,7 @@ describe("nudgeUnscheduledMentorships", () => {
     expect(mockNudgeEmail).toHaveBeenCalledTimes(2);
 
     db.emailOutbox.findMany.mockResolvedValue([
-      { entityRef: "subscription:sub_1:h24" },
+      { entityRef: "mentorship:sub_1:h24" },
     ]);
     const again = await expireStaleRequests();
     expect(again.mentorshipNudgesSent).toBe(0);

@@ -153,7 +153,7 @@ vi.mock("../../utils/appointmentlock", async () => ({
   unlockEventCheckout: vi.fn(async () => undefined),
   lockLearnerBooking: vi.fn(async function () {
     return {
-      key: "consultee-booking",
+      key: "learner-booking",
       value: "v",
       ttl: 150000,
       acquiredAt: Date.now(),

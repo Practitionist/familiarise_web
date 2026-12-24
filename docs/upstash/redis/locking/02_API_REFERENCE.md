@@ -1031,7 +1031,7 @@ Format: {resource-type}-{operation}:{resource-id}
 
 ```
 consultation-approval:clx123abc     # Consultation approval lock
-subscription-approval:clx456def     # Mentorship approval lock
+mentorship-approval:clx456def     # Mentorship approval lock
 appointment-lock:clx789ghi          # Appointment booking lock
 ```
 
@@ -1042,9 +1042,9 @@ Redis Namespace
 ├── consultation-approval:*             # lockConsultationApproval
 │   ├── consultation-approval:clx123
 │   └── consultation-approval:clx456
-├── subscription-approval:*             # lockMentorshipApproval
-│   ├── subscription-approval:sub123
-│   └── subscription-approval:sub456
+├── mentorship-approval:*             # lockMentorshipApproval
+│   ├── mentorship-approval:sub123
+│   └── mentorship-approval:sub456
 ├── slot-booking:*                      # lockSlotBooking
 │   └── slot-booking:{expertProfileId}:{slotStartISO}
 ├── event-checkout:*                    # lockEventCheckout

@@ -94,7 +94,7 @@ vi.mock("../../../utils/appointmentlock", async () => {
   const actual = await vi.importActual<
     typeof import("../../../utils/appointmentlock")
   >("../../../utils/appointmentlock");
-  const LEARNER = "consultee-booking:";
+  const LEARNER = "learner-booking:";
   type Entries = Parameters<typeof actual.slotBatchKeys>[0];
   const granted = (entries: Entries) =>
     actual.slotBatchKeys(entries).map((key: string) => ({

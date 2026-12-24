@@ -249,7 +249,7 @@ describe("the expert cancels a scheduled trial", () => {
       paymentId: "pay-1",
       amountPaise: 50_000,
       key: "trial-cancel:trial-1:pay-1",
-      reason: expect.stringContaining("consultant-initiated"),
+      reason: expect.stringContaining("expert-initiated"),
     });
     expect(recordExpertStrike).toHaveBeenCalledWith(expect.anything(), {
       expertProfileId: "cp-1",

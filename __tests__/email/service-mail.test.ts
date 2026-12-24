@@ -515,7 +515,7 @@ const JOINED: [string, () => Promise<unknown>, boolean][] = [
       true,
     ],
   ),
-  ...(["SUBSCRIPTION_STARTED", "SUBSCRIPTION_RENEWED"] as const).map(
+  ...(["MENTORSHIP_STARTED", "MENTORSHIP_RENEWED"] as const).map(
     (kind): [string, () => Promise<unknown>, boolean] => [
       kind,
       () =>

@@ -272,7 +272,7 @@ async function onExitRightTripped(
         summary: `Class ${hosted.cls.id} reached the learner exit right`,
         err: new Error("CLASS_RELIABILITY"),
         context: {
-          consultantProfileId: hosted.cls.classPlan.expertProfileId,
+          expertProfileId: hosted.cls.classPlan.expertProfileId,
           misses: ledger.hostMisses,
           N: ledger.N,
         },

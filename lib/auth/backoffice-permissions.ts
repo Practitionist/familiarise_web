@@ -73,8 +73,8 @@ export type BackofficeSurface =
   | "disputes.manage"
   | "invoices.read"
   | "invoices.manage"
-  | "subscriptions.read"
-  | "subscriptions.manage"
+  | "mentorships.read"
+  | "mentorships.manage"
   | "payouts.read"
   | "payouts.manage"
   | "referrals.read"
@@ -175,8 +175,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "disputes.manage": ADMIN_ONLY,
   "invoices.read": OPERATORS,
   "invoices.manage": ADMIN_ONLY,
-  "subscriptions.read": OPERATORS,
-  "subscriptions.manage": ADMIN_ONLY,
+  "mentorships.read": OPERATORS,
+  "mentorships.manage": ADMIN_ONLY,
   "payouts.read": OPERATORS,
   "payouts.manage": ADMIN_ONLY,
   "referrals.read": OPERATORS,

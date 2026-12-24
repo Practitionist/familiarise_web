@@ -836,10 +836,10 @@ export const notifyTrialCancelled = defineZonedMultiNotifier(
 
 // Mentorships
 export const notifyMentorshipStarted = defineSingleNotifier<MentorshipPayload>(
-  W.SUBSCRIPTION_STARTED,
+  W.MENTORSHIP_STARTED,
 );
 export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
-  W.SUBSCRIPTION_RENEWED,
+  W.MENTORSHIP_RENEWED,
 );
 
 // Consultant-Specific

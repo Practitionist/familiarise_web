@@ -202,7 +202,7 @@ describe("a late ruling on a plan the learner cancelled while the session waited
     expect(await planAfter(plan)).toEqual({
       extendedDays: 0,
       dropped: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     });
     expect(await learnerBell(plan)).toMatch(LATE_REFUND_LINE);
@@ -219,7 +219,7 @@ describe("a late ruling on a plan the learner cancelled while the session waited
 
     expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
     expect(await planAfter(plan)).toMatchObject({
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     });
     expect(
@@ -244,7 +244,7 @@ describe("a late ruling on a plan the learner cancelled while the session waited
       `occ:${missed}:pay:${plan.paymentId}=150000`,
     ]);
     expect(await planAfter(plan)).toMatchObject({
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
     expect(await learnerBell(plan)).toMatch(NOTHING_LEFT_LINE);
   });
@@ -261,7 +261,7 @@ describe("a late ruling on a completed plan, on a session recorded held", () => 
     expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     });
   });
@@ -304,7 +304,7 @@ describe("a late ruling on a completed plan, on a session recorded held", () => 
 
     expect(await refundsOf(plan)).toEqual([]);
     expect(await planAfter(plan)).toMatchObject({
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
     expect(await learnerBell(plan)).toMatch(NOTHING_LEFT_LINE);
   });
@@ -475,7 +475,7 @@ describe("a ruling corrected to held, then made again after the plan closed", ()
     await settleCancelledSessions();
 
     expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
-    expect((await planAfter(plan)).strikes).toEqual(["CONSULTANT_NO_SHOW"]);
+    expect((await planAfter(plan)).strikes).toEqual(["EXPERT_NO_SHOW"]);
     const bells = await prisma.notificationOutbox.findMany({
       where: {
         entityRef: `appointment:${plan.appointmentId}`,

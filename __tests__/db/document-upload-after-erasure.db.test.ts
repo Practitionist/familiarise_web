@@ -180,7 +180,7 @@ it("an expert's reply file that overlaps the erasure waits for it and is refused
       originalName: "q.pdf",
       fileSize: 8,
       mimeType: "application/pdf",
-      storagePath: `appointments/${room.appointmentId}/consultee-x/${randomUUID()}.pdf`,
+      storagePath: `appointments/${room.appointmentId}/learner-x/${randomUUID()}.pdf`,
       uploadedByRole: "LEARNER",
       reviewStatus: "PENDING",
     },

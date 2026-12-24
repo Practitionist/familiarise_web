@@ -570,9 +570,9 @@ export async function lockMentorshipApproval(
   mentorshipId: string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<ApprovalLock> {
-  const key = `subscription-approval:${mentorshipId}`;
+  const key = `mentorship-approval:${mentorshipId}`;
   try {
-    return await acquireGuarded(key, ttl, "subscription-approval");
+    return await acquireGuarded(key, ttl, "mentorship-approval");
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new Error(
@@ -1312,9 +1312,9 @@ export async function lockLearnerBooking(
   ttl: number = LEARNER_LOCK_TTL_MS,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `consultee-booking:${learnerUserId}`;
+  const key = `learner-booking:${learnerUserId}`;
   try {
-    return await acquireGuarded(key, ttl, "consultee-booking", retryConfig);
+    return await acquireGuarded(key, ttl, "learner-booking", retryConfig);
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new LearnerBookingBusyError();

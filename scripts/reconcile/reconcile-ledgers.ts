@@ -925,7 +925,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         actualPaise: 0,
         deltaPaise: rev.refundedSharePaise,
         details: {
-          consultantEarningsId: rev.id,
+          expertEarningsId: rev.id,
           note: "ExpertEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
         },
       });
@@ -1681,7 +1681,7 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
   ["completedOrgPayouts", stepCompletedOrgPayouts],
   ["clawbackGap", stepClawbackGap],
   [
-    "consultantPayouts",
+    "expertPayouts",
     async (ctx) => {
       if (!ctx.opts.organizationId) await stepExpertPayouts(ctx);
     },

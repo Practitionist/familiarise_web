@@ -1,6 +1,6 @@
 /**
  * A plan's first approval commits the learner's started bell and required
- * SUBSCRIPTION_STARTED email with it, on real Postgres, through both approval
+ * MENTORSHIP_STARTED email with it, on real Postgres, through both approval
  * doors: the allocator (requested times, placed by hand, placed automatically)
  * and the detail PATCH. A stop after the commit loses neither, a failed email
  * write or template rolls the approval back, and no later approval of the same
@@ -94,8 +94,8 @@ import { PATCH as patchPlan } from "../../../app/api/bookings/mentorships/[mento
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { learnerCancels } from "./harness-class-series";
 
-const STARTED = "SUBSCRIPTION_STARTED";
-const STARTED_BELL = "subscription-started";
+const STARTED = "MENTORSHIP_STARTED";
+const STARTED_BELL = "mentorship-started";
 
 interface Plan {
   host: SeededHost;
@@ -211,7 +211,7 @@ const statusOf = async (plan: Plan) =>
   ).status;
 
 const startedRows = (plan: Plan) =>
-  emailRows(STARTED, `subscription:${plan.mentorshipId}`);
+  emailRows(STARTED, `mentorship:${plan.mentorshipId}`);
 const startedBells = (plan: Plan) =>
   bellRows(STARTED_BELL, [plan.learner.userId])();
 const toldOnce = (plan: Plan) => requiredFor([plan.learner.userId]);

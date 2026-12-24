@@ -298,9 +298,7 @@ async function sessionDocumentFolders(
   const hosted = expertProfileId ? await booked(asExpert) : [];
   return [
     ...learned.map(({ id }) => `appointments/${id}`),
-    ...hosted.map(
-      ({ id }) => `appointments/${id}/consultant-${expertProfileId}`,
-    ),
+    ...hosted.map(({ id }) => `appointments/${id}/expert-${expertProfileId}`),
   ];
 }
 

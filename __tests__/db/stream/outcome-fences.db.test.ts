@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import { decideSlotOutcome } from "../../../lib/booking/session-outcome-sweep";
 import { rereadSessionAttendance } from "../../../lib/backoffice/session-outcomes";
 import { recordMeetingEndedSynchronously } from "../../../lib/stream/session-handlers";
-import { detectExpertNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-expert-no-shows";
 import { ATTENDANCE_SETTLE_DELAY_MS } from "../../../lib/meetings/settle-attendance";
 import { fakeStream } from "./harness-stream";
 import { withAppointmentLock } from "../../../utils/appointmentlock";

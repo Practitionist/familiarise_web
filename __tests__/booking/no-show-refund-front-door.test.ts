@@ -188,7 +188,7 @@ vi.mock("../../lib/cron/with-cron-lock", async () => ({
 import prisma from "../../lib/prisma";
 import { sendRefundProcessedEmail } from "../../lib/email";
 import { notifyRefundProcessed } from "../../lib/novu/service";
-import { detectExpertNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../scripts/appointments/detect-expert-no-shows";
 import {
   confirmExpertNoShow,
   noShowRefundOwed,
@@ -430,7 +430,7 @@ describe("expert no-show refunds", () => {
           },
         ],
       },
-      "detect-consultant-no-shows",
+      "detect-expert-no-shows",
     );
   });
 

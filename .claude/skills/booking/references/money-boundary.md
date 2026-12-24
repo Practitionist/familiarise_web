@@ -491,7 +491,7 @@ the booking it stamps the per-payment marker `Payment.refundOwedPaise`,
 `driveRefundOwed`, which runs `refundBookingPayment` under the marker's key
 (`cancel:<appointmentId>:<paymentId>`, `trial-cancel:<trialId>:<paymentId>`,
 `rejection:<requestId>:<paymentId>`, `moderation:<appointmentId>:<paymentId>`,
-`freeze:<appointmentId>:<paymentId>`, `consultant-no-show:<paymentId>`,
+`freeze:<appointmentId>:<paymentId>`, `expert-no-show:<paymentId>`,
 `event-cancel:<eventId>:pay:<paymentId>`, `class-end:<classId>:pay:<paymentId>`,
 `parked-consultation:<consultationId>:<paymentId>`)
 and clears the marker by CAS on the key once the refund is not PENDING. The first
@@ -731,7 +731,7 @@ by the window-close pass, ops Confirm or ops set-outcome) runs `applyPlanNoShowT
 (`lib/booking/plan-no-show.ts`) in the confirming transaction, with the door's confirmation time: a live plan whose
 money for the session is still held (`planNoShowEffect`, `lib/booking/plan-no-show-rules.ts`)
 reopens until 7 days after the later of its end and the confirmation, by
-compare-and-set; a `CONSULTANT_NO_SHOW` strike is written, and both
+compare-and-set; a `EXPERT_NO_SHOW` strike is written, and both
 sides get a required bell and email (`PLAN_SESSION_MISSED`, kind `NO_SHOW_CONFIRMED`)
 that says the plan's new end, or what happens to the session's money. Ops Set outcome
 records the absence on a session a cancelled or completed plan counted as held, as
@@ -826,14 +826,14 @@ other clears the stamp). On a class or webinar both doors need `confirm: "REFUND
 outcome that voids the session (`assertGroupVoidConfirmed` in `lib/backoffice/group-void.ts`).
 Never let a reader treat a null stamp as confirmed.
 
-The expert no-show is the second reader. `detect-consultant-no-shows` only
+The expert no-show is the second reader. `detect-expert-no-shows` only
 proposes (every judged session `UNVERIFIED` with its verdict, unconfirmed, which
 `AWAITING_HUMAN` holds); confirming a strong proposal, at the close or on the
 learner's agreement, runs `claimNoShowTx` (`lib/booking/expert-no-show.ts`) from
 the pass, or from ops Confirm in the door's transaction. One transaction CASes the
 consultation to `CANCELLED` (its `WHERE` carries the payment, the strike session and
 `CLAIM_VETO` over every other live session), moves the proposed sessions to
-`CANCELLED` with the strike session's stamp, stamps the `consultant-no-show:<paymentId>`
+`CANCELLED` with the strike session's stamp, stamps the `expert-no-show:<paymentId>`
 owed marker and writes the strike, after re-reading outages under the cancel's row
 lock (an overlapping one rolls the claim back); the refund is driven after the commit. A declined
 claim (`noShowClaimOf` null) leaves the row for ops. The third is the void refund:

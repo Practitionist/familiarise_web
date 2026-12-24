@@ -411,8 +411,8 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       const trialKinds: TrialAndMentorshipEmailKind[] = [
         "TRIAL_COMPLETED",
         "TRIAL_CANCELLED",
-        "SUBSCRIPTION_STARTED",
-        "SUBSCRIPTION_RENEWED",
+        "MENTORSHIP_STARTED",
+        "MENTORSHIP_RENEWED",
       ];
       for (const kind of trialKinds) {
         const subject = trialAndMentorshipSubject({

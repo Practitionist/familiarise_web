@@ -61,10 +61,10 @@ export const NOVU_WORKFLOWS = {
   TRIAL_REFUNDED: "trial-refunded",
 
   // Mentorships
-  SUBSCRIPTION_STARTED: "subscription-started",
-  MENTORSHIP_CANCELLED: "subscription-cancelled",
-  SUBSCRIPTION_RENEWED: "subscription-renewed",
-  MENTORSHIP_UNALLOCATED_REFUNDED: "subscription-unallocated-refunded",
+  MENTORSHIP_STARTED: "mentorship-started",
+  MENTORSHIP_CANCELLED: "mentorship-cancelled",
+  MENTORSHIP_RENEWED: "mentorship-renewed",
+  MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
   // Consultant-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
@@ -77,7 +77,7 @@ export const NOVU_WORKFLOWS = {
 
   // Admin / System
   GENERAL_ANNOUNCEMENT: "general-announcement",
-  NEW_EXPERT_APPLICATION: "new-consultant-application",
+  NEW_EXPERT_APPLICATION: "new-expert-application",
 
   // Moderation & Account Security
   ACCOUNT_SECURITY_NOTICE: "account-security-notice",

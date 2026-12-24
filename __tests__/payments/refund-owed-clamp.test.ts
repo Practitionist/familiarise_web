@@ -61,7 +61,7 @@ const marker = {
   paymentId: "pay-1",
   amountPaise: 59_000,
   key: "cancel:appt-1:pay-1",
-  reason: "cancellation (50% per booking-time policy, consultee-initiated)",
+  reason: "cancellation (50% per booking-time policy, learner-initiated)",
 };
 
 beforeEach(() => {

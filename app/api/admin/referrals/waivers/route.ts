@@ -199,7 +199,7 @@ export const POST = withOpsAction(
         });
 
         return {
-          target: { kind: "ConsultantFeeWaiver", id: existing.id },
+          target: { kind: "ExpertFeeWaiver", id: existing.id },
           status: 200,
           response: { waiver: refreshed },
           before: { sessionsRemaining: existing.sessionsRemaining },
@@ -267,7 +267,7 @@ export const POST = withOpsAction(
         });
 
         return {
-          target: { kind: "ConsultantFeeWaiver", id: updated.id },
+          target: { kind: "ExpertFeeWaiver", id: updated.id },
           status: 200,
           response: { waiver: updated },
           before: {
@@ -408,12 +408,12 @@ export const POST = withOpsAction(
       });
 
       return {
-        target: { kind: "ConsultantFeeWaiver", id: waiver.id },
+        target: { kind: "ExpertFeeWaiver", id: waiver.id },
         status: priorWaiver ? 200 : 201,
         response: { waiver },
         before: priorWaiver
           ? {
-              consultantProfileId: priorWaiver.expertProfileId,
+              expertProfileId: priorWaiver.expertProfileId,
               referralId: priorWaiver.referralId,
               reason: priorWaiver.reason,
               sessionsRemaining: priorWaiver.sessionsRemaining,
@@ -421,7 +421,7 @@ export const POST = withOpsAction(
             }
           : undefined,
         after: {
-          consultantProfileId: waiver.expertProfileId,
+          expertProfileId: waiver.expertProfileId,
           referralId: waiver.referralId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,

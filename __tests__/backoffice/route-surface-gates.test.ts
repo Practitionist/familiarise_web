@@ -335,7 +335,7 @@ const routes: Array<
   ],
   [
     "GET /api/admin/mentorships",
-    "subscriptions.read",
+    "mentorships.read",
     () => mentorshipsGet(get("/api/admin/mentorships")),
   ],
   [

@@ -85,8 +85,8 @@ describe("the once-only marker outlives the event purge", () => {
       await confirmAbsent(id);
     }
     expect((await planAfter(plan)).strikes).toEqual([
-      "CONSULTANT_NO_SHOW",
-      "CONSULTANT_NO_SHOW",
+      "EXPERT_NO_SHOW",
+      "EXPERT_NO_SHOW",
     ]);
     const age = async (occurrenceId: string, days: number) => {
       const createdAt = new Date(Date.now() - days * DAY_MS);

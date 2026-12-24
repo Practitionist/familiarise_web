@@ -669,7 +669,7 @@ async function decideConsultationNoShow(
   const strike: SessionStrike = {
     expertProfileId,
     organizationId: occ.appointment.organizationId,
-    cause: "CONSULTANT_NO_SHOW",
+    cause: "EXPERT_NO_SHOW",
     appointmentId: occ.appointmentId,
     occurrenceIds: [occ.id],
   };
@@ -954,7 +954,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
                 {
                   bells: cycle.bells,
                   emails: [
-                    { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
+                    { rows: cycle.emails, emailType: "MENTORSHIP_RENEWED" },
                   ],
                 },
                 "session.set-outcome.cycle",

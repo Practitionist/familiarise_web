@@ -9,11 +9,7 @@ import type {
  */
 export type CancelSide = "expert" | "learner" | "organisation" | "staff";
 
-const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
-
-/** Stored refund reasons spell the expert side "consultant". */
-const storedSide = (side: CancelSide): string =>
-  side === "expert" ? "consultant" : side;
+const HOST_SIDE_CANCEL = /, (expert|organisation)-initiated\)$/;
 
 /**
  * Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can
@@ -28,7 +24,7 @@ export function cancelRefundReason(
     outage && outage.sessions > 0
       ? `${refundPct}% of the unused sessions' price, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
       : `${refundPct}% per booking-time policy`;
-  return `cancellation (${share}, ${storedSide(side)}-initiated)`;
+  return `cancellation (${share}, ${side}-initiated)`;
 }
 
 const OUTAGE_REFUND =
@@ -73,7 +69,7 @@ export function creditCancelRefundReason(
   tierRefundPct: number,
   side: CancelSide,
 ): string {
-  return `cancellation (credit-funded booking, credit restored in full from the ${tierRefundPct}% tier, ${storedSide(side)}-initiated)`;
+  return `cancellation (credit-funded booking, credit restored in full from the ${tierRefundPct}% tier, ${side}-initiated)`;
 }
 
 /** A paid trial's cancel reason; the credit-funded form names its tier. */
@@ -82,8 +78,8 @@ export function trialCancelRefundReason(
   quote: { tierRefundPct: number; creditRestoresInFull: boolean },
 ): string {
   return quote.creditRestoresInFull
-    ? `trial cancellation (credit-funded trial, credit restored in full from the ${quote.tierRefundPct}% tier, ${storedSide(side)}-initiated)`
-    : `trial cancellation (${quote.tierRefundPct}% per booking-time policy, ${storedSide(side)}-initiated)`;
+    ? `trial cancellation (credit-funded trial, credit restored in full from the ${quote.tierRefundPct}% tier, ${side}-initiated)`
+    : `trial cancellation (${quote.tierRefundPct}% per booking-time policy, ${side}-initiated)`;
 }
 
 export function wholeEventCancelRefundReason(
@@ -104,7 +100,7 @@ export function seatRemovalRefundReason(
 }
 
 export function rejectionRefundReason(kind: string, refundPct: number): string {
-  return `${kind} request rejected by consultant (${refundPct}%)`;
+  return `${kind} request rejected by expert (${refundPct}%)`;
 }
 
 /** The refund reasons of the staff doors that end bookings: moderation and a maintenance freeze. */
@@ -124,7 +120,7 @@ export const CLASS_SESSION_REFUND_REASON = {
 
 const SEAT_REMOVED_BY_ORGANISER =
   /^removed from (class|webinar) \S+ by the organiser /;
-const REQUEST_REJECTED = / request rejected by consultant \(\d+(\.\d+)?%\)$/;
+const REQUEST_REJECTED = / request rejected by expert \(\d+(\.\d+)?%\)$/;
 
 /** The required notice kind a refund with this reason announces, or null when it stays optional. */
 export function refundNoticeKind(

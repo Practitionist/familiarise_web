@@ -33,15 +33,15 @@ declare module "stream-chat" {
     webinar_id?: string;
     class_id?: string;
     consultation_id?: string;
-    subscription_id?: string;
+    mentorship_id?: string;
     // Custom channel flag
     custom?: boolean;
     // Channel metadata
     title?: string;
     description?: string;
     // DM pair channel linking
-    dm_consultant_user_id?: string;
-    dm_consultee_user_id?: string;
+    dm_expert_user_id?: string;
+    dm_learner_user_id?: string;
     // Org scope stamped on org-context channels
     organization_id?: string;
     // Why a read-only channel is frozen (a ChatFrozenReason value)

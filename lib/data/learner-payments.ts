@@ -339,7 +339,7 @@ export function paymentRowSelect(userId: string) {
               { toStatus: "EXPIRED" as const },
               {
                 toStatus: "CANCELLED" as const,
-                reason: "WITHDRAWN_BY_CONSULTANT",
+                reason: "WITHDRAWN_BY_EXPERT",
               },
             ],
           },

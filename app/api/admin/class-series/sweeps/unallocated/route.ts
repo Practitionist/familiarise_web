@@ -11,14 +11,14 @@ export const POST = withOpsAction(
   { mentorshipId: z.string().min(1) },
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
+    target: ({ body }) => ({ kind: "Mentorship", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
       await assertMoneyOpsBudget(actor.userId);
       const result = await expireUnallocatedPaidMentorshipForOne(
         body.mentorshipId,
       );
       return {
-        target: { kind: "Subscription", id: body.mentorshipId },
+        target: { kind: "Mentorship", id: body.mentorshipId },
         after: {
           expired: result.expired,
           issued: result.issued,

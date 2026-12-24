@@ -427,7 +427,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
 
   // ── Mentorships & trials ──────────────────────────────────────────────
   {
-    workflowId: W.SUBSCRIPTION_STARTED,
+    workflowId: W.MENTORSHIP_STARTED,
     name: "Mentorship started",
     description: "The learner, once the mentorship is approved and paid.",
     category: "MENTORSHIPS",
@@ -450,7 +450,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
-    workflowId: W.SUBSCRIPTION_RENEWED,
+    workflowId: W.MENTORSHIP_RENEWED,
     name: "Mentorship cycle done",
     description:
       "The learner, when the verdict on a plan's last scheduled session leaves a next batch to book.",

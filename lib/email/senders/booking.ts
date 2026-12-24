@@ -618,13 +618,13 @@ export interface UnscheduledMentorshipNudgeEmailArgs {
 }
 
 export const MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE =
-  "SUBSCRIPTION_UNSCHEDULED_NUDGE";
+  "MENTORSHIP_UNSCHEDULED_NUDGE";
 
 export function unscheduledNudgeEntityRef(
   mentorshipId: string,
   nudgeHours: number,
 ): string {
-  return `subscription:${mentorshipId}:h${nudgeHours}`;
+  return `mentorship:${mentorshipId}:h${nudgeHours}`;
 }
 
 function unscheduledNudgeSpec(
@@ -742,13 +742,13 @@ export interface UnplacedWeekNudgeEmailArgs {
   }[];
 }
 
-export const MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE = "SUBSCRIPTION_WEEK_NUDGE";
+export const MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE = "MENTORSHIP_WEEK_NUDGE";
 
 export function unplacedWeekNudgeEntityRef(
   expertProfileId: string,
   localDay: string,
 ): string {
-  return `consultant:${expertProfileId}:weeks:${localDay}`;
+  return `expert:${expertProfileId}:weeks:${localDay}`;
 }
 
 export const sendUnplacedWeekNudgeEmail =
@@ -1281,7 +1281,7 @@ export interface MentorshipLifecycleEmailArgs {
   userIds: string[];
   kind: Extract<
     TrialAndMentorshipEmailKind,
-    "SUBSCRIPTION_STARTED" | "SUBSCRIPTION_RENEWED"
+    "MENTORSHIP_STARTED" | "MENTORSHIP_RENEWED"
   >;
   planTitle: string;
   expertName?: string;
@@ -1300,7 +1300,7 @@ function buildMentorshipLifecycleEmail(args: MentorshipLifecycleEmailArgs): {
       emailType: args.kind,
       category: "MENTORSHIPS",
       ...serviceSpec(args.userIds),
-      entityRef: `subscription:${args.mentorshipId}`,
+      entityRef: `mentorship:${args.mentorshipId}`,
       subject: () =>
         trialAndMentorshipSubject({
           kind: args.kind,

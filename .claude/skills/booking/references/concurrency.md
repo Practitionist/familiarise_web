@@ -35,12 +35,12 @@ no lock at all.
 | Atom                                 | Key shape                                            | Minted by                                 |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------- |
 | 30 minutes of one expert's calendar  | `slot-booking:<expertProfileId>:<atomStartISO>`      | `tryLockSlotBatch` / `lockSlotBatch`      |
-| One learner's booking activity       | `consultee-booking:<learnerUserId>`                  | `lockLearnerBooking`                      |
+| One learner's booking activity       | `learner-booking:<learnerUserId>`                    | `lockLearnerBooking`                      |
 | One sellable event or plan           | `event-checkout:<appointmentType>:<eventOrPlanId>`   | `lockEventCheckout`                       |
 | One expert's allocation pool         | `auto-allocate:<expertProfileId>`                    | `lockAutoAllocate`                        |
 | One expert's requests and plan sales | `request-cap:<expertProfileId>`                      | `lockRequestCap`, `lockExpertPlanSales`   |
 | One consultation approval            | `consultation-approval:<consultationId>`             | `lockConsultationApproval`                |
-| One mentorship approval              | `subscription-approval:<mentorshipId>`               | `lockMentorshipApproval`                  |
+| One mentorship approval              | `mentorship-approval:<mentorshipId>`                 | `lockMentorshipApproval`                  |
 | One pay-link mint                    | `approval-payment-mint:<kind>:<id>`, kind lowercased | `lockApprovalPaymentMint`                 |
 | One appointment's lifecycle          | `appointment-lock:<appointmentId>`                   | `lockAppointment` / `withAppointmentLock` |
 
@@ -55,13 +55,13 @@ retries, so a path that breaks the order times out; it never hangs.
    an appointment that already exists, and the outcome sweep's write of a void
    or of any verdict on a plan session (`decideSlotOutcome`), which settles the
    plan's tranches the cancel, ban and ops doors also stamp.
-4. `consultation-approval:` / `subscription-approval:`, then
+4. `consultation-approval:` / `mentorship-approval:`, then
    `approval-payment-mint:` as a leaf under the approval key.
 5. One expert tier, never two at once: `auto-allocate:` (allocation) or
    `request-cap:` (request-for-approval, trial requests, and every plan
    checkout, which holds it across the sold-plan counts and the new hold's
    commit).
-6. `consultee-booking:`, exactly one.
+6. `learner-booking:`, exactly one.
 7. **One atomic slot batch**: every `slot-booking:` atom of every profile the
    write makes busy — the host, each ACCEPTED co-host, and the buyer's own
    profile when the buyer is an expert too.
@@ -280,7 +280,7 @@ a minute. Per checkout type,
 seat checkout holds the event key only around its commit (§11). Lifecycle doors
 under the event key (`withEventCheckoutLock`) use `EVENT_LIFECYCLE_LOCK_TTL_MS`,
 75 s. Every grant the allocator takes itself (the `auto-allocate:` key, the
-`consultee-booking:` key and its renewals, the slot batch) lives `ALLOCATION_GRANT_TTL_MS`
+`learner-booking:` key and its renewals, the slot batch) lives `ALLOCATION_GRANT_TTL_MS`
 (`lib/booking/allocation/budget.ts`): the 22 s request budget plus 8 s, so a
 grant outlives any write it protects and a cut allocation frees its expert
 within 30 s. A host-time batch lives 60 s (`HOST_SLOT_BATCH_TTL_MS`), and
@@ -461,7 +461,7 @@ bite until a bite is short or its share of the start budget is spent
 (`HOLDS_BUDGET_SHARE`, `LAPSED_LINK_BUDGET_SHARE`, then the whole
 `startDeadline`), and excludes by id every unit an earlier bite of the run read.
 
-`auto-complete-appointments` and `detect-consultant-no-shows` keep their
+`auto-complete-appointments` and `detect-expert-no-shows` keep their
 30-minute cadence and bite size but loop bites inside one cron lock until a bite
 reads a short cohort or `startDeadline` (`lib/cron/run-deadline.ts`,
 `SWEEP_START_DEADLINE_MS`) says the sweep must stop **starting** rows; a row in

@@ -47,7 +47,7 @@ export async function recordExpertStrike(
       message: `Expert reliability strike: ${args.cause}`,
       context: {
         strike: args.cause,
-        consultantProfileId: args.expertProfileId,
+        expertProfileId: args.expertProfileId,
         appointmentId: args.appointmentId,
         occurrenceIds: args.occurrenceIds,
       },

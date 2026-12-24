@@ -141,7 +141,7 @@ const INBOX_APPOINTMENT_SELECT = {
           { toStatus: "EXPIRED" as const },
           {
             toStatus: "CANCELLED" as const,
-            reason: "WITHDRAWN_BY_CONSULTANT",
+            reason: "WITHDRAWN_BY_EXPERT",
           },
         ],
       },

@@ -457,7 +457,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
 
     await expireStaleRequests();
 
-    expect(refundKeys()).toEqual(["pending-subscription:pay-1"]);
+    expect(refundKeys()).toEqual(["pending-mentorship:pay-1"]);
   });
 
   it("keys the expert no-show refund under its own arm", async () => {
@@ -471,7 +471,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     expect(result).toMatchObject({ kind: "claimed", refunded: true });
     expect(refundBookingPayment.mock.calls[0][0]).toMatchObject({
       paymentId: "pay-1",
-      dedupeKey: "consultant-no-show:pay-1",
+      dedupeKey: "expert-no-show:pay-1",
     });
   });
 
@@ -533,9 +533,9 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
 
     expect([...refundKeys()].sort()).toEqual([
       "approved-unallocated:pay-1",
-      "consultant-no-show:pay-1",
+      "expert-no-show:pay-1",
       "pending-consultation:pay-1",
-      "pending-subscription:pay-1",
+      "pending-mentorship:pay-1",
     ]);
   });
 
@@ -552,8 +552,8 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     // row. Identical strings are the whole point: the unique index only
     // dedupes if the second run asks for the same key.
     expect(refundKeys()).toEqual([
-      "consultant-no-show:pay-1",
-      "consultant-no-show:pay-1",
+      "expert-no-show:pay-1",
+      "expert-no-show:pay-1",
     ]);
   });
 });

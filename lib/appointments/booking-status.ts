@@ -171,7 +171,7 @@ const CONFIRMED_FAMILY = new Set(["APPROVED", "SCHEDULED", ""]);
 const COMPLETED_FAMILY = new Set(["COMPLETED", "CONVERTED"]);
 const RELEASED_SEAT = new Set(["CANCELLED", "REFUNDED"]);
 // The expert's withdraw-approval and the capture write these reasons.
-const WITHDRAWN_BY_CONSULTANT = "WITHDRAWN_BY_CONSULTANT";
+const WITHDRAWN_BY_EXPERT = "WITHDRAWN_BY_EXPERT";
 const PAYMENT_CAPTURED = "payment captured";
 
 const upper = (v: string | null | undefined) => v?.toUpperCase() ?? "";
@@ -266,7 +266,7 @@ function endCause(f: BookingStatusFacts, status: string): EndCause {
     if (from === "PENDING" && source !== "DIRECT_CHECKOUT") return "UNANSWERED";
     return "PAYMENT_LAPSED";
   }
-  if (edge?.reason === WITHDRAWN_BY_CONSULTANT) return "APPROVAL_WITHDRAWN";
+  if (edge?.reason === WITHDRAWN_BY_EXPERT) return "APPROVAL_WITHDRAWN";
   if (edge && !edge.by && UNPAID_OPEN.has(from)) return "PAYMENT_LAPSED";
   if (
     edge?.by === "REQUESTER" &&

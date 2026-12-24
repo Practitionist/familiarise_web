@@ -15,7 +15,7 @@ import { IllegalTransitionError } from "../../../lib/enterprise/transitions";
 import { readOverlappingOutages } from "../../../lib/booking/outage-windows";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
-import { detectExpertNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-expert-no-shows";
 import { createOrReuseSupportCase } from "../../../lib/support/case-service";
 import { intakeFor } from "../seed";
 import { refundOnRowsEachTest } from "../booking/harness-refunds";
@@ -200,7 +200,7 @@ it("the detector proposes and moves no money; at the close the pass refunds once
     status: "CANCELLED",
     refunds: [
       {
-        dedupeKey: `consultant-no-show:${room.payment!.id}`,
+        dedupeKey: `expert-no-show:${room.payment!.id}`,
         amountPaise: 100_000,
       },
     ],
@@ -256,7 +256,7 @@ it("the learner's agreement claims a strong proposal before the window closes", 
 
   expect(await moneyOf(room)).toMatchObject({
     status: "CANCELLED",
-    refunds: [{ dedupeKey: `consultant-no-show:${room.payment!.id}` }],
+    refunds: [{ dedupeKey: `expert-no-show:${room.payment!.id}` }],
     strikes: 1,
   });
   expect(proposed.outcomeAt!.getTime()).toBeGreaterThan(Date.now() - HOUR);
@@ -433,7 +433,7 @@ it("ops Set outcome expert absent on a disputed proposal cancels, refunds in ful
     status: "CANCELLED",
     refunds: [
       {
-        dedupeKey: `consultant-no-show:${room.payment!.id}`,
+        dedupeKey: `expert-no-show:${room.payment!.id}`,
         amountPaise: 100_000,
       },
     ],

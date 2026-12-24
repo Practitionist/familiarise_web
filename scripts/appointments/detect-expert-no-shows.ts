@@ -82,7 +82,7 @@ export async function detectExpertNoShows(opts?: {
   // #476 — locked at the core so every entry shares one mutual exclusion.
   // Fail-closed, as a money-adjacent job; the per-session CAS stays the backstop.
   return withCronLock(
-    "detect-consultant-no-shows",
+    "detect-expert-no-shows",
     { failMode: "closed" },
     ({ signal }) =>
       detectExpertNoShowsUnlocked(
@@ -320,7 +320,7 @@ async function reportOncePerRun(
 ): Promise<void> {
   if (entries.length === 0) return;
   await reportStandingFinding({
-    key: `detect-consultant-no-shows:${message}`,
+    key: `detect-expert-no-shows:${message}`,
     ids: entries.map((e) => e.consultationId),
     message,
   });
@@ -367,7 +367,7 @@ async function proposeExpertNoShow(
           },
           allowZero: false,
           actorUserId: null,
-          reason: `consultant-no-show:proposed:${verdict.outcome}`,
+          reason: `expert-no-show:proposed:${verdict.outcome}`,
           organizationId: consultation.appointment?.organizationId ?? null,
         });
       }
@@ -387,7 +387,7 @@ async function proposeExpertNoShow(
           },
         ],
       },
-      "detect-consultant-no-shows",
+      "detect-expert-no-shows",
     );
     return true;
   } catch (error) {

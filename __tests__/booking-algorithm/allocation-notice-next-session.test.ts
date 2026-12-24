@@ -338,7 +338,7 @@ describe("a plan's first approval stages the learner's started bell and email", 
       expect(emailArgs).toMatchObject({
         mentorshipId: "sub-1",
         userIds: ["consultee-1"],
-        kind: "SUBSCRIPTION_STARTED",
+        kind: "MENTORSHIP_STARTED",
         planTitle: "Weekly coaching",
         expertName: "Host",
       });
@@ -346,7 +346,7 @@ describe("a plan's first approval stages the learner's started bell and email", 
       expect(notices.bells).toContain("started-bell");
       expect(notices.emails).toContainEqual({
         rows: [{ staged: "email" }],
-        emailType: "SUBSCRIPTION_STARTED",
+        emailType: "MENTORSHIP_STARTED",
       });
     },
   );
@@ -384,7 +384,7 @@ describe("a plan's first approval stages the learner's started bell and email", 
     expect(notifyMentorshipStarted).not.toHaveBeenCalled();
     expect(mockStageStarted).not.toHaveBeenCalled();
     expect(notices.emails ?? []).not.toContainEqual(
-      expect.objectContaining({ emailType: "SUBSCRIPTION_STARTED" }),
+      expect.objectContaining({ emailType: "MENTORSHIP_STARTED" }),
     );
   });
 });

@@ -224,7 +224,7 @@ const doors: DoorCase[] = [
     surface: "users.verify",
     action: "verification.review",
     target: {
-      kind: "ConsultantProfileVerification",
+      kind: "ExpertProfileVerification",
       id: "0193a8b2-0000-7000-8000-0000000000c1",
     },
     before: { status: "PENDING" },
@@ -283,7 +283,7 @@ const doors: DoorCase[] = [
     surface: "users.moderate",
     action: "moderation.review.remove",
     target: {
-      kind: "ConsultantReview",
+      kind: "ExpertReview",
       id: "0193a8b2-0000-7000-8000-0000000000c1",
     },
     before: { deletedAt: null, removedBy: null },

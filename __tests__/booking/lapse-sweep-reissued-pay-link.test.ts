@@ -111,7 +111,7 @@ describe("the pay-link sweep's lapse CAS", () => {
     await lapseApprovedRequest(tx as unknown as Tx, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-1",
     });
     expect(casWhere(tx.consultation)).not.toHaveProperty("NOT");

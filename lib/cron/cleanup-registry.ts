@@ -728,8 +728,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin detect-consultant-no-shows
-  "detect-consultant-no-shows": {
+  // @cleanup-twin detect-expert-no-shows
+  "detect-expert-no-shows": {
     meta: {
       title: "Detect expert no-shows",
       description: "Propose a no-show on sessions the expert never joined",
@@ -741,16 +741,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     idle: {
       hasWork: async (db, now, outOfTime) => {
         const { hasExpertNoShowWork } =
-          await import("@/scripts/appointments/detect-consultant-no-shows");
+          await import("@/scripts/appointments/detect-expert-no-shows");
         return hasExpertNoShowWork(db, now, outOfTime);
       },
     },
     build: () =>
       cleanupRoute({
-        job: "detect-consultant-no-shows",
+        job: "detect-expert-no-shows",
         run: async (req, { startedAt }) => {
           const { detectExpertNoShows } =
-            await import("@/scripts/appointments/detect-consultant-no-shows");
+            await import("@/scripts/appointments/detect-expert-no-shows");
           return detectExpertNoShows({
             maxCandidates: parseLimitParamOrDefault(
               req,
