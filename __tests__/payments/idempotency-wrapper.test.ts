@@ -528,6 +528,11 @@ describe("each door behind the wrapper declares whether a second run is safe", (
     ["app/api/appointments/[appointmentId]/move-sessions/route.ts", true],
     // A second run answers with the extra already at that time.
     ["app/api/appointments/[appointmentId]/extra-sessions/route.ts", true],
+    // A second run finds the extra already at that time.
+    [
+      "app/api/appointments/[appointmentId]/extra-sessions/[extraId]/move/route.ts",
+      true,
+    ],
     // A second run finds the sessions already at those times and refuses.
     ["app/api/appointments/[appointmentId]/retime-series/route.ts", true],
   ];

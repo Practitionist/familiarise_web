@@ -5,6 +5,7 @@ import {
   sendSecurityEventEmail,
   type SecurityEvent,
 } from "@/lib/auth/security-email";
+import { pendingTwoFactorChallenge } from "@/lib/auth/two-factor-policy";
 import { reportSentryError } from "@/lib/observability/report";
 
 export type AuthHookContext = Parameters<
@@ -24,8 +25,6 @@ const WATCHED = new Set([
   TOTP_VERIFY,
 ]);
 
-// The two-factor plugin's pending sign-in cookie; it names the `2fa` verification row.
-const TWO_FACTOR_COOKIE = "two_factor";
 // Wrong-code failures the plugin counts toward the account lockout.
 const COUNTED_FAILURES = new Set(["INVALID_CODE", "INVALID_BACKUP_CODE"]);
 
@@ -77,11 +76,7 @@ async function lockoutNotice(ctx: AuthHookContext): Promise<Notice | null> {
   if (!isAPIError(returned) || ctx.context.session) return null;
   const code: unknown = returned.body?.code;
   if (typeof code !== "string" || !COUNTED_FAILURES.has(code)) return null;
-  const cookie = ctx.context.createAuthCookie(TWO_FACTOR_COOKIE);
-  const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
-  if (!identifier) return null;
-  const challenge =
-    await ctx.context.internalAdapter.findVerificationValue(identifier);
+  const challenge = await pendingTwoFactorChallenge(ctx);
   if (!challenge) return null;
   const row = await readTwoFactor(ctx, challenge.value);
   if (!row?.lockedUntil || row.lockedUntil.getTime() <= Date.now()) {

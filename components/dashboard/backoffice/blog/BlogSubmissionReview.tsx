@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { CopyId } from "@/components/dashboard/backoffice/CopyId";
@@ -106,6 +106,24 @@ export function BlogSubmissionReview({
     },
   });
 
+  // A change of these replaces the actions, and the pressed button and its focus go with them.
+  const top = useRef<HTMLDivElement>(null);
+  const shown = useRef<string | null>(null);
+  const actionsKey = data
+    ? `${data.status}:${data.isSensitive && !data.viewerIsAdmin}`
+    : null;
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = actionsKey;
+    if (before === null || actionsKey === null || before === actionsKey) return;
+    // After a closing dialog has tried to give focus back to its button.
+    const timer = setTimeout(() => {
+      top.current?.scrollIntoView({ block: "start" });
+      top.current?.focus({ preventScroll: true });
+    });
+    return () => clearTimeout(timer);
+  }, [actionsKey]);
+
   const reload = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey }),
@@ -154,7 +172,13 @@ export function BlogSubmissionReview({
   }
 
   return (
-    <div className="space-y-6">
+    <div
+      ref={top}
+      role="region"
+      aria-label={`${data.title}: ${BLOG_SUBMISSION_STATUS[data.status].label}`}
+      tabIndex={-1}
+      className="scroll-mt-20 space-y-6 outline-none"
+    >
       <PageHeader
         title={data.title}
         breadcrumbs={recordCrumbs(
@@ -204,7 +228,14 @@ export function BlogSubmissionReview({
             </p>
           </Section>
           {data.feedback && (
-            <Section variant="card" title="Previous feedback to the expert">
+            <Section
+              variant="card"
+              title={
+                data.status === "SUBMITTED"
+                  ? "Feedback on the previous version"
+                  : "Feedback to the expert"
+              }
+            >
               <p className="whitespace-pre-wrap break-words text-sm">
                 {data.feedback}
               </p>

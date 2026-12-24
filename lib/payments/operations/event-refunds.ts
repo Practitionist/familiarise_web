@@ -1448,6 +1448,34 @@ export async function stampClassEndRefundsOwed(
 }
 
 /**
+ * What a class its host ended early owes, on the ending transaction and before it releases the sessions ahead: every
+ * live paid seat's share of what it was not given, sized as the whole-class cancel sizes it, under the class-end key.
+ */
+export async function stampClassEndedEarlyRefundsOwed(
+  tx: Tx,
+  args: {
+    classId: string;
+    reason: string;
+    endedAt: Date;
+    /** Checks the cash before anything is stamped; a throw rolls the caller's commit back. */
+    assertPlanned: (plannedPaise: number) => void;
+  },
+): Promise<Map<string, EventSeatPlan>> {
+  return stampWholeEventRefundsOwed(
+    tx,
+    {
+      kind: "class",
+      eventId: args.classId,
+      reason: args.reason,
+      ledgers: await classSeriesLedgers(args.classId, tx, args.endedAt),
+      dedupeKeyPrefix: CLASS_END_DEDUPE_PREFIX,
+      releasedAt: args.endedAt,
+    },
+    args.assertPlanned,
+  );
+}
+
+/**
  * Refund ONE attendee's seat when the organiser removes them from a live
  * class/webinar (#1003).
  *

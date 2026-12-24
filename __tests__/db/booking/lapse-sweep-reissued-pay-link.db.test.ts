@@ -4,6 +4,7 @@
  * before the sweep's lapse transaction runs. The lapse CAS repeats "no order
  * still live", so the request stays payable and the fresh order stays PENDING.
  */
+import "./harness-empty-orders";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
