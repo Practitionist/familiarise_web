@@ -18,8 +18,17 @@ interface ExpertMiniCardProps {
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
-  const last = words.length > 1 ? words[words.length - 1] : "";
-  return `${words[0]?.[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
+  const last = words.length > 1 ? words.at(-1) : "";
+  return `${words[0]?.[0] ?? ""}${last?.[0] ?? ""}`.toUpperCase();
+}
+
+function jobLine(job: {
+  title: string;
+  company: string;
+  isCurrent: boolean;
+}): string {
+  const line = `${job.title}, ${job.company}`;
+  return job.isCurrent ? line : `Formerly ${line}`;
 }
 
 function sessionLength(hours: number): string {
@@ -28,12 +37,14 @@ function sessionLength(hours: number): string {
   return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
 }
 
-function ExpertMiniCardImpl({ expert, badge, className }: ExpertMiniCardProps) {
+function ExpertMiniCardImpl({
+  expert,
+  badge,
+  className,
+}: Readonly<ExpertMiniCardProps>) {
   // Rows arrive with the current job first.
   const job = expert.user.workExperiences?.[0];
-  const role = job
-    ? `${job.isCurrent ? "" : "Formerly "}${job.title}, ${job.company}`
-    : expert.domain?.name;
+  const role = job ? jobLine(job) : expert.domain?.name;
   const session = expert.consultationPlans?.[0];
   const plan = expert.mentorshipPlans?.[0];
 

@@ -21,7 +21,7 @@ export function PickerTabs({
   selectedClassName: string;
 }>) {
   return (
-    <div role="group" aria-label={label} className={className}>
+    <fieldset aria-label={label} className={cn("min-w-0", className)}>
       {options.map((option, i) => (
         <button
           key={option}
@@ -37,6 +37,6 @@ export function PickerTabs({
           {option}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }

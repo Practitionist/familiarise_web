@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 
-import { hanken } from "@/lib/fonts";
 import { cn } from "@/utils/tailwind";
 
+import { hanken } from "./font";
 import { StickyCta } from "./StickyCta";
 import type { Cta, Palette } from "./types";
 

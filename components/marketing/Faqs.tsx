@@ -21,7 +21,7 @@ export function Faqs({
         type="application/ld+json"
         // Escaping `<` stops an answer from closing the script block.
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+          __html: JSON.stringify(jsonLd).replace(/</g, String.raw`\u003c`),
         }}
       />
       {items.map((faq, i) => (
