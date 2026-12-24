@@ -56,13 +56,22 @@ const activeTab = () =>
     .getAllByRole("link")
     .find((a) => a.getAttribute("aria-current") === "true")?.textContent;
 
+let wide = false;
+
 beforeAll(() => {
   globalThis.IntersectionObserver =
     FakeObserver as unknown as typeof IntersectionObserver;
+  window.matchMedia = (query: string) =>
+    ({
+      get matches() {
+        return wide && query === "(min-width: 1280px)";
+      },
+    }) as unknown as MediaQueryList;
 });
 
 afterEach(() => {
   document.body.innerHTML = "";
+  wide = false;
 });
 
 describe("ProfileAnchorTabs", () => {
@@ -98,6 +107,26 @@ describe("ProfileAnchorTabs", () => {
     act(() => fire([visibleEntry("sessions"), visibleEntry("about")]));
 
     expect(activeTab()).toBe("About");
+  });
+
+  it("from xl never hands the tab to the Sessions panel beside every section", () => {
+    placeSections({ about: -800, sessions: 100, programs: 40, reviews: 1200 });
+    wide = true;
+    renderTabs();
+
+    act(() => fire([visibleEntry("sessions"), visibleEntry("programs")]));
+    expect(activeTab()).toBe("Programs");
+
+    // Past the last tabbed section only the pinned panel is in view.
+    act(() =>
+      fire([
+        {
+          target: document.getElementById("programs") as Element,
+          isIntersecting: false,
+        },
+      ]),
+    );
+    expect(activeTab()).toBe("Programs");
   });
 
   it("follows later sections as they are reached", () => {

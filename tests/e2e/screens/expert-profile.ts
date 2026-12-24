@@ -16,7 +16,7 @@ export function expertProfileScreen(page: Page) {
     page.getByRole("dialog", { name: `Book a trial with ${expertName}` });
   /** Opens the plan's date and time dialog on next month. */
   async function openNextMonth(planTitle: string) {
-    await card.getByRole("tab", { name: planTitle }).click();
+    await card.getByRole("radio", { name: planTitle }).click();
     await card.getByRole("button", { name: "Book Now" }).click();
     await dialogFor(planTitle)
       .getByRole("button", { name: "Next month" })

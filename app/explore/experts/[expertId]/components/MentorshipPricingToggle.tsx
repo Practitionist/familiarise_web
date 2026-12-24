@@ -13,9 +13,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PlanPicker } from "./PlanPicker";
+import { mentorshipKeyFacts } from "@/lib/explore/plan-facts";
 import { motion } from "framer-motion";
-import { CheckCircle2, Gift, BookOpen } from "lucide-react";
+import { Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import {
   BOOKING_BLOCK_COPY,
@@ -367,15 +368,32 @@ export default function MentorshipPricingToggle({
     );
   }
 
+  const picker = (
+    <PlanPicker
+      label="Mentorship plan"
+      choices={mentorshipOptions.map((option) => ({
+        id: option.id,
+        name: option.title,
+        length: planDurationText(option),
+        pricePaise: option.pricePaise,
+      }))}
+      value={activeMentorshipOption}
+      onChange={onSelectPlanId}
+    />
+  );
+
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
   if (bookingBlock) {
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
-      <div className="w-full p-8 text-center space-y-3">
-        <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          {copy.title}
-        </h3>
-        <p className="text-zinc-500">{copy.body}</p>
+      <div className="w-full space-y-4">
+        {picker}
+        <div className="p-8 text-center space-y-3">
+          <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
+            {copy.title}
+          </h3>
+          <p className="text-zinc-500">{copy.body}</p>
+        </div>
       </div>
     );
   }
@@ -387,34 +405,8 @@ export default function MentorshipPricingToggle({
   }[step];
 
   return (
-    <Tabs
-      value={activeMentorshipOption}
-      onValueChange={onSelectPlanId}
-      className="w-full space-y-5"
-    >
-      {/* Segmented pill duration toggle */}
-      <TabsList className="relative flex p-1 bg-white/[0.06] rounded-2xl border border-white/[0.08] backdrop-blur-sm h-auto">
-        {mentorshipOptions.map((option) => {
-          const isActive = activeMentorshipOption === option.id;
-          return (
-            <TabsTrigger
-              key={option.id}
-              value={option.id}
-              title={option.title}
-              className="relative min-w-0 flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl data-[state=active]:text-zinc-900 data-[state=active]:bg-transparent data-[state=active]:shadow-none text-zinc-400 transition-colors duration-300 z-10 h-auto whitespace-nowrap"
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="subscription-duration-pill"
-                  className="absolute inset-0 bg-white rounded-xl shadow-sm"
-                  transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
-                />
-              )}
-              <span className="relative z-10 truncate">{option.title}</span>
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
+    <div className="w-full space-y-4">
+      {picker}
 
       <div className="grid grid-cols-1 gap-4">
         {mentorshipOptions.map((option) => {
@@ -430,52 +422,33 @@ export default function MentorshipPricingToggle({
               transition={{ duration: 0.2 }}
               className={isActive ? "block" : "hidden"}
             >
-              {/* Pricing content — lives directly in glass parent */}
-              <div className="space-y-1">
-                <h3 className="text-lg font-bold text-white">{option.title}</h3>
-                <p className="text-xs text-zinc-500">{option.description}</p>
+              <div className="mb-4 space-y-1">
+                <p className="flex flex-wrap items-end gap-x-2">
+                  <span className="text-4xl font-bold tracking-tight text-white">
+                    {formatBuyerPrice(option.pricePaise)}
+                  </span>
+                  <span className="text-zinc-500 text-sm mb-1">
+                    for {planDurationText(option)}
+                    {noteFor(option.pricePaise)
+                      ? ` · ${noteFor(option.pricePaise)}`
+                      : ""}
+                  </span>
+                </p>
+                <p className="text-sm text-zinc-400">
+                  {mentorshipKeyFacts({
+                    totalSessions: option.totalSessions ?? 0,
+                    sessionsPerWeek: option.sessionsPerWeek ?? 1,
+                    sessionDurationInHours: option.sessionDurationInHours ?? 1,
+                  })}
+                </p>
               </div>
-
-              <div className="flex items-end gap-2 my-5">
-                <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatBuyerPrice(option.pricePaise)}
-                </span>
-                <span className="text-zinc-500 text-sm mb-1.5">
-                  for {planDurationText(option)}
-                  {noteFor(option.pricePaise)
-                    ? ` · ${noteFor(option.pricePaise)}`
-                    : ""}
-                </span>
-              </div>
-
-              {option.features && option.features.length > 0 && (
-                <>
-                  <div className="border-t border-white/[0.06] mb-4" />
-                  <div className="space-y-2 mb-5">
-                    <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">
-                      Includes
-                    </p>
-                    <ul className="space-y-2">
-                      {option.features?.map((feature, index) => (
-                        <li
-                          key={`feature-${index}`}
-                          className="text-zinc-200 flex items-center text-sm"
-                        >
-                          <CheckCircle2 className="w-4 h-4 mr-2.5 text-emerald-400 flex-shrink-0" />
-                          {feature}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </>
-              )}
 
               {/* Button stack with proper spacing */}
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {/* Trial Button */}
                 {selectedPlanDetails?.trialEnabled && (
                   <Button
-                    className={`w-full font-semibold rounded-xl h-12 text-sm transition-all duration-200 ${
+                    className={`w-full font-semibold rounded-xl h-11 text-sm transition-all duration-200 ${
                       trialEligibility.isEligible && !trialEligibility.isLoading
                         ? "bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white shadow-lg shadow-emerald-900/30"
                         : "bg-zinc-700/50 text-zinc-500 cursor-not-allowed"
@@ -514,7 +487,7 @@ export default function MentorshipPricingToggle({
                   <Button
                     asChild
                     variant="outline"
-                    className="w-full bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-11 text-sm transition-all duration-200"
+                    className="w-full bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-10 text-sm transition-all duration-200"
                   >
                     <Link
                       href={`/explore/programs/plans/mentorships/${selectedPlanDetails.id}`}
@@ -527,7 +500,7 @@ export default function MentorshipPricingToggle({
 
                 {/* Primary CTA */}
                 <Button
-                  className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-12 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
+                  className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-11 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
                   onClick={handleChoosePlan}
                   disabled={buyBlocked}
                 >
@@ -713,6 +686,6 @@ export default function MentorshipPricingToggle({
           )}
         </DialogContent>
       </Dialog>
-    </Tabs>
+    </div>
   );
 }

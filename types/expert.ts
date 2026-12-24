@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type PlanEmailSupport } from "@prisma/client";
 
 /**
  * Represents an ExpertProfile with specific included relations.
@@ -92,7 +92,7 @@ export interface IExpertCardData {
     pricePaise: number;
     durationInMonths: number;
     sessionsPerWeek: number | null;
-    emailSupport: string | null;
+    emailSupport: PlanEmailSupport | null;
     totalSessions: number | null;
     /** Whether this plan offers a trial at all. */
     trialEnabled: boolean;
