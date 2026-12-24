@@ -7,7 +7,7 @@ import type { Program } from "@/lib/explore/programs";
 import { cn } from "@/utils/tailwind";
 
 import ProgramCard from "./ProgramCard";
-import { PANEL_BUTTON, WarmPanel } from "./WarmPanel";
+import { PANEL_BUTTON, WarmPanel } from "@/components/explore/WarmPanel";
 
 interface ProgramResultsProps {
   programs: Program[];
@@ -79,6 +79,7 @@ function ProgramResultsImpl({
       {empty && failed && (
         <div role="alert" className="mt-5">
           <WarmPanel
+            level="h3"
             title="We couldn’t load the programs"
             text="Something went wrong on our side. Your filters are still here."
           >
@@ -95,7 +96,8 @@ function ProgramResultsImpl({
       {empty && !failed && (
         <div className="mt-5">
           <WarmPanel
-            title="Nothing matches that yet"
+            level="h3"
+            title="Nothing matches all of that"
             text={
               activeFilters.length > 0
                 ? `You’re filtering by ${activeFilters.join(", ")}.`

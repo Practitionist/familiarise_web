@@ -31,7 +31,7 @@ function EmptyState({
   return (
     <div className="mt-5 animate-fade-in rounded-[20px] bg-page-soft px-7 py-12 motion-reduce:animate-none">
       <h3 className="font-headline text-[clamp(1.625rem,3vw,2.375rem)] font-extrabold leading-tight tracking-[-0.03em]">
-        {chips.length > 0 ? "Nobody fits all of that yet" : "No experts found"}
+        {chips.length > 0 ? "Nobody fits all of that" : "No experts found"}
       </h3>
       {chips.length > 0 && (
         <>

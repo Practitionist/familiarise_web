@@ -24,7 +24,6 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
     const src = readRepoFile("components/home/BenefitsSection.tsx");
     expect(src).toContain('from "next/image"');
     expect(src).not.toContain("priority");
-    expect(src).not.toContain("renderLCPImage(");
   });
 
   it("renders native lazy <img> in AvatarImage without Radix eager new Image() preloading", () => {

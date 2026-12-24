@@ -29,7 +29,7 @@ import FilterChips from "./components/FilterChips";
 import StaticTopRows from "./components/StaticTopRows";
 import ProgramResults from "./components/ProgramResults";
 import ResultsToolbar from "./components/ResultsToolbar";
-import { NoPrograms } from "./components/WarmPanel";
+import { NoPrograms } from "@/components/explore/WarmPanel";
 import { SECTION_SPACE, SHELF_HEADING } from "./components/styles";
 
 interface ProgramStats {

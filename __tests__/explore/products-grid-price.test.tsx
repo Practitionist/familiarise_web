@@ -155,7 +155,9 @@ describe("ProductsGrid paging and empty states", () => {
       }),
     );
     expect(screen.getByText("That page has no products")).toBeTruthy();
-    expect(screen.queryByText("No digital products yet")).toBeNull();
+    expect(
+      screen.queryByText("Ask the person who’d write the guide"),
+    ).toBeNull();
     expect(hrefs()).toContain("/explore/products?category=TEMPLATE");
   });
 });

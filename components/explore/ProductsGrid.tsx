@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { ProductCover } from "@/components/explore/ProductCover";
 import {
-  NoProductsYet,
+  NoProducts,
   PANEL_BUTTON,
   PANEL_LINK,
-  ProductsPanel,
-} from "@/components/explore/ProductsPanel";
+  WarmPanel,
+} from "@/components/explore/WarmPanel";
 import { listPublicDigitalProducts } from "@/lib/data/digital-products-public";
 import { sellerLabel } from "@/lib/digital-products/seller";
 import {
@@ -51,7 +51,7 @@ export async function ProductsGrid({
 
   if (products.length === 0 && page > 1 && total > 0) {
     return (
-      <ProductsPanel
+      <WarmPanel
         title="That page has no products"
         text="The list ends before this page."
       >
@@ -61,7 +61,7 @@ export async function ProductsGrid({
         >
           Back to the first page
         </Link>
-      </ProductsPanel>
+      </WarmPanel>
     );
   }
 
@@ -72,21 +72,21 @@ export async function ProductsGrid({
       query.price && (query.price === "free" ? "Free" : "Paid"),
     ].filter(Boolean);
     return (
-      <ProductsPanel
+      <WarmPanel
         title="No products match your search"
         text={`You’re filtering by ${active.join(", ")}.`}
       >
         <Link href={basePath} className={PANEL_BUTTON}>
           Clear filters
         </Link>
-      </ProductsPanel>
+      </WarmPanel>
     );
   }
 
   if (products.length === 0 && domainId) {
     return (
-      <ProductsPanel
-        title="No digital products in this field yet"
+      <WarmPanel
+        title="Nothing from this field right now"
         text="Other fields have some, and an expert in this one can help you directly."
       >
         <Link href="/explore/products" className={PANEL_BUTTON}>
@@ -95,11 +95,11 @@ export async function ProductsGrid({
         <Link href="/explore/experts" className={PANEL_LINK}>
           Find an expert
         </Link>
-      </ProductsPanel>
+      </WarmPanel>
     );
   }
 
-  if (products.length === 0) return <NoProductsYet />;
+  if (products.length === 0) return <NoProducts />;
 
   const firstShown = (page - 1) * perPage + 1;
   const lastShown = firstShown + products.length - 1;

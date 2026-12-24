@@ -50,10 +50,10 @@ import { countsWorthShowing } from "@/lib/explore/shelves";
 // build loudly instead of baking an empty landing page into static HTML for a
 // whole window. `withBuildTimeRetry` gives the build two extra attempts first.
 //
-// 1 hour: curated marketing content that changes on the order of days. Publishing
+// 5 minutes, the window of the expert and upcoming-program lists it reads. Publishing
 // a featured expert or review purges this path on demand (revalidateTag/
 // revalidatePath at the write sites), so the interval is a backstop, not the SLA.
-export const revalidate = 3600;
+export const revalidate = 300;
 
 // Each section reads independently. A transient pooler timeout (cross-region cold
 // connect, #932) now throws past its Suspense boundary rather than rendering the

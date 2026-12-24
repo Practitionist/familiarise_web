@@ -36,7 +36,7 @@ function HeldProducts({ products }: Readonly<{ products: LibraryProduct[] }>) {
       <EmptyState
         variant="page"
         icon={FileDown}
-        title="No digital products yet"
+        title="Ask the person who’d write the guide"
         description="E-books, templates, videos and other files you buy or claim from experts appear here, ready to download or watch."
         action={
           <Button asChild size="sm">

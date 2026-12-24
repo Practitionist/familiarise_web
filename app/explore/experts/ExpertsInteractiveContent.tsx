@@ -34,7 +34,7 @@ interface ExpertsInteractiveContentProps {
   newestExperts: IExpertCardData[];
 }
 
-/** Stands in for the list while nobody is listed yet. */
+/** Stands in for the list while nobody is listed. */
 function NoExpertsYet() {
   const button = cn(
     "inline-flex min-h-12 items-center rounded-xl border-2 border-page-deep px-5 font-bold",
@@ -43,21 +43,21 @@ function NoExpertsYet() {
   return (
     <div className="rounded-[20px] bg-page-soft px-7 py-12 md:px-10">
       <h2 className="font-headline text-[clamp(1.625rem,3vw,2.375rem)] font-extrabold leading-tight tracking-[-0.03em]">
-        No experts to show yet
+        Who are you looking for?
       </h2>
       <p className="mt-2 max-w-[34em]">
-        If you know your work well, you can become an expert here. If you came
-        looking for help, tell us what you need.
+        Tell us what you need and we’ll help you look. And if you’re the one
+        people ask at work, you can become an expert here.
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
         <Link
-          href="/become-an-expert"
+          href="/contactus"
           className={cn(button, "bg-page-deep text-white")}
         >
-          Become an expert
-        </Link>
-        <Link href="/contactus" className={cn(button, "text-page-deep")}>
           Tell us what you need
+        </Link>
+        <Link href="/become-an-expert" className={cn(button, "text-page-deep")}>
+          Become an expert
         </Link>
       </div>
     </div>
