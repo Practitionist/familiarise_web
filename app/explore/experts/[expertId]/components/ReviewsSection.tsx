@@ -89,7 +89,13 @@ export function ReviewsSection({
         </Link>
       )}
 
-      <div className="mt-8 grid items-start gap-x-14 gap-y-8 lg:grid-cols-[minmax(20rem,1fr)_minmax(0,3fr)]">
+      {/* With nothing rated there is no summary, so the text takes the whole width. */}
+      <div
+        className={cn(
+          "mt-8 grid items-start gap-x-14 gap-y-8",
+          rated > 0 && "lg:grid-cols-[minmax(20rem,1fr)_minmax(0,3fr)]",
+        )}
+      >
         <div className="min-w-0">
           {/* The score counts reviewers and the list counts reviews, so both are labelled. */}
           {publishedRating !== null ? (
@@ -98,7 +104,7 @@ export function ReviewsSection({
                 className={cn(
                   DISPLAY,
                   SILVER,
-                  "pb-2 text-[clamp(6.875rem,12vw,12.5rem)]",
+                  "pb-2 text-[clamp(6.875rem,12vw,12.5rem)] leading-none",
                 )}
               >
                 {publishedRating.toFixed(1)}

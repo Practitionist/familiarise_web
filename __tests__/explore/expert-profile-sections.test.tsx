@@ -64,14 +64,8 @@ import { ExpertProfileClient } from "@/app/explore/experts/[expertId]/ExpertProf
 import type { ExpertDetailData } from "@/app/explore/experts/[expertId]/types";
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 
-type Entry = { target: Element; isIntersecting: boolean };
-let fire: (entries: Entry[]) => void;
-
 beforeAll(() => {
   globalThis.IntersectionObserver = class {
-    constructor(callback: (entries: Entry[]) => void) {
-      fire = callback;
-    }
     observe() {}
     unobserve() {}
     disconnect() {}
