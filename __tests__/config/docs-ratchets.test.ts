@@ -97,7 +97,7 @@ it("holds a listed page to its recorded length", () => {
   record();
   expect(baseline().pages).toEqual({ "docs/a.md": 4000 });
 
-  write("docs/a.md", words(4001));
+  write("docs/a.md", words(4051));
   expect(check().output).toContain("the baseline records 4000");
 
   write("docs/a.md", words(3500));
@@ -150,6 +150,17 @@ it("finds fenced blocks and counts only the words outside them", () => {
     ["md", 4],
     ["mermaid", 9],
   ]);
+});
+
+it("lets a listed page grow by 50 words, and keeps its number", () => {
+  write("docs/a.md", words(3100));
+  record();
+  write("docs/a.md", words(3150));
+  expect(check().failed).toBe(false);
+  record();
+  expect(baseline().pages["docs/a.md"]).toBe(3100);
+  write("docs/a.md", words(3151));
+  expect(check().failed).toBe(true);
 });
 
 it("finds a diagram inside a quote", () => {

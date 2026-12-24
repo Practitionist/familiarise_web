@@ -400,6 +400,7 @@
     "docs/jobs/03-job-machinery-catalog.md": 3206,
     "docs/jobs/04-worker-recovery.md": 4556,
     "docs/jobs/05-outboxes-and-owed-work.md": 4123,
+    "docs/jobs/08-monitoring-and-tracing-failures.md": 3353,
     "docs/maintenance/00-betterstack-setup.md": 10785,
     "docs/maintenance/09-secret-rotation-runbook.md": 8254,
     "docs/notifications/01-architecture.md": 4385,

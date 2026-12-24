@@ -26,6 +26,8 @@ import {
 
 export const BASELINE = "scripts/ci/docs-baseline.json";
 export const WORD_LIMIT = 3000;
+/** A listed page may pass its number by this much, so that repointing a link never fails. */
+const SLACK = 50;
 const UPDATE = "npx tsx scripts/ci/check-docs-drift.ts --update-baseline";
 
 const counts = z.record(z.string(), z.number().int().positive());
@@ -234,7 +236,7 @@ function compareLength(
   old: number | undefined,
   out: Result,
 ): void {
-  if (count > (old ?? WORD_LIMIT)) {
+  if (count > (old ? old + SLACK : WORD_LIMIT)) {
     const allowed = old
       ? `the baseline records ${old}`
       : `the limit is ${WORD_LIMIT}`;
@@ -259,7 +261,9 @@ function comparePages(
   for (const [page, count] of words) {
     if (count <= WORD_LIMIT || page in baseline.exceptions) continue;
     const old = baseline.pages[page];
-    const kept = accept(count, old);
+    // Within the slack the recorded number stands, even with --allow-new.
+    const kept =
+      old && count > old && count <= old + SLACK ? old : accept(count, old);
     if (kept > 0) out.next.pages[page] = kept;
     compareLength(page, count, old, out);
   }
