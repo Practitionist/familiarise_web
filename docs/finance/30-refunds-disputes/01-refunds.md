@@ -199,7 +199,7 @@ While a marker stands, the buyer's booking page and Billing say the refund is on
 
 ### Refunds the database never heard of
 
-A refund made in the dashboard, or one whose webhook was lost, is found by the last pass of `reconcile-refunds` (`lib/payments/discovery/refund-discovery.ts`). When Razorpay answers the list with its rate limit (429), the read waits about 1 and then 3 seconds and tries again (`readRazorpayList`). If the limit still holds, the run is recorded as failed with the reason, and the next run continues from the same place.
+A refund made in the dashboard, or one whose webhook was lost, is found by the last pass of `reconcile-refunds` (`lib/payments/discovery/refund-discovery.ts`).
 
 ```mermaid
 sequenceDiagram
@@ -231,6 +231,7 @@ The pass writes no money itself and never calls the refund endpoint, so the list
 | A refund pending at the gateway with no row          | Its own 25 places; read by id after 7 days (5 a run); dropped at 30 days                       |
 | Hand-overs that cost a gateway read and end deferred | 5 a run                                                                                        |
 | A hand-over that throws                              | 3 tries                                                                                        |
+| A rate-limited list (429)                            | Read again after about 1 s, then 3 s; then the run fails with its reason and the next resumes  |
 
 After 3 throws a refund is no longer retried. Refunds that leave the pass without being booked are reported by id under `reconcile-pending-refunds:discovery-unknown-payment`, `…-not-attempted` or `…-not-held`; an operator records the last group by hand. The list's filtering and order are read from the SDK and have not been checked against the gateway.
 
