@@ -44,6 +44,7 @@ import {
   cancelExtraSession,
 } from "../../../lib/booking/extra-session-doors";
 import { readExtraParent } from "../../../lib/booking/extra-session-parent";
+import { notifyAppointmentCancelled } from "../../../lib/novu";
 import { syncExtraSeats } from "../../../lib/booking/extra-session-seats";
 import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 
@@ -209,6 +210,27 @@ it("a mentorship's extra is refused while its learner is booked with someone els
   );
   await expect(add()).rejects.toMatchObject({ code: "SCHEDULE_CONFLICT" });
   await expect(add(1)).resolves.toMatchObject({ used: 1 });
+});
+
+it("ending a plan early cancels its extra, refunds the sold sessions only, and its notice says so", async () => {
+  const { host, appointmentId, paymentId, add } = await openPlan();
+  const { extra } = await add();
+  const answer = await hostCancels(host, appointmentId, {
+    expectedRefundPaise: 400_000,
+  });
+  expect(answer.status).toBe(200);
+  await expect(sessionOf(extra.id)).resolves.toMatchObject({
+    completionStatus: "CANCELLED",
+    hostCancelledAt: null,
+  });
+  expect(await refundedPaise(paymentId)).toBe(400_000);
+  expect(
+    vi.mocked(notifyAppointmentCancelled).mock.calls.flat(),
+  ).toContainEqual(
+    expect.objectContaining({
+      reason: expect.stringContaining("extra sessions are cancelled too"),
+    }),
+  );
 });
 
 it.each([
