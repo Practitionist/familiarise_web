@@ -97,6 +97,7 @@ function matchSlots(where: SlotCas["where"]): SlotRow[] {
 
 function makeTx() {
   return {
+    $executeRaw: vi.fn(async (_sql: TemplateStringsArray) => 0),
     // The restore re-anchors the payout hold; these bookings carry no earnings.
     appointment: { findUnique: vi.fn(async () => null) },
     bookingStatusHistory: {
@@ -797,5 +798,51 @@ describe("a decline whose original time is gone parks instead of failing", () =>
     await decline();
 
     expect(partialRestoreReports()).toEqual([]);
+  });
+
+  it("keeps the DECLINED when the database refuses the park's write", async () => {
+    await seedWithOverlappingClaim();
+    const overlapping = (prisma.$transaction as Mock).getMockImplementation()!;
+    // Postgres aborts the transaction at the failed statement, and COMMIT then
+    // rolls it back without an error unless a savepoint was restored first.
+    (prisma.$transaction as Mock).mockImplementation((fn) =>
+      overlapping(async (t: ReturnType<typeof makeTx>) => {
+        const before = snapshot();
+        let aborted = false;
+        t.consultation.updateMany.mockImplementation(async () => {
+          aborted = true;
+          throw new Error("ERROR: 23503: violates foreign key constraint");
+        });
+        t.$executeRaw.mockImplementation(async (sql) => {
+          if (sql.join("").startsWith("ROLLBACK TO SAVEPOINT")) aborted = false;
+          return 0;
+        });
+        const result = await fn(t);
+        if (aborted) rollback(before);
+        return result;
+      }),
+    );
+
+    expect(await decline()).toEqual({ done: true, restoredFully: false });
+    expect(state.request.status).toBe("DECLINED");
+    expect(state.consultation?.status).toBe("PENDING");
+  });
+
+  it("fails the decline when the savepoint itself cannot be restored", async () => {
+    await seedWithOverlappingClaim();
+    const overlapping = (prisma.$transaction as Mock).getMockImplementation()!;
+    (prisma.$transaction as Mock).mockImplementation((fn) =>
+      overlapping((t: ReturnType<typeof makeTx>) => {
+        t.consultation.updateMany.mockRejectedValue(new Error("lost"));
+        t.$executeRaw.mockImplementation(async (sql) => {
+          if (sql.join("").startsWith("ROLLBACK")) throw new Error("closed");
+          return 0;
+        });
+        return fn(t);
+      }),
+    );
+
+    await expect(decline()).rejects.toThrow("closed");
+    expect(state.request.status).toBe("PENDING_REVIEW");
   });
 });
