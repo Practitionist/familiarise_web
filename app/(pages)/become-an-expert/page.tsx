@@ -72,7 +72,7 @@ export default async function BecomeAnExpertPage() {
               key={step.title}
               className="flex gap-5 border-t-[1.5px] border-page-line py-6"
             >
-              <span aria-hidden className="text-xl font-bold">
+              <span aria-hidden className="w-4 shrink-0 text-xl font-bold">
                 {i + 1}
               </span>
               <div>
