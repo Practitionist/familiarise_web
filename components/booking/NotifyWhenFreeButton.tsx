@@ -154,7 +154,7 @@ export function NotifyWhenFreeButton({
           onClick={() => void list.refetch()}
           className="text-xs underline underline-offset-2"
         >
-          Couldn&apos;t check your waiting list. Retry
+          Couldn&apos;t check your alerts. Retry
         </button>
       )}
       {error && (
