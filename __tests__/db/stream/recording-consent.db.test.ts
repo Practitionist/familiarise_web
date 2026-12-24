@@ -14,6 +14,7 @@ import {
 } from "../../../app/api/meetings/[meetingId]/recording-consent/route";
 import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
 import { POST as startRoute } from "../../../app/api/stream/recordings/start/route";
+import { GET as infoRoute } from "../../../app/api/stream/meetings/[streamCallId]/recording-info/route";
 import { POST as stopRoute } from "../../../app/api/stream/recordings/stop/route";
 import {
   redriveAccessRevocation,
@@ -153,6 +154,14 @@ async function openRoom(appointmentId: string, hostId: string) {
     stop: async () => {
       await actAs(hostId);
       return answer(await stopRoute(request({ meetingId })));
+    },
+    facts: async (userId: string) => {
+      await actAs(userId);
+      return answer(
+        await infoRoute(request(), {
+          params: Promise.resolve({ streamCallId: callId }),
+        }),
+      );
     },
     isRecording: async () =>
       (
@@ -689,6 +698,12 @@ it("an extra session of a class is recorded by the class's setting, and only on 
   expect((await room.stage(learner, "grant")).status).toBe(200);
   expect((await room.record()).status).toBe(200);
   expect(room.call.recording).toBe(true);
+  // The learner's seat is on the class, and the room still tells them.
+  expect(await room.facts(learner)).toMatchObject({
+    status: 200,
+    recordingEnabled: true,
+    isRecording: true,
+  });
 
   await room.decide(learner, "DECLINED");
   expect((await room.stop()).status).toBe(200);

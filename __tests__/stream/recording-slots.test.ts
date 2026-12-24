@@ -415,6 +415,131 @@ describe("the batched loader and library pages", () => {
   });
 });
 
+describe("a class's extra session", () => {
+  const seat = (joined: Date, admitted = 1, refunded = false) => ({
+    _count: { participants: admitted, statusHistory: 0 },
+    participants: [
+      {
+        status: admitted ? "CONFIRMED" : "CANCELLED",
+        paymentId: "pay-1",
+        createdAt: joined,
+        holdStartedAt: joined,
+        payment: { createdAt: joined },
+      },
+    ],
+    payments: [
+      {
+        id: "pay-1",
+        description: null,
+        amountPaise: 400_000,
+        paymentIntent: "pay_card",
+        refunds: refunded
+          ? [{ amountPaise: 400_000, status: "SUCCEEDED", metadata: null }]
+          : [],
+      },
+    ],
+  });
+  const NO_SEAT = {
+    ...seat(ago(30), 0),
+    participants: [],
+    payments: [],
+  };
+  /** Extra 1, run 5 days ago: a live copy of the seat on itself, the seat that counts on the class. */
+  const extra = (held: object, { showPast = true, recorded = true } = {}) => {
+    const { class: cls } = classBooking("class-apt");
+    return {
+      ...classBooking("extra-1"),
+      appointmentType: "EXTRA_SESSION",
+      class: null,
+      ...seat(ago(30)),
+      payments: [],
+      occurrences: [session(1, 5, recorded ? [{ id: "r-1" }] : [])],
+      extraOf: {
+        id: "class-apt",
+        mentorship: null,
+        class: {
+          ...cls!,
+          sharedRecordingsFromId: "class-pinned",
+          classPlan: {
+            ...cls!.classPlan,
+            lateJoinersGetPastRecordings: showPast,
+          },
+        },
+        ...held,
+      },
+    };
+  };
+  const viewOf = async (row: object) => {
+    (prisma.appointment.findMany as Mock).mockResolvedValueOnce([row]);
+    const loaded = await loadRecordingViews(
+      ["extra-1"],
+      "learner",
+      NOW,
+      new Set(["EXTRA_SESSION"]),
+    );
+    return loaded.get("extra-1")?.view ?? null;
+  };
+
+  it("is shown to a learner of the class as Extra 1, never by the copy of their seat on it", async () => {
+    await expect(viewOf(extra(seat(ago(30))))).resolves.toMatchObject({
+      kind: "CLASS",
+      title: "Beginner Class",
+      instanceId: null,
+      pageAppointmentId: "class-apt",
+      slots: [
+        {
+          title: "Extra 1",
+          state: "recorded",
+          parts: [{ recordingId: "r-1" }],
+        },
+      ],
+    });
+    await expect(viewOf(extra(NO_SEAT))).resolves.toBeNull();
+  });
+
+  it("is shown to the class's host", async () => {
+    (prisma.user.findUnique as Mock).mockResolvedValueOnce({
+      expertProfile: { id: "host" },
+      learnerProfile: null,
+    });
+    await expect(viewOf(extra(NO_SEAT))).resolves.toMatchObject({
+      viewerRole: "host",
+      slots: [{ state: "recorded" }],
+    });
+  });
+
+  it("stays with a learner who left while part of what they paid is kept, and is gone once all of it is back", async () => {
+    await expect(viewOf(extra(seat(ago(30), 0)))).resolves.toMatchObject({
+      slots: [{ state: "recorded" }],
+    });
+    for (const admitted of [0, 1]) {
+      const refunded = extra(seat(ago(30), admitted, true));
+      await expect(viewOf(refunded)).resolves.toBeNull();
+    }
+  });
+
+  it("is shown to a later joiner only while the class shows past recordings", async () => {
+    const late = seat(ago(1));
+    await expect(
+      viewOf(extra(late, { showPast: false })),
+    ).resolves.toMatchObject({
+      slots: [{ state: "before_you_joined", parts: [] }],
+    });
+    await expect(viewOf(extra(late))).resolves.toMatchObject({
+      slots: [{ state: "recorded" }],
+    });
+  });
+
+  it("is filled from no other batch, though it shares its number with a sold session", async () => {
+    (prisma.appointmentOccurrence.findMany as Mock).mockClear();
+    const unrecorded = extra(seat(ago(30)), { recorded: false });
+    await expect(viewOf(unrecorded)).resolves.toMatchObject({
+      slots: [{ state: "not_recorded", parts: [] }],
+    });
+    expect(prisma.appointmentOccurrence.findMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("playback follows the list", () => {
   it("plays a catch-up from another of the learner's batches that started before their seat there", async () => {
     // b1 is the source batch (seat taken after its session 1); b2 is the learner's other batch.
