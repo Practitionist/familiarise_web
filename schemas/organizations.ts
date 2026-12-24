@@ -15,6 +15,7 @@ import { z } from "zod";
 import { idSchema } from "@/schemas/common/id";
 import { REGISTERED_ADDRESS_PATCH_FIELDS } from "@/schemas/registered-address";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
+import { webUrlSchema } from "@/schemas/url";
 
 /** The credit limit's old body key: refused, so a stale client never has its limit silently dropped. */
 export const RetiredCreditLimitKeySchema = z
@@ -57,7 +58,7 @@ export const CreateOrganizationPayloadSchema = z.object({
   description: z.string().max(5000).optional(),
   industry: z.string().max(120).optional(),
   sizeBucket: z.string().optional(),
-  website: z.string().url().optional(),
+  website: webUrlSchema().optional(),
   // TODO(#714): PERSONAL on a sponsor org is reimbursement-only today —
   // member pays from their own card, the org gets a tag for reporting,
   // but there is no member-spend / reimbursement-report dashboard
@@ -94,7 +95,7 @@ export const PatchOrganizationPayloadSchema = z.object({
     .optional(),
   description: z.string().max(5000).nullable().optional(),
   industry: z.string().max(120).nullable().optional(),
-  website: z.string().url().nullable().optional(),
+  website: webUrlSchema().nullable().optional(),
   billingEmail: z.string().email().max(320).optional(),
   paymentTermsDays: z.number().int().min(0).max(180).optional(),
   canSponsor: z.boolean().optional(),
@@ -115,19 +116,6 @@ export const PatchOrganizationPayloadSchema = z.object({
   msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
   msmeWrittenAgreementOnFile: z.boolean().optional(),
 });
-
-// POST /api/organizations/[orgId]/rate-cards — 3-way split for host orgs.
-// bps values must sum to 10 000 (enforced server-side; duplicated here so
-// the wizard catches it before opening the network connection).
-export const CreateRateCardPayloadSchema = z
-  .object({
-    platformBps: z.number().int().min(0).max(10000),
-    orgBps: z.number().int().min(0).max(10000),
-    expertBps: z.number().int().min(0).max(10000),
-  })
-  .refine((v) => v.platformBps + v.orgBps + v.expertBps === 10000, {
-    message: "Revenue split must add up to 100%",
-  });
 
 // ───────────────────────────── Members ─────────────────────────────
 

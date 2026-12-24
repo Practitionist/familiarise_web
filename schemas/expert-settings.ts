@@ -2,6 +2,7 @@ import { OfferingFormat } from "@prisma/client";
 import { z } from "zod";
 import { experienceValidation } from "@/schemas/shared";
 import { isKnownTimeZone } from "@/utils/schedule/weekly-projection";
+import { webUrlSchema } from "@/schemas/url";
 
 const uuidSchema = z.string().uuid();
 const dateTimeSchema = z.string().datetime({ offset: true });
@@ -76,10 +77,10 @@ export const expertSettingsSaveSchema = z
     tagIds: z.array(uuidSchema),
     availability: availabilitySaveSchema.optional(),
     headline: z.string().max(120).nullable().optional(),
-    websiteUrl: z.string().url().nullable().optional().or(z.literal("")),
-    twitterUrl: z.string().url().nullable().optional().or(z.literal("")),
-    githubUrl: z.string().url().nullable().optional().or(z.literal("")),
-    videoIntroUrl: z.string().url().nullable().optional().or(z.literal("")),
+    websiteUrl: webUrlSchema().nullable().optional().or(z.literal("")),
+    twitterUrl: webUrlSchema().nullable().optional().or(z.literal("")),
+    githubUrl: webUrlSchema().nullable().optional().or(z.literal("")),
+    videoIntroUrl: webUrlSchema().nullable().optional().or(z.literal("")),
     languages: z.array(z.string()).nullable().optional(),
     toolsAndTechnologies: z.array(z.string()).nullable().optional(),
     mentoringStyle: z.string().nullable().optional(),
@@ -88,7 +89,7 @@ export const expertSettingsSaveSchema = z
       .nullable()
       .optional(),
     // Stored on User, not ExpertProfile.
-    linkedinUrl: z.string().url().nullable().optional().or(z.literal("")),
+    linkedinUrl: webUrlSchema().nullable().optional().or(z.literal("")),
   })
   // An unknown key is a 400, so a misspelt setting cannot be dropped silently.
   .strict();

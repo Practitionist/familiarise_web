@@ -23,7 +23,7 @@ stateDiagram-v2
   [*] --> ACTIVE: create as signed, supersede
   DRAFT --> ACTIVE: PATCH status (signing)
   DRAFT --> [*]: DELETE
-  ACTIVE --> EXPIRED: term end, or renewal supersede
+  ACTIVE --> EXPIRED: term end, or renewal
   ACTIVE --> TERMINATED: PATCH status, or amendment supersede
   EXPIRED --> [*]
   TERMINATED --> [*]
@@ -109,17 +109,15 @@ Checkout stops sponsoring at `effectiveTo` itself, whatever the jobs do. The org
 
 **Expiry** (`expire-contracts`, hourly from 03:35 to 19:35 UTC, 10 contracts a run) takes `ACTIVE` contracts that ended by 03:00 UTC that day. A contract with `autoRenew` on that no renewal has claimed gets one day's grace. In one Serializable transaction it sets `EXPIRED`, sets the programmes `EXPIRED`, closes `ACTIVE` and `PAUSED` seats (one still running ends now) and frees their billed seats, and writes one audit row per seat. Owners and maintainers are told.
 
-**Renewal** (`auto-renew-contracts`, at :20) is meant to copy the contract into a successor of the same length, starting at the old end, move the programmes and subscription to it, and expire the old one. It claims a contract by stamping `autoRenewedAt`, so a second run skips it.
+**Renewal** (`auto-renew-contracts`, at :15) copies an ended `autoRenew` contract into a successor of the same length, starting at the old end. In one Serializable transaction it inserts the successor as `DRAFT`, expires the old contract with `supersessionReason` `RENEWAL`, makes the successor `ACTIVE`, and moves the programmes (with their seats) and the licence subscription, as a term renewal by hand does. It claims the contract by stamping `autoRenewedAt`, so a second run skips it. It runs before the cycle job (:20), so a seat ending with the term rolls onto the successor instead of closing. It takes 10 contracts a run, so when more end on one day, the cycle job can close the seats of those still waiting. It does not check the purchase order.
 
-**Auto-renewal does not work today.** The job inserts the successor as `ACTIVE` while the old contract is still `ACTIVE`, the one-active-contract index refuses it, and the job counts the refusal as skipped. It tries again every run until expiry ends the contract and closes its seats. It also runs after the cycle job, which has by then closed any seat ending with the term. **To renew, an `OWNER` supersedes by hand before the term ends:** Contracts, **Amend / Renew**, **Term renewal**, then set **Effective from** to today and keep the offered end date. The dialog fills in the old end date as the start, but the old contract expires at once, so leaving it would leave members unfunded until then. On a licence contract, read the next section first.
+For a term ending Thursday 1 April 2027 at 00:00 IST (31 March 18:30 UTC), with `autoRenew` on:
 
-For a term ending Thursday 1 April 2027 at 00:00 IST (31 March 18:30 UTC), with auto-renewal left to the job:
-
-| When (IST)              | What happens                                   |
-| ----------------------- | ---------------------------------------------- |
-| Thursday 1 April, 00:00 | Members can no longer book on the organisation |
-| Thursday 1 April, 08:50 | Renewal is refused, and again each hour        |
-| Friday 2 April, 09:05   | Expiry ends the contract and closes the seats  |
+| When (IST)              | What happens                                                         |
+| ----------------------- | -------------------------------------------------------------------- |
+| Thursday 1 April, 00:00 | Members can no longer book on the organisation                       |
+| Thursday 1 April, 08:45 | Renewal writes the successor, and members' programmes move to it     |
+| Thursday 1 April, 08:50 | The cycle job rolls seats whose next period fits inside the new term |
 
 Nothing warns that a contract is about to end. Only a licence subscription sends a reminder, seven days before an invoice date, so note the date elsewhere.
 

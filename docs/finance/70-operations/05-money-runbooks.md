@@ -425,7 +425,7 @@ FROM "ProgramAssignment"
 WHERE status = 'ACTIVE' AND "rolledAt" IS NULL AND "periodEnd" < now() - interval '24 hours'
 ORDER BY "periodEnd" LIMIT 25;
 
--- C. Auto-renew contracts past their end (the job runs 03:20 to 19:20 UTC, so overnight rows wait)
+-- C. Auto-renew contracts past their end (the job runs 03:15 to 19:15 UTC, so overnight rows wait)
 SELECT id, "organizationId", "effectiveTo"
 FROM "Contract"
 WHERE status = 'ACTIVE' AND "autoRenew" AND "autoRenewedAt" IS NULL
