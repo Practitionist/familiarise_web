@@ -113,7 +113,10 @@ import {
 } from "./seat-session-refund";
 import { queueCreditSessionTx } from "./credit-session-item";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
-import { sessionNumberRefunded } from "./session-number-refunds";
+import {
+  readSessionShare,
+  sessionNumberRefunded,
+} from "./session-number-refunds";
 import { liveLearnerSeat } from "./participants";
 import { assertClassDailyCap } from "./class-daily-cap";
 
@@ -1463,7 +1466,7 @@ async function skipUnderLock(args: {
       "This session can no longer be refunded.",
     );
   }
-  if (ledger.unitPaise <= BigInt(0)) {
+  if (!ledger.prices.get(source.ordinal)) {
     // A free seat of a zero-priced class paid nothing and spent no credit: no refund, and nobody to tell.
     if (!seatCarriesMoney(payment)) {
       throw new BookingRuleError(
@@ -1487,10 +1490,17 @@ async function skipUnderLock(args: {
   if (pending) {
     throw new BookingRuleError("MAKEUP_SKIP_WAITS_FOR_VERDICT", pending);
   }
+  // What a person already returned of this session comes off its price.
+  const { outstandingPaise } = await readSessionShare(prisma, {
+    appointmentId: args.appointmentId,
+    paymentId: payment.id,
+    ordinal: source.ordinal,
+    exceptKey: dedupeKey,
+  });
   return refundSeatSession({
     payment,
     dedupeKey,
-    amountPaise: Number(ledger.unitPaise),
+    amountPaise: outstandingPaise,
     reason: `class session ${args.sourceOccurrenceId} skipped — make-up not attended`,
     initiatedByUserId: args.initiatedByUserId ?? args.userId,
     refusal: "MAKEUP_NOT_SKIPPABLE",

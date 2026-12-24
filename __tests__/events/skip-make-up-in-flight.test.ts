@@ -83,6 +83,7 @@ vi.mock("../../lib/prisma", () => ({
       },
       findMany: async () =>
         [1, 2, 3, 4].map((ordinal) => ({
+          id: `occ-${ordinal}`,
           ordinal,
           startsAt: new Date(Date.now() + (ordinal - 3) * DAY),
           endsAt: new Date(Date.now() + (ordinal - 3) * DAY + 3_600_000),
@@ -103,7 +104,12 @@ vi.mock("../../lib/prisma", () => ({
     payment: {
       findFirst: async () => mockOrder.current,
       // No refund on the payment yet for any occurrence of the session.
-      findUnique: async () => ({ refundOwedKey: null, refunds: [] }),
+      findUnique: async () => ({
+        ...mockOrder.current,
+        userId: "u-1",
+        refundOwedKey: null,
+        refunds: [],
+      }),
     },
   },
 }));

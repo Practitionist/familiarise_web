@@ -395,7 +395,7 @@ describe("a session the learner took back", () => {
 });
 
 it("a leave rounds once per notice tier: two half-price sessions taken back leave the last two whole", async () => {
-  // Seven sessions for ₹8,000: 114,285 paise each, an odd unit whose halves do not add up alone.
+  // Seven sessions for ₹8,000: 114,285 paise each and 5 more on the last, an odd unit whose halves do not add up alone.
   const unit = { rupees: 1_142.85 };
   world(
     sessions(3, { 4: { at: 12 * HOUR }, 5: { at: 20 * HOUR } }).slice(0, 7),
@@ -409,7 +409,7 @@ it("a leave rounds once per notice tier: two half-price sessions taken back leav
   );
   await expect(quoteSeatLeave("class", "cls-1", "ada")).resolves.toMatchObject({
     refused: false,
-    estimatedRefundPaise: 228_570,
+    estimatedRefundPaise: 228_575,
   });
 });
 

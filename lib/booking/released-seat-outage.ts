@@ -28,6 +28,7 @@ import { occurrenceRefundKey } from "./class-sessions";
 import {
   isDelivered,
   refundPaidForPaise,
+  sessionPrices,
   storedSessionsSold,
 } from "./class-series";
 import { INCIDENT_UNDATED_SEAT_PREFIX } from "./incident-keys";
@@ -166,33 +167,35 @@ export function releasedSeatOutagePaise(args: {
   if (forThis.waits) return 0;
 
   const paid = Number(payment.amountPaise);
-  const unit = Math.floor(paid / sold.length);
+  const prices = sessionPrices(paid, sold);
+  const worth = (numbers: Iterable<number>) =>
+    [...numbers].reduce((sum, n) => sum + (prices.get(n) ?? 0), 0);
   const advances = live
     .filter((r) => r.createdAt > releasedAt)
     .reduce((sum, r) => sum + moneyOnlyPaise(r), 0);
   const balance = owedBalancePaise(paid, payment);
-  const keptUnits = sold.filter((n) =>
+  const kept = sold.filter((n) =>
     sessions.some(
       (s) => s.ordinal === n && isDelivered(s, releasedAt) && !isRuined(s),
     ),
-  ).length;
+  );
   const returned = paid - balance - goodwillPaise(live);
   return Math.max(
     0,
     Math.min(
-      unit - forThis.paise,
-      unit * ruined.size - paidFor(ruined).paise - advances,
-      paid - unit * keptUnits - returned,
+      worth([ordinal]) - forThis.paise,
+      worth(ruined) - paidFor(ruined).paise - advances,
+      paid - worth(kept) - returned,
       balance,
     ),
   );
 }
 
-/** When the class was cancelled, unknown when no history says so; null while it stands. */
-async function classCancellation(
+/** When and by whom the class was cancelled, unknown when no history says so; null while it stands. */
+export async function classCancellation(
   tx: Tx,
   appointmentId: string,
-): Promise<{ at: Date | undefined } | null> {
+): Promise<{ at: Date | undefined; actorUserId: string | null } | null> {
   const cancelled = await tx.class.findFirst({
     where: { appointment: { id: appointmentId }, status: "CANCELLED" },
     select: { id: true },
@@ -205,13 +208,13 @@ async function classCancellation(
       toStatus: "CANCELLED",
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
+    select: { createdAt: true, actorUserId: true },
   });
-  return { at: row?.createdAt };
+  return { at: row?.createdAt, actorUserId: row?.actorUserId ?? null };
 }
 
 /**
- * The released seats still owed for `occ`, just named an outage; a credit seat's share is queued for an operator
+ * The released seats still owed for `occ`, just named an outage or, on a cancelled class, a session the expert missed; a credit seat's share is queued for an operator
  * here, and so is a seat with no recorded release time. The caller holds the class's payments
  * (`lockBookingPayments`).
  */
@@ -290,7 +293,7 @@ export async function releasedSeatsOwed(
     });
     if (!releasedAt) {
       if (sold.includes(occ.ordinal)) {
-        await reportUndatedSeat(tx, occ, payment, sold.length);
+        await reportUndatedSeat(tx, occ, payment, sold);
       }
       continue;
     }
@@ -335,11 +338,11 @@ async function reportUndatedSeat(
   tx: Tx,
   occ: RuinedClassSession,
   payment: SeatPayment,
-  sessionsSold: number,
+  sold: readonly number[],
 ): Promise<void> {
   const paid = Number(payment.amountPaise);
   const unitPaise = Math.min(
-    Math.floor(paid / sessionsSold),
+    sessionPrices(paid, sold).get(occ.ordinal) ?? 0,
     owedBalancePaise(paid, payment),
   );
   const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${occ.id}:${payment.id}`;
@@ -357,7 +360,7 @@ async function reportUndatedSeat(
     strict: true,
     category: "BOOKING",
     severity: "WARN",
-    message: `A platform problem took a session of a class seat released before release times were recorded; nothing was refunded. Refund its ${rupees(unitPaise)} by hand only if the seat's refund at its release kept this session`,
+    message: `A session of a class seat was lost, and the seat was released before release times were recorded; nothing was refunded. Refund its ${rupees(unitPaise)} by hand only if the seat's refund at its release kept this session`,
     context: {
       occurrenceId: occ.id,
       appointmentId: occ.appointmentId,

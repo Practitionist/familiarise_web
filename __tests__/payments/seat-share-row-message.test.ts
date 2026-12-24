@@ -24,6 +24,8 @@ const lateRow = (heldPaise: number): SeatShareRow => ({
   cause: "moderation",
   bankFigurePaise: 0,
   balancePaise: 100_000,
+  returnedPaise: 0,
+  deliveredOccurrenceIds: [],
   refundIds: ["late"],
   late: {
     refundId: "late",

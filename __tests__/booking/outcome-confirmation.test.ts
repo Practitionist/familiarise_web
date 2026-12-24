@@ -24,6 +24,7 @@ vi.mock("../../lib/prisma", async () => {
     systemEvent: memTable([], "se"),
   };
   client.$transaction = (fn: (tx: unknown) => unknown) => fn(client);
+  client.$queryRaw = async () => [];
   return {
     __esModule: true,
     default: client,
@@ -47,6 +48,10 @@ vi.mock("../../lib/booking/class-sessions", () => ({
     return { bells: [], emails: [] };
   }),
   prepareClassVoidEmail: vi.fn(async () => null),
+}));
+// The class stands; a cancelled one has its own suite on Postgres.
+vi.mock("../../lib/booking/cancelled-class-miss", () => ({
+  settleCancelledClassMissTx: vi.fn(async () => undefined),
 }));
 const mockHostMiss = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => null),

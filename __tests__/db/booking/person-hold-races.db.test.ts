@@ -53,6 +53,8 @@ const park = (paymentId: string) => (tx: Tx) =>
         undeliveredPaise: 100_000,
         bankFigurePaise: 0,
         balancePaise: 800_000,
+        returnedPaise: 0,
+        deliveredOccurrenceIds: [],
       },
       refunds: [],
     },

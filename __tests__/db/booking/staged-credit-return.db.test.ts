@@ -335,7 +335,7 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
     expect(await accessOf(s)).toEqual(ended);
   });
 
-  it("with one session delivered, the two missed come back at the unit and the delivered one's credit stays spent", async () => {
+  it("with one session delivered, the two missed come back at their own prices, the last with the odd paisa, and the delivered one's credit stays spent", async () => {
     const s = await seedCreditSeat({
       credit: ONE_THOUSAND,
       sessions: 3,
@@ -344,10 +344,10 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
 
     const back = await returnSessions(s, 2, `ops:${randomUUID()}`);
 
-    expect(back.restoredPaise).toBe(66_666);
+    expect(back.restoredPaise).toBe(66_667);
     expect(await creditOf(s.paymentId)).toEqual({
-      consumed: 33_334,
-      restored: 66_666,
+      consumed: 33_333,
+      restored: 66_667,
     });
     expect(await accessOf(s)).toEqual(kept);
     expect(mockRevokeSeat).not.toHaveBeenCalled();
@@ -720,13 +720,13 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
 
     expect(await earningOf(earningId)).toEqual({
       status: "READY",
-      refunded: 53_332,
+      refunded: 53_333,
     });
     expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(
-      EXPERT - 53_332,
+      EXPERT - 53_333,
     );
     const { stages } = await journalOf(s.paymentId);
-    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_332]);
+    expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_333]);
   });
 });
 

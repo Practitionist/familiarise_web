@@ -33,6 +33,8 @@ const row = (
   ordinal,
   startsAt: at(minutesFromNow),
   completionStatus,
+  hostCancelledAt: null as Date | null,
+  voidedAt: null as Date | null,
 });
 const CLASS = [row(1, -120), row(2, -10), row(3, 60 * 24), row(4, 60 * 48)];
 const paid = (minutesFromNow: number) => ({
@@ -67,9 +69,21 @@ describe("the sold sessions that had started when the money was taken", () => {
     ]);
   });
 
-  it("leaves a cancelled or voided session to its own make-up or refund", () => {
-    const rows = [row(2, -10, "CANCELLED"), row(3, -5, "VOIDED")];
-    expect(startedBeforePayment(rows, [2, 3], paid(0))).toEqual([]);
+  it("leaves a session cancelled or voided before the payment to its own make-up or refund", () => {
+    const rows = [
+      { ...row(2, -10, "CANCELLED"), hostCancelledAt: at(-30) },
+      { ...row(3, -8, "VOIDED"), voidedAt: at(-6) },
+      row(4, -5, "RESCHEDULED"),
+    ];
+    expect(startedBeforePayment(rows, [2, 3, 4], paid(-4))).toEqual([]);
+  });
+
+  it("counts a session voided only after the payment, which had started all the same", () => {
+    const rows = [
+      { ...row(2, -10, "VOIDED"), voidedAt: at(-3) },
+      row(3, 60 * 24),
+    ];
+    expect(numbers(startedBeforePayment(rows, [2, 3], paid(-4)))).toEqual([2]);
   });
 
   it("decides nothing while no proof of the capture time exists", () => {
@@ -97,8 +111,8 @@ describe("what the capture owes for them", () => {
   const owe = (
     over: Partial<typeof payment> = {},
     started = [CLASS[1]],
-    soldCount = 3,
-  ) => oweStartedSessions(tx, { ...payment, ...over }, { started, soldCount });
+    sold = [2, 3, 4],
+  ) => oweStartedSessions(tx, { ...payment, ...over }, { started, sold });
 
   beforeEach(() => {
     stampOwedOrHeld.mockReset().mockResolvedValue(null);
@@ -120,7 +134,7 @@ describe("what the capture owes for them", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ heldKey: "occ:occ-1:pay:pay-1" });
 
-    const marker = await owe({}, [CLASS[0], CLASS[1]], 4);
+    const marker = await owe({}, [CLASS[0], CLASS[1]], [1, 2, 3, 4]);
 
     expect(marker?.key).toBe("occ:occ-1:pay:pay-1");
     expect(
