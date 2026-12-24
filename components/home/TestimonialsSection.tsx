@@ -1,132 +1,155 @@
-"use client";
-
-import { motion } from "framer-motion";
 import { Star } from "lucide-react";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import type { PublicReviewCard } from "@/schemas/public-reviews";
+import { SHELF, WRAP } from "@/components/marketing/Section";
 import { avatarInitial } from "@/lib/data/review-privacy";
+import { rowLayout } from "@/lib/explore/shelves";
+import type { PublicReviewCard } from "@/schemas/public-reviews";
+import { cn } from "@/utils/tailwind";
+
 import { Marquee } from "./Marquee";
+import { SectionHead, SILVER } from "./ui";
 
-/** Quotes the learner's own words, so a review without any has no card. */
-function TestimonialCard({ review }: { review: PublicReviewCard }) {
-  if (!review.reviewDescription?.trim()) return null;
+/** A second row needs enough reviews that neither row repeats the other. */
+const TWO_ROWS_FROM = 16;
+
+function TestimonialCard({
+  review,
+  className,
+}: Readonly<{ review: PublicReviewCard; className?: string }>) {
+  const learner = review.learnerProfile?.user?.name || "Anonymous";
+  const expert = review.expertProfile?.user?.name;
   return (
-    <Card className="w-[350px] flex-shrink-0 mx-3 border border-zinc-800 bg-zinc-900">
-      <CardContent className="p-6">
-        <div className="flex items-center gap-1 mb-4">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Star
-              key={i}
-              className={`w-4 h-4 ${i < review.rating ? "fill-white text-white" : "fill-zinc-700 text-zinc-700"}`}
-            />
-          ))}
-        </div>
-        <p className="text-zinc-300 mb-6 line-clamp-4 leading-relaxed">
-          &ldquo;
-          {review.reviewDescription}
-          &rdquo;
-        </p>
-        <div className="flex items-center gap-3">
-          <Avatar className="w-10 h-10 border border-zinc-700">
-            <AvatarFallback className="bg-zinc-800 text-zinc-300 text-sm">
-              {avatarInitial(review.learnerProfile?.user?.name ?? "") || "U"}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="font-medium text-white text-sm">
-              {review.learnerProfile?.user?.name || "Anonymous"}
-            </p>
-            <p className="text-xs text-zinc-400">
-              Session with {review.expertProfile?.user?.name}
-            </p>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <figure
+      className={cn(
+        "flex flex-col gap-4 rounded-[20px] border border-t-2 border-[#2e2e34] border-t-[#c9c9d1] bg-[#141417] p-5 text-white md:p-[clamp(1.625rem,2vw,3rem)]",
+        className,
+      )}
+    >
+      <p
+        role="img"
+        aria-label={`${review.rating} out of 5 stars`}
+        className="flex gap-1"
+      >
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Star
+            key={n}
+            aria-hidden="true"
+            className={cn(
+              "h-4 w-4 fill-current",
+              n > review.rating && "text-[#55555f]",
+            )}
+          />
+        ))}
+      </p>
+      <blockquote className="line-clamp-6 flex-1 font-headline text-[clamp(1.1875rem,1.5vw,2.25rem)] leading-snug">
+        “{review.reviewDescription?.trim()}”
+      </blockquote>
+      <figcaption className="flex items-center gap-3 md:text-[clamp(1.0625rem,1vw,1.4375rem)]">
+        <span
+          aria-hidden="true"
+          className="grid h-[42px] w-[42px] flex-none place-items-center rounded-full bg-gradient-to-br from-white to-[#8e8e97] font-extrabold text-[#111]"
+        >
+          {avatarInitial(learner)}
+        </span>
+        <span>
+          <b className="block">{learner}</b>
+          {expert && (
+            <small className="block text-[0.8em] text-[#a9a9b2]">
+              Session with {expert}
+            </small>
+          )}
+        </span>
+      </figcaption>
+    </figure>
   );
-}
-
-function TestimonialLoadingSkeleton() {
-  return (
-    <div className="flex-shrink-0 w-[350px] mx-3">
-      <Card className="h-[200px] animate-pulse bg-zinc-800 border-0" />
-    </div>
-  );
-}
-
-interface TestimonialsSectionProps {
-  reviews: PublicReviewCard[];
-  isLoading: boolean;
 }
 
 export function TestimonialsSection({
   reviews,
-  isLoading,
-}: TestimonialsSectionProps) {
+}: Readonly<{ reviews: PublicReviewCard[] }>) {
+  // Quotes the learner's own words, so a review without any has no card.
+  const quoted = reviews.filter((r) => r.reviewDescription?.trim());
+  const layout = rowLayout(quoted.length);
+  if (layout === "none") return null;
+
   const cards = (list: PublicReviewCard[]) =>
-    isLoading
-      ? Array.from({ length: 4 }).map((_, i) => (
-          <TestimonialLoadingSkeleton key={i} />
-        ))
-      : list.map((review) => (
-          <TestimonialCard key={review.id} review={review} />
-        ));
+    list.map((review) => (
+      <TestimonialCard
+        key={review.id}
+        review={review}
+        className="mx-2.5 w-[290px] flex-none md:w-[clamp(380px,26vw,640px)]"
+      />
+    ));
+  const half =
+    quoted.length >= TWO_ROWS_FROM ? Math.ceil(quoted.length / 2) : 0;
+
+  const title = (
+    <>
+      What people said <span className={SILVER}>after their session</span>
+    </>
+  );
+  const note = (
+    <p>
+      Selected reviews: the newest of 4 stars and up from learners who attended.
+      Every review is on the expert’s profile.
+    </p>
+  );
 
   return (
     <section
-      aria-labelledby="selected-reviews-heading"
-      className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative"
+      aria-labelledby="selected-reviews"
+      className="relative isolate overflow-hidden bg-black py-[clamp(3.75rem,7.5vw,7.25rem)] text-white"
     >
-      <div className="absolute inset-0 grid-pattern opacity-20" />
-
-      {/* Glow accents */}
-      <div className="absolute top-1/2 left-0 w-96 h-96 bg-zinc-700/20 rounded-full blur-[150px] -translate-y-1/2" />
-      <div className="absolute top-1/2 right-0 w-96 h-96 bg-zinc-600/15 rounded-full blur-[150px] -translate-y-1/2" />
-
-      <div className="container mx-auto px-4 md:px-6 mb-12 relative z-10">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          viewport={{ once: true }}
-          className="text-center"
-        >
-          <Badge
-            variant="secondary"
-            className="mb-4 bg-zinc-800 text-zinc-300 hover:bg-zinc-800 border-zinc-700"
-          >
-            Reviews
-          </Badge>
-          <h2
-            id="selected-reviews-heading"
-            className="text-fluid-4xl font-bold text-white mb-4 tracking-tight"
-          >
-            Selected reviews
-          </h2>
-          <p className="text-lg text-zinc-400 max-w-2xl mx-auto">
-            The newest reviews of 4 stars and up from learners who attended a
-            session. Every review is on the expert&apos;s profile.
-          </p>
-        </motion.div>
-      </div>
-
-      <Marquee
-        label="reviews"
-        fadeClassName="from-zinc-950"
-        buttonClassName="border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
-        rows={[
-          { key: "forward", items: cards(reviews) },
-          {
-            key: "reverse",
-            items: cards([...reviews].reverse()),
-            reverse: true,
-            decorative: true,
-          },
-        ]}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(#ffffff38_1px,transparent_1.5px)] bg-[length:24px_24px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_35%,#000_30%,transparent_80%)]"
       />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_55%_50%_at_50%_0,#ffffff29,transparent_70%)]"
+      />
+      {layout === "moving" ? (
+        <Marquee
+          id="selected-reviews"
+          label="reviews"
+          title={title}
+          aside={note}
+          rows={
+            half
+              ? [
+                  {
+                    key: "first",
+                    seconds: 80,
+                    items: cards(quoted.slice(0, half)),
+                  },
+                  {
+                    key: "second",
+                    seconds: 95,
+                    reverse: true,
+                    items: cards(quoted.slice(half)),
+                  },
+                ]
+              : [{ key: "first", seconds: 80, items: cards(quoted) }]
+          }
+        />
+      ) : (
+        <>
+          <SectionHead id="selected-reviews" dark title={title}>
+            {note}
+          </SectionHead>
+          <div className={WRAP}>
+            <div className={SHELF}>
+              {quoted.map((review) => (
+                <TestimonialCard
+                  key={review.id}
+                  review={review}
+                  className="snap-center"
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }

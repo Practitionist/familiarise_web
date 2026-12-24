@@ -1,74 +1,118 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { LucideIcon } from "lucide-react";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { WRAP } from "@/components/marketing/Section";
+import { cn } from "@/utils/tailwind";
+
 import { PLATFORM_FEATURES } from "./data";
+import { FEATURE_DRAWINGS } from "./FeatureDrawings";
+import { FOCUS, PAD, SectionHead } from "./ui";
 
-function PlatformFeatureCard({
-  feature,
-  index,
-}: {
-  feature: { icon: LucideIcon; title: string; description: string };
-  index: number;
-}) {
-  const Icon = feature.icon;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: index * 0.1 }}
-      viewport={{ once: true }}
-      className="text-center group"
-    >
-      <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mx-auto mb-4 group-hover:bg-secondary transition-colors group-hover:scale-110 duration-300">
-        <Icon className="w-8 h-8 text-foreground" />
-      </div>
-      <h3 className="font-semibold text-foreground mb-2">{feature.title}</h3>
-      <p className="text-sm text-muted-foreground">{feature.description}</p>
-    </motion.div>
-  );
-}
+/** From this width the list sits beside the panel; below it each row folds its own open. */
+const SIDE_BY_SIDE = "(min-width: 1024px)";
+const sideBySide = () => window.matchMedia(SIDE_BY_SIDE).matches;
 
 export function PlatformFeaturesSection() {
+  const [selected, setSelected] = useState(0);
+  const [folded, setFolded] = useState(false);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const choose = (i: number) => {
+    const phone = !sideBySide();
+    setFolded(phone && i === selected && !folded);
+    setSelected(i);
+    if (phone) buttons.current[i]?.scrollIntoView({ block: "nearest" });
+  };
+
+  const onKeyDown = (event: KeyboardEvent, i: number) => {
+    const last = PLATFORM_FEATURES.length - 1;
+    const to = {
+      ArrowDown: i === last ? 0 : i + 1,
+      ArrowUp: i === 0 ? last : i - 1,
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    buttons.current[to]?.focus();
+    if (sideBySide()) setSelected(to);
+  };
+
   return (
-    <section className="py-20 md:py-32 bg-gradient-to-b from-zinc-50 to-white relative overflow-hidden">
-      <div className="absolute inset-0 diagonal-stripes" />
-
-      <div className="container mx-auto px-4 md:px-6 relative z-10">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          viewport={{ once: true }}
-          className="text-center mb-16"
-        >
-          <Badge
-            variant="secondary"
-            className="mb-4 bg-secondary text-secondary-foreground hover:bg-secondary border-0"
-          >
-            Platform Features
-          </Badge>
-          <h2 className="text-fluid-4xl font-bold text-foreground mb-4 tracking-tight">
-            Everything you need to{" "}
-            <span className="text-muted-foreground">succeed</span>
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            A seamless experience built for learning and growth
-          </p>
-        </motion.div>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-10 md:gap-12">
-          {PLATFORM_FEATURES.map((feature, index) => (
-            <PlatformFeatureCard
-              key={feature.title}
-              feature={feature}
-              index={index}
-            />
-          ))}
-        </div>
+    <section aria-labelledby="features" className={PAD}>
+      <SectionHead
+        id="features"
+        title="Everything you need around the conversation"
+      >
+        <p>Choose one to see it. These are drawings with sample details.</p>
+      </SectionHead>
+      <div
+        className={cn(
+          WRAP,
+          "lg:grid lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.7fr)] lg:grid-rows-[repeat(12,auto)] lg:gap-x-[4vw]",
+        )}
+      >
+        {PLATFORM_FEATURES.map((feature, i) => {
+          const chosen = i === selected;
+          const expanded = chosen && !folded;
+          return (
+            <div key={feature.id} className="contents">
+              <button
+                type="button"
+                id={`feature-${feature.id}`}
+                ref={(node) => {
+                  buttons.current[i] = node;
+                }}
+                aria-expanded={expanded}
+                aria-controls={`panel-${feature.id}`}
+                onClick={() => choose(i)}
+                onKeyDown={(event) => onKeyDown(event, i)}
+                style={{ "--row": i + 1 } as CSSProperties}
+                className={cn(
+                  FOCUS,
+                  "flex min-h-[58px] w-full scroll-mt-20 items-center justify-between gap-3.5 border-t-[1.5px] border-page-line py-2 pr-4 text-left font-headline text-[clamp(1.3125rem,1.6vw,2.5rem)] font-extrabold leading-tight tracking-[-0.025em] transition-[padding,background-color] lg:col-start-1 lg:min-h-[clamp(58px,4.2vw,104px)] lg:[grid-row:var(--row)]",
+                  i === PLATFORM_FEATURES.length - 1 && "border-b-[1.5px]",
+                  chosen
+                    ? "lg:rounded-xl lg:border-transparent lg:bg-[#0a0a0b] lg:px-[18px] lg:text-white"
+                    : "hover:pl-2",
+                  expanded &&
+                    "rounded-t-2xl border-transparent bg-[#0a0a0b] px-[18px] text-white",
+                )}
+              >
+                {feature.title}
+                <span aria-hidden="true" className="text-[1.75rem] lg:hidden">
+                  {expanded ? "−" : "+"}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={cn("hidden lg:inline", !chosen && "opacity-0")}
+                >
+                  →
+                </span>
+              </button>
+              <section
+                id={`panel-${feature.id}`}
+                aria-labelledby={`feature-${feature.id}`}
+                className={cn(
+                  "mb-3 flex-col items-center justify-center gap-4 rounded-b-[22px] bg-[#0a0a0b] px-3 pb-3.5 pt-1.5 text-white lg:col-start-2 lg:mb-0 lg:gap-[26px] lg:rounded-[32px] lg:p-[clamp(1.25rem,3.4vw,3rem)] lg:[grid-row:1/-1]",
+                  !chosen && "hidden",
+                  chosen && (folded ? "hidden lg:flex" : "flex"),
+                )}
+              >
+                <p className="max-w-[34em] text-[clamp(1.125rem,1.4vw,2rem)] lg:text-center">
+                  {feature.description}
+                </p>
+                {FEATURE_DRAWINGS[feature.id]}
+              </section>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
