@@ -71,7 +71,7 @@ A class session returned in full, or owed, also closes that session's room to th
 
 A refund [left to a person](../40-payouts/02-earnings-lifecycle.md#a-refund-left-to-a-person-holds-the-money) holds an unbatched earning and cancels a payout never claimed. A payout claimed before the item was written keeps its earnings, so the send gate of both rails reads the open items itself (`awaitsPersonsAnswer` in `lib/payments/payouts/person-answer-gate.ts`): a released seat's, a class end's or a missed session's share, a class or webinar seat's credit return, or a held top-up with money left to send. The payout waits as for an owed refund and goes, once, when they are answered.
 
-The send's transaction also locks the payout's earnings (`lockEarningsForSend`), and a door that writes an item writes them too (`holdForPersonsAnswer`). So an item that commits while the send decides is read before anything is sent.
+The send's transaction also locks the payout's earnings (`lockEarningsForSend`), and a door that writes an item writes them too (`touchBatchedEarnings`). So an item that commits while the send decides is read before anything is sent. One written after that is too late to hold the payout: its refund is taken back from the payee as a clawback. A payout already sent once and still unanswered past its retry window goes to finance, as it does for any other hold ([failed and lost payouts](../40-payouts/07-failed-and-lost-payouts.md)).
 
 ## Where in code
 

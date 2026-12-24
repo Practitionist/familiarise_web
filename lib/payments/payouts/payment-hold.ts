@@ -96,7 +96,7 @@ export async function holdPaymentEarnings(
 }
 
 /** A no-op write on the payments' batched earnings: a send that locks them and read no item yet aborts and reads again (`lockEarningsForSend`). */
-async function touchBatchedEarnings(
+export async function touchBatchedEarnings(
   tx: Tx,
   paymentIds: readonly string[],
 ): Promise<void> {

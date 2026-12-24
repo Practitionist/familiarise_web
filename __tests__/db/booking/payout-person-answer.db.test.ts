@@ -9,7 +9,14 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma, { type Tx } from "../../../lib/prisma";
-import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
+import {
+  gate,
+  HOUR_MS,
+  seedHost,
+  seedLearner,
+  seedOneToOne,
+  untilLockWaiter,
+} from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import {
   payoutDoublesForSuite,
@@ -326,6 +333,46 @@ describe.each([
     expect(createPayout).not.toHaveBeenCalled();
 
     await seatShare.answer(s);
+    await nextRun(s.payoutId);
+    expect(createPayout).toHaveBeenCalledTimes(1);
+  });
+
+  it("a top-up still being written when the refund it waited behind is cleared stops the send", async () => {
+    const s = await batched(heldTopUp);
+    const topUp = { paymentId: s.paymentId, amountPaise: 50_000 };
+    await prisma.payment.update({
+      where: { id: s.paymentId },
+      data: {
+        refundOwedKey: `cancel:${s.paymentId}`,
+        refundOwedPaise: BigInt(50_000),
+      },
+    });
+    const commit = gate();
+    const door = prisma.$transaction(
+      async (tx) => {
+        await stampOwedOrHeld(tx, {
+          ...topUp,
+          key: `plan-end:${s.paymentId}`,
+          reason: "database tier",
+        });
+        await commit.park();
+      },
+      { timeout: 25_000 },
+    );
+    await commit.arrived;
+    await prisma.payment.update({
+      where: { id: s.paymentId },
+      data: { refundOwedKey: null, refundOwedPaise: null },
+    });
+
+    const sending = send(s.payoutId);
+    await Promise.race([untilLockWaiter().catch(() => undefined), sending]);
+    commit.open();
+    await door;
+    await sending;
+    expect(createPayout).not.toHaveBeenCalled();
+
+    await heldTopUp.answer(s);
     await nextRun(s.payoutId);
     expect(createPayout).toHaveBeenCalledTimes(1);
   });

@@ -23,7 +23,10 @@ import {
   owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
+import {
+  holdPaymentEarnings,
+  touchBatchedEarnings,
+} from "@/lib/payments/payouts/payment-hold";
 import { namesKnownObligation, paysOnlyItsKey } from "./refund-purpose";
 import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
@@ -974,6 +977,7 @@ async function reportHeld(
       note: handTopUpCopy(owedPaise, true),
     },
   ]);
+  await touchBatchedEarnings(tx, [marker.paymentId]);
   return held;
 }
 

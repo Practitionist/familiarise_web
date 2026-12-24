@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import prisma from "../../../lib/prisma";
+import prisma, { type Tx } from "../../../lib/prisma";
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 import { POST as refundShare } from "../../../app/api/admin/refunds/unrecorded-share/route";
 import {
@@ -30,6 +30,7 @@ import { readSeatOrder } from "../../../lib/booking/seat-session-refund";
 import { reportFailedSessionRefund } from "../../../lib/payments/operations/owed-refund-failure";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
+import { gate, untilLockWaiter } from "./harness";
 import { banLearner } from "./harness-ban";
 import { hostCancels } from "./harness-class-series";
 import {
@@ -420,14 +421,16 @@ describe("a class its host ended early gives back its six sessions not held, eac
     const occurrenceId = cls.occurrenceIds[4];
     const dedupeKey = occurrenceRefundKey(occurrenceId, paymentId);
     await plainRefund(paymentId, UNIT, { dedupeKey });
-    const fails = async () => {
-      const { id } = await prisma.refund.update({
+    const failsIn = async (tx: Tx) => {
+      const { id } = await tx.refund.update({
         where: { dedupeKey },
         data: { status: "FAILED" },
         select: { id: true },
       });
-      await prisma.$transaction((tx) => reportFailedSessionRefund(tx, id));
+      await reportFailedSessionRefund(tx, id);
     };
+    const fails = (tx?: Tx) =>
+      tx ? failsIn(tx) : prisma.$transaction(failsIn);
     const again = () =>
       issueForSession({ paymentId, occurrenceId, amountPaise: UNIT });
     return { seat, paymentId, fails, again };
@@ -442,6 +445,29 @@ describe("a class its host ended early gives back its six sessions not held, eac
     expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
     expect(await queueRows(paymentId)).toEqual([]);
     expect((await again()).status).toBe(409);
+  });
+
+  it("its own refund's failure is being recorded as the class ends: the end waits, asks for the new figure, and session 5 is paid once", async () => {
+    const { seat, paymentId, fails, again } = await sessionFiveRefunded();
+    const recorded = gate();
+    const failing = prisma.$transaction(
+      async (tx) => {
+        await fails(tx);
+        await recorded.park();
+      },
+      { timeout: 25_000 },
+    );
+    await recorded.arrived;
+    const ending = endedEarly(true, seat).catch((e: unknown) => e);
+    await Promise.race([untilLockWaiter().catch(() => undefined), ending]);
+    recorded.open();
+    await failing;
+
+    expect(await ending).toMatchObject({ code: "CLASS_END_QUOTE_CHANGED" });
+    await endedEarly(true, seat);
+    expect((await again()).status).toBe(409);
+    expect(await refundedPaise(paymentId)).toBe(UNDELIVERED);
+    expect(await queueRows(paymentId)).toEqual([]);
   });
 
   it("its own refund failed after the end left it out: its row asks for it and it is refunded once more", async () => {

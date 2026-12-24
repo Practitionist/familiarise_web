@@ -39,6 +39,7 @@ import { recordExpertStrike } from "./expert-reliability";
 import { SOLD_LEARNER_SEAT, hasExtrasAhead } from "./extra-session-seats";
 import { AWAITING_HUMAN } from "./misses";
 import { transitionParticipantSeats } from "./participants";
+import { lockBookingPayments } from "./plan-advances";
 import { RETIME_TX_OPTIONS } from "./retime-leave";
 import { cancelWindowRefusal } from "./session-window";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -212,6 +213,8 @@ async function endInTx(
   const appointmentId = hosted.appointment.id;
   const classId = hosted.cls.id;
   const { organizationId } = hosted.appointment;
+  // Before the end's instant, so a session refund that fails is judged in the order it met this lock.
+  await lockBookingPayments(tx, appointmentId);
   const now = new Date();
   const state = await readEndEarly(tx, hosted, now);
   const count = { held: state.held, sold: state.sold };
