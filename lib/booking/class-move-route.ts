@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
 import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
+import { isRefusal } from "@/lib/errors/refusal";
+import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
 import { reportSentryError } from "@/lib/observability/report";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
@@ -26,10 +28,10 @@ export async function hostedClassOrRefusal(appointmentId: string) {
       refusal: NextResponse.json({ error: "Class not found" }, { status: 404 }),
     } as const;
   }
-  const refusal = await hostRefusal(auth.session, "class", hosted.cls.id);
-  return refusal
-    ? ({ refusal } as const)
-    : ({ session: auth.session, hosted } as const);
+  const gate = await hostRefusal(auth.session, "class", hosted.cls.id);
+  return "refusal" in gate
+    ? gate
+    : ({ session: auth.session, hosted, host: gate.host } as const);
 }
 
 /** The same host, for the free extra sessions of a class or a mentorship. */
@@ -45,24 +47,26 @@ export async function extraParentOrRefusal(appointmentId: string) {
       ),
     } as const;
   }
-  const refusal = await hostRefusal(auth.session, parent.kind, parent.eventId);
-  return refusal
-    ? ({ refusal } as const)
+  const gate = await hostRefusal(auth.session, parent.kind, parent.eventId);
+  return "refusal" in gate
+    ? gate
     : ({ session: auth.session, parent } as const);
 }
 
-/** Null when the caller is the plan's expert or an operator of its host organisation; a co-host is not. */
+/** The plan's expert or an operator of its host organisation, else the refusal; a co-host is neither. */
 async function hostRefusal(
   session: Parameters<typeof resolveEventHostActor>[0],
   kind: "class" | "mentorship",
   eventId: string,
 ) {
   const host = await resolveEventHostActor(session, kind, eventId);
-  if (host === "expert" || host === "host-org") return null;
-  return NextResponse.json(
-    { error: `Only the ${kind} host can change its sessions` },
-    { status: 403 },
-  );
+  if (host === "expert" || host === "host-org") return { host } as const;
+  return {
+    refusal: NextResponse.json(
+      { error: `Only the ${kind} host can change its sessions` },
+      { status: 403 },
+    ),
+  } as const;
 }
 
 /** Runs a host's change under the mutation limit, with every known refusal as its typed answer. */
@@ -82,6 +86,14 @@ export async function answerClassMove(
     return await move();
   } catch (error) {
     if (error instanceof BookingRuleError) return bookingRuleResponse(error);
+    // A seat whose payment still owes another refund refuses the whole change.
+    if (isRefusal(error)) {
+      await recordRefundNeedsSupport(error);
+      return NextResponse.json(
+        { error: error.userMessage, code: error.code },
+        { status: error.httpStatus },
+      );
+    }
     if (
       error instanceof AppointmentBusyError ||
       error instanceof BookingLockUnavailableError ||

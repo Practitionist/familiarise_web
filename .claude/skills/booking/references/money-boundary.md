@@ -948,6 +948,12 @@ maintenance, drives the markers, and each marker holds its payment's earnings
 (`RELEASABLE_PAYMENT` waits for `refundOwedKey: null`) until the refund settles
 and reverses the refunded share.
 
+**A host who ends a class early** (`endClassEarly`, `lib/booking/class-end-early.ts`)
+owes under the same key, sized as a released seat at that instant
+(`stampClassEndedEarlyRefundsOwed`), so missed sessions are in it and get
+`seatsSettledAt`. A `class-end:` refund keeps the seat while it leaves anything of
+the payment (`keepSeatIfPartial` in `driveRefundOwed`).
+
 **A class session the learner took back is not charged again.** When a seat ends,
 that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
 (`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at

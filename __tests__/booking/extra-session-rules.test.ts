@@ -2,7 +2,6 @@
 /** How many extra sessions a class may have and when one may run; and what happens to them when the class ends. */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import {

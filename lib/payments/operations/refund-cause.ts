@@ -90,6 +90,16 @@ export function wholeEventCancelRefundReason(
   return `whole-event ${kind} cancellation${byStaff ? " by staff" : ""} (${reason})`;
 }
 
+const CLASS_ENDED_EARLY =
+  /^class ended early by the host \(\d+ of \d+ sessions held\)$/;
+
+/** The refund reason of a class its host ended before the last session. */
+export const classEndedEarlyRefundReason = (count: {
+  held: number;
+  sold: number;
+}): string =>
+  `class ended early by the host (${count.held} of ${count.sold} sessions held)`;
+
 export function seatRemovalRefundReason(
   kind: "class" | "webinar",
   eventId: string,
@@ -144,6 +154,7 @@ export function refundNoticeKind(
       ? "REFUND_FROM_STAFF_CANCEL"
       : "REFUND_FROM_HOST_CANCEL";
   }
+  if (CLASS_ENDED_EARLY.test(reason)) return "REFUND_FROM_HOST_CANCEL";
   if (
     reason === STAFF_CANCEL_REFUND_REASON.MODERATION ||
     reason === STAFF_CANCEL_REFUND_REASON.MAINTENANCE

@@ -2,7 +2,6 @@
 /** A cancelled class's notice says that its extra sessions are cancelled with it, and only when it had some ahead. */
 import { expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   hasExtrasAhead,
