@@ -611,8 +611,10 @@ keys take.
 **A door that leaves a refund to a person holds the earnings with the row.** No
 marker is stamped, so `holdForPersonsAnswer` (`lib/payments/payouts/payment-hold.ts`)
 places an `OPERATOR` hold keyed on the row in the same commit, and only the
-row's answer ends it. A new kind of row a person sizes needs both: the hold when
-it is written, and its release in every way it closes. A held top-up counts in a
+row's answer ends it. A payout claimed before the row was written keeps its
+earnings, so the send gate reads the open rows itself (`awaitsPersonsAnswer`). A
+new kind of row a person sizes needs all three: the hold when it is written, its
+release in every way it closes, and its place in that read. A held top-up counts in a
 released seat's figure as if it had been sent: `settleTopUpsIntoSeatSharesTx`
 settles that part and leaves the rest owed.
 

@@ -28,6 +28,11 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+// The items a person answers are read on real Postgres in payout-person-answer.db.vt.test.ts.
+vi.mock("../../lib/payments/payouts/person-answer-gate", () => ({
+  awaitsPersonsAnswer: async () => false,
+  lockEarningsForSend: async () => undefined,
+}));
 vi.mock("../../lib/payments/payouts/payout-controls", async () =>
   (
     await vi.importActual<typeof import("../fixtures/payout-locks-open.vt")>(

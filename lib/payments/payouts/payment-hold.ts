@@ -100,6 +100,25 @@ export async function holdPaymentEarnings(
   }
 }
 
+/** A no-op write on the payments' batched earnings: a send that locks them and read no item yet aborts and reads again (`lockEarningsForSend`). */
+async function touchBatchedEarnings(
+  tx: Tx,
+  paymentIds: readonly string[],
+): Promise<void> {
+  const where = {
+    paymentId: { in: [...new Set(paymentIds)] },
+    status: EarningStatus.BATCHED,
+  };
+  await tx.expertEarnings.updateMany({
+    where,
+    data: { expertSharePaise: { increment: 0 } },
+  });
+  await tx.organizationEarnings.updateMany({
+    where,
+    data: { orgSharePaise: { increment: 0 } },
+  });
+}
+
 /**
  * Holds the earnings of payments whose refund a person sizes, in the commit
  * that writes the item. An earning in a payout not yet sent leaves it, as an
@@ -112,6 +131,10 @@ export async function holdForPersonsAnswer(
 ): Promise<void> {
   if (holds.length === 0) return;
   await holdPaymentEarnings(tx, holds);
+  await touchBatchedEarnings(
+    tx,
+    holds.map((h) => h.paymentId),
+  );
   const cancelled = await cancelOpenPayoutsForPayments(
     tx,
     holds.map((h) => h.paymentId),
