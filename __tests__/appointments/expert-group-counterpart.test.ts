@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getConsumeeName,
+  homeRowLabels,
   getUpcomingAppointments,
 } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
@@ -165,6 +166,17 @@ describe("Expert group-event counterpart resolution", () => {
       "Aarav Anderson",
     );
     expect(getConsumeeName(collabWebinar, "cp_owner")).toBeNull();
+    // Two offerings of one host stay apart on the co-host's Home.
+    expect(homeRowLabels(collabWebinar, "cp_guest_speaker")).toEqual({
+      title: "Webinar - Co-hosted Workshop",
+      subtitle: "with Aarav Anderson",
+      audience: false,
+    });
+    expect(homeRowLabels(collabWebinar, "cp_owner")).toEqual({
+      title: "Webinar - Co-hosted Workshop",
+      subtitle: null,
+      audience: true,
+    });
   });
 
   it("retains in-progress sessions in getUpcomingAppointments so Expert Home renders 'Session in progress'", () => {
