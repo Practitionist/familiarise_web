@@ -291,7 +291,7 @@ describe("recordOverageAtCheckout — CHARGE_ORG leg-sum invariant (#785)", () =
 
 describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails", () => {
   it("LICENSE: books the GST inside a checkout price, and none inside a pre-GST mentorship share", async () => {
-    const childTax = async (priceExcludesGst: boolean) => {
+    const childCharge = async (priceExcludesGst: boolean) => {
       const { tx } = makeTx({
         price: 118_000,
         cap: 5,
@@ -303,11 +303,11 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
         ...callArgs(118_000),
         priceExcludesGst,
       });
-      return tx.payment.create.mock.calls[0][0].data.taxAmountPaise;
+      return tx.payment.create.mock.calls[0][0].data;
     };
 
-    expect(await childTax(false)).toBe(18_000);
-    expect(await childTax(true)).toBe(0);
+    expect(await childCharge(false)).toMatchObject({ taxAmountPaise: 18_000 });
+    expect(await childCharge(true)).toMatchObject({ taxAmountPaise: 0 });
   });
 
   it("leaves the payment at the wallet debit when surcharge is 0, adds no leg, and records the overage as collected", async () => {
