@@ -71,6 +71,8 @@ None of these refunds at once. Who may do what is in [rescheduling](./07-resched
 
 ### How a plan ends
 
+The expert's money matures week by week as sessions are verified delivered ([earnings](../finance/40-payouts/02-earnings-lifecycle.md)).
+
 ```mermaid
 stateDiagram-v2
   accTitle: Mentorship from purchase to end
@@ -121,7 +123,7 @@ flowchart TD
 
 Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. The repeated `Idempotency-Key` replays the first plan or a whole re-plan, never an add.
 
-After a seat sells, the class moves only as a series ("Move") or by cancelling a session and offering a make-up. A new time outside a co-host's published hours is refused (409 `COHOST_OUTSIDE_HOURS`). Only the host sees these controls.
+A class's stored dates start at its first scheduled session, so a session is added only on or after it. After a seat sells, the class moves only as a series ("Move") or by cancelling a session and offering a make-up, and only a request that itself carries `topUp` appends a session. A new time outside a co-host's published hours is refused (409 `COHOST_OUTSIDE_HOURS`). Only the host sees these controls.
 
 **Example.** Hannah runs a class of 12 sessions, 2 a week, an hour each. "Tue and Fri at 19:00 from 1 December" clashes with a 1:1 on 11 December, so she moves Fridays to 19:30 and saves 12 sessions. Three weeks and 8 sold seats later, "Move" asks for one new time for each of the 6 sessions still 24 hours or more away. Learners are told and may leave with a full refund until the move's deadline.
 
