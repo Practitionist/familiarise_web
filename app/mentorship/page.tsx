@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
-import UseCasePageLayout from "../UseCasePageLayout";
-import type { UseCasePageData } from "../UseCasePageLayout";
+import UseCasePageLayout from "../use-cases/UseCasePageLayout";
+import type { UseCasePageData } from "../use-cases/UseCasePageLayout";
 import { MENTORSHIP_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-copy";
 
 export const metadata: Metadata = {

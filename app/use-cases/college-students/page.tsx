@@ -107,23 +107,23 @@ export default function CollegeStudentsPage() {
             text: "The same expert over weeks, with a plan you both follow.",
             cta: {
               label: "See how mentorship works",
-              href: "/use-cases/mentorship",
+              href: "/mentorship",
             },
           },
           {
             title: "Classes",
             text: "A dated batch on one subject, with other people in it.",
             cta: {
-              label: "Browse classes",
-              href: "/explore/programs?tab=class",
+              label: "See how classes work",
+              href: "/classes",
             },
           },
           {
             title: "Webinars",
             text: "One live session on one topic.",
             cta: {
-              label: "Browse webinars",
-              href: "/explore/programs?tab=webinar",
+              label: "See how webinars work",
+              href: "/webinars",
             },
           },
         ]}

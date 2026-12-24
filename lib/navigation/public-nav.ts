@@ -5,12 +5,14 @@ import {
   GraduationCap,
   Briefcase,
   ArrowRightLeft,
+  Compass,
   UserCheck,
   Building2,
   Mail,
   Presentation,
   FileText,
   ShieldCheck,
+  Video,
   Wallet,
 } from "lucide-react";
 import { domainPath } from "@/lib/explore/domain-slug";
@@ -106,12 +108,6 @@ const EXPLORE_COLUMNS: NavColumn[] = [
         description: "Navigate the service-to-product transition",
         icon: ArrowRightLeft,
       },
-      {
-        label: "Long-term mentorship",
-        href: "/use-cases/mentorship",
-        description: "Ongoing guidance from industry experts",
-        icon: UserCheck,
-      },
     ],
   },
 ];
@@ -131,6 +127,50 @@ export const EXPLORE_CATEGORIES: NavCategoryChip[] = EXPLORE_FIELDS.map(
     href: domainPath(name),
   }),
 );
+
+const HOW_IT_WORKS_COLUMNS: NavColumn[] = [
+  {
+    heading: "How it works",
+    items: [
+      {
+        label: "Overview",
+        href: "/how-it-works",
+        description: "Booking, meeting and refunds, step by step",
+        icon: Compass,
+      },
+      {
+        label: "One-to-one calls",
+        href: "/one-to-one",
+        description: "One private video call with an expert",
+        icon: Video,
+      },
+      {
+        label: "Mentorship",
+        href: "/mentorship",
+        description: "The same expert over weeks or months",
+        icon: UserCheck,
+      },
+      {
+        label: "How classes work",
+        href: "/classes",
+        description: "Live sessions on set dates, with a group",
+        icon: GraduationCap,
+      },
+      {
+        label: "How webinars work",
+        href: "/webinars",
+        description: "One live topic, with your questions",
+        icon: Presentation,
+      },
+      {
+        label: "How digital products work",
+        href: "/digital-products",
+        description: "Files and videos you keep",
+        icon: FileText,
+      },
+    ],
+  },
+];
 
 const BUSINESS_COLUMNS: NavColumn[] = [
   {
@@ -189,6 +229,11 @@ export const NAV_GROUPS: NavDropdownGroup[] = [
     columns: EXPLORE_COLUMNS,
     categoryChips: EXPLORE_CATEGORIES,
     categoryHeading: "Browse by field",
+  },
+  {
+    label: "How it works",
+    variant: "list",
+    columns: HOW_IT_WORKS_COLUMNS,
   },
   { label: "For business", variant: "list", columns: BUSINESS_COLUMNS },
 ];

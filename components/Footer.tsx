@@ -39,8 +39,17 @@ const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
       { label: "College students", href: "/use-cases/college-students" },
       { label: "Early career professionals", href: "/use-cases/early-career" },
       { label: "Career switchers", href: "/use-cases/career-switchers" },
-      { label: "Ongoing mentorship", href: "/use-cases/mentorship" },
-      { label: "How it works", href: "/#how-it-works" },
+    ],
+  },
+  {
+    heading: "How it works",
+    links: [
+      { label: "Overview", href: "/how-it-works" },
+      { label: "One-to-one calls", href: "/one-to-one" },
+      { label: "Mentorship", href: "/mentorship" },
+      { label: "How classes work", href: "/classes" },
+      { label: "How webinars work", href: "/webinars" },
+      { label: "How digital products work", href: "/digital-products" },
     ],
   },
   {
@@ -200,7 +209,7 @@ const Footer: React.FC = () => {
 
       {/* Main Footer Content */}
       <div className="container mx-auto px-4 md:px-6 py-16 md:py-20 relative z-10">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-8 lg:gap-10">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-8">
           {/* Brand Column */}
           <div className="col-span-2 md:col-span-3 lg:col-span-2">
             <Link href="/" className="inline-block mb-6">
