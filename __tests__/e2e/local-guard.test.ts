@@ -55,7 +55,7 @@ describe("the app's environment", () => {
   const root = mkdtempSync(path.join(tmpdir(), "e2e-env-"));
   writeFileSync(
     path.join(root, ".env"),
-    `RAZORPAY_SECRET=live\nDATABASE_URL=${REMOTE}\n`,
+    `RAZORPAY_SECRET=live\nSTREAM_API_SECRET=live\nDATABASE_URL=${REMOTE}\n`,
   );
   writeFileSync(path.join(root, ".env.sample"), "RESEND_API_KEY=\n");
   afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -63,10 +63,18 @@ describe("the app's environment", () => {
   it("blanks every key an env file names and points the database at loopback", () => {
     const env = localAppEnv({ E2E_DATABASE_URL: LOCAL }, root);
 
-    expect(env.RAZORPAY_SECRET).toBe("");
+    expect(env.STREAM_API_SECRET).toBe("");
     expect(env.RESEND_API_KEY).toBe("");
     expect(env.DATABASE_URL).toBe(LOCAL);
     expect(env.DIRECT_URL).toBe(LOCAL);
     expect(env.UPSTASH_REDIS_REST_URL).toMatch(/^http:\/\/127\.0\.0\.1:/);
+  });
+
+  it("gives the app made-up Razorpay keys in place of the ones an env file holds", () => {
+    const env = localAppEnv({ E2E_DATABASE_URL: LOCAL }, root);
+
+    expect(env.RAZORPAY_SECRET).toBe("e2e-local-secret");
+    expect(env.RAZORPAY_KEY_ID).toBe("rzp_test_e2elocal");
+    expect(env.NEXT_PUBLIC_RAZORPAY_KEY_ID).toBe(env.RAZORPAY_KEY_ID);
   });
 });
