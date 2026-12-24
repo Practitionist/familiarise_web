@@ -10,15 +10,17 @@ The consequence is that a request's database time is roughly the number of state
 
 ## Reading a page's own timing
 
-The landing, explore and plan detail pages carry `<meta name="server-timing">` in their HTML, and the class, webinar and expert lists and the availability grid send an `x-familiarise-timing` header. Both come from `lib/observability/server-timing.ts` and use `Server-Timing` syntax. A page uses a meta tag because a streamed page has sent its headers before its reads finish; a route uses its own header name because the middleware's `Server-Timing` replaces a route's.
+The landing page, `/explore/experts`, `/explore/programs`, the expert profile and the plan detail pages carry `<meta name="server-timing">` in their HTML, and the class, webinar and expert lists and the availability grid send an `x-familiarise-timing` header. Both come from `lib/observability/server-timing.ts` and use `Server-Timing` syntax. A page uses a meta tag because a streamed page has sent its headers before its reads finish; a route uses its own header name because the middleware's `Server-Timing` replaces a route's. A route answers a refusal or an error without it, because the amount of work can tell a caller why they were refused.
 
-| Entry          | Meaning                                                                                                              |
-| -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `app-instance` | `cold` on the first measured work of a function instance, when its route code was still loading                      |
-| `app-uptime`   | Milliseconds since the process started; a few thousand means the visitor waited for the boot                         |
-| `app-db`       | Wall time with at least one Prisma operation in flight, and how many operations; raw SQL is not counted              |
-| `app-total`    | Time from the first measured work to the point it was written                                                        |
-| `app-rendered` | Pages only: when this HTML was rendered. On a cached page every entry describes that render, not the current request |
+| Entry          | Meaning                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app-instance` | `cold` on the first measured work of a function instance, when its route code was still loading                                                      |
+| `app-uptime`   | Milliseconds the process had been running when the work began. A few thousand means a recent boot, which this request may or may not have waited for |
+| `app-db`       | Wall time with at least one Prisma operation in flight, and how many operations; raw SQL is not counted                                              |
+| `app-total`    | Time from the first measured work to the point it was written                                                                                        |
+| `app-rendered` | Pages only: when this HTML was rendered. On a cached page every entry describes that render, not the current request                                 |
+
+The lists allow shared caching, so a cache hit replays the header of the request that filled the cache. Read `cache-status` first.
 
 A page adds itself by wrapping its reads in `timePageReads()`, in the layout as well when the layout reads first, and rendering `<PageTiming />` after them. Content that streams in later, such as plan reviews, is not counted.
 

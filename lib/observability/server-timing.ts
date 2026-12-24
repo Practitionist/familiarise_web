@@ -63,25 +63,33 @@ async function measureDbOperation<T>(
   }
 }
 
-/** The work so far, in `Server-Timing` syntax. */
+/** The work so far, in `Server-Timing` syntax. A query still running counts up to now. */
 export function formatServerTiming(work: ServerWork): string {
+  const now = performance.now();
+  const dbMs =
+    work.dbBusyMs + (work.dbInFlight > 0 ? now - work.dbBusySince : 0);
   return [
     `app-instance;desc=${work.coldInstance ? "cold" : "warm"}`,
     `app-uptime;dur=${work.uptimeMs.toFixed(0)}`,
-    `app-db;dur=${work.dbBusyMs.toFixed(1)};desc="${work.dbOperations} operations"`,
-    `app-total;dur=${(performance.now() - work.startedAt).toFixed(1)}`,
+    `app-db;dur=${dbMs.toFixed(1)};desc="${work.dbOperations} operations"`,
+    `app-total;dur=${(now - work.startedAt).toFixed(1)}`,
   ].join(", ");
 }
 
 /** Middleware writes `Server-Timing` itself and its value replaces a route's, so routes use this name. */
 export const APP_TIMING_HEADER = "x-familiarise-timing";
 
-/** Times a route handler. A cached response replays the timing of the request that filled the cache. */
+/**
+ * Times a route handler. A cached response replays the timing of the request that filled the cache.
+ * A refusal or an error carries none: how much work it took can tell a caller why it was refused.
+ */
 export async function withServerTiming<R extends Response>(
   handler: () => Promise<R>,
 ): Promise<R> {
   const work = startServerWork();
   const response = await runServerWork(work, handler);
-  response.headers.set(APP_TIMING_HEADER, formatServerTiming(work));
+  if (response.status < 400) {
+    response.headers.set(APP_TIMING_HEADER, formatServerTiming(work));
+  }
   return response;
 }

@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useFreshSeed } from "@/app/explore/hooks/useFreshSeed";
 import {
   ITEMS_PER_PAGE,
   generateProgramImageUrl,
@@ -19,6 +20,8 @@ import {
   type WebinarPlanApiItem,
 } from "./_helpers";
 import { useMyEventSeats } from "./useMyEventSeats";
+
+const STALE_MS = 2 * 60 * 1000;
 
 /** The unfiltered first page of both lists, read with the page itself. */
 export interface FirstProgramsPage {
@@ -99,18 +102,8 @@ export function usePrograms(
   const { userId, filters = {}, firstPage } = options;
   const filterStr = buildFilterParams(filters);
 
-  const initialData =
-    firstPage && programType === "all" && filterStr === ""
-      ? () => ({
-          pages: [
-            toProgramsPage(programType, [
-              firstPage.classes,
-              firstPage.webinars,
-            ]),
-          ],
-          pageParams: [0],
-        })
-      : undefined;
+  const freshFirstPage = useFreshSeed(firstPage, STALE_MS);
+  const isUnfiltered = programType === "all" && filterStr === "";
 
   const {
     data,
@@ -180,14 +173,22 @@ export function usePrograms(
       return hasMore ? pages.length : undefined;
     },
     initialPageParam: 0,
-    initialData,
+    initialData: () => {
+      const page = isUnfiltered ? freshFirstPage() : undefined;
+      return (
+        page && {
+          pages: [toProgramsPage(programType, [page.classes, page.webinars])],
+          pageParams: [0],
+        }
+      );
+    },
     // Keep the last results on screen while a changed search or filter loads,
     // instead of blanking the list on every keystroke burst. Not across a tab
     // change: classes must not sit under the Webinars tab while it loads.
     // Declared after `queryFn` so the page type is inferred from it.
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === programType ? previousData : undefined,
-    staleTime: 2 * 60 * 1000,
+    staleTime: STALE_MS,
     gcTime: 10 * 60 * 1000,
     retry: 2,
   });

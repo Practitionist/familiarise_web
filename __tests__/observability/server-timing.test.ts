@@ -75,6 +75,27 @@ describe("server timing", () => {
     );
   });
 
+  it("counts a query that is still running when the timing is written", async () => {
+    const work = startServerWork();
+    let finish = () => {};
+    const running = runServerWork(work, () =>
+      recordDbOperation(() => new Promise<void>((r) => (finish = r))),
+    );
+    await wait(30);
+    const written = /app-db;dur=([\d.]+)/.exec(formatServerTiming(work))?.[1];
+    expect(Number(written)).toBeGreaterThanOrEqual(25);
+    expect(work.dbBusyMs).toBe(0);
+    finish();
+    await running;
+  });
+
+  it("puts no timing on a refusal, so its cost says nothing about its reason", async () => {
+    const response = await withServerTiming(
+      async () => new Response("no", { status: 403 }),
+    );
+    expect(response.headers.get(APP_TIMING_HEADER)).toBeNull();
+  });
+
   it("runs an operation untouched outside a measured request", async () => {
     await expect(recordDbOperation(async () => 7)).resolves.toBe(7);
     expect(formatServerTiming(startServerWork())).toContain('"0 operations"');

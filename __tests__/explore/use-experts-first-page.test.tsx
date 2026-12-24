@@ -20,6 +20,8 @@ const page = (id: string): ExpertsPage => ({
   meta: { total: 1, page: 1, limit: 10, totalPages: 1 },
 });
 
+const seeded = page("seeded");
+
 const fetchMock = vi.fn(
   async () => ({ ok: true, json: async () => page("fetched") }) as Response,
 );
@@ -31,7 +33,8 @@ beforeEach(() => {
 
 function setup(filters: IExpertFilters) {
   const client = new QueryClient();
-  return renderHook(() => useExperts(filters, page("seeded")), {
+  return renderHook((shown: IExpertFilters) => useExperts(shown, seeded), {
+    initialProps: filters,
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),
@@ -52,5 +55,20 @@ describe("useExperts seeded with the page's first list", () => {
     await waitFor(() =>
       expect(result.current.experts.map((c) => c.id)).toEqual(["fetched"]),
     );
+  });
+
+  it("fetches instead of showing the page-load list to a filter cleared later", async () => {
+    const now = vi.spyOn(Date, "now");
+    const loadedAt = 1_800_000_000_000;
+    now.mockReturnValue(loadedAt);
+    const { result, rerender } = setup({
+      ...DEFAULT_EXPERT_FILTERS,
+      sort: "rating",
+    });
+    now.mockReturnValue(loadedAt + 3 * 60 * 1000);
+    rerender(DEFAULT_EXPERT_FILTERS);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(result.current.experts.map((e) => e.id)).not.toContain("seeded");
+    now.mockRestore();
   });
 });
