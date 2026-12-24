@@ -71,7 +71,7 @@ sequenceDiagram
 
 **Directory**: `lib/booking/allocation/`. Callers import one function, `allocate`, from `@/lib/booking/allocation` (`index.ts`). There is no allocator class.
 
-The allocator picks or confirms the concrete times of a booking and writes them. `allocate()` in `allocate.ts` is the only entry point. It routes by mode through `dispatch()`, classifies any error into a typed answer (`classify.ts`), and, after a successful commit, attempts the notices that were staged inside the transaction (`notify.ts`: the booked notices, and on a plan's first approval the learner's started bell and required email from `lib/booking/subscription-started.ts`).
+The allocator picks or confirms the concrete times of a booking and writes them. `allocate()` in `allocate.ts` is the only entry point. It routes by mode through `dispatch()`, classifies any error into a typed answer (`classify.ts`), and, after a successful commit, attempts the notices that were staged inside the transaction (`notify.ts`: the booked notices, and on a plan's first approval the learner's started bell and required email from `lib/booking/mentorship-started.ts`).
 
 Each mode file owns its whole lock envelope and its write transaction. That is deliberate: a mode reads and validates under its locks, then opens one short write transaction, so each file can be read top to bottom as a single story.
 

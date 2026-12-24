@@ -829,7 +829,7 @@ Never let a reader treat a null stamp as confirmed.
 The expert no-show is the second reader. `detect-consultant-no-shows` only
 proposes (every judged session `UNVERIFIED` with its verdict, unconfirmed, which
 `AWAITING_HUMAN` holds); confirming a strong proposal, at the close or on the
-learner's agreement, runs `claimNoShowTx` (`lib/booking/consultant-no-show.ts`) from
+learner's agreement, runs `claimNoShowTx` (`lib/booking/expert-no-show.ts`) from
 the pass, or from ops Confirm in the door's transaction. One transaction CASes the
 consultation to `CANCELLED` (its `WHERE` carries the payment, the strike session and
 `CLAIM_VETO` over every other live session), moves the proposed sessions to

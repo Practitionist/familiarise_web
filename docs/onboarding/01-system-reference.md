@@ -26,7 +26,7 @@ the org-create transaction; operator profiles come from `createBackofficeUser()`
 The BetterAuth signup hook in `lib/auth.ts`
 (`databaseHooks.user.create.after`) **no longer force-creates a
 `LearnerProfile`**. Instead, the helper
-`lib/profiles/ensure-consultee-profile.ts::ensureLearnerProfile(db,
+`lib/profiles/ensure-learner-profile.ts::ensureLearnerProfile(db,
 userId)` upserts one on first consumer action. It is invoked from:
 
 - `lib/payments/checkout/revalidate.ts` (`revalidateInsideLock`)
@@ -1103,7 +1103,7 @@ The rules below are the availability contract (`lib/scheduling/availability-cont
 
 16. **Availability has one contract, and shrinking it is reported, not refused.** Every write of a schedule (onboarding, settings PUT) validates through `lib/scheduling/availability-contract.ts`; the WEEKLY↔CUSTOM switch stays a hard block while anything is booked (now including trials and open reschedule requests, checked again inside the transaction with a CAS on `scheduleType`); narrowing hours within a type succeeds and the response carries `uncoveredUpcoming` for the settings toast. `profileCompletionPercentage` is computed (`lib/profiles/profile-completion.ts`, #698 OB-1) rather than seeded. Details in [03-availability-contract.md](03-availability-contract.md).
 
-17. **The Home checklist is derived beside the completion score, not from it.** `profileCompletionPercentage` is a stored 0 to 100 score (weights in `PROFILE_COMPLETION_WEIGHTS`: description 15, headline 10, experience 5, domain detail 10, availability 15, plan 15, work experience 10, image 5, verified 15). The expert Home checklist (`deriveExpertChecklist`, `lib/dashboard/consultant-checklist.ts`) has five steps and stores nothing. Its profile step is `calculateProfileCompletion` with availability, plan and verification forced off, which must reach the remaining 55 points, so those three components are not counted twice. Its offering step counts only published plans and digital products, while the score's plan component does not require publication, so an expert can show a score of 100 and still see the offering step open. The checklist hides itself when all five steps are done.
+17. **The Home checklist is derived beside the completion score, not from it.** `profileCompletionPercentage` is a stored 0 to 100 score (weights in `PROFILE_COMPLETION_WEIGHTS`: description 15, headline 10, experience 5, domain detail 10, availability 15, plan 15, work experience 10, image 5, verified 15). The expert Home checklist (`deriveExpertChecklist`, `lib/dashboard/expert-checklist.ts`) has five steps and stores nothing. Its profile step is `calculateProfileCompletion` with availability, plan and verification forced off, which must reach the remaining 55 points, so those three components are not counted twice. Its offering step counts only published plans and digital products, while the score's plan component does not require publication, so an expert can show a score of 100 and still see the offering step open. The checklist hides itself when all five steps are done.
 
 ### Alternatives considered (#onboarding-ux, 2026-08)
 

@@ -43,7 +43,7 @@ Waiters hear when the time frees: the cancel route stages notices for a cancelle
 
 ## The button and the request door
 
-`consultationCtaFor(mode)` reads the expert's `bookingMode` alone. `INSTANT` continues to checkout with the pick's start, end and availability row in the URL (`consultationCheckoutHref` in `lib/booking/picked-time.ts`); `REQUEST` sends `POST /api/scheduling/request-for-approval` with the same three (`requestForApprovalBody`). The request door refuses an expert whose `bookingMode` is not `REQUEST` with 409 `REQUEST_NOT_OFFERED` ("This expert takes instant bookings. Pick a free time and continue to checkout."), after the pause check and before any lock. **Enforced by** the route; `__tests__/booking-algorithm/consultant-request-gate.test.ts` pins the refusal.
+`consultationCtaFor(mode)` reads the expert's `bookingMode` alone. `INSTANT` continues to checkout with the pick's start, end and availability row in the URL (`consultationCheckoutHref` in `lib/booking/picked-time.ts`); `REQUEST` sends `POST /api/scheduling/request-for-approval` with the same three (`requestForApprovalBody`). The request door refuses an expert whose `bookingMode` is not `REQUEST` with 409 `REQUEST_NOT_OFFERED` ("This expert takes instant bookings. Pick a free time and continue to checkout."), after the pause check and before any lock. **Enforced by** the route; `__tests__/booking-algorithm/expert-request-gate.test.ts` pins the refusal.
 
 "Book Now" on a plan card makes that card's plan the active one before it opens the dialog, so the request and the stashed purchase intent carry that card's plan. A guest's pick rides through sign-in in session storage (`utils/purchase-intent.ts`) and is restored once, opening that plan's dialog; the picker clears it if the time has gone.
 
@@ -75,7 +75,7 @@ The card "Book Now" sits on lists what a consultation includes from the plan's o
 | Browser Back from sign-in reopens the review; the picked time on both auth pages                | `__tests__/explore/selection-just-taken.test.tsx`, `__tests__/navigation/auth-picked-time.test.tsx` |
 | "Notify me", "Waiting" with a withdraw, the inline refusal, sign-in                             | `__tests__/growth/notify-toggle-wrappers.test.tsx`                                                  |
 | A pick's checkout URL, request body and trial body parse at their doors                         | `__tests__/booking/picked-time-contract.test.ts`                                                    |
-| The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/consultant-request-gate.test.ts`                                       |
+| The request door's refusal for an instant-booking expert                                        | `__tests__/booking-algorithm/expert-request-gate.test.ts`                                           |
 | The route's 32-day window cap                                                                   | `__tests__/schedule/availability-grid-conditional-get.test.ts`                                      |
 | A plan card carries the plan's title and lists only the plan's own inclusions                   | `__tests__/explore/expert-pricing-inclusions.test.tsx`                                              |
 | A sent request is confirmed in the dialog and the grid is read again                            | `__tests__/explore/selection-just-taken.test.tsx`                                                   |

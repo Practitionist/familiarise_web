@@ -55,7 +55,7 @@ drops it (`dropUnchangedPastWindows`). Until then no reader offers or counts it:
 - the profile reads (`GET /api/user/experts/[id]` and `getExpertDetail`)
   leave it out of what they return, so the Availability editor never shows it;
 - the completion score (`lib/profiles/profile-completion.ts`) and the Home
-  checklist (`firstRunProfileSelect` in `lib/data/consultant-first-run.ts`)
+  checklist (`firstRunProfileSelect` in `lib/data/expert-first-run.ts`)
   count only custom rows that have not ended, so a CUSTOM expert whose every
   date has ended reads as having no availability. The two differ on the mode:
   the checklist counts the rows of the active mode only, while the completion

@@ -143,7 +143,7 @@ A clawback unrecovered after 90 days raises the `CLAWBACK_RECEIVABLE_STALE` find
 - `lib/payments/payouts/org-payout-platform-hold.ts` — `holdOrgPayout`, `releaseOrgPayoutHold`.
 - `lib/payments/payouts/payout-requirements.ts` — `orgPayoutNeedsPlatformApproval`.
 - `lib/payments/payouts/clawback-recovery.ts` — netting, release and void.
-- `lib/payments/payouts/paid-consultant-clawback.ts` and `lib/payments/operations/reversal-engine.ts` — the clawback journals.
+- `lib/payments/payouts/paid-expert-clawback.ts` and `lib/payments/operations/reversal-engine.ts` — the clawback journals.
 - `app/api/organizations/[orgId]/payouts/` and `app/api/admin/org-payouts/` — the routes.
 
 ## Related

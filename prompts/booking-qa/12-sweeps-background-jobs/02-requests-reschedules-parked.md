@@ -38,7 +38,7 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Why it matters:** SU-81 asserts the refund; the nudges must arrive once each and stop when the expert acts.
 
-**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suites cover the logic: `__tests__/booking-algorithm/unscheduled-subscription-nudges.test.ts` and `__tests__/booking-algorithm/expiry-refunds.test.ts`.
+**How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suites cover the logic: `__tests__/booking-algorithm/unscheduled-mentorship-nudges.test.ts` and `__tests__/booking-algorithm/expiry-refunds.test.ts`.
 
 **Setup:** two fresh paid plans (B1 and B2, H1's weeks plan, Mock Pay). Owner-approved: move B1's `Payment.capturedAt` (and the mentorship's age the cohort reads) to 13 h ago; B2's to 49 h ago.
 

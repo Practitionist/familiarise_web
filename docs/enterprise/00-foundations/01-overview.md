@@ -726,7 +726,7 @@ Every doc below defers to the following files when the prose drifts:
   (priority: `orgWorkspaceProfile → expertProfile → learnerProfile`).
 - `lib/labels/org-errors.ts` — humanized copy for `ORG_NOT_VERIFIED`
   and `ROLE_TRANSITION_BLOCKED` (surfaced via `humanizeOrgError`).
-- `lib/profiles/ensure-consultee-profile.ts` — lazy
+- `lib/profiles/ensure-learner-profile.ts` — lazy
   `ensureLearnerProfile(db, userId)` called from checkout, slot
   request-for-approval, and LEARNER invite accept.
 - `lib/auth.ts` (the `customSession` hook) — the live session payload;

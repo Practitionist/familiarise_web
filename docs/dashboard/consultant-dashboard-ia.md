@@ -30,7 +30,7 @@ The mobile tab strip carries four tabs plus **Menu**: Home, Requests, Appointmen
 
 ## Home: the setup checklist and the Needs-you rows
 
-Home (`HomeTab.tsx`) renders two things above the stats. The first is the "Get started" checklist (`SetupChecklist`, the same component the organization Home uses). It shows while any of five steps is open and disappears when all five are done; there is no dismiss control and nothing is stored, so a step that regresses reappears by itself. `deriveExpertChecklist()` in `lib/dashboard/consultant-checklist.ts` decides each step:
+Home (`HomeTab.tsx`) renders two things above the stats. The first is the "Get started" checklist (`SetupChecklist`, the same component the organization Home uses). It shows while any of five steps is open and disappears when all five are done; there is no dismiss control and nothing is stored, so a step that regresses reappears by itself. `deriveExpertChecklist()` in `lib/dashboard/expert-checklist.ts` decides each step:
 
 | Step                        | Done when                                                                                                       | Links to                |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------- |
@@ -40,7 +40,7 @@ Home (`HomeTab.tsx`) renders two things above the stats. The first is the "Get s
 | Publish your first offering | A discoverable 1:1, mentorship, webinar or class plan, or a `PUBLISHED` digital product; a draft does not count | `sell/sessions`         |
 | Finish payout setup         | `payoutRequirements()` is not blocked and asks for nothing except a GSTIN, which is only ever due later         | `settings/get-paid`     |
 
-`getExpertDashboard()` computes the steps from the inputs of its own profile read (`firstRunProfileSelect(now)` in `lib/data/consultant-first-run.ts`), so a fully set-up expert pays no extra query, and `readFirstRunSteps()` returns `null` once every step is done. The profile step reuses the weights in `lib/profiles/profile-completion.ts` minus the availability, plan and verification weights, which are their own steps; see [the onboarding reference](../onboarding/01-system-reference.md).
+`getExpertDashboard()` computes the steps from the inputs of its own profile read (`firstRunProfileSelect(now)` in `lib/data/expert-first-run.ts`), so a fully set-up expert pays no extra query, and `readFirstRunSteps()` returns `null` once every step is done. The profile step reuses the weights in `lib/profiles/profile-completion.ts` minus the availability, plan and verification weights, which are their own steps; see [the onboarding reference](../onboarding/01-system-reference.md).
 
 The second is the Needs-you panel (`ActionRequiredPanel`), whose rows come from `deriveExpertActionItems()` in `lib/dashboard/action-items.ts`. Two rows are new and both are severity `info`: `collab-invites`, the count of pending invitations on live (unarchived) webinar and class plans, links to `collaborations` and uses the same `LIVE_WEBINAR_COLLABORATOR`/`LIVE_CLASS_COLLABORATOR` predicates (`lib/collaborators/live-plan.ts`) that page lists with; `reviews-reply`, the count of live reviews with no reply from the expert, links to `reviews?tab=needs-reply`. The review count uses `NEEDS_REPLY_WHERE` in `lib/reviews-needs-reply.ts`, the same predicate the Reviews inbox filters with.
 
@@ -82,21 +82,21 @@ The learner (Learner) Settings hub also uses `SettingsLayout`: its sections are 
 
 ## Where things are
 
-| Concern                                   | File                                                                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Home checklist and Needs-you rows         | `lib/dashboard/consultant-checklist.ts`, `lib/data/consultant-first-run.ts`, `lib/dashboard/action-items.ts` |
-| Sidebar groups, mobile tabs, crumb labels | `lib/dashboard/nav/expert.ts`, `app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx`                   |
-| Shared shell, switcher, header menus      | `components/dashboard/DashboardShell.tsx`, `components/dashboard/ContextSwitcher.tsx`                        |
-| Availability page                         | `app/dashboard/expert/[expertId]/(features)/availability/page.tsx`                                           |
-| Sell pages, share attribution & editor    | `components/offerings/list/SellPageShell.tsx`, `lib/dashboard/sell-pages.ts`, `components/offerings/**`      |
-| Studio Products and Collaborations        | `app/dashboard/expert/[expertId]/(features)/{products,collaborations}/page.tsx`                              |
-| Earnings, fee waivers, TDS & analytics    | `app/dashboard/expert/[expertId]/(features)/earnings/{EarningsBuckets,AnalyticsPanel}.tsx`                   |
-| Reviews inbox, filters & share modal      | `app/dashboard/expert/[expertId]/(features)/reviews/ReviewsInbox.tsx`                                        |
-| Settings section registry                 | `app/dashboard/expert/[expertId]/(features)/settings/settings.ts`                                            |
-| Get paid client & section page            | `app/dashboard/expert/[expertId]/(features)/settings/get-paid/{page,GetPaidClient}.tsx`                      |
-| Hub nav                                   | `components/dashboard/SettingsLayout.tsx`, `app/dashboard/expert/[expertId]/(features)/settings/layout.tsx`  |
-| Shared form state and the combined PUT    | `app/dashboard/expert/[expertId]/(features)/settings/use-consultant-settings-form.ts`                        |
-| Pins                                      | `__tests__/dashboards/settings-hub.test.tsx`, `__tests__/dashboard/nav-targets-resolve.test.ts`              |
+| Concern                                   | File                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Home checklist and Needs-you rows         | `lib/dashboard/expert-checklist.ts`, `lib/data/expert-first-run.ts`, `lib/dashboard/action-items.ts`        |
+| Sidebar groups, mobile tabs, crumb labels | `lib/dashboard/nav/expert.ts`, `app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx`                  |
+| Shared shell, switcher, header menus      | `components/dashboard/DashboardShell.tsx`, `components/dashboard/ContextSwitcher.tsx`                       |
+| Availability page                         | `app/dashboard/expert/[expertId]/(features)/availability/page.tsx`                                          |
+| Sell pages, share attribution & editor    | `components/offerings/list/SellPageShell.tsx`, `lib/dashboard/sell-pages.ts`, `components/offerings/**`     |
+| Studio Products and Collaborations        | `app/dashboard/expert/[expertId]/(features)/{products,collaborations}/page.tsx`                             |
+| Earnings, fee waivers, TDS & analytics    | `app/dashboard/expert/[expertId]/(features)/earnings/{EarningsBuckets,AnalyticsPanel}.tsx`                  |
+| Reviews inbox, filters & share modal      | `app/dashboard/expert/[expertId]/(features)/reviews/ReviewsInbox.tsx`                                       |
+| Settings section registry                 | `app/dashboard/expert/[expertId]/(features)/settings/settings.ts`                                           |
+| Get paid client & section page            | `app/dashboard/expert/[expertId]/(features)/settings/get-paid/{page,GetPaidClient}.tsx`                     |
+| Hub nav                                   | `components/dashboard/SettingsLayout.tsx`, `app/dashboard/expert/[expertId]/(features)/settings/layout.tsx` |
+| Shared form state and the combined PUT    | `app/dashboard/expert/[expertId]/(features)/settings/use-expert-settings-form.ts`                           |
+| Pins                                      | `__tests__/dashboards/settings-hub.test.tsx`, `__tests__/dashboard/nav-targets-resolve.test.ts`             |
 
 ## Deprecated & Superseded Approaches
 

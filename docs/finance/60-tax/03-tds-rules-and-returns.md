@@ -104,7 +104,7 @@ Hannah's two payouts complete in October to December 2026, Q3 of FY 2026-27: the
 
 - `lib/compliance/tds-194o.ts`, `tds.ts`, `tds-return.ts`.
 - `lib/payments/tax/tds-service.ts`, `pan-crypto.ts`.
-- `lib/payments/payouts/consultant-tds.ts`.
+- `lib/payments/payouts/expert-tds.ts`.
 - `jobs/compliance/tds-26q-draft-export.ts`, `app/api/admin/compliance/tds-return/route.ts`, `app/api/admin/tds/route.ts`.
 - `prisma/seedFiles/15a-create-tds-rates.ts`.
 

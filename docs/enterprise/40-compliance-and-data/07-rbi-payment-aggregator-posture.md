@@ -55,7 +55,7 @@ One deliberate caveat on the tax sentence above: **withholding on expert
 payouts is its own classification question and is NOT settled by
 supplier-of-record status.** The expert rail applies 194-O semantics by
 default (`TDS_ENGINE` unset reads as `194O` in `resolveDueTds`,
-`lib/payments/payouts/consultant-tds.ts`); `TDS_ENGINE=LEGACY` would restore
+`lib/payments/payouts/expert-tds.ts`); `TDS_ENGINE=LEGACY` would restore
 only the old ₹50,000 threshold. Either way the payout path records section
 `194O` on its TDSRecords, so do **not** request a 194J payment code for it. `TdsRate.paymentCode` remains null and the return
 exporter carries no payment-code mapping until the CBDT schema is final.

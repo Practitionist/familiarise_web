@@ -16,7 +16,7 @@ The platform withholds as an e-commerce operator under section 194-O of the Inco
 
 Two engines exist in the code. The 194-O engine is the default and is the one that runs. The legacy engine runs only when the environment variable `TDS_ENGINE` is set to `LEGACY`.
 
-`planExpertPayoutTds` (`lib/payments/payouts/consultant-tds.ts`) reads `process.env.TDS_ENGINE ?? "194O"` inside `resolveDueTds`.
+`planExpertPayoutTds` (`lib/payments/payouts/expert-tds.ts`) reads `process.env.TDS_ENGINE ?? "194O"` inside `resolveDueTds`.
 
 - **194-O engine (default).** Withholds on the gross consideration of the payout, with the yearly exemption, the year-to-date base and the one-time catch-up described below.
 - **Legacy engine (`TDS_ENGINE=LEGACY`).** Keeps the older rule of a ₹50,000 yearly threshold (`TDS_THRESHOLD_PAISE`, 5,000,000 paise in `lib/payments/tax/tds-service.ts`) applied to the cumulative net share, and taxes only the part above it. The rate still comes from the 194-O rate row, so it is the threshold that differs, not the rate. This engine is a flag-only fallback. The file `tds-service.ts` is still imported by the 194-O engine for its financial-year arithmetic and its record writers, so it is not dead code.
@@ -117,7 +117,7 @@ The organisation rail reverses through `recordOrgTdsReversal`: in full on a bank
 
 ## Where in code
 
-- `lib/payments/payouts/consultant-tds.ts` — `planExpertPayoutTds`, `earningsGrossPaise`.
+- `lib/payments/payouts/expert-tds.ts` — `planExpertPayoutTds`, `earningsGrossPaise`.
 - `lib/compliance/tds-194o.ts` — `resolve194OTaxablePaise`, `settle194OWithholding`.
 - `lib/compliance/tds.ts` — `computeTdsForPayout`, `resolveEffectiveTdsRate`, the rate constants.
 - `lib/payments/payouts/shared-lifecycle.ts` — `computeResidentPayoutTds`, `buildPayoutCompletionPostings`.

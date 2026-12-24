@@ -223,7 +223,7 @@ At 100 experts = 300+ sequential DB round trips (~3-5 seconds). At 1,000 experts
 
 **Files**:
 
-- `app/api/stream/search-consultees/route.ts` (lines 51-176) — loads ALL consultations, subscriptions, webinars, classes with nested includes, **no pagination**
+- `app/api/stream/search-learners/route.ts` (lines 51-176) — loads ALL consultations, subscriptions, webinars, classes with nested includes, **no pagination**
 - `app/api/collaborators/[expertProfileId]/availability/route.ts` — three unbounded queries (route deleted in #1580 C-P1-8; nothing fetched it)
 
 **Fix**: Add `take: 100` to all `findMany()` calls. Add cursor-based pagination for endpoints returning lists.
