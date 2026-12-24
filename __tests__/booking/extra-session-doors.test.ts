@@ -3,7 +3,7 @@
  */
 
 /**
- * The host adds a free extra session to a sold class and may cancel it before
+ * The host adds a free extra session to a sold class or mentorship and may cancel it before
  * it starts: who and what is refused, whose calendars hold it, who is told, and
  * that no money, strike or make-up comes of it.
  */
@@ -20,12 +20,14 @@ import {
   WEEK,
 } from "../fixtures/class-move-world";
 import {
-  addClassExtraSession,
-  cancelClassExtraSession,
-  readClassExtraSessions,
-} from "@/lib/booking/class-extra-session";
+  addExtraSession,
+  cancelExtraSession,
+  readExtraSessions,
+} from "@/lib/booking/extra-session-doors";
+import type { ExtraParent } from "@/lib/booking/extra-session-parent";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { attendeeClashes } from "@/lib/booking/retime-leave";
+import { transitionMentorshipRequest } from "@/lib/booking/transitions";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import {
   notifyAppointmentBooked,
@@ -38,6 +40,16 @@ import { freezeDateAt } from "../fixtures/frozen-date";
 import { memTable, type Row } from "../fixtures/mem-db";
 
 const DAY = 24 * HOUR;
+const PARENT = {
+  kind: "class",
+  appointmentId: "class",
+  organizationId: null,
+  eventId: "class-event",
+  plan: (hosted as unknown as { cls: { classPlan: ExtraParent["plan"] } }).cls
+    .classPlan,
+} satisfies ExtraParent;
+/** The same booking sold as a mentorship; the fixture's booking keeps its name. */
+const PLAN: ExtraParent = { ...PARENT, kind: "mentorship", eventId: "plan-1" };
 /** Ten o'clock on the Wednesday of the class's second session, open for host and co-host. */
 const TEN = new Date(OPEN.getTime() + WEEK);
 const later = (ms: number, from = TEN) => new Date(from.getTime() + ms);
@@ -85,16 +97,21 @@ function world(
   return { ...w, extras, cls, copies };
 }
 
-const add = (startsAt = TEN, minutes = 60, actorUserId = HOST.userId) =>
-  addClassExtraSession({
-    hosted,
+const add = (
+  startsAt = TEN,
+  minutes = 60,
+  actorUserId = HOST.userId,
+  parent: ExtraParent = PARENT,
+) =>
+  addExtraSession({
+    parent,
     startsAt,
     minutes,
     actorUserId,
     viewer: VIEWER,
   });
-const cancel = (extraId: string, actorUserId = HOST.userId) =>
-  cancelClassExtraSession({ hosted, extraId, actorUserId });
+const cancel = (extraId: string, parent: ExtraParent = PARENT) =>
+  cancelExtraSession({ parent, extraId, actorUserId: HOST.userId });
 const told = (notifier: unknown) =>
   vi
     .mocked(notifier as typeof notifyAppointmentBooked)
@@ -205,21 +222,21 @@ describe("adding an extra session", () => {
   });
 });
 
-describe("what an extra is refused for", () => {
-  const refused = async (
-    w: ReturnType<typeof world>,
-    run: Promise<unknown>,
-    code: string,
-    words: RegExp,
-  ) => {
-    const before = w.extras.length;
-    await expect(run).rejects.toMatchObject({
-      code,
-      message: expect.stringMatching(words),
-    });
-    expect(w.extras).toHaveLength(before);
-  };
+async function refused(
+  w: ReturnType<typeof world>,
+  run: Promise<unknown>,
+  code: string,
+  words: RegExp,
+) {
+  const before = w.extras.length;
+  await expect(run).rejects.toMatchObject({
+    code,
+    message: expect.stringMatching(words),
+  });
+  expect(w.extras).toHaveLength(before);
+}
 
+describe("what an extra is refused for", () => {
   it.each(["DRAFT", "CANCELLED"])("a class that is %s", async (status) => {
     const w = world(undefined, { status });
     await refused(w, add(), "EXTRA_SESSION_NOT_ALLOWED", /published/);
@@ -231,6 +248,17 @@ describe("what an extra is refused for", () => {
   ])("a class with %s", async (_label, seats) => {
     const w = world(seats);
     await refused(w, add(), "EXTRA_SESSION_NOT_ALLOWED", /learner/);
+  });
+
+  it("one more on the strength of a make-up, which shares the missed session's number", async () => {
+    const w = world();
+    w.occurrences.rows.push({
+      ...w.occurrences.rows[0],
+      id: "missed-1",
+      completionStatus: "CANCELLED",
+      hostCancelledAt: new Date(),
+    });
+    await expect(add()).resolves.toMatchObject({ allowed: 1 });
   });
 
   it("one more than one per four sold sessions", async () => {
@@ -325,8 +353,8 @@ describe("cancelling an extra session", () => {
   it("by staff, says staff did it and does not say the class goes on", async () => {
     world([paidSeat("asha")]);
     await add();
-    await cancelClassExtraSession({
-      hosted,
+    await cancelExtraSession({
+      parent: PARENT,
       extraId: "extra-1",
       actorUserId: "admin",
       byStaff: true,
@@ -429,7 +457,7 @@ it("lists the class's extras in time order with the allowance", async () => {
   await add();
   await cancel("extra-1");
   await add(later(WEEK), 30);
-  await expect(readClassExtraSessions(prisma, "class")).resolves.toMatchObject({
+  await expect(readExtraSessions(prisma, PARENT)).resolves.toMatchObject({
     allowed: 1,
     used: 1,
     longestMinutes: 60,
@@ -442,5 +470,133 @@ it("lists the class's extras in time order with the allowance", async () => {
         endsAt: later(WEEK + DAY / 48),
       },
     ],
+  });
+});
+
+describe("a mentorship's extra sessions", () => {
+  /** Ten sessions sold, two of them refunded by support, on a plan that ends a week after TEN. */
+  function planWorld(over: Row = {}, payment: Row = {}) {
+    const w = world([paidSeat("asha", { payment })]);
+    const plan: Row = {
+      id: "plan-1",
+      status: "APPROVED",
+      sessionsTotal: 10,
+      sessionsRefunded: 2,
+      planEndsAt: later(WEEK),
+      mentorshipPlan: { totalSessions: 10, sessionDurationInHours: 1 },
+      appointment: { id: "class", occurrences: [] },
+      ...over,
+    };
+    const table = memTable([plan]);
+    const parts = {
+      mentorship: { ...table, findUniqueOrThrow: table.findUnique },
+    };
+    Object.assign(w.tx, parts);
+    Object.assign(prisma, parts);
+    return { ...w, plan };
+  }
+  const addTo = (startsAt = TEN, minutes = 60) =>
+    add(startsAt, minutes, HOST.userId, PLAN);
+
+  it("are one for every four sessions sold and not refunded, and only the plan's learner is told", async () => {
+    const w = planWorld();
+    await expect(addTo()).resolves.toMatchObject({ allowed: 2, used: 1 });
+    await expect(addTo(later(WEEK))).resolves.toMatchObject({ used: 2 });
+    await refused(
+      w,
+      addTo(later(2 * WEEK)),
+      "EXTRA_SESSIONS_USED_UP",
+      /plan has used 2 of 2/,
+    );
+    expect(w.copies("extra-1")).toEqual([["asha", "CONFIRMED"]]);
+    expect(told(notifyAppointmentBooked)).toEqual([["asha"], ["asha"]]);
+  });
+
+  it("run up to 14 days after the plan ends, also once it is over", async () => {
+    const w = planWorld({ status: "COMPLETED" });
+    await expect(addTo(later(3 * WEEK))).resolves.toBeTruthy();
+    await refused(
+      w,
+      addTo(later(4 * WEEK)),
+      "EVENT_TIME_INVALID",
+      /14 days.*plan/,
+    );
+  });
+
+  it("keep to the plan's usual length and the expert's own hours; a co-host's hours don't count", async () => {
+    const w = planWorld();
+    await refused(w, addTo(TEN, 90), "EVENT_TIME_INVALID", /60 minutes/);
+    await refused(w, addTo(later(HOUR)), "HOST_OUTSIDE_HOURS", /published/);
+    await expect(addTo(later(-HOUR / 2))).resolves.toBeTruthy();
+  });
+
+  it("are refused when the learner is busy then, without saying with what", async () => {
+    const w = planWorld();
+    vi.mocked(attendeeClashes).mockResolvedValueOnce(["asha"]);
+    await refused(
+      w,
+      addTo(),
+      "SCHEDULE_CONFLICT",
+      /^Your learner already has another booking at that time\./,
+    );
+  });
+
+  it.each(["PENDING", "CANCELLED", "EXPIRED"])(
+    "are refused on a plan that is %s",
+    async (status) => {
+      const w = planWorld({ status });
+      await refused(w, addTo(), "EXTRA_SESSION_NOT_ALLOWED", /under way/);
+    },
+  );
+
+  it.each([
+    [
+      "went back in full",
+      { refunds: [{ amountPaise: 400_000, status: "SUCCEEDED" }] },
+    ],
+    ["was lost to the bank", { disputes: [{ id: "dispute-1" }] }],
+  ])("are refused once the payment %s", async (_label, payment) => {
+    const w = planWorld({}, payment);
+    await refused(w, addTo(), "EXTRA_SESSION_NOT_ALLOWED", /went back/);
+  });
+
+  it("are refused while the payment is disputed", async () => {
+    const w = planWorld();
+    w.tx.dispute.rows.push({
+      status: "UNDER_REVIEW",
+      payment: { appointmentId: "class" },
+    });
+    await refused(w, addTo(), "EXTRA_SESSION_NOT_ALLOWED", /dispute/i);
+  });
+
+  it("say on a cancel that the plan goes on, and give the place back", async () => {
+    planWorld();
+    await addTo();
+    await expect(cancel("extra-1", PLAN)).resolves.toMatchObject({ used: 0 });
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      ["asha"],
+      expect.objectContaining({
+        reason: "The plan itself goes ahead as planned",
+      }),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    ["CANCELLED", "CANCELLED"],
+    ["EXPIRED", "CANCELLED"],
+    ["COMPLETED", "SCHEDULED"],
+  ] as const)("on a plan that becomes %s are %s", async (to, extra) => {
+    const w = planWorld();
+    await addTo();
+    await transitionMentorshipRequest(w.tx as never, {
+      where: { id: "plan-1" },
+      to,
+      reason: "test",
+    });
+    expect(w.plan.status).toBe(to);
+    expect(w.occurrences.rows.at(-1)).toMatchObject({
+      completionStatus: extra,
+    });
   });
 });

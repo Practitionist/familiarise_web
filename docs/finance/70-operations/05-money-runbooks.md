@@ -116,7 +116,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 - **`PROCESSING` with a `gateway-outcome-unknown` note.** The gateway call may have been accepted, so the row deliberately stays `PROCESSING`; the two reconcilers above resolve it against RazorpayX. Do not retry it by hand.
 - **`FAILED`.** The payout was never submitted or was definitively rejected. Its batched earnings return to `READY`, any clawback recovery on it is released, and the next batch picks the earnings up; read `failureReason`, and fix the payout account first if it names one.
 
-**Fix** is to run the job that matches, or fix the account the failure reason names. **Verify:** the row reaches `COMPLETED` on the live `payout.processed` webhook, and `reconcile-ledgers` finds no `COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN`. The details of the pipeline are in [expert payouts](../40-payouts/03-consultant-payouts.md) and [organisation payouts](../40-payouts/05-org-payouts-and-clawbacks.md).
+**Fix** is to run the job that matches, or fix the account the failure reason names. **Verify:** the row reaches `COMPLETED` on the live `payout.processed` webhook, and `reconcile-ledgers` finds no `COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN`. The details of the pipeline are in [expert payouts](../40-payouts/03-expert-payouts.md) and [organisation payouts](../40-payouts/05-org-payouts-and-clawbacks.md).
 
 ## 5. An earning will not release
 
