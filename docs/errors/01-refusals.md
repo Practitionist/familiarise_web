@@ -1,12 +1,44 @@
+---
+title: Refusals, typed answers that are not faults
+type: explanation
+band: domain
+audience: sde2
+status: live
+last-reviewed: 2026-12-24
+---
+
 # Refusals: typed answers that are not faults
 
-**Status:** implemented · **Code:** `lib/errors/refusal.ts`, `lib/errors/action-result.ts`, `lib/errors/client-refusal.ts`, `lib/errors/api-error.ts` · **Pin:** `__tests__/errors/refusal-rails.test.ts`
+This page answers one question: how does an expected "no" reach a person without being counted as a fault?
 
-## What a refusal is
+A refusal is an outcome the code anticipated and answers on purpose: there is no session, the caller does not own the calendar, a reschedule window has closed. A plain thrown `Error` for these has one audience. On the server it was captured by Next's `onRequestError` hook or a route's catch-all as an error; in the browser its text, ids and all, went into a toast and was captured again.
 
-A refusal is an outcome the code anticipated and is answering on purpose: the caller has no session, the caller does not own the calendar they asked about, the reschedule window has closed, the occurrence being rated is not part of this booking. None of those is a fault, yet until this rail existed most of them were thrown as plain `Error`s, and a thrown `Error` has exactly one audience. On the server it was captured by Next's `onRequestError` hook or by a route's catch-all and became a Sentry issue at error level; in the browser it was put into a toast verbatim, ids and all, and captured a second time. The finance doctrine already states that business-coded refusals must never surface as 500s; `Refusal` is that rule generalised to every subsystem.
+## The rail
 
-A `Refusal` is an `Error` subclass that carries two messages for two audiences. `userMessage` is the sentence a toast shows, written for the person in front of the screen and free of identifiers. `devMessage` is the Error's `message`, the sentence Sentry and the server logs get, and it may name ids and internals. It also carries a stable machine-readable `code` that a client can branch on regardless of rewording, an `httpStatus` that a route answers with (401 unauthenticated, 403 forbidden, 404 not found, 409 conflict or state, 422 invalid input; the default is 409), and an optional `context` bag of ids for the log line. The constructor takes one object, and `devMessage` defaults to `userMessage`, so the common case is a single call:
+`Refusal` (`lib/errors/refusal.ts`) is an `Error` with two messages for two readers. Look for which door the throw leaves by and whether Sentry hears of it.
+
+```mermaid
+flowchart TD
+  accTitle: How a refusal travels
+  accDescr: A route answers a refusal with its status and code, a server action returns it as a value, the browser turns either into a sentence, and Sentry only hears of a refusal that chose a 5xx on the apiError path.
+  T["Code refuses with a Refusal"] --> W{"Answered by"}
+  W -->|route| R["apiError or refusalJson"]
+  W -->|server action| A["ActionResult, ok false"]
+  R --> S{"apiError and<br/>status 500 or above?"}
+  S -->|yes| I["Info event, expected"]
+  S -->|no| N["No Sentry event"]
+  A --> N
+  R --> U["userMessageFrom in the browser"]
+  A --> U
+```
+
+| Field         | What it holds                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `userMessage` | The sentence a toast shows, with no identifiers                                                         |
+| `devMessage`  | The `Error`'s message, for logs. May name ids. Defaults to `userMessage`                                |
+| `code`        | Stable and machine-readable; a client branches on it                                                    |
+| `httpStatus`  | 401 not signed in, 403 forbidden, 404 not found, 409 conflict or state (the default), 422 invalid input |
+| `context`     | Optional ids for the log line                                                                           |
 
 ```ts
 throw new Refusal({
@@ -18,33 +50,46 @@ throw new Refusal({
 });
 ```
 
-`isRefusal(error)` is the type guard, and `RefusalShape` is the wire format `{ code, message }`, where `message` is the user's sentence and nothing else.
+`isRefusal(error)` is the type guard. `RefusalShape`, `{ code, message }`, is what travels to the browser, where `message` is the user's sentence and nothing else.
 
-## How a route answers one
+## Routes
 
-A route hands a `Refusal` to `apiError`, either by constructing it inline or by letting a `Refusal` subclass such as `ReschedulePolicyError` propagate to the catch block and checking `isRefusal(error)` first. `apiError` then writes one `console.warn` line with the tag, the code and the developer message, answers `{ error: userMessage, errorType: code, code }` with the refusal's `httpStatus`, and does not capture anything. The only exception is a refusal whose status is 500 or above, which is recorded through `reportSentryError` as an expected `info` event with the code as a tag and the context bag attached; a 4xx is an answer and never reaches Sentry. Every other branch of `apiError`, the `BUSINESS_ERROR_CODES` registry and the message-pattern classifier, is unchanged, so an existing route that throws a coded `Error` keeps working exactly as before.
+| Helper        | Used for                                   | What it does                                                                                                                                                                                                                                                          |
+| ------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiError`    | A route that also handles faults           | Logs one `console.warn` line with the code and developer message and answers `{ error, errorType, code }` with the refusal's status (with `Retry-After` on a 503). Only a status of 500 or above is recorded, through `reportSentryError` as an expected `info` event |
+| `refusalJson` | A route that wants only the refusal answer | Returns `{ error, code }` for a refusal and `null` for anything else. It records nothing                                                                                                                                                                              |
 
-## How a server action answers one
+Both also turn a malformed id that a `uuid` column rejected into a 400 `INVALID_ID`. A route that throws a coded `Error` instead of a `Refusal` still works when its code is registered in `BUSINESS_ERROR_CODES` (`BookingRuleError` codes are), or when the route answers it itself. Any other `Error` through `apiError` is a fault: 500, captured, with no internal message in the body.
 
-A server action cannot throw a refusal, because anything a `"use server"` function throws is captured by `onRequestError` before the caller sees it. Actions return an `ActionResult<T>` instead, which is either `{ ok: true, data }` or `{ ok: false, refusal: RefusalShape }`, built with `okResult(data)` and `refusalResult(refusal)`. The Stream token actions are the first to use it: an expired cookie now comes back as `{ ok: false, refusal: { code: "UNAUTHENTICATED", message: "Please sign in again to continue." } }` and the provider stops connecting, shows the sentence, and neither retries nor reports. The channel-sync action keeps its existing `{ success, skipped, error }` shape and gains an optional `refusal` field on the failure branch for the same reason.
+## Server actions
 
-## How the client shows one
+An action cannot throw a refusal, because anything a `"use server"` function throws is captured by `onRequestError` before the caller sees it. It returns a value instead: an `ActionResult<T>` is `{ ok: true, data }` or `{ ok: false, refusal }`, built with `okResult()` and `refusalResult()`. The Stream token actions use it, so an expired cookie comes back as code `UNAUTHENTICATED` and the provider stops connecting, shows the sentence and neither retries nor reports. `addMemberToChannel()` returns `{ success: false, refusal }` for a channel whose members come from bookings.
 
-The browser half lives in `lib/errors/client-refusal.ts`. `userMessageFrom(error, fallback?)` returns the sentence a toast should show for any of the three shapes a refusal travels in: an `ApiResponseError` from `requireJsonResponse` (its `message` is already the body's `error`, and `detail.error` is preferred when present), a `Refusal` thrown locally, or an `ActionResult` with `ok: false`. Anything else gets the generic fallback, never the raw text of an unknown error. `isExpectedRefusal(error)` is true for the same three shapes, with an `ApiResponseError` counting only when its status is a 4xx, and every client-side capture on a converted page is gated on it so that a refusal is shown and not reported. `refusalFromShape(shape)` rehydrates a wire refusal into a `Refusal` so client code can throw and match on it.
+## The browser
 
-## Where a refusal's title and words live
+`lib/errors/client-refusal.ts` reads the three shapes a refusal arrives in: an `ApiResponseError`, a `Refusal` thrown locally, and an `ActionResult` with `ok: false`.
 
-A refusal toast has a title that names the problem and a body that says what to do next. The body is usually the server's own sentence (the refusal's `userMessage`), because the server knows the facts that make it specific: the deadline, the count, the amount. The title is chosen on the client from the refusal's `code`, in one table: `TYPED_CODE_TOAST_MAP` in `lib/errors/mapping/payment-error-toast-map.ts`, read through `codedRefusalToast(code, serverSentence, fallbackTitle)`. A code the table does not list keeps the caller's own title, which names the action that failed ("Couldn't request a reschedule"). Checkout's coarse error types keep their titles in `ERROR_TOAST_MAP` in the same file, read through `getErrorToast`. Every title is sentence case with no trailing "!", and no toast is titled "Error" or "Not done"; `__tests__/errors/refusal-titles.test.ts` fails if one comes back.
+- `userMessageFrom(error, fallback?)` returns the sentence to show. Anything unknown gets the generic fallback, never its raw text.
+- `isExpectedRefusal(error)` is true for those shapes, an `ApiResponseError` only when its status is 4xx. A converted page captures to Sentry only when it is false.
+- `refusalFromShape(shape)` rebuilds a `Refusal` so client code can throw and match on it.
 
-For example, an expert's third reschedule of one booking answers 409 `EXPERT_RESCHEDULE_CAP`. The toast is titled "No reschedules left on this booking", and its body is the server's sentence, which says to cancel instead, that the client is refunded for every session not yet held, and that the cancellation is recorded on the expert's reliability record. A class make-up refused with `MAKEUP_WINDOW_LAPSED` has one sentence for each of its five conditions, and the deadline one names the date in the viewer's zone, 14 days after the session was cancelled (`makeUpWindowRefusal` in `lib/booking/class-sessions.ts`).
+### Titles and words
 
-The code and the HTTP status of a refusal never change when its words do. A client branches on the code, so a copy change is safe for every caller.
+A toast has a title naming the problem and a body saying what to do. The body is usually the server's sentence, because only the server knows the deadline or the count. The client picks the title from the `code`, in `TYPED_CODE_TOAST_MAP` (`lib/errors/mapping/payment-error-toast-map.ts`), read through `codedRefusalToast(code, serverSentence, fallbackTitle)`; a code the table does not list keeps the caller's title, which names the action that failed. Checkout's coarse error types keep theirs in `ERROR_TOAST_MAP`, read through `getErrorToast()`. Titles are sentence case with no trailing "!", and `__tests__/errors/refusal-titles.test.ts` refuses a toast titled "Error" or "Not done". The code and status never change when the words do, so a copy change is safe for every caller.
 
-## What is deliberately not on the rail
+**Example.** A learner may move a session twice and so may an expert. When an expert tries a third move of one session, the reschedule route answers 409 `EXPERT_RESCHEDULE_CAP`. The toast is titled "No moves left for this session", and the body says what is left: cancel, or for a plan session release it back to the learner.
 
-Money refusals keep their own classes. `RefundError`, `RefundGatewayError` and `RefundValidationError` are modelled outcomes that still need a human, so where a route or a moderation job records one for follow-up it now reports it through `reportSentryError` as expected at `warning` rather than as an unexpected error, and the durable `recordSystemError` row is unchanged. Their throw sites and the money logic are untouched. Similarly, a genuine failure is still a failure: a 504 from a Novu trigger, a network error during checkout, or a 5xx from any route is captured exactly as before.
+## Deliberately not on the rail
+
+Money refusals keep their own classes (`RefundError`, `RefundGatewayError`, `RefundValidationError`). They are modelled outcomes that still need a person, so the cancel route and a moderation job that record one for follow-up report it as expected at `warning`, and the moderation job also writes its own error row in `SystemEvent`. A real failure is still a failure: a 504 from a notification trigger, a network error at checkout and a 5xx from any route are captured.
+
+## Where in code
+
+- `lib/errors/refusal.ts`, `api-error.ts`, `refusal-json.ts`, `action-result.ts`, `client-refusal.ts`, `invalid-id.ts`.
+- `lib/errors/classification/payment-error-classification.ts`: `BUSINESS_ERROR_CODES`, `classifyError()`.
+- Tests: `__tests__/errors/refusal-rails.test.ts`, `__tests__/errors/refusal-titles.test.ts`.
 
 ## Deprecated & Superseded Approaches
 
-1. **"Error" as a toast title.** Thirty-eight catch blocks titled their toast "Error" and some back-office doors "Not done", so a person read the problem only in the body. Each now names what failed, and coded refusals take their title from the table above.
-2. **Title Case checkout titles.** The checkout table read "No Free Time In The First Week"; it is sentence case now.
+- Toasts titled "Error" or "Not done", so the problem was only in the body. Each now names what failed.
+- Title Case checkout titles became sentence case.
