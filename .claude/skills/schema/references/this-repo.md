@@ -466,7 +466,7 @@ an FX rate: every money column is INR paise by its `…Paise` name. Outgoing pay
 from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`), as Razorpay,
 Google `Money`, Square and PayPal pair every amount with an ISO 4217 code; a type
 that mirrors a row drops `currency`, a type that describes a payload keeps it.
-Record: `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
+Record: `docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`.
 
 A column that holds a fixed vocabulary is a Prisma enum, and code derives its Zod
 schema from that enum (`z.nativeEnum`), never from a second hand-written list:

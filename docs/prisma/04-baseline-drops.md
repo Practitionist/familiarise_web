@@ -110,7 +110,7 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 ## DR-04. Every `currency` column on an INR-only model, and the `Currency` enum
 
-**Status.** In the A2 dry run. Payloads keep `currency: "INR"` from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`, with `withSettlementCurrency` for response rows); see `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
+**Status.** In the A2 dry run. Payloads keep `currency: "INR"` from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`, with `withSettlementCurrency` for response rows); see `docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`.
 
 **What.** Settlement is INR only (`assertInrSettlement` in `lib/payments/validation/currency-guards.ts` refuses everything else), and every money column beside these is named `…Paise`, which already says INR. Delete these 22 columns of type `Currency`, plus two more columns on `OrganizationInvoice`, plus the enum:
 
