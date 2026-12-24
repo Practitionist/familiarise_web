@@ -80,7 +80,7 @@ A webinar or class owned by an organisation pays that organisation, if the exper
 
 A programme caps what it sponsors per cycle: `LICENSED_SEAT` by engagements (`coveredEngagementsPerCycle`), `CREDIT_POOL` by money (`creditBudgetPaise`). `OverageBehavior` decides what happens past it. `computeOverage` (`lib/payments/billing/overage.ts`) is a pure function shared by the recorder and the preview.
 
-1. **Covered and over-cap.** A credit pool covers the smaller of the price, the remaining budget and any price cap per engagement. A seat programme covers the booking while seats remain; past that, the over-cap engagements are priced at the booking's price per engagement, capped by `priceCapPerEngagementPaise`. At checkout the price includes GST.
+1. **Covered and over-cap.** A credit pool covers the smaller of the price, the remaining budget and any price cap per engagement. A seat programme covers the booking while seats remain; past that, the over-cap engagements are priced at the booking's price per engagement, capped by `priceCapPerEngagementPaise`. The over-cap part is never more than the price, which at checkout includes GST.
 2. **Surcharge.** `basePaise` is the over-cap part. `surchargePaise = floor(basePaise x overageSurchargeBps / 10000)`. GST is added on the surcharge only, by the payer's country, because the base is a slice of a price whose GST the booking already posted. Whether that split suits a member's document is an [open accountant question](../60-tax/06-open-gst-questions-for-the-accountant.md).
 3. **Ceiling.** If the cycle's earlier over-cap total plus this one (base and surcharge, without tax) would pass `maxOveragePerCyclePaise`, the booking is refused with `PROGRAM_CAP_EXHAUSTED` (402) whatever the behaviour. Reversed and failed events do not count, and a seat re-assigned in the same period keeps its earlier total.
 4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout) and bells the member and operators. `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
@@ -117,7 +117,7 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 
 A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A wallet carve after the booking journal posted also writes `overage-carve-credit:<eventId>`; a wallet surcharge after it writes `overage-accrual:<eventId>`.
 
-If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
+A carve never takes more than the leg holds. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
 
 ### Lazy mentorship sessions
 
@@ -156,7 +156,7 @@ stateDiagram-v2
   CHARGED --> REVERSED: full refund
 ```
 
-Every move is one `updateMany` whose `WHERE` lists the legal from-states, most through `transitionOverage`, so an illegal move matches nothing. A full refund moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
+Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
 
 ### A member who never pays
 

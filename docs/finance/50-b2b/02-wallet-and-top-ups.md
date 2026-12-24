@@ -37,7 +37,7 @@ stateDiagram-v2
 
 The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order; it starts a new key after `TOPUP_NOT_PENDING`. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the dialog ends on "Top-up pending" without offering Continue again. An abort the page itself caused closes the dialog and shows nothing.
 
-**Confirm.** `payment.captured` reaches `handleOrgPaymentSuccess` (`app/api/webhooks/utils.ts`); the `verify` route reaches the same handler, and only for a captured INR payment on the order. The handler first compares the top-up's amount with the captured amount. A difference writes an audit row, answers 200 and credits nothing. It also leaves the row unstamped (see [mismatches](#recovery-jobs-and-mismatched-captures)).
+**Confirm.** `payment.captured` reaches `handleOrgPaymentSuccess` (`app/api/webhooks/utils.ts`); the `verify` route reaches the same handler, and only for a captured INR payment on the order. The handler first compares `notes.amountPaise` (built from the top-up row when one holds the order) with the captured amount, and `confirmTopUp` checks the row again. A difference writes an audit row, answers 200 and credits nothing. It also leaves the row unstamped (see [mismatches](#recovery-jobs-and-mismatched-captures)).
 
 `confirmTopUp` (`lib/api/organizations/wallet.ts`) then:
 
@@ -54,7 +54,7 @@ Cr ORG_RECEIVABLE(org)  the open shortfall paid down (omitted when zero)
 Cr WALLET(org)          the rest
 ```
 
-Card money is debited to `GATEWAY_CLEARING`; the daily `reconcile-gateway-settlements` run later moves it to `CASH`. A shortfall is a receivable booked when a member overage is abandoned, a top-up is refunded after it was spent, or a chargeback is lost. Because only a top-up can settle it, neither funding-switch door moves an account off `WALLET` while one is open (409 `WALLET_SHORTFALL_OPEN`) or while a member overage on a wallet booking is `PENDING` or `FAILED` (409 `WALLET_OVERAGE_UNSETTLED`).
+Card money is debited to `GATEWAY_CLEARING`; the daily `reconcile-gateway-settlements` run later moves it to `CASH`. A top-up settles only the receivables keyed `overage-restore:` (net of `overage-recarve:`), `topup-refund-shortfall:` and `chargeback:`, never invoice accruals or payout `clawback:` debts, so a new shortfall key must join `TOPUP_SETTLED_RECEIVABLE_KEYS`. Because only a top-up can settle such a shortfall, neither funding-switch door moves an account off `WALLET` while one is open (409 `WALLET_SHORTFALL_OPEN`) or while a member overage on a wallet booking is `PENDING` or `FAILED` (409 `WALLET_OVERAGE_UNSETTLED`).
 
 A `payment.failed` for a top-up writes an audit row and leaves the row `PENDING`, so the same order can be paid again. `FAILED` means only that the top-up was abandoned.
 
@@ -152,9 +152,11 @@ UPDATE BillingAccount SET walletBalancePaise = walletBalancePaise - :amount
 
 Because the check and the decrement are one statement, two bookings cannot both spend the last rupee. The loser matches no row and `WALLET_INSUFFICIENT_FUNDS` (402) rolls the booking back. The error reports only the requested amount, because reading the balance back would add a query inside a transaction that runs on one connection.
 
-`walletDebit` moves only the cache. The `Dr WALLET` line is posted by the same transaction inside the `booking:<paymentId>` journal, and `assertWalletDebitJournaled` rolls the whole checkout back with `WALLET_DEBIT_UNJOURNALED` if that line is missing.
+`walletDebit` and `walletCredit` move only the cache. A `walletCredit` caller must post the `Cr WALLET` line in the same transaction, or `WALLET_BALANCE_DRIFT` freezes the wallet. For a checkout debit the `Dr WALLET` line is posted by the same transaction inside the `booking:<paymentId>` journal, and `assertWalletDebitJournaled` rolls the whole checkout back with `WALLET_DEBIT_UNJOURNALED` if that line is missing.
 
 ## The freeze
+
+A checkout on a frozen wallet throws `WalletFrozenError` (409).
 
 `freezeDriftedWallets` (`lib/payments/wallet-freeze.ts`) freezes spend on every account `reconcile-ledgers` finds drifted. The state is a `WALLET_FREEZE` or `WALLET_UNFREEZE` row in the append-only `SystemEvent` log, keyed `wallet-freeze:<billingAccountId>`, and the latest wins. An unreadable log blocks the spend. The freeze stops checkout spend, and sends a late top-up back to the card; an ordinary top-up is still credited, and chargeback recovery is not stopped. A reconcile that finds the cache equal to the journal lifts the freeze it wrote itself. An admin lifts any freeze with `unfreeze`, which re-reads drift first. See the [ledger drift runbook](../70-operations/06-ledger-drift-runbook.md).
 
@@ -167,7 +169,7 @@ topup-refund:<gatewayRefundId>
   Dr WALLET(org)   /   Cr GATEWAY_CLEARING     (clamped to the top-up's amount)
 ```
 
-The wallet can only give back what its cache holds. Anything already spent is booked as `topup-refund-shortfall:<gatewayRefundId>`, `Dr ORG_RECEIVABLE / Cr WALLET`, and the next top-up pays it. No `Refund` row is written.
+The wallet can only give back what its cache holds. Anything already spent is booked as `topup-refund-shortfall:<gatewayRefundId>`, `Dr ORG_RECEIVABLE / Cr WALLET`, and the next top-up pays it. No `Refund` row is written. The key names the gateway refund, not the payment, because Razorpay allows several partial refunds per payment.
 
 - **The admin door** returns the organisation's own top-up money to the card, newest `CONFIRMED` top-ups first. It refuses a drifted wallet (409 `WALLET_DRIFTED`), freezes spend for the run and lifts the freeze only if this run set it and only operator-granted credit is left. Each refund carries the key `wallet-refund:<billingAccountId>:<topUpId>`. It stops at the first gateway failure and answers 207 naming that top-up. A pending refund moves the balance only when it settles, so the answer reports what this run newly sent (`committedPaise`, `committedPendingPaise`); a lost reply counts as pending. Refunds an earlier run sent are reused, not repeated.
 - **A refund made at the gateway** (the Razorpay dashboard, for example) is found by its `gatewayPaymentId` on the webhook and booked there.
