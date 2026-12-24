@@ -1000,9 +1000,10 @@ export async function POST(
             eventId,
           }
         : null;
-    // Read now: the cancel ends the class's extra sessions with it, and the notice says so.
+    // Read now: the cancel ends the booking's extra sessions with it, and the notice says so.
     const hadExtras =
-      !!appointment.class && (await hasExtrasAhead(prisma, appointmentId));
+      !!(appointment.class ?? appointment.mentorship) &&
+      (await hasExtrasAhead(prisma, appointmentId));
     // Both lock tiers of a run share one deadline, minted when the run starts
     // and ending in time for the write to start before `commitBy`.
     const runCancel = async (captureLanded: boolean) => {

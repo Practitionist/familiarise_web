@@ -31,7 +31,7 @@ export function detailQueryModule(): object {
   const answers: Record<string, () => unknown> = {
     "appointment-detail": () => detailWorld.detail,
     // Not read yet, so the page shows no extra sessions.
-    "class-extra-sessions": () => undefined,
+    "extra-sessions": () => undefined,
   };
   const answered = ({ queryKey }: { queryKey: readonly unknown[] }) => ({
     data: (answers[String(queryKey[0])] ?? (() => []))(),

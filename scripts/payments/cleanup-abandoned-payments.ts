@@ -199,7 +199,13 @@ type LapsedLinkPlan = {
  *   (already moved, or in another status), with nothing written.
  */
 async function expireLapsedPayLink(
-  tx: Pick<Tx, "consultation" | "mentorship" | "bookingStatusHistory">,
+  tx: Pick<
+    Tx,
+    | "appointmentOccurrence"
+    | "consultation"
+    | "mentorship"
+    | "bookingStatusHistory"
+  >,
   kind: "consultation" | "mentorship",
   id: string,
 ): Promise<boolean> {
