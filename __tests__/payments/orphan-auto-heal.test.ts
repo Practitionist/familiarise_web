@@ -65,8 +65,24 @@ vi.mock("../../lib/prisma", () => ({
     },
     $transaction: vi.fn((fn: (tx: unknown) => unknown) =>
       fn({
+        $executeRaw: async () => 0,
         trial: { findUnique: (...a: unknown[]) => mockTrialFindUnique(...a) },
+        appointment: {
+          findUniqueOrThrow: async () => ({
+            webinarId: null,
+            classId: null,
+            occurrences: [],
+          }),
+        },
         payment: {
+          findFirst: async () => ({
+            amountPaise: 20_000,
+            paymentIntent: "order_gateway_1",
+            gatewayPaymentId: null,
+            createdAt: new Date(),
+            capturedAt: null,
+            expiresAt: null,
+          }),
           updateMany: (...a: unknown[]) => mockTxPaymentUpdateMany(...a),
           findUniqueOrThrow: (...a: unknown[]) => mockTxPaymentFind(...a),
         },
@@ -81,6 +97,9 @@ vi.mock("../../lib/payments/webhooks/handlers", () => ({
   confirmExistingAppointment: (...a: unknown[]) =>
     mockConfirmExistingAppointment(...a),
   scheduleTrialAtCapture: (...a: unknown[]) => mockScheduleTrial(...a),
+}));
+vi.mock("../../lib/payments/webhooks/late-class-sessions", () => ({
+  oweStartedSessions: vi.fn(),
 }));
 vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
