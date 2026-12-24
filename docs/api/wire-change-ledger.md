@@ -676,7 +676,7 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 
 ### 6.12 Cutover baseline currency drops (#3349, cutover baseline branch)
 
-These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. No row stores a currency, and every outgoing money value still carries `currency: "INR"`. The record is `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. No row stores a currency, and every outgoing money value still carries `currency: "INR"`. The record is `docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`.
 
 | Route or reader                                                                                                                                                                                                                                                                           | Old                                                                                                                                                                                                                                         | New                                                                                                     |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -923,7 +923,7 @@ The expert's payout page reads `gatewayStatus` on the server; it is not a route.
 
 ### 6.26 Payout failures and expert debts (`feat/payout-failures-debts`)
 
-One enum value is removed and keys are added. The rules are in `docs/finance/40-payouts/03-consultant-payouts.md`, "A failed payout: its class and its retry", and `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, "Repayment and write-off".
+One enum value is removed and keys are added. The rules are in `docs/finance/40-payouts/03-expert-payouts.md`, "A failed payout: its class and its retry", and `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, "Repayment and write-off".
 
 | Route or reader                                                                                                               | Dir | Old                       | New                                                                                                                                                                                                                                                     |
 | ----------------------------------------------------------------------------------------------------------------------------- | --- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

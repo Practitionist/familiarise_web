@@ -206,8 +206,8 @@ Cached balances (`BillingAccount.walletBalance`) are derived views over the
 journal, checked nightly by the `reconcile-ledgers` twin on the Netlify ticker
 (`scripts/reconcile/reconcile-ledgers.ts`), which
 writes `LedgerReconciliationReport` rows and freezes wallet spend on a
-`WALLET_BALANCE_DRIFT` finding. See ADR 01
-(`docs/enterprise/70-design-decisions/01-double-entry-over-three-logs.md`)
+`WALLET_BALANCE_DRIFT` finding. See
+`docs/finance/20-ledger/01-double-entry-model.md`
 and `docs/finance/20-ledger/04-postings.md`.
 
 ### RateCard bumping
