@@ -7,6 +7,7 @@ import { DetailsSection } from "@/components/explore/details/DetailsSection";
 import { TEXT_LINK } from "@/components/explore/details/styles";
 import { WorkExperience, Education } from "@prisma/client";
 import type { ExpertDetailData } from "../types";
+import { ACHIEVEMENT_TYPE_LABELS } from "@/lib/labels/achievement-labels";
 import { webHref } from "@/schemas/url";
 import { formatCalendarMonthYear } from "@/utils/calendar-day";
 
@@ -16,6 +17,7 @@ interface ExperienceSectionProps {
   workExperiences: WorkExperience[];
   education: Education[];
   certifications: PublicCertification[];
+  achievements: ExpertDetailData["achievements"];
 }
 
 function formatDate(date: Date | null | undefined): string {
@@ -79,11 +81,12 @@ function TimelineEntry({
 
 const DETAIL = "mt-1.5 whitespace-pre-line text-[0.9375rem] text-zinc-600";
 
-/** Experience, Education and Certifications: three sections, each only when it has entries. */
+/** Experience, Education, Certifications and Achievements: each a section of its own, only when it has entries. */
 export function ExperienceSection({
   workExperiences,
   education,
   certifications,
+  achievements,
 }: ExperienceSectionProps) {
   // Current roles first, then the newest start.
   const jobs = [...workExperiences].sort((a, b) => {
@@ -212,6 +215,49 @@ export function ExperienceSection({
                     </a>
                   )}
                 </TimelineEntry>
+              );
+            })}
+          </ul>
+        </DetailsSection>
+      )}
+      {achievements.length > 0 && (
+        <DetailsSection
+          id="achievements"
+          title="Achievements"
+          count={achievements.length}
+        >
+          <ul>
+            {achievements.map((item) => {
+              const link = webHref(item.url);
+              return (
+                <li
+                  key={item.id}
+                  className="grid gap-x-[1.125rem] gap-y-1 border-t-[1.5px] border-page-line py-6 last:border-b-[1.5px] md:grid-cols-[9.375rem_minmax(0,1fr)]"
+                >
+                  <p className="text-[0.9375rem] font-bold text-page-deep">
+                    {item.achievementType !== "OTHER" &&
+                      ACHIEVEMENT_TYPE_LABELS[item.achievementType]}
+                  </p>
+                  <div className="min-w-0 break-words">
+                    <h3 className="text-xl font-bold leading-snug">
+                      {item.title}
+                    </h3>
+                    {item.description && (
+                      <p className={DETAIL}>{item.description}</p>
+                    )}
+                    {link && (
+                      <a
+                        href={link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`${TEXT_LINK} text-[0.9375rem]`}
+                      >
+                        Take a look
+                        <span className="sr-only"> at {item.title}</span>
+                      </a>
+                    )}
+                  </div>
+                </li>
               );
             })}
           </ul>

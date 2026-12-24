@@ -147,6 +147,7 @@ it("shows four outcomes, inclusions and roadmap sessions, then the count of the 
           consultation("c1", {
             learningOutcomes: items(6, "Outcome"),
             whatsIncluded: items(4, "Inclusion"),
+            targetAudience: ["Junior engineers"],
           }),
         ],
         mentorshipPlans: [
@@ -165,6 +166,7 @@ it("shows four outcomes, inclusions and roadmap sessions, then the count of the 
   expect(row("Call c1")).toHaveTextContent("Outcome 4");
   expect(row("Call c1")).not.toHaveTextContent("Outcome 5");
   expect(row("Call c1")).toHaveTextContent("Inclusion 4");
+  expect(row("Call c1")).toHaveTextContent("Who it’s forJunior engineers");
   const more = within(row("Call c1")).getAllByRole("link", { name: /more$/ });
   expect(more.map((link) => link.textContent)).toEqual(["+2 more"]);
   expect(row("Mentorship m1")).toHaveTextContent("Roadmap (6 sessions)");
@@ -188,6 +190,7 @@ it("omits every block the plan has no data for", () => {
     />,
   );
   expect(screen.queryByText("What’s included")).toBeNull();
+  expect(screen.queryByText("Who it’s for")).toBeNull();
   expect(screen.queryByText("What you’ll get out of it")).toBeNull();
   expect(screen.queryByText(/Roadmap/)).toBeNull();
   // One plan needs no advice on choosing, and promises nothing about mentorship.

@@ -125,6 +125,7 @@ describe("ExperienceSection certificate badge", () => {
       <ExperienceSection
         workExperiences={[]}
         education={[]}
+        achievements={[]}
         certifications={[cert("a", true), cert("b", false)]}
       />,
     );

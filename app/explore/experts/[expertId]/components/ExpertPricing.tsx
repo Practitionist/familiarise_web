@@ -9,7 +9,6 @@ import { useEffect, useState, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
-import { cn } from "@/utils/tailwind";
 import {
   EXPERT_PAUSED_HINT,
   bookingModeBadge,
@@ -57,9 +56,9 @@ function OtherPlansLink({ count }: Readonly<{ count: number }>) {
     observer.observe(plans);
     return () => observer.disconnect();
   }, []);
-  if (count < 2) return null;
+  if (count < 2 || plansInView) return null;
   return (
-    <a href="#plans" className={cn(TEXT_LINK, plansInView && "invisible")}>
+    <a href="#plans" className={TEXT_LINK}>
       See all {count} plans
     </a>
   );

@@ -28,6 +28,10 @@ import {
 } from "./components/BookingBottomBar";
 import { bookingBlockFor } from "./components/booking-access";
 import { PlanRows } from "./components/PlanRows";
+import { AvailabilitySection } from "./components/AvailabilitySection";
+import { HowBookingWorks } from "./components/HowBookingWorks";
+import { weeklyHours } from "@/lib/explore/weekly-hours";
+import { zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import {
   planSelection,
   withPlanSelection,
@@ -291,6 +295,14 @@ export function ExpertProfileClient({
     else selectMentorshipPlan(planId);
   };
 
+  // Only a weekly schedule repeats, and a paused expert has no hours to offer.
+  const week =
+    hasOneOnOnePlans &&
+    expertDetails.isAcceptingRequests &&
+    expertDetails.scheduleType === "WEEKLY"
+      ? weeklyHours(expertDetails.availabilityWindowsWeekly, timezone, now)
+      : [];
+
   const menu = menuOf([
     {
       id: "about",
@@ -298,6 +310,7 @@ export function ExpertProfileClient({
       present: aboutContent(expertDetails).present,
     },
     { id: "plans", label: "Plans", present: hasOneOnOnePlans },
+    { id: "availability", label: "Availability", present: week.length > 0 },
     { id: "programs", label: "Programs", present: hasPrograms },
     { id: "products", label: "Products", present: digitalProducts.length > 0 },
     {
@@ -328,6 +341,7 @@ export function ExpertProfileClient({
               workExperiences={userDetails.workExperiences || []}
               education={userDetails.educations || []}
               certifications={userDetails.certifications}
+              achievements={expertDetails.achievements}
             />
             <PlanRows
               consultationPlans={expertDetails.consultationPlans}
@@ -358,6 +372,16 @@ export function ExpertProfileClient({
           </DetailsPanel>
         }
       >
+        <AvailabilitySection
+          week={week}
+          zoneLabel={zoneDisplayLabel(now, timezone)}
+        />
+        {selectedPlan && expertDetails.isAcceptingRequests && (
+          <HowBookingWorks
+            kind={selection.tab}
+            mode={expertDetails.bookingMode}
+          />
+        )}
         {hasPrograms && (
           <ClassesAndWebinars
             classPlans={expertDetails.classPlans}

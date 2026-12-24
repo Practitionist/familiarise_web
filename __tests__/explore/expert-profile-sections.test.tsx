@@ -87,6 +87,9 @@ const bare = {
   languages: [],
   offeringFormats: [],
   toolsAndTechnologies: [],
+  achievements: [],
+  scheduleType: "WEEKLY",
+  availabilityWindowsWeekly: [],
   domain: { name: "Technology" },
   _count: { reviews: 0 },
   publishedRating: null,
@@ -117,6 +120,24 @@ const full = {
   languages: ["English", "Hindi"],
   consultationPlans: [consultation],
   classPlans: [{ id: "cl1", title: "DSA circle", classes: [] }],
+  achievements: [
+    {
+      id: "a1",
+      title: "Speaker at PayConf",
+      description: null,
+      url: "https://payconf.example/talks/1",
+      achievementType: "TALK",
+    },
+  ],
+  availabilityWindowsWeekly: [
+    {
+      timezone: "Asia/Kolkata",
+      localStartDay: "MONDAY",
+      localStartMinutes: 600,
+      localEndDay: "MONDAY",
+      localEndMinutes: 720,
+    },
+  ],
   _count: { reviews: 0 },
   user: {
     ...bare.user,
@@ -199,8 +220,11 @@ it("shows a full profile in order, with three separate history sections", () => 
     "Experience1",
     "Education1",
     "Certifications1",
+    "Achievements1",
     "Plans",
     "Book a session",
+    "Usually available",
+    "How booking works",
     "Programs by this expert",
     "Digital products",
     "Reviews",
@@ -214,13 +238,43 @@ it("shows a full profile in order, with three separate history sections", () => 
     within(menu)
       .getAllByRole("link")
       .map((a) => a.textContent),
-  ).toEqual(["About", "Plans", "Programs", "Products"]);
+  ).toEqual(["About", "Plans", "Availability", "Programs", "Products"]);
 });
 
 it("leaves out what a partial profile does not hold", () => {
   renderProfile({ ...bare, consultationPlans: [consultation] });
-  expect(headings()).toEqual(["Plans", "Book a session", "Reviews"]);
+  expect(headings()).toEqual([
+    "Plans",
+    "Book a session",
+    "How booking works",
+    "Reviews",
+  ]);
   expect(screen.queryByRole("blockquote")).toBeNull();
+});
+
+it("tells a learner how this expert takes bookings, and nothing while paused", () => {
+  const steps = () =>
+    within(screen.getByRole("region", { name: "How booking works" }))
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("p")?.textContent);
+  const { unmount } = renderProfile(full);
+  expect(steps()).toEqual([
+    "Pick a time",
+    "Pay securely",
+    "Join the video call",
+  ]);
+  unmount();
+  const asked = renderProfile({ ...full, bookingMode: "REQUEST" });
+  expect(steps()[1]).toBe("Pay once it’s confirmed");
+  asked.unmount();
+  renderProfile({ ...full, isAcceptingRequests: false });
+  expect(headings()).not.toContain("How booking works");
+  expect(headings()).not.toContain("Usually available");
+});
+
+it("shows no weekly hours for an expert who picks single dates", () => {
+  renderProfile({ ...full, scheduleType: "CUSTOM" });
+  expect(headings()).not.toContain("Usually available");
 });
 
 it("still offers the panel and the empty reviews on an almost empty profile", () => {

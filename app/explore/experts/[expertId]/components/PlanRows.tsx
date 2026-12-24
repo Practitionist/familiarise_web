@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Check } from "lucide-react";
 import type { PlanLevel } from "@prisma/client";
 import { DetailsSection } from "@/components/explore/details/DetailsSection";
 import { Fold, RuledList } from "@/components/explore/details/lists";
@@ -31,6 +32,7 @@ interface PlanBase {
   level?: PlanLevel | null;
   learningOutcomes?: readonly string[] | null;
   whatsIncluded?: readonly string[] | null;
+  targetAudience?: readonly string[] | null;
 }
 
 export interface ConsultationRowPlan extends PlanBase {
@@ -212,20 +214,21 @@ function PlanRow({
           setOpen(event.currentTarget.open);
         }
       }}
-      className="group/plan border-t-[1.5px] border-page-line last:border-b-[1.5px]"
+      // Every row has the chosen one's border and padding, so choosing moves nothing.
+      className={cn(
+        "group/plan relative rounded-[22px] border-2 px-4 transition-colors duration-300 motion-reduce:transition-none md:px-6",
+        chosen ? "border-page-deep bg-page-soft" : "border-transparent",
+      )}
     >
       <summary className="flex min-h-[5rem] cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-1 py-4 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1 basis-48">
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className={cn(SUBTITLE, "min-w-0 break-words")}>
-              {plan.title}
-            </h3>
-            {chosen && (
-              <span className="rounded-full bg-page-deep px-3 py-1 text-sm font-bold text-white">
-                Chosen
-              </span>
-            )}
-          </span>
+          <h3 className={cn(SUBTITLE, "break-words")}>{plan.title}</h3>
+          {chosen && (
+            <span className="absolute -top-[0.9375rem] left-4 inline-flex items-center gap-1 rounded-full bg-page-deep px-3 py-1 text-sm font-bold leading-tight text-white md:left-6">
+              <Check aria-hidden="true" className="h-4 w-4" />
+              Chosen
+            </span>
+          )}
           <span className="block text-zinc-600">{row.line}</span>
         </span>
         <b className="whitespace-nowrap font-headline text-2xl font-extrabold">
@@ -251,6 +254,11 @@ function PlanRow({
         {description && (
           <p className="line-clamp-4 max-w-[34em] break-words">{description}</p>
         )}
+        <BulletBlock
+          heading="Who it’s for"
+          items={filled(plan.targetAudience)}
+          detailHref={detailHref}
+        />
         <BulletBlock
           heading="What you’ll get out of it"
           items={filled(plan.learningOutcomes)}
@@ -323,14 +331,17 @@ export function PlanRows({
           : undefined
       }
     >
-      {rows.map((row) => (
-        <PlanRow
-          key={row.plan.id}
-          row={row}
-          chosen={row.plan.id === chosenPlanId}
-          onChoose={() => onChoose(row.tab, row.plan.id)}
-        />
-      ))}
+      <div className="divide-y-[1.5px] divide-page-line">
+        {rows.map((row) => (
+          <div key={row.plan.id} className="py-3.5 first:pt-2">
+            <PlanRow
+              row={row}
+              chosen={row.plan.id === chosenPlanId}
+              onChoose={() => onChoose(row.tab, row.plan.id)}
+            />
+          </div>
+        ))}
+      </div>
       <ul className="mt-5 flex flex-wrap gap-x-6 gap-y-1 text-base">
         {promises.map((promise) => (
           <li key={promise}>
