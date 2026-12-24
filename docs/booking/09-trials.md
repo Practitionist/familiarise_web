@@ -119,7 +119,9 @@ When there is nothing to pay, the trial checkout says why and offers one next st
 
 An unpaid learner can also leave through the abandon door, `POST /api/bookings/[bookingId]/abandon`, or "Request again", which asks Razorpay first and closes nothing while a payment is live ([why](../finance/10-money-in/06-holds-retries-and-deadlines.md#6-why-request-again-closes-the-old-order-first)).
 
-## 5. Cancellation behaviour
+## 5. Cancelling
+
+### Cancellation behaviour
 
 `DELETE /api/trials/[trialId]` is the door that ends a trial that is `AWAITING_PAYMENT` or `SCHEDULED`. Who may use it:
 

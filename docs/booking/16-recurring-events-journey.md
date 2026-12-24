@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Plans and classes
 
-How does a plan or a class run from purchase to its last session? A **mentorship** is one learner's plan of weekly sessions with one expert. A **class** is many learners on one shared run of sessions. Each purchase has one `Appointment` wrapper and one `AppointmentOccurrence` per session. Money and payouts are in [finance](../finance/README.md), co-hosts in [collaborators](../collaborators/README.md).
+How does a plan or a class run from purchase to its last session? A **mentorship** is one learner's plan of weekly sessions with one expert. A **class** is many learners on one shared run of sessions. Each purchase has one `Appointment` wrapper and one `AppointmentOccurrence` per session. Money and payouts are in [finance](../finance/README.md), co-hosts in [collaborators](../collaborators/00-overview.md).
 
 |                  | Mentorship                           | Class                                                  |
 | ---------------- | ------------------------------------ | ------------------------------------------------------ |
