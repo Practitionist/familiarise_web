@@ -86,7 +86,7 @@ it("shows the plan the booking panel chose, with its kind and subtitle", () => {
     selectedMentorshipPlanId: "m2",
   });
   expect(
-    section().getByRole("heading", { level: 4, name: "Mentorship m2" }),
+    section().getByRole("heading", { level: 3, name: "Mentorship m2" }),
   ).toBeInTheDocument();
   expect(section().getByText("For seniors")).toBeInTheDocument();
   expect(section().getByText("Mentorship")).toBeInTheDocument();
@@ -207,8 +207,8 @@ it("omits every block the plan has no data for, and invents none", () => {
       }),
     ],
   });
-  expect(screen.queryByText("What's included")).toBeNull();
-  expect(screen.queryByText("What you'll get out of it")).toBeNull();
+  expect(screen.queryByText("What’s included")).toBeNull();
+  expect(screen.queryByText("What you’ll get out of it")).toBeNull();
   expect(screen.queryByText(/Roadmap/)).toBeNull();
   expect(screen.queryByText(/document/i)).toBeNull();
   expect(screen.queryByText(/priority/i)).toBeNull();

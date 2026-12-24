@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import type { PlanLevel } from "@prisma/client";
-import { ArrowUpRight, BookOpen, CheckCircle2 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { DetailsSection } from "@/components/explore/details/DetailsSection";
+import { Fold, RuledList } from "@/components/explore/details/lists";
+import {
+  PRIMARY,
+  SUBTITLE,
+  TEXT_LINK,
+} from "@/components/explore/details/styles";
 import {
   consultationFacts,
   mentorshipFacts,
@@ -123,11 +127,7 @@ function resolveActivePlan(
 }
 
 function BlockHeading({ children }: Readonly<{ children: string }>) {
-  return (
-    <h5 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-      {children}
-    </h5>
-  );
+  return <h4 className="mb-2 font-bold">{children}</h4>;
 }
 
 /** "+N more" (or "+N more sessions"), linking to the plan page that lists them all. */
@@ -138,10 +138,7 @@ function MoreLink({
 }: Readonly<{ remaining: number; noun?: string; href: string }>) {
   if (remaining <= 0) return null;
   return (
-    <Link
-      href={href}
-      className="mt-3 inline-block text-sm font-medium text-foreground underline-offset-4 hover:underline"
-    >
+    <Link href={href} className={TEXT_LINK}>
       +{remaining} more{noun ? ` ${noun}` : ""}
     </Link>
   );
@@ -149,16 +146,11 @@ function MoreLink({
 
 function SnapshotFacts({ facts }: Readonly<{ facts: readonly PlanFact[] }>) {
   return (
-    <dl className="flex flex-wrap gap-3">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
       {facts.map((fact) => (
-        <div
-          key={fact.label}
-          className="min-w-[7rem] flex-1 rounded-xl border border-border/70 bg-muted/30 px-3 py-2.5"
-        >
-          <dt className="text-xs text-muted-foreground">{fact.label}</dt>
-          <dd className="mt-0.5 break-words text-sm font-semibold text-foreground">
-            {fact.value}
-          </dd>
+        <div key={fact.label} className="min-w-0">
+          <dt className="text-sm text-zinc-600">{fact.label}</dt>
+          <dd className="break-words font-bold">{fact.value}</dd>
         </div>
       ))}
     </dl>
@@ -178,20 +170,7 @@ function BulletBlock({
   return (
     <div>
       <BlockHeading>{heading}</BlockHeading>
-      <ul className="space-y-2">
-        {items.slice(0, PREVIEW_COUNT).map((item) => (
-          <li
-            key={item}
-            className="flex min-w-0 items-start gap-2 text-sm text-foreground"
-          >
-            <CheckCircle2
-              aria-hidden="true"
-              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
-            />
-            <span className="min-w-0 break-words">{item}</span>
-          </li>
-        ))}
-      </ul>
+      <RuledList items={items.slice(0, PREVIEW_COUNT)} />
       <MoreLink remaining={items.length - PREVIEW_COUNT} href={detailHref} />
     </div>
   );
@@ -206,25 +185,24 @@ function SnapshotRoadmapPreview({
 }>) {
   if (contents.length === 0) return null;
   return (
-    <div>
-      <BlockHeading>
-        {`Roadmap (${contents.length} session${contents.length === 1 ? "" : "s"})`}
-      </BlockHeading>
-      <ol className="space-y-2.5">
+    <Fold
+      title={`Roadmap (${contents.length} session${contents.length === 1 ? "" : "s"})`}
+    >
+      <ol>
         {contents.slice(0, PREVIEW_COUNT).map((item) => (
           <li
             key={item.id}
-            className="rounded-lg border border-border/60 bg-background p-3"
+            className="border-t-[1.5px] border-page-line py-3 first:border-t-0"
           >
-            <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground">
+            <p className="text-sm text-zinc-600">
               <span>Session {item.order}</span>
-              {item.hoursAllotted ? <span>{item.hoursAllotted}h</span> : null}
-            </div>
-            <p className="mt-1 break-words text-sm font-semibold text-foreground">
-              {item.title}
+              {item.hoursAllotted ? (
+                <span> · {item.hoursAllotted}h</span>
+              ) : null}
             </p>
+            <p className="break-words font-bold">{item.title}</p>
             {item.description && (
-              <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+              <p className="line-clamp-2 text-sm text-zinc-600">
                 {item.description}
               </p>
             )}
@@ -236,31 +214,27 @@ function SnapshotRoadmapPreview({
         noun="sessions"
         href={detailHref}
       />
-    </div>
+    </Fold>
   );
 }
 
 function SnapshotHeader({ active }: Readonly<{ active: ActivePlan }>) {
   const { plan } = active;
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary" className="bg-muted text-muted-foreground">
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+        <span className="rounded-full bg-page-deep px-3 py-1 text-white">
           {KIND_LABEL[active.kind]}
-        </Badge>
+        </span>
         {active.trialEnabled && (
-          <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
+          <span className="rounded-full bg-page-soft px-3 py-1 text-page-deep">
             Trial available
-          </Badge>
+          </span>
         )}
       </div>
-      <h4 className="break-words text-xl font-bold text-foreground md:text-2xl">
-        {plan.title}
-      </h4>
+      <h3 className={`${SUBTITLE} mt-3.5 break-words`}>{plan.title}</h3>
       {plan.subtitle && (
-        <p className="break-words text-sm font-medium text-muted-foreground">
-          {plan.subtitle}
-        </p>
+        <p className="mt-1 break-words text-fluid-lg">{plan.subtitle}</p>
       )}
     </div>
   );
@@ -276,52 +250,42 @@ export function PlanDetailsSnapshot(props: Readonly<PlanDetailsSnapshotProps>) {
   const description = active.plan.description?.trim();
 
   return (
-    <section
-      aria-labelledby="plan-details-heading"
-      className="min-w-0 space-y-6 rounded-2xl border border-border bg-card p-5 md:p-8"
+    <DetailsSection
+      id="plans"
+      title="Plans"
+      intro={
+        <>
+          This follows the plan you choose in the booking panel.{" "}
+          <a href="#booking-card" className={TEXT_LINK}>
+            Change plan
+          </a>
+        </>
+      }
     >
-      <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted">
-          <BookOpen
-            aria-hidden="true"
-            className="h-5 w-5 text-muted-foreground"
-          />
-        </div>
-        <h3
-          id="plan-details-heading"
-          className="text-lg font-semibold text-foreground"
-        >
-          Plans
-        </h3>
-      </div>
-
-      <SnapshotHeader active={active} />
-      <SnapshotFacts facts={active.facts} />
-      {description && (
-        <p className="line-clamp-4 break-words text-sm leading-relaxed text-muted-foreground">
-          {description}
-        </p>
-      )}
-      <BulletBlock
-        heading="What you'll get out of it"
-        items={filled(active.plan.learningOutcomes)}
-        detailHref={active.detailHref}
-      />
-      <BulletBlock
-        heading="What's included"
-        items={filled(active.plan.whatsIncluded)}
-        detailHref={active.detailHref}
-      />
-      <SnapshotRoadmapPreview
-        contents={active.contents}
-        detailHref={active.detailHref}
-      />
-      <Button asChild size="sm" className="h-10 rounded-xl px-4">
-        <Link href={active.detailHref}>
+      <div aria-live="polite" className="space-y-6">
+        <SnapshotHeader active={active} />
+        <SnapshotFacts facts={active.facts} />
+        {description && (
+          <p className="line-clamp-4 max-w-[34em] break-words">{description}</p>
+        )}
+        <BulletBlock
+          heading="What you’ll get out of it"
+          items={filled(active.plan.learningOutcomes)}
+          detailHref={active.detailHref}
+        />
+        <BulletBlock
+          heading="What’s included"
+          items={filled(active.plan.whatsIncluded)}
+          detailHref={active.detailHref}
+        />
+        <SnapshotRoadmapPreview
+          contents={active.contents}
+          detailHref={active.detailHref}
+        />
+        <Link href={active.detailHref} className={PRIMARY}>
           View full details
-          <ArrowUpRight aria-hidden="true" className="ml-1.5 h-4 w-4" />
         </Link>
-      </Button>
-    </section>
+      </div>
+    </DetailsSection>
   );
 }

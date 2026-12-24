@@ -4,7 +4,6 @@ import * as Sentry from "@sentry/nextjs";
 import { BookingSteps } from "@/components/booking/BookingSteps";
 import { BookingSummary } from "@/components/booking/BookingSummary";
 import { planDurationText } from "@/lib/offerings/plan-length-copy";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -15,8 +14,6 @@ import {
 } from "@/components/ui/dialog";
 import { PlanPicker } from "./PlanPicker";
 import { mentorshipKeyFacts } from "@/lib/explore/plan-facts";
-import { motion } from "framer-motion";
-import { Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import {
   BOOKING_BLOCK_COPY,
@@ -38,6 +35,19 @@ import {
 } from "@/lib/time/grid-zone";
 import { MentorshipTrialStep } from "./MentorshipTrialStep";
 import { usePlanBuyBlocked } from "../hooks/usePlanBuyBlocked";
+import {
+  OUTLINE,
+  PRIMARY,
+  TEXT_LINK,
+} from "@/components/explore/details/styles";
+import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
+import { cn } from "@/utils/tailwind";
+import {
+  DIALOG_BOX,
+  DIALOG_FOOTER,
+  DIALOG_THEME,
+  DIALOG_TITLE,
+} from "./dialog-theme";
 
 interface MentorshipContentItem {
   id?: string;
@@ -153,7 +163,7 @@ function MentorshipReviewStep({
   const length = planDurationText(option);
   return (
     <>
-      <DialogBody className="dark p-4 sm:p-8">
+      <DialogBody className="space-y-4 p-4 sm:p-6">
         <BookingSummary
           title={option.title}
           price={formatBuyerPrice(option.pricePaise)}
@@ -168,23 +178,38 @@ function MentorshipReviewStep({
           ) : (
             <p>{invalidMessage}</p>
           )}
+          <p>No booking fee. The total is shown before you pay.</p>
         </BookingSummary>
+        <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
+          <p className="font-bold">If you stop</p>
+          <p>
+            Sessions not yet scheduled are refunded in full, and sessions
+            already held are not refunded. Scheduled sessions follow the notice
+            you give:
+          </p>
+          <ul className="mt-1">
+            {REFUND_POLICY_COPY.consultationTiers.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
       </DialogBody>
-      <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 py-4 flex flex-col-reverse gap-3 rounded-b-2xl border-t border-zinc-800 sm:flex-row sm:justify-end">
-        <Button
-          variant="outline"
+      <div className={DIALOG_FOOTER}>
+        <button
+          type="button"
           onClick={onBack}
-          className="w-full sm:w-auto border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+          className={cn(OUTLINE, "w-full sm:w-auto")}
         >
           Back
-        </Button>
-        <Button
+        </button>
+        <button
+          type="button"
           onClick={onCheckout}
           disabled={checkoutDisabled}
-          className="w-full sm:w-auto bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-6"
+          className={cn(PRIMARY, "w-full sm:w-auto")}
         >
           Continue to Checkout
-        </Button>
+        </button>
       </div>
     </>
   );
@@ -362,7 +387,7 @@ export default function MentorshipPricingToggle({
 
   if (mentorshipOptions.length === 0) {
     return (
-      <div className="w-full p-8 text-center text-zinc-400">
+      <div className="w-full py-6 text-zinc-600">
         <p>No mentorship plans available at the moment.</p>
       </div>
     );
@@ -386,13 +411,11 @@ export default function MentorshipPricingToggle({
   if (bookingBlock) {
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
-      <div className="w-full space-y-4">
+      <div className="w-full">
         {picker}
-        <div className="p-8 text-center space-y-3">
-          <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-            {copy.title}
-          </h3>
-          <p className="text-zinc-500">{copy.body}</p>
+        <div className="mt-3.5 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
+          <h3 className="text-lg font-bold">{copy.title}</h3>
+          <p>{copy.body}</p>
         </div>
       </div>
     );
@@ -405,115 +428,95 @@ export default function MentorshipPricingToggle({
   }[step];
 
   return (
-    <div className="w-full space-y-4">
+    <div className="w-full">
       {picker}
 
-      <div className="grid grid-cols-1 gap-4">
+      <div>
         {mentorshipOptions.map((option) => {
           const isActive = activeMentorshipOption === option.id;
           return (
-            <motion.div
+            <div
               key={option.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{
-                opacity: isActive ? 1 : 0,
-                y: 0,
-              }}
-              transition={{ duration: 0.2 }}
-              className={isActive ? "block" : "hidden"}
+              className={
+                isActive
+                  ? "block duration-300 animate-in fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+                  : "hidden"
+              }
             >
-              <div className="mb-4 space-y-1">
-                <p className="flex flex-wrap items-end gap-x-2">
-                  <span className="text-4xl font-bold tracking-tight text-white">
-                    {formatBuyerPrice(option.pricePaise)}
-                  </span>
-                  <span className="text-zinc-500 text-sm mb-1">
-                    for {planDurationText(option)}
-                    {noteFor(option.pricePaise)
-                      ? ` · ${noteFor(option.pricePaise)}`
-                      : ""}
-                  </span>
-                </p>
-                <p className="text-sm text-zinc-400">
-                  {mentorshipKeyFacts({
-                    totalSessions: option.totalSessions ?? 0,
-                    sessionsPerWeek: option.sessionsPerWeek ?? 1,
-                    sessionDurationInHours: option.sessionDurationInHours ?? 1,
-                  })}
-                </p>
-              </div>
+              <p className="mt-3.5 whitespace-nowrap font-headline text-[clamp(3rem,4.4vw,3.875rem)] font-extrabold leading-none tracking-[-0.045em]">
+                {formatBuyerPrice(option.pricePaise)}
+              </p>
+              <p>
+                for {planDurationText(option)}
+                {noteFor(option.pricePaise)
+                  ? ` · ${noteFor(option.pricePaise)}`
+                  : ""}
+              </p>
+              <p className="text-sm text-zinc-600">
+                {mentorshipKeyFacts({
+                  totalSessions: option.totalSessions ?? 0,
+                  sessionsPerWeek: option.sessionsPerWeek ?? 1,
+                  sessionDurationInHours: option.sessionDurationInHours ?? 1,
+                })}
+              </p>
 
-              {/* Button stack with proper spacing */}
-              <div className="space-y-2">
-                {/* Trial Button */}
-                {selectedPlanDetails?.trialEnabled && (
-                  <Button
-                    className={`w-full font-semibold rounded-xl h-11 text-sm transition-all duration-200 ${
-                      trialEligibility.isEligible && !trialEligibility.isLoading
-                        ? "bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white shadow-lg shadow-emerald-900/30"
-                        : "bg-zinc-700/50 text-zinc-500 cursor-not-allowed"
-                    }`}
-                    disabled={
-                      !trialEligibility.isEligible || trialEligibility.isLoading
+              <button
+                type="button"
+                className={cn(PRIMARY, "mt-3 w-full")}
+                onClick={handleChoosePlan}
+                disabled={buyBlocked}
+              >
+                {buyBlocked ? "Fully booked" : "Start mentorship"}
+              </button>
+              {buyBlocked && (
+                <p className="mt-2 text-sm">
+                  This expert isn&apos;t taking new mentorship clients right
+                  now.
+                </p>
+              )}
+
+              {selectedPlanDetails?.trialEnabled && (
+                <button
+                  type="button"
+                  className={cn(OUTLINE, "mt-3 w-full")}
+                  disabled={
+                    !trialEligibility.isEligible || trialEligibility.isLoading
+                  }
+                  onClick={() => {
+                    if (!trialEligibility.isEligible) {
+                      toast({
+                        title: "Not Eligible",
+                        description:
+                          trialEligibility.reason ||
+                          "You have already requested a trial with this expert",
+                        variant: "destructive",
+                      });
+                      return;
                     }
-                    onClick={() => {
-                      if (!trialEligibility.isEligible) {
-                        toast({
-                          title: "Not Eligible",
-                          description:
-                            trialEligibility.reason ||
-                            "You have already requested a trial with this expert",
-                          variant: "destructive",
-                        });
-                        return;
-                      }
-                      openTrialStep();
-                    }}
-                  >
-                    <Gift className="w-4 h-4 mr-2" />
-                    {trialEligibility.isLoading
-                      ? "Checking eligibility..."
-                      : trialEligibility.isEligible
-                        ? `Book Trial (${trialCtaPrice}, ${selectedPlanDetails.trialDurationMinutes ?? 0} min)`
-                        : "Trial Already Requested"}
-                  </Button>
-                )}
-
-                {/* The toggle is a CHOOSER, not a brochure: pick a tier here,
-                  read the roadmap/FAQ on the plan page. It used to try to be
-                  both, which is what forced a 12-week roadmap into a 450px
-                  column and then into a modal. */}
-                {selectedPlanDetails?.id && (
-                  <Button
-                    asChild
-                    variant="outline"
-                    className="w-full bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-10 text-sm transition-all duration-200"
-                  >
-                    <Link
-                      href={`/explore/programs/plans/mentorships/${selectedPlanDetails.id}`}
-                    >
-                      <BookOpen className="w-4 h-4 mr-2" />
-                      Open details
-                    </Link>
-                  </Button>
-                )}
-
-                {/* Primary CTA */}
-                <Button
-                  className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-11 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
-                  onClick={handleChoosePlan}
-                  disabled={buyBlocked}
+                    openTrialStep();
+                  }}
                 >
-                  {buyBlocked ? "Fully booked" : "Start mentorship"}
-                </Button>
-                {buyBlocked && (
-                  <p className="text-center text-xs text-zinc-400">
-                    This expert isn&apos;t taking new mentorship clients right
-                    now.
-                  </p>
-                )}
-              </div>
-            </motion.div>
+                  {trialEligibility.isLoading
+                    ? "Checking eligibility..."
+                    : trialEligibility.isEligible
+                      ? `Book trial (${trialCtaPrice}, ${selectedPlanDetails.trialDurationMinutes ?? 0} min)`
+                      : "Trial already requested"}
+                </button>
+              )}
+
+              <p className="mt-2 text-sm">
+                No booking fee. The total is shown before you pay.
+              </p>
+              {/* The panel chooses a plan; its roadmap and questions are on the plan page. */}
+              {selectedPlanDetails?.id && (
+                <Link
+                  href={`/explore/programs/plans/mentorships/${selectedPlanDetails.id}`}
+                  className={TEXT_LINK}
+                >
+                  Open details
+                </Link>
+              )}
+            </div>
           );
         })}
       </div>
@@ -529,23 +532,24 @@ export default function MentorshipPricingToggle({
         {/* Same shell as the consultation booking dialog: centred, inside a
             gutter, header and button fixed, only the middle scrolls. */}
         <DialogContent
-          className={`flex max-h-[min(calc(100dvh-1.5rem),52rem)] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-0 text-white shadow-2xl sm:rounded-2xl ${
+          style={DIALOG_THEME.style}
+          className={cn(
+            DIALOG_BOX,
+            DIALOG_THEME.className,
             step === "trial"
               ? "sm:max-w-[640px] md:max-w-[880px] lg:max-w-[960px]"
-              : "sm:max-w-[550px] lg:max-w-[650px]"
-          }`}
+              : "sm:max-w-[550px] lg:max-w-[650px]",
+          )}
         >
-          <DialogHeader className="shrink-0 border-b border-zinc-800 p-4 pr-12 sm:p-6 sm:pr-14">
-            <DialogTitle className="text-xl font-semibold">
-              {dialogTitle}
-            </DialogTitle>
-            <DialogDescription className="text-zinc-400">
+          <DialogHeader className="shrink-0 border-b-[1.5px] border-page-line p-4 pr-16 text-left sm:p-6 sm:pr-16">
+            <DialogTitle className={DIALOG_TITLE}>{dialogTitle}</DialogTitle>
+            <DialogDescription className="text-base text-zinc-600">
               {step === "trial"
-                ? `Pick a time for a ${selectedPlanDetails?.trialDurationMinutes ?? 0}-minute trial.`
+                ? `Pick a time for a ${selectedPlanDetails?.trialDurationMinutes ?? 0}-minute trial. It doesn’t start the mentorship.`
                 : "Your expert schedules one cycle at a time; the first cycle starts on the date you pick."}
             </DialogDescription>
           </DialogHeader>
-          <div className="dark shrink-0">
+          <div className="shrink-0">
             <BookingSteps
               steps={stepsFor(step)}
               current={step === "start" ? 0 : 1}
@@ -575,8 +579,8 @@ export default function MentorshipPricingToggle({
 
           {step === "start" && (
             <>
-              <DialogBody className="space-y-6 p-4 sm:p-8">
-                <div className="rounded-xl border border-zinc-700/50 bg-zinc-800/60 p-3 sm:p-5">
+              <DialogBody className="space-y-5 p-4 sm:p-6">
+                <div className="rounded-2xl border-[1.5px] border-page-line p-3 sm:p-5">
                   <MonthGrid
                     month={
                       startMonth ??
@@ -606,15 +610,15 @@ export default function MentorshipPricingToggle({
                       ).slice(0, 7) > todayKey.slice(0, 7)
                     }
                     canGoForward
-                    theme="dark"
+                    theme="light"
                   />
                 </div>
 
                 {/* First-cycle summary */}
                 {schedulingStartDate && firstCycle && selectedOption && (
-                  <div className="p-4 bg-zinc-800/50 rounded-xl border border-zinc-700/50">
-                    <p className="text-sm text-zinc-500 mb-1">First cycle:</p>
-                    <p className="text-white font-semibold text-lg">
+                  <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3">
+                    <p className="text-sm text-zinc-600">First cycle:</p>
+                    <p className="text-lg font-bold">
                       {formatInViewerZone(
                         firstCycle.start,
                         timezone,
@@ -627,7 +631,7 @@ export default function MentorshipPricingToggle({
                         "MMM dd, yyyy",
                       )}
                     </p>
-                    <p className="text-sm text-zinc-500 mt-1">
+                    <p className="text-sm text-zinc-600">
                       {selectedOption.sessionsPerWeek ?? 1} session
                       {(selectedOption.sessionsPerWeek ?? 1) === 1
                         ? ""
@@ -639,36 +643,34 @@ export default function MentorshipPricingToggle({
                 )}
 
                 {!validation.valid && validation.message && (
-                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
-                    <p className="text-sm text-red-400">{validation.message}</p>
-                  </div>
+                  <p role="alert" className="font-semibold text-red-700">
+                    {validation.message}
+                  </p>
                 )}
 
-                <div className="p-4 bg-zinc-800/40 border border-zinc-700/50 rounded-xl">
-                  <p className="text-sm text-zinc-400">
-                    Times shown in {zoneDisplayLabel(new Date(), timezone)}
-                  </p>
-                </div>
+                <p className="text-sm text-zinc-600">
+                  Times shown in {zoneDisplayLabel(new Date(), timezone)}
+                </p>
               </DialogBody>
 
-              <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 py-4 flex flex-col-reverse gap-3 rounded-b-2xl border-t border-zinc-800 sm:flex-row sm:justify-end">
+              <div className={DIALOG_FOOTER}>
                 {trialOpen && (
-                  <Button
-                    variant="outline"
+                  <button
+                    type="button"
                     onClick={() => setStep("trial")}
-                    className="w-full sm:w-auto border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                    className={cn(OUTLINE, "w-full sm:w-auto")}
                   >
-                    <Gift aria-hidden="true" className="mr-2 h-4 w-4" />
-                    Book Trial ({trialCtaPrice})
-                  </Button>
+                    Book trial ({trialCtaPrice})
+                  </button>
                 )}
-                <Button
+                <button
+                  type="button"
                   onClick={() => setStep("review")}
                   disabled={!validation.valid || buyBlocked}
-                  className="w-full sm:w-auto bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-6"
+                  className={cn(PRIMARY, "w-full sm:w-auto")}
                 >
                   Next
-                </Button>
+                </button>
               </div>
             </>
           )}

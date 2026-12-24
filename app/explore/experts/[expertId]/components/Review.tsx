@@ -37,20 +37,18 @@ const Review: React.FC<Readonly<ReviewProps>> = ({
   const reviewerName = learnerProfile?.user?.name || "Verified client";
   const expertName = expertProfile?.user?.name || null;
 
-  // Same radius, border and padding as the composer above it: a flat list of
-  // siblings, with nothing that reads as nested under anything else.
   return (
-    <div className="flex items-start gap-4 py-4">
-      <Avatar className="w-10 h-10">
-        <AvatarFallback>{avatarInitial(reviewerName)}</AvatarFallback>
+    <article className="flex min-w-0 items-start gap-3.5 rounded-[20px] border border-zinc-800 bg-black p-5">
+      <Avatar className="h-10 w-10 flex-none">
+        <AvatarFallback className="bg-zinc-800 text-white">
+          {avatarInitial(reviewerName)}
+        </AvatarFallback>
       </Avatar>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <h4 className="text-md font-semibold text-foreground">
-              {reviewerName}
-            </h4>
-            <p className="text-xs text-muted-foreground">
+      <div className="min-w-0 flex-1 break-words">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="font-bold">{reviewerName}</h3>
+            <p className="text-sm text-zinc-400">
               {reviewDay(createdAt)}
               {editedAt && <span className="ml-1.5">· Edited</span>}
               {engagement && (
@@ -59,61 +57,49 @@ const Review: React.FC<Readonly<ReviewProps>> = ({
                 </span>
               )}
               {notCounted && (
-                <span className="ml-1.5 text-muted-foreground">
-                  · Not counted in rating
-                </span>
+                <span className="ml-1.5">· Not counted in rating</span>
               )}
             </p>
-          </div>
-          <div className="flex items-center gap-1">
             <div
               role="img"
               aria-label={`${rating} out of 5 stars`}
-              className="flex items-center gap-0.5"
+              className="mt-1.5 flex items-center gap-0.5"
             >
               {STAR_POSITIONS.map((position) => (
                 <StarIcon
                   key={position}
                   aria-hidden="true"
-                  className={`w-4 h-4 ${
+                  className={`h-4 w-4 ${
                     position <= rating
                       ? "fill-amber-500 text-amber-500"
-                      : "text-muted-foreground/40"
+                      : "text-zinc-600"
                   }`}
                 />
               ))}
             </div>
-            {actions}
           </div>
+          {actions}
         </div>
-        <p className="text-sm text-muted-foreground leading-relaxed">
+        <p className="mt-2.5 text-[1.0625rem] leading-relaxed">
           {reviewDescription}
         </p>
-        {/* #1300 — the expert's right of reply. `sanitisePublicReview` has already
-            dropped the body if staff removed the reply, so a present body here is
-            one that is meant to be read. A public review of a named professional
-            with no way to answer it is the shape every benchmarked platform has
-            moved away from. */}
-        {/* A recessed callout under the review it answers; there is no thread beneath it. */}
+        {/* The expert's right of reply. A removed reply's body is already dropped, so a
+            body here is meant to be read. */}
         {replyBody && (
-          <div className="mt-3 rounded-r-lg border-l-2 border-border bg-muted/50 px-4 py-3">
-            <p className="text-xs font-medium text-foreground">
+          <div className="mt-3.5 border-l-2 border-zinc-500 pl-4">
+            <p className="text-sm text-zinc-400">
               {expertName
                 ? `Reply from ${expertName}`
                 : "Response from the expert"}
               {repliedAt && (
-                <span className="ml-1.5 font-normal text-muted-foreground">
-                  · {reviewDay(repliedAt)}
-                </span>
+                <span className="ml-1.5">· {reviewDay(repliedAt)}</span>
               )}
             </p>
-            <p className="mt-1 text-sm text-muted-foreground leading-relaxed">
-              {replyBody}
-            </p>
+            <p className="mt-1 leading-relaxed text-zinc-200">{replyBody}</p>
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 };
 

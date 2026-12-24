@@ -215,7 +215,9 @@ describe("the reviews section", () => {
       withheld: 1,
       source: { classPlanId: "0190a000-0000-7000-8000-0000000000c1" },
     });
-    expect(screen.getByText("Reviews (2)")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Reviews (2)" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "1 anonymous review is not listed until 5 reviewers have rated this.",

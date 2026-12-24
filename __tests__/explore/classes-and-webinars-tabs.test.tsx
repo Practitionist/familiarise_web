@@ -4,22 +4,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("@/app/explore/programs/components/ProgramRow", async () => {
+vi.mock("@/app/explore/programs/components/ProgramCard", async () => {
   const { programScore } = await vi.importActual<
     typeof import("@/lib/explore/programs")
   >("@/lib/explore/programs");
   return {
     __esModule: true,
-    default: ({ programs }: { programs: Program[] }) => {
-      return (
-        <ul>
-          {programs.map((p) => {
-            const star = programScore(p);
-            const label = star?.instructor ? ` · Instructor ${star.score}` : "";
-            return <li key={p.title}>{`${p.title}${label}`}</li>;
-          })}
-        </ul>
-      );
+    default: ({ program }: { program: Program }) => {
+      const star = programScore(program);
+      const label = star?.instructor ? ` · Instructor ${star.score}` : "";
+      return <p>{`${program.title}${label}`}</p>;
     },
   };
 });

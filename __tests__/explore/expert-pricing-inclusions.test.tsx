@@ -64,7 +64,7 @@ const plan = (
   level: "BEGINNER",
 });
 
-// A phone-width screen: the panel's sticky offset is not measured.
+// The price provider's media queries.
 beforeAll(() => {
   window.matchMedia = () =>
     ({
@@ -110,7 +110,6 @@ function panel(
         selectedMentorshipPlanId=""
       />
       <ExpertPricing
-        userDetails={{ image: null }}
         expertDetails={details}
         handleConsultationBooking={vi.fn()}
         handleMentorshipBooking={vi.fn(async () => undefined)}
@@ -138,9 +137,9 @@ it.each([1, 2, 3, 4])(
   "lists nothing for a %i-hour plan that lists no inclusions",
   (hours) => {
     const { container } = panel([plan("bare", hours, [])]);
-    expect(screen.queryByText("What's included")).toBeNull();
-    // The only list item left is the mocked picker's one option.
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByText("What’s included")).toBeNull();
+    // The mocked picker's one option and the panel's three promises.
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
     for (const invented of [
       "Document verification",
       "1 on 1 call",
@@ -154,7 +153,7 @@ it.each([1, 2, 3, 4])(
 
 it("lists exactly what the plan lists", () => {
   panel([plan("listed", 1, ["A written action plan", "Notes after the call"])]);
-  const list = screen.getByText("What's included").nextElementSibling;
+  const list = screen.getByText("What’s included").nextElementSibling;
   expect(Array.from(list?.children ?? [], (item) => item.textContent)).toEqual([
     "A written action plan",
     "Notes after the call",

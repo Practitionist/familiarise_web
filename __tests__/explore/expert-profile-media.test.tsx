@@ -67,7 +67,7 @@ describe("ProfileHeader", () => {
         reviewCount={0}
       />,
     );
-    expect(container.querySelector(".aspect-\\[4\\/1\\]")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
   });
 });
 

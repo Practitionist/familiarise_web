@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CheckCircle, Clock, Gift, Loader2 } from "lucide-react";
+import { CheckCircle, Loader2 } from "lucide-react";
 import { z } from "zod";
 
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
@@ -13,7 +13,6 @@ import {
   SingleTimePicker,
   type SingleTimeValue,
 } from "@/components/scheduling/SingleTimePicker";
-import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { FREE_TRIAL_LABEL } from "@/lib/appointments/trial-labels";
@@ -26,6 +25,9 @@ import {
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { formatDateTimeLabel } from "@/lib/time/display";
+import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
+import { cn } from "@/utils/tailwind";
+import { DIALOG_FOOTER } from "./dialog-theme";
 
 const profileAnswerSchema = z.object({
   data: z.object({ id: z.string() }).nullish(),
@@ -228,40 +230,32 @@ export function MentorshipTrialStep({
       <div className="space-y-4 p-6 text-center sm:p-8">
         <CheckCircle
           aria-hidden="true"
-          className="mx-auto h-12 w-12 text-emerald-400"
+          className="mx-auto h-12 w-12 text-page-deep"
         />
-        <h3 className="text-xl font-semibold text-white">Trial booked</h3>
-        <p className="text-zinc-400">
+        <h3 className="font-headline text-2xl font-extrabold">Trial booked</h3>
+        <p className="text-zinc-600">
           Your trial with {expertName} is confirmed. Find it in your
           appointments.
         </p>
-        <Button
-          onClick={onDone}
-          className="bg-white font-medium text-zinc-900 hover:bg-zinc-100"
-        >
+        <button type="button" onClick={onDone} className={PRIMARY}>
           Done
-        </Button>
+        </button>
       </div>
     );
   }
 
   return (
     <>
-      <div className="space-y-5 p-4 sm:p-6 lg:p-8">
+      <div className="space-y-5 p-4 sm:p-6">
         {/* The price is the first thing shown, so a paid trial never reads as free. */}
-        <div className="rounded-xl border border-zinc-700/50 bg-zinc-800/50 p-4">
-          <p className="text-sm font-medium text-white">{planTitle}</p>
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2 text-sm text-zinc-400">
-              <Clock aria-hidden="true" className="h-4 w-4" />
-              {trialDurationMinutes} minute trial
-            </span>
-            <span
-              className={`text-sm font-semibold ${isPaidTrial ? "text-white" : "text-emerald-400"}`}
-            >
-              {priceLabel}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl bg-page-soft p-4">
+          <div className="min-w-0">
+            <p className="break-words font-bold">{planTitle}</p>
+            <p className="text-sm">{trialDurationMinutes} minute trial</p>
           </div>
+          <span className="whitespace-nowrap font-headline text-2xl font-extrabold">
+            {priceLabel}
+          </span>
         </div>
         {session?.user?.id ? (
           <>
@@ -269,7 +263,7 @@ export function MentorshipTrialStep({
               expertId={expertProfileId}
               sessionMinutes={trialDurationMinutes}
               zone={zone}
-              theme="dark"
+              theme="light"
               audience="buyer"
               purpose="request"
               settled={!isPaidTrial}
@@ -278,21 +272,18 @@ export function MentorshipTrialStep({
               onChange={setPick}
             />
             <div className="space-y-2">
-              <label
-                htmlFor="trial-notes"
-                className="text-sm font-medium text-zinc-300"
-              >
-                What would you like to discuss? (Optional)
+              <label htmlFor="trial-notes" className="font-semibold">
+                Notes for your expert (optional)
               </label>
               <Textarea
                 id="trial-notes"
                 placeholder="Share your goals, questions, or topics you'd like to cover in the trial session..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="min-h-[96px] border-zinc-700 bg-zinc-800/60 text-white placeholder:text-zinc-500"
+                className="min-h-[96px]"
               />
             </div>
-            <p className="rounded-xl border border-zinc-700/50 bg-zinc-800/40 p-4 text-sm text-zinc-400">
+            <p className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
               {isPaidTrial
                 ? `You pay ${priceLabel} next. The time is held for you while you pay, and confirmed as soon as the payment goes through.`
                 : "Your trial is confirmed as soon as you book it."}
@@ -300,50 +291,43 @@ export function MentorshipTrialStep({
           </>
         ) : (
           <div className="space-y-4 py-6 text-center">
-            <p className="text-zinc-400">
-              Sign in to pick a time for a trial with {expertName}.
-            </p>
-            <Button
-              asChild
-              className="bg-white text-zinc-900 hover:bg-zinc-100"
-            >
-              <Link href={signInHref} prefetch>
-                Sign in to continue
-              </Link>
-            </Button>
+            <p>Sign in to pick a time for a trial with {expertName}.</p>
+            <Link href={signInHref} prefetch className={PRIMARY}>
+              Sign in to continue
+            </Link>
           </div>
         )}
       </div>
-      <div className="flex shrink-0 flex-col-reverse gap-3 rounded-b-2xl border-t border-zinc-800 bg-zinc-800/50 px-4 py-4 sm:flex-row sm:justify-between sm:px-6">
-        <Button
-          variant="outline"
+      <div className={cn(DIALOG_FOOTER, "sm:justify-between")}>
+        <button
+          type="button"
           onClick={onBack}
           disabled={isSubmitting}
-          className="border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+          className={OUTLINE}
         >
           Back
-        </Button>
+        </button>
         {session?.user?.id && (
-          <Button
+          <button
+            type="button"
             onClick={() => void handleSubmit()}
             disabled={isSubmitting || !pick}
-            className="bg-white font-medium text-zinc-900 hover:bg-zinc-100"
+            className={PRIMARY}
           >
             {isSubmitting ? (
               <>
                 <Loader2
                   aria-hidden="true"
-                  className="mr-2 h-4 w-4 animate-spin"
+                  className="h-4 w-4 animate-spin motion-reduce:animate-none"
                 />
                 Booking...
               </>
+            ) : isPaidTrial ? (
+              "Continue to payment"
             ) : (
-              <>
-                <Gift aria-hidden="true" className="mr-2 h-4 w-4" />
-                {isPaidTrial ? "Continue to payment" : "Book trial"}
-              </>
+              "Book trial"
             )}
-          </Button>
+          </button>
         )}
       </div>
     </>
