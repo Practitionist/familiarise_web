@@ -156,12 +156,9 @@ export function buildOccupiedAppointmentFilter(
 
   // Add trial session filter.
   //
-  // AWAITING_PAYMENT occupies too: a paid trial's slot is reserved the moment
-  // the expert accepts, and stays reserved while the learner pays. Counting
-  // only SCHEDULED would let someone else book the same slot during the payment
-  // window, and the capture webhook would then confirm a trial into a
-  // double-booked slot. The expiry job releases it by moving the trial to
-  // CANCELLED, which drops out of this filter automatically.
+  // AWAITING_PAYMENT occupies too: a paid trial holds the learner's picked time
+  // while its pay window is open. Past `paymentDueAt` buildDeadHoldFilter
+  // subtracts it; the expiry job only tidies the row.
   const OCCUPYING_TRIAL_STATUSES = [
     TrialStatus.SCHEDULED,
     TrialStatus.AWAITING_PAYMENT,
@@ -292,7 +289,11 @@ export const BEING_MOVED_COUNTS = {
   },
 } satisfies Prisma.AppointmentCountOutputTypeDefaultArgs;
 
-/** Everything isOccupiedByLiveAppointment reads off an appointment row. */
+/**
+ * What isOccupiedByLiveAppointment reads off an appointment row. Not the trial,
+ * which would cost a statement of its own: a read that spreads this subtracts
+ * `lapsedTrialHold` in its `where`.
+ */
 export const LIVE_OCCUPANCY_READ = {
   consultation: {
     select: { status: true, bookingSource: true, requestedAt: true },
@@ -318,17 +319,36 @@ export function requestHoldCutoff(
 }
 
 /**
+ * An unpaid trial past its pay deadline, which no longer holds its time. `not:
+ * null` is spelled out because a NULL comparison under the callers' NOT would
+ * drop a trial that has no deadline.
+ */
+export function lapsedTrialHold(now: Date) {
+  return {
+    trial: {
+      is: {
+        status: TrialStatus.AWAITING_PAYMENT,
+        paymentDueAt: { not: null, lt: now },
+      },
+    },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+  } satisfies Prisma.AppointmentWhereInput;
+}
+
+/**
  * The SQL twin of isOccupiedByLiveAppointment, for callers that filter in the
  * query. Subtracts the dead holds from the occupancy filter: an
  * APPROVED_PENDING_PAYMENT or DIRECT_CHECKOUT PENDING request whose every
- * payment is EXPIRED, FAILED or past its window, and an unanswered request
- * past its hold window. A booking being moved keeps its time: a reschedule
- * puts the parent back to PENDING while its released sessions still need
- * theirs. hold-expiry-predicate.test.ts asserts the twins agree.
+ * payment is EXPIRED, FAILED or past its window, an unanswered request past
+ * its hold window, and an unpaid trial past its `paymentDueAt`. A booking being
+ * moved keeps its time: a reschedule puts the parent back to PENDING while its
+ * released sessions still need theirs. hold-expiry-predicate.test.ts asserts
+ * the twins agree.
  *
  * Prisma subtlety: `every` is vacuously true on an appointment with no
  * payments, so `some: {}` is required alongside it — that is the SQL form of
- * the `payments.length > 0` guard in the JS predicate.
+ * the `payments.length > 0` guard in the JS predicate. A trial may have no
+ * payment row at all, so its own deadline decides (`lapsedTrialHold`).
  */
 export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
   const allPaymentsDead: Prisma.AppointmentWhereInput = {
@@ -390,6 +410,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
       },
       { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
       { mentorship: unanswered("MENTORSHIP"), ...notBeingMoved },
+      lapsedTrialHold(now),
     ],
   };
 }
