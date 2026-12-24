@@ -15,7 +15,7 @@ Use this skill for scheduled and background jobs, the health probes and the main
 - **Add no second scheduler**, no GitHub Actions schedule for a registry job, no QStash and no hosted job engine. Two clocks can run one job twice.
 - **Keep `netlify.toml` and `netlify/functions/cron-tick.mts`.** Netlify is the standby for failback.
 - **Put cadence, offset, window, row limit, timeout and background target in `lib/cron/schedule.ts`.** The registry has no such fields. The schedule imports no worker, database or environment code, because health checks and the inventory generator read it.
-- **Never hand-list a freshness budget.** It is derived from the schedule for every target.
+- **Never hand-list a freshness budget.** It is derived from the schedule for every target. A new job needs no hand run after its release: it is `pending` for one budget, then pages if it never ran.
 - **Run operational work on the ticker** (captures, refunds, payouts, billing, delivery, recording copies, retention, compliance deadlines). Actions is for code checks, security scans, drift checks and load or race tests started by hand. Delete an old schedule only after its bounded replacement is seen to make progress. Never schedule a load test against the shared database.
 - **Write a reconciler only across a vendor boundary** or for a recomputable cache. Postgres constraints already refuse the rest.
 - **Name an outbox `<Thing>Outbox` and its drainer `drain-<thing>-outbox`**, use `OutboxStatus`, and take status sets from `lib/outbox/status.ts`. Read [outboxes and owed work](../../../docs/jobs/05-outboxes-and-owed-work.md) before changing a status, a claim, a settle or a status partial index.

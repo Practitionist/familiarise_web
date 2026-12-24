@@ -263,6 +263,89 @@ describe("operational absence checks", () => {
     ).toEqual([expect.objectContaining({ jobName: "cleanup-auth-tokens" })]);
   });
 
+  describe("a job a release has just added", () => {
+    const added = requirementFor("appointment-reminders");
+    const DAY = 24 * 60;
+    afterEach(() => {
+      // A probe that stops early leaves its later answers queued.
+      groupBy.mockReset();
+      queryRaw.mockReset().mockResolvedValue([]);
+      mockFindFirst.mockReset().mockResolvedValue(null);
+    });
+    /** Every other job ran; this one has no run row unless `ranEver`. */
+    const probe = async (
+      listedMinutesAgo: number | null,
+      { ranEver = false, newestTick = "sha-2" } = {},
+    ) => {
+      process.env.BUILD_SHA = "sha-2";
+      groupBy
+        .mockResolvedValueOnce(
+          groupRows().filter((row) => row.jobName !== added.jobName),
+        )
+        .mockResolvedValueOnce(ranEver ? [{ jobName: added.jobName }] : []);
+      queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce(
+        listedMinutesAgo === null
+          ? []
+          : [
+              {
+                target: added.target,
+                firstListedAt: minutesAgo(listedMinutesAgo),
+              },
+            ],
+      );
+      mockFindFirst.mockResolvedValueOnce({
+        result: { appRelease: newestTick },
+      });
+      const response = await GET(request());
+      const body = await response.json();
+      const verdict = body.jobs.find(
+        (row: { jobName: string }) => row.jobName === added.jobName,
+      );
+      return {
+        status: response.status,
+        pending: verdict.pending,
+        overdue: verdict.overdue,
+      };
+    };
+
+    it("is pending, not overdue, for one budget from its first listing", async () => {
+      expect(await probe(added.maxAgeMinutes)).toEqual({
+        status: 200,
+        pending: true,
+        overdue: false,
+      });
+    });
+
+    it("pages once that budget passes", async () => {
+      expect(await probe(added.maxAgeMinutes + 1)).toMatchObject({
+        status: 503,
+        overdue: true,
+      });
+    });
+
+    it("still pages a month after it was first listed", async () => {
+      expect(await probe(30 * DAY)).toMatchObject({ status: 503 });
+    });
+
+    it("is pending until its release's first tick", async () => {
+      expect(await probe(null, { newestTick: "sha-1" })).toMatchObject({
+        status: 200,
+        pending: true,
+      });
+    });
+
+    it("is overdue when its release has ticked without listing it", async () => {
+      expect(await probe(null)).toMatchObject({ status: 503, overdue: true });
+    });
+
+    it("is overdue once it has ever run, even if every run failed", async () => {
+      expect(await probe(1, { ranEver: true })).toMatchObject({
+        status: 503,
+        overdue: true,
+      });
+    });
+  });
+
   it("counts an idle skip and a config skip as evidence the job ran", async () => {
     const idleJob = requirementFor("appointment-reminders");
     const skippedJob = requirementFor("irp-uploader");

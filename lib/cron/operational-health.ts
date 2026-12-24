@@ -86,6 +86,8 @@ export function assessOperationalCompletions(args: {
   partials?: readonly JobCompletion[];
   idleSkips?: readonly JobCompletion[];
   configSkips?: readonly JobCompletion[];
+  /** Jobs too new to have run (`readNewJobs`); each is `pending`, not overdue. */
+  newJobs?: ReadonlySet<string>;
   now?: Date;
   tier?: SloTier;
 }) {
@@ -107,6 +109,10 @@ export function assessOperationalCompletions(args: {
       .filter((at): at is Date => at !== undefined)
       .sort((a, b) => b.getTime() - a.getTime())[0];
     const skippedAt = skipped.get(jobName);
+    const unseen =
+      !fresh(activity, requirement.maxAgeMinutes) &&
+      !fresh(skippedAt, requirement.maxAgeMinutes);
+    const pending = unseen && (args.newJobs?.has(jobName) ?? false);
     return {
       ...requirement,
       lastActivityAt: iso(activity),
@@ -114,9 +120,8 @@ export function assessOperationalCompletions(args: {
       lastPartialAt: iso(partial.get(jobName)),
       lastIdleAt: iso(idle.get(jobName)),
       lastConfigSkipAt: iso(skippedAt),
-      overdue:
-        !fresh(activity, requirement.maxAgeMinutes) &&
-        !fresh(skippedAt, requirement.maxAgeMinutes),
+      pending,
+      overdue: unseen && !pending,
     };
   });
   return {

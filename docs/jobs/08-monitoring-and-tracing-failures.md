@@ -121,7 +121,7 @@ The ticker's missed-run email was [proven end to end](../maintenance/00-betterst
 
 **Decided** 2 November 2026. **Enforced by** `OPERATIONAL_COMPLETION_REQUIREMENTS` in `lib/cron/operational-health.ts`, computed from `TARGETS`, and `checkJobCoverage()`, which `npm run build` runs.
 
-A list of job deadlines written by hand missed every daily housekeeping and compliance job, and fourteen jobs stopped for weeks unnoticed. Now each target gets a budget from its own slots: the longest gap between them, plus one missed slot (at most six hours), plus 30 minutes. Every new target pages by default. Thirteen housekeeping jobs (`WATCHED_TARGETS`) are only `watched`: a late run of one shows red in the console and does not turn the probe to 503.
+A list written by hand missed fourteen jobs that had stopped for weeks. Now each target's budget is the longest gap between its slots, plus one missed slot (at most six hours), plus 30 minutes. Every new target pages by default. Thirteen housekeeping jobs (`WATCHED_TARGETS`) are only `watched`: red in the console, never a 503.
 
 | Considered                                | Why not                                     |
 | ----------------------------------------- | ------------------------------------------- |
@@ -129,6 +129,8 @@ A list of job deadlines written by hand missed every daily housekeeping and comp
 | "Two slots plus a tick" for unlisted jobs | A second rule that disagreed with the first |
 
 **Example.** `cleanup-auth-tokens` runs daily at 03:00 UTC (08:30 IST), so its budget is 30.5 hours. If Wednesday's run leaves no row, the probe answers 503 from about 15:00 IST that day.
+
+**A new job starts pending.** With no run row at all, it is `pending` until one budget after the first tick that listed it, then it pages (`lib/cron/new-jobs.ts`). Counting from the current release instead would extend the grace at every release.
 
 **Look again when** a job's healthy run can leave no evidence. Only then is a per-job override allowed, with its reason.
 

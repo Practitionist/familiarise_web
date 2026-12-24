@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { bearerMatches } from "@/lib/cron/cleanup-route";
-import {
-  assessOperationalCompletions,
-  OPERATIONAL_COMPLETION_REQUIREMENTS,
-} from "@/lib/cron/operational-health";
+import type { assessOperationalCompletions } from "@/lib/cron/operational-health";
 import {
   OPS_DIGEST_JOB,
   opsDigestRunResultSchema,
@@ -142,24 +139,16 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { default: prisma } = await import("@/lib/prisma");
-    const { configSkipWhere, readCompletionEvidence } =
+    const { configSkipWhere, readFreshnessReport } =
       await import("@/lib/cron/completion-evidence");
     const now = new Date();
-    const paging = OPERATIONAL_COMPLETION_REQUIREMENTS.filter(
-      (job) => job.tier === "paging",
-    );
     // Watched jobs belong to the console and the digest.
-    const evidence = await readCompletionEvidence(
+    const report = await readFreshnessReport(
       prisma,
       environment,
-      paging,
+      "paging",
       now,
     );
-    const report = assessOperationalCompletions({
-      ...evidence,
-      now,
-      tier: "paging",
-    });
     // The last day's config-skip reasons, listed for operators.
     const skips = await prisma.systemJobExecution
       .findMany({

@@ -52,7 +52,7 @@ One run does these in order.
 
 Each phase commits on its own and takes at most the slice. A crash leaves the rest to the next run. A sent or dead email whose campaign recipient has not yet copied its outcome is kept until it has.
 
-A **no-op run** is `COMPLETED` with no items, no errors, no log, no checkpoint and no idle skips, started by the ticker rather than an admin, and not the newest completed run of its job. Run history is deleted 1,000 rows at a time until a batch comes back short or the budget ends, so one evening removes tens of thousands of rows against about 3,400 new ones a day. The second tier starts only once the first is empty.
+A **no-op run** is `COMPLETED` with no items, no errors, no log, no checkpoint, no idle skips and no target list (the first tick of each release stores one, and it dates new jobs), started by the ticker rather than an admin, and not the newest completed run of its job. Run history is deleted 1,000 rows at a time until a batch comes back short or the budget ends, so one evening removes tens of thousands of rows against about 3,400 new ones a day. The second tier starts only once the first is empty.
 
 The health probe's evidence lives in these rows. Its longest freshness budget, for the quarterly TDS draft at about 92 days, must stay inside the 180-day run retention, and the 14-day tier must keep each job's newest completed run. An expired dead letter is not kept for replay for ever.
 
