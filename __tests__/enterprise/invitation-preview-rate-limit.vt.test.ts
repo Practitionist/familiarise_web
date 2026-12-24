@@ -46,12 +46,16 @@ it("previews a pending invitation within the budget", async () => {
   mockFind.mockResolvedValue({
     status: "PENDING",
     expiresAt: new Date(Date.now() + 60_000),
-    role: "LEARNER",
+    role: "MEMBER",
+    persona: "LEARNER",
     organization: { name: "Acme", brandingProfile: null },
   });
   const res = await preview();
   expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ orgName: "Acme" });
+  expect(await res.json()).toMatchObject({
+    orgName: "Acme",
+    invitedAs: "Learner",
+  });
   // The link's token is its own column; the invitation id is never the lookup key.
   expect(mockFind).toHaveBeenCalledWith(
     expect.objectContaining({ where: { token: TOKEN } }),

@@ -37,10 +37,11 @@ function show(over: {
   placed?: number;
   waiting?: boolean;
   waitlist?: boolean;
+  pricePaise?: number;
 }) {
   const plan = {
     id: "plan-1",
-    pricePaise: 50_000,
+    pricePaise: over.pricePaise ?? 50_000,
     maxParticipants: 10,
     totalSessions: 2,
     sessionsPerWeek: 1,
@@ -131,5 +132,13 @@ describe("a class with dates to be announced", () => {
     show({ placed: 2 });
     expect(screen.getByRole("link", { name: /Register Now/ })).toBeTruthy();
     expect(screen.queryByText("join-list-dates")).toBeNull();
+  });
+
+  it.each([
+    ["names the price of a paid class", 50_000, /^Pay ₹500.* & Register Now$/],
+    ["asks for no payment for a free one", 0, /^Register Now$/],
+  ])("%s", (_what, pricePaise, name) => {
+    show({ placed: 2, pricePaise });
+    expect(screen.getByRole("link", { name })).toBeTruthy();
   });
 });
