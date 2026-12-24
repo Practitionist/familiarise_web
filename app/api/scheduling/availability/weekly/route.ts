@@ -6,16 +6,16 @@ import { parseRequestListQueryOrRespond } from "@/lib/booking/request-route-guar
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const consultantProfileId = searchParams.get("expertProfileId");
+    const expertProfileId = searchParams.get("expertProfileId");
     // #1583 D-P1-06 — the same validated, clamped paging the request lists
     // got in #1704; a bad value is a 400, not NaN reaching Prisma.
     const listQuery = parseRequestListQueryOrRespond(searchParams);
     if (listQuery.response) return listQuery.response;
     const { page, limit } = listQuery.query;
 
-    if (!consultantProfileId) {
+    if (!expertProfileId) {
       return NextResponse.json(
-        { error: "consultantProfileId is required" },
+        { error: "expertProfileId is required" },
         { status: 400 },
       );
     }
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     // #1846 — the grid read, as a span.
     //
     // This is the first query on the booking funnel and it runs on every
-    // consultant page view, so its latency decides whether the rest of the
+    // expert page view, so its latency decides whether the rest of the
     // funnel is reachable. It was previously invisible: there is no metrics
     // emission anywhere in the repo, so a regression here surfaced only as a
     // user complaint. `Sentry.startSpan` is the same idiom
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
         const [slots, count] = await Promise.all([
           prisma.availabilityWindowWeekly.findMany({
             where: {
-              expertProfileId: consultantProfileId,
+              expertProfileId,
             },
             orderBy: [{ startDay: "asc" }, { startTimeUtc: "asc" }],
             include: {
@@ -62,7 +62,7 @@ export async function GET(req: NextRequest) {
             take: limit,
           }),
           prisma.availabilityWindowWeekly.count({
-            where: { expertProfileId: consultantProfileId },
+            where: { expertProfileId },
           }),
         ]);
         // The row count rides in an attribute rather than in the span NAME: a

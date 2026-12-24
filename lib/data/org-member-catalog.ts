@@ -61,8 +61,8 @@ export async function getOrgMemberCatalog(
   orgId: string,
 ): Promise<OrgCatalogEntry[]> {
   const where = memberVisibleWhere(orgId);
-  const [consultations, subscriptions, webinars, classes] = await Promise.all([
-    // #1527 Q4 — 1:1 and subscription drafts stay with their author.
+  const [consultations, mentorships, webinars, classes] = await Promise.all([
+    // 1:1 and mentorship drafts stay with their author.
     prisma.consultationPlan.findMany({
       where: { ...where, ...verifiedExpertWhere, status: "PUBLISHED" },
       select: CARD_SELECT,
@@ -100,7 +100,7 @@ export async function getOrgMemberCatalog(
 
   return [
     ...tag(consultations, "CONSULTATION"),
-    ...tag(subscriptions, "MENTORSHIP"),
+    ...tag(mentorships, "MENTORSHIP"),
     ...tag(webinars, "WEBINAR"),
     ...tag(classes, "CLASS"),
   ].sort((a, b) => a.title.localeCompare(b.title));

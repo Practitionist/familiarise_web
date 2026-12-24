@@ -10,7 +10,7 @@ last-reviewed: 2026-10-23
 
 Razorpay does not pay the platform at the moment a learner pays. It keeps the money, deducts its fee, and settles the net amount to the bank account a day or two later. The ledger models that gap with a holding account, `GATEWAY_CLEARING`. Every card capture, gateway refund and chargeback moves this account instead of `CASH`, and a daily job moves the settled net from clearing to cash once Razorpay's own report confirms it. This page is the reference for that holding account, the fee journal, the settlement journal, the parking account for captures that fund no booking, and the settlement lines that prove the books agree with the gateway.
 
-RazorpayX payouts are the exception. Money leaving through a payout is posted against `CASH` directly (see [consultant payouts](../40-payouts/03-consultant-payouts.md)), because it leaves the RazorpayX balance, not the card-collection balance.
+RazorpayX payouts are the exception. Money leaving through a payout is posted against `CASH` directly (see [expert payouts](../40-payouts/03-consultant-payouts.md)), because it leaves the RazorpayX balance, not the card-collection balance.
 
 ## The five accounts involved
 

@@ -1,6 +1,6 @@
 # Responsive Appointments System
 
-This document describes the comprehensive responsive design system implemented for the consultee appointments dashboard. The system provides an optimal viewing experience across all device sizes from mobile phones to large desktop monitors.
+This document describes the comprehensive responsive design system implemented for the learner appointments dashboard. The system provides an optimal viewing experience across all device sizes from mobile phones to large desktop monitors.
 
 ## 🌟 Overview
 
@@ -235,7 +235,7 @@ function DashboardCard({ title, items }) {
 - **Tab Order**: Logical tab sequence through all interactive elements
 - **Focus Indicators**: Clear visual focus states with blue ring
 - **Skip Links**: Hidden skip navigation for screen readers
-- **Dialogs return focus**: closing a dialog puts focus back on the control that opened it. Radix returns focus only to its own `Trigger`, so `DialogContent` and `AlertDialogContent` (`components/ui/dialog.tsx`, `components/ui/alert-dialog.tsx`) remember what had focus when the dialog opened and return to it when nothing else took focus (`useReturnFocus` in `components/ui/use-return-focus.ts`). A dialog opened from state, with no `Trigger`, needs nothing extra. A dialog whose input has `autoFocus` still returns, because the first focus that arrives from outside records the opener. A dialog opened from a menu item returns to that menu's trigger, since the item unmounts with its menu. A caller whose `onCloseAutoFocus` calls `preventDefault()` keeps control. `__tests__/ui/dialog-return-focus.vt.test.tsx` pins each case.
+- **Dialogs return focus**: closing a dialog puts focus back on the control that opened it. Radix returns focus only to its own `Trigger`, so `DialogContent` and `AlertDialogContent` (`components/ui/dialog.tsx`, `components/ui/alert-dialog.tsx`) remember what had focus when the dialog opened and return to it when nothing else took focus (`useReturnFocus` in `components/ui/use-return-focus.ts`). A dialog opened from state, with no `Trigger`, needs nothing extra. A dialog whose input has `autoFocus` still returns, because the first focus that arrives from outside records the opener. A dialog opened from a menu item returns to that menu's trigger, since the item unmounts with its menu. A caller whose `onCloseAutoFocus` calls `preventDefault()` keeps control. `__tests__/ui/dialog-return-focus.test.tsx` pins each case.
 
 ### Screen Reader Support
 
@@ -294,7 +294,7 @@ function AppointmentsPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
         <Overview
           consultations={consultations}
-          subscriptions={subscriptions}
+          mentorships={mentorships}
           webinars={webinars}
           classes={classes}
         />
@@ -352,7 +352,7 @@ function AppointmentsPage() {
 ### Performance Improvements
 
 - **Virtual Scrolling**: Handle thousands of appointments efficiently
-- **Image Optimization**: Lazy load and optimize consultant avatars
+- **Image Optimization**: Lazy load and optimize expert avatars
 - **Caching Strategy**: Implement intelligent data caching
 - **Offline Support**: Basic offline viewing capabilities
 

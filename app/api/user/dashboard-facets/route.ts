@@ -11,7 +11,7 @@ import { getSession } from "@/lib/auth-server";
 import { supportError } from "@/lib/api/support-http";
 import { findSwitcherMemberships } from "@/lib/dashboard/switcher-memberships";
 import { resolveDashboardFacets } from "@/lib/labels/personal-dashboard";
-import { canAddConsultantIdentity } from "@/utils/onboarding-shared";
+import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import {
   DashboardFacetsResponseSchema,
   type DashboardFacetsResponse,
@@ -28,7 +28,7 @@ export async function GET() {
     const rows = await findSwitcherMemberships(user.id, true);
     const facets = resolveDashboardFacets({
       role: user.role,
-      canBecomeExpert: canAddConsultantIdentity({
+      canBecomeExpert: canAddExpertIdentity({
         role: user.role,
         onboardingCompleted: user.onboardingCompleted,
         expertProfileId: user.expertProfileId,

@@ -13,7 +13,7 @@ import {
  * Collaborators on this org's hosted webinar and class plans. The server picks
  * the view: operators (`catalog.manage`) read every hosted plan whoever
  * delivers it; any other delivering member reads their own plans. Both need
- * `canHost`. B2C plans stay on the personal consultant dashboard.
+ * `canHost`. B2C plans stay on the personal expert dashboard.
  */
 export default async function OrgCollaborationsPage({
   params,

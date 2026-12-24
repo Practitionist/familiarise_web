@@ -1,7 +1,7 @@
 /**
  * #1766 — which earnings tranche a refund claws back from.
  *
- * A subscription's earnings are one row per cycle (`cycleOrdinal`), so a
+ * A mentorship's earnings are one row per cycle (`cycleOrdinal`), so a
  * partial refund is no longer a flat proportion of every row: the money comes
  * back out of the sessions that were NOT delivered, which are the newest
  * tranches. The order is (a) undelivered tranches (`holdUntilAt` NULL), newest

@@ -24,7 +24,7 @@ const FIELDS: Record<string, [OnboardingStepKey, string]> = {
   dateOfBirth: ["personal", "Date of birth"],
   image: ["personal", "Profile photo"],
   path: ["personal", "How you'll use Familiarise"],
-  // Consultant professional profile (expertise + background tabs).
+  // Expert professional profile (expertise + background tabs).
   description: ["professional", "About your expertise"],
   headline: ["professional", "Professional headline"],
   experience: ["professional", "Years of experience"],
@@ -43,7 +43,7 @@ const FIELDS: Record<string, [OnboardingStepKey, string]> = {
   scheduleType: ["availability", "Schedule type"],
   weeklySlots: ["availability", "Weekly hours"],
   customSlots: ["availability", "Custom dates"],
-  // Agreement (+ verification for consultants; + profile for consultees).
+  // Agreement (+ verification for experts; + profile for learners).
   termsAccepted: ["agreement", "Terms of service"],
   privacyAccepted: ["agreement", "Privacy policy"],
   marketingConsent: ["agreement", "Marketing emails"],

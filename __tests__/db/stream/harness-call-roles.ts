@@ -20,6 +20,22 @@ class FakeCall {
   readonly overrides = new Map<string, Map<string, boolean>>();
   readonly permissionWrites: { user_id: string }[] = [];
   readonly events: unknown[] = [];
+  recording = false;
+  /** Stream takes neither a stop nor a question about the call. */
+  stopsDown = false;
+  /** Stream starts the recording, but its answer is lost on the way back. */
+  startAnswerLost = false;
+  /** Refuses a permission write for someone who has not joined, as Stream may. */
+  refusesStrangers = false;
+  /** Who is in the room now, by Stream's word. */
+  readonly connected = new Set<string>();
+  /** Makes Stream fail when asked who is in the room. */
+  presenceUnreadable = false;
+  /** Everyone who could be heard at the instant Stream began to record. */
+  heardAtStart: string[] = [];
+  /** Runs once, just after Stream answered who is in the room / just before it applies a grant. */
+  afterPresenceRead: (() => void) | null = null;
+  beforeGrant: (() => Promise<unknown>) | null = null;
   /** Makes Stream fail every permission write. */
   permissionsDown = false;
   constructor(readonly createdBy: string) {}
@@ -34,10 +50,19 @@ class FakeCall {
   }
 }
 
+const gatewayTimeout = () =>
+  Object.assign(new Error("gateway timeout"), { status: 504 });
+
 const notFound = () =>
   Object.assign(new Error("Can't find call"), { status: 404, code: 16 });
 
-type VendorOp = "create" | "query" | "members" | "permissions";
+type VendorOp =
+  | "create"
+  | "query"
+  | "members"
+  | "permissions"
+  | "startRecording"
+  | "stopRecording";
 
 export const fakeRooms = {
   calls: new Map<string, FakeCall>(),
@@ -109,10 +134,10 @@ const videoCall = (id: string) => ({
     return {};
   },
   queryMembers: async (req: {
-    filter_conditions: { user_id: string | { $in: string[] } };
+    filter_conditions?: { user_id: string | { $in: string[] } };
   }) => {
-    const asked = req.filter_conditions.user_id;
     const { roles } = fakeRooms.call(id);
+    const asked = req.filter_conditions?.user_id ?? { $in: [...roles.keys()] };
     const members = (typeof asked === "string" ? [asked] : asked.$in).flatMap(
       (user_id) => {
         const role = roles.get(user_id);
@@ -123,6 +148,19 @@ const videoCall = (id: string) => ({
     await fakeRooms.arrive("query");
     return { members };
   },
+  queryCallParticipants: async (req: {
+    filter_conditions: { user_id: { $in: string[] } };
+  }) => {
+    const call = fakeRooms.call(id);
+    if (call.presenceUnreadable) {
+      throw Object.assign(new Error("gateway timeout"), { status: 504 });
+    }
+    const participants = req.filter_conditions.user_id.$in
+      .filter((userId) => call.connected.has(userId))
+      .map((userId) => ({ user: { id: userId } }));
+    call.afterPresenceRead?.();
+    return { participants, total_participants: call.connected.size };
+  },
   updateUserPermissions: async (payload: {
     user_id: string;
     grant_permissions?: string[];
@@ -131,6 +169,14 @@ const videoCall = (id: string) => ({
     assertValidUpdateUserPermissions(payload);
     await fakeRooms.arrive("permissions");
     const call = fakeRooms.call(id);
+    if (payload.grant_permissions && call.beforeGrant) {
+      const race = call.beforeGrant;
+      call.beforeGrant = null;
+      await race();
+    }
+    if (call.refusesStrangers && !call.roles.has(payload.user_id)) {
+      throw Object.assign(new Error("not a member"), { status: 400 });
+    }
     if (call.permissionsDown) {
       throw Object.assign(new Error("gateway timeout"), { status: 504 });
     }
@@ -146,7 +192,35 @@ const videoCall = (id: string) => ({
     fakeRooms.call(id).events.push(custom);
     return {};
   },
-  get: async () => ({ call: { ended_at: null, session: null } }),
+  startRecording: async () => {
+    await fakeRooms.arrive("startRecording");
+    const call = fakeRooms.call(id);
+    call.recording = true;
+    call.heardAtStart = [...call.roles.keys()].filter((u) => call.publishes(u));
+    if (call.startAnswerLost) throw gatewayTimeout();
+    return {};
+  },
+  stopRecording: async () => {
+    await fakeRooms.arrive("stopRecording");
+    const call = fakeRooms.call(id);
+    if (call.stopsDown) throw gatewayTimeout();
+    if (!call.recording) {
+      throw Object.assign(new Error("not being recorded"), { status: 400 });
+    }
+    call.recording = false;
+    return {};
+  },
+  get: async () => {
+    const call = fakeRooms.calls.get(id);
+    if (call?.stopsDown) throw gatewayTimeout();
+    return {
+      call: {
+        ended_at: null,
+        session: null,
+        recording: call?.recording ?? false,
+      },
+    };
+  },
 });
 
 export const fakeRoomsClient = {

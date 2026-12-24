@@ -23,7 +23,7 @@ export const PRIORITY_OPTIONS: {
 
 /**
  * #support-hub — issue types the PLATFORM-level form may offer. Session-scoped
- * types ("consultant didn't show up", cancellation help…) are deliberately
+ * types ("expert didn't show up", cancellation help…) are deliberately
  * absent: they describe what happened IN a session, so they are raised on the
  * appointment's "Get help" flowchart thread, which routes them with full
  * context. The server enforces the same line (422 on session-scoped types).
@@ -52,8 +52,8 @@ export const PLATFORM_ISSUE_TYPE_CATEGORIES = {
  */
 export const ISSUE_TYPE_LABELS: Record<SupportIssueType, string> = {
   // Session Issues
-  [SupportIssueType.EXPERT_NO_SHOW]: "Consultant didn't show up",
-  [SupportIssueType.EXPERT_LATE]: "Consultant was late",
+  [SupportIssueType.EXPERT_NO_SHOW]: "Expert didn't show up",
+  [SupportIssueType.EXPERT_LATE]: "Expert was late",
   [SupportIssueType.SESSION_ENDED_EARLY]: "Session ended earlier than expected",
   [SupportIssueType.SESSION_QUALITY_POOR]: "Poor session quality",
   [SupportIssueType.COMMUNICATION_ISSUE]: "Audio/video problems during call",
@@ -63,7 +63,7 @@ export const ISSUE_TYPE_LABELS: Record<SupportIssueType, string> = {
   // trouble is COMMUNICATION_ISSUE (session-scoped, raised from the
   // appointment's Get help).
   [SupportIssueType.TECHNICAL_ISSUES]: "Site or app not working",
-  [SupportIssueType.WRONG_EXPERT]: "Wrong consultant assigned",
+  [SupportIssueType.WRONG_EXPERT]: "Wrong expert assigned",
 
   // Access & Scheduling
   [SupportIssueType.ACCESS_ISSUE]: "Cannot join or access session",

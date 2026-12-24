@@ -2,28 +2,29 @@
  * The lobby after the call ends under a waiting participant, and the faces a
  * failed `call.join()` gets there.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 let endedAt: Date | undefined;
-const call = {
+const call = vi.hoisted(() => ({
   cid: "default:c1",
   id: "c1",
   state: { callingState: "idle", endedAt: undefined as Date | undefined },
-  join: jest.fn(),
-};
-
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn() }),
+  join: vi.fn(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { timezone: "UTC" } } }),
 }));
-jest.mock("../../lib/stream/audio-level", () => ({
+vi.mock("../../lib/stream/audio-level", () => ({
   createMicLevelMeter: () => () => {},
   SPEAKING_THRESHOLD: 0.1,
 }));
-jest.mock("../../app/meetings/[id]/session-info", () => ({
+vi.mock("../../app/meetings/[id]/session-info", () => ({
   formatScheduledAt: () => null,
   sessionHeading: () => "Session",
   sessionSubheading: () => null,
@@ -34,11 +35,17 @@ jest.mock("../../app/meetings/[id]/session-info", () => ({
   }),
   useSessionClock: () => ({ phase: "in-progress", status: null }),
 }));
-jest.mock("../../app/meetings/[id]/components/RecordingConsentNotice", () => ({
-  useRecordingConsent: () => ({ loading: false, satisfied: true, node: null }),
+vi.mock("../../app/meetings/[id]/components/RecordingConsentNotice", () => ({
+  RecordingConsentNotice: () => null,
+  silentLobbyText: () => "",
 }));
-jest.mock("@stream-io/video-react-sdk", () => ({
-  ...jest.requireActual("@stream-io/video-react-sdk"),
+vi.mock("../../app/meetings/[id]/hooks/useRecordingNotice", () => ({
+  useRecordingNotice: () => ({ notice: null }),
+}));
+vi.mock("@stream-io/video-react-sdk", async () => ({
+  ...(await vi.importActual<typeof import("@stream-io/video-react-sdk")>(
+    "@stream-io/video-react-sdk",
+  )),
   useCall: () => call,
   VideoPreview: () => null,
   useCallStateHooks: () => {
@@ -47,8 +54,8 @@ jest.mock("@stream-io/video-react-sdk", () => ({
       mediaStream: undefined,
       hasBrowserPermission: true,
       devices: [],
-      camera: { disable: jest.fn(), toggle: jest.fn(), select: jest.fn() },
-      microphone: { enable: jest.fn(), toggle: jest.fn(), select: jest.fn() },
+      camera: { disable: vi.fn(), toggle: vi.fn(), select: vi.fn() },
+      microphone: { enable: vi.fn(), toggle: vi.fn(), select: vi.fn() },
     };
     return {
       useMicrophoneState: () => device,
@@ -59,8 +66,8 @@ jest.mock("@stream-io/video-react-sdk", () => ({
   },
 }));
 
-const pingHostLive = jest.fn();
-jest.mock("../../app/meetings/[id]/host-live-ping", () => ({
+const pingHostLive = vi.hoisted(() => vi.fn());
+vi.mock("../../app/meetings/[id]/host-live-ping", () => ({
   pingHostLive: (...a: unknown[]) => pingHostLive(...a),
 }));
 
@@ -70,12 +77,12 @@ const SFU_PARTICIPANT_LIMIT_REACHED = 301;
 
 function setup(
   role: "host" | "participant",
-  onCallEnded = jest.fn(),
+  onCallEnded = vi.fn(),
   coPresenter = false,
 ) {
   const view = render(
     <MeetingSetup
-      setIsSetupComplete={jest.fn()}
+      setIsSetupComplete={vi.fn()}
       meetingId="c1"
       role={role}
       coPresenter={coPresenter}
@@ -104,7 +111,7 @@ describe("the lobby when the call ends while waiting", () => {
 
     rerender(
       <MeetingSetup
-        setIsSetupComplete={jest.fn()}
+        setIsSetupComplete={vi.fn()}
         meetingId="c1"
         role="participant"
         onCallEnded={onCallEnded}
@@ -133,7 +140,7 @@ describe("the lobby when the call ends while waiting", () => {
 describe("a failed join from the lobby", () => {
   async function joinFailingWith(error: unknown) {
     call.join.mockRejectedValueOnce(error);
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     setup("participant");
     await act(async () => {
       fireEvent.click(screen.getByText("Join now"));
@@ -184,7 +191,7 @@ describe("the host-is-live ping", () => {
   });
 
   it("stays silent when the host's join fails, and for an attendee", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     call.join.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const host = setup("host");
     await clickJoin();
@@ -198,7 +205,7 @@ describe("the host-is-live ping", () => {
 
   it("stays silent for a co-presenter: only the plan's host announces the session", async () => {
     call.join.mockResolvedValueOnce(undefined);
-    setup("host", jest.fn(), true);
+    setup("host", vi.fn(), true);
     await clickJoin();
     expect(call.join).toHaveBeenCalledTimes(1);
     expect(pingHostLive).not.toHaveBeenCalled();

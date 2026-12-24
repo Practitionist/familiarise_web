@@ -106,9 +106,9 @@ export function payoutColumns({
       cell: (payout) => (
         <PersonLink
           person={{
-            id: payout.consultantUserId,
-            name: payout.consultantName,
-            email: payout.consultantEmail,
+            id: payout.expertUserId,
+            name: payout.expertName,
+            email: payout.expertEmail,
           }}
           basePath={basePath}
           canOpenUsers={canOpenUsers}

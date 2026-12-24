@@ -28,6 +28,13 @@ export const paidTopUpSchema = z.object({
 });
 export type PaidTopUp = z.infer<typeof paidTopUpSchema>;
 
+/** The part of one class session's price a hand refund paid: the session's own refund key, which stays free for the rest. */
+export const paidSessionPartSchema = z.object({
+  key: z.string().min(1),
+  paise: z.number().int().positive(),
+});
+export type PaidSessionPart = z.infer<typeof paidSessionPartSchema>;
+
 /**
  * Every fact a `Refund.metadata` value carries. Each reader picks the keys it
  * reads, so a malformed key never hides another; unknown keys (gateway notes)
@@ -49,6 +56,7 @@ export const refundMetadataSchema = z
     settledOwedRestoredKey: z.string(),
     settledOwedResettled: z.boolean(),
     paysTopUps: z.array(paidTopUpSchema),
+    paysSession: paidSessionPartSchema,
     /** Session credit a ₹0 credit return restored, in paise. */
     restoredPaise: z.number(),
     /** The gateway refund's whole amount when only the part the sale could still bear was booked on this row. */

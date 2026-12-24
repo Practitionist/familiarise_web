@@ -11,7 +11,7 @@ import { config } from "./config";
  * Reschedule proposals — the concrete times each side wants, not just which
  * slots to drop.
  *
- * A reschedule used to reach the consultant carrying LESS information than the
+ * A reschedule used to reach the expert carrying LESS information than the
  * original booking, so the local database had no way to render the proposal
  * banner, or exercise the "at most one live reschedule per appointment" guard.
  * These rows give every one of those surfaces something to act on.
@@ -30,8 +30,7 @@ import { config } from "./config";
 
 const NUM_OPEN_CONSULTATION =
   config.volumes.rescheduleProposals.openConsultation;
-const NUM_OPEN_SUBSCRIPTION =
-  config.volumes.rescheduleProposals.openSubscription;
+const NUM_OPEN_MENTORSHIP = config.volumes.rescheduleProposals.openMentorship;
 const NUM_RESOLVED = config.volumes.rescheduleProposals.resolved;
 
 const HOUR_MS = 3_600_000;
@@ -53,8 +52,8 @@ const REASONS = [
 type Candidate = {
   appointmentId: string;
   organizationId: string | null;
-  consulteeUserId: string;
-  consultantUserId: string;
+  learnerUserId: string;
+  expertUserId: string;
   slots: { id: string; startsAt: Date; endsAt: Date }[];
 };
 
@@ -134,18 +133,18 @@ async function loadConsultationCandidates(
   });
 
   return appointments.flatMap((appointment) => {
-    const consulteeUserId = appointment.consultation?.requestedBy.userId;
-    const consultantUserId =
+    const learnerUserId = appointment.consultation?.requestedBy.userId;
+    const expertUserId =
       appointment.consultation?.consultationPlan.expertProfile.userId;
-    if (!consulteeUserId || !consultantUserId) return [];
+    if (!learnerUserId || !expertUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
     return [
       {
         appointmentId: appointment.id,
         organizationId: appointment.organizationId,
-        consulteeUserId,
-        consultantUserId,
+        learnerUserId,
+        expertUserId,
         // A consultation is one session, so the whole booking moves.
         slots: appointment.occurrences.slice(0, 1),
       },
@@ -153,7 +152,7 @@ async function loadConsultationCandidates(
   });
 }
 
-async function loadSubscriptionCandidates(
+async function loadMentorshipCandidates(
   cutoff: Date,
   limit: number,
 ): Promise<Candidate[]> {
@@ -188,19 +187,19 @@ async function loadSubscriptionCandidates(
   });
 
   return appointments.flatMap((appointment) => {
-    const consulteeUserId = appointment.mentorship?.requestedBy.userId;
-    const consultantUserId =
+    const learnerUserId = appointment.mentorship?.requestedBy.userId;
+    const expertUserId =
       appointment.mentorship?.mentorshipPlan.expertProfile.userId;
-    if (!consulteeUserId || !consultantUserId) return [];
+    if (!learnerUserId || !expertUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
     return [
       {
         appointmentId: appointment.id,
         organizationId: appointment.organizationId,
-        consulteeUserId,
-        consultantUserId,
-        // A subscription moves individual sessions, not the whole plan.
+        learnerUserId,
+        expertUserId,
+        // A mentorship moves individual sessions, not the whole plan.
         slots: appointment.occurrences.slice(
           0,
           faker.number.int({ min: 1, max: 2 }),
@@ -235,8 +234,8 @@ async function openProposal(
 
   const initiatedById =
     args.initiatorRole === "LEARNER"
-      ? candidate.consulteeUserId
-      : candidate.consultantUserId;
+      ? candidate.learnerUserId
+      : candidate.expertUserId;
 
   const openingRound = proposeReplacements(
     candidate.slots,
@@ -285,7 +284,7 @@ async function openProposal(
  * claims: two requests, one appointment, no collision, because only the open
  * row holds `openForAppointmentId`.
  *
- * AUTO_ACCEPTED describes a consultee proposal that landed inside published
+ * AUTO_ACCEPTED describes a learner proposal that landed inside published
  * availability, so its proposed times ARE the times the slots now hold — the
  * auto-confirm path writes them onto the released rows before allocating.
  */
@@ -303,8 +302,8 @@ async function resolvedProposal(
     status === "DECLINED" ? "EXPERT" : "LEARNER";
   const initiatedById =
     initiatorRole === "LEARNER"
-      ? candidate.consulteeUserId
-      : candidate.consultantUserId;
+      ? candidate.learnerUserId
+      : candidate.expertUserId;
 
   const proposed =
     status === "AUTO_ACCEPTED"
@@ -319,7 +318,7 @@ async function resolvedProposal(
 
   // An EXPIRED request was answered by the clock, not a person, so it has no
   // resolver; a DECLINED one was answered by the side that did not open it.
-  const resolvedById = status === "DECLINED" ? candidate.consulteeUserId : null;
+  const resolvedById = status === "DECLINED" ? candidate.learnerUserId : null;
   const resolvedAt =
     status === "EXPIRED"
       ? new Date(createdAt.getTime() + 72 * HOUR_MS)
@@ -358,7 +357,7 @@ async function resolvedProposal(
 
 export async function createRescheduleProposals(): Promise<void> {
   console.log(
-    `Creating ${NUM_OPEN_CONSULTATION} consultation + ${NUM_OPEN_SUBSCRIPTION} subscription open and ${NUM_RESOLVED} resolved reschedule proposals...`,
+    `Creating ${NUM_OPEN_CONSULTATION} consultation + ${NUM_OPEN_MENTORSHIP} mentorship open and ${NUM_RESOLVED} resolved reschedule proposals...`,
   );
 
   const cutoff = new Date(Date.now() + EARLIEST_RESCHEDULABLE_MS);
@@ -369,14 +368,14 @@ export async function createRescheduleProposals(): Promise<void> {
     cutoff,
     NUM_OPEN_CONSULTATION * 2,
   );
-  const subscriptionCandidates = await loadSubscriptionCandidates(
+  const mentorshipCandidates = await loadMentorshipCandidates(
     cutoff,
-    NUM_OPEN_SUBSCRIPTION * 2,
+    NUM_OPEN_MENTORSHIP * 2,
   );
 
   if (
     consultationCandidates.length === 0 &&
-    subscriptionCandidates.length === 0
+    mentorshipCandidates.length === 0
   ) {
     console.warn(
       "No approved future-dated appointments found — skipping reschedule proposals.",
@@ -388,7 +387,7 @@ export async function createRescheduleProposals(): Promise<void> {
 
   for (const candidate of consultationCandidates) {
     if (opened.length >= NUM_OPEN_CONSULTATION) break;
-    // LEARNER-initiated and awaiting the consultant: the state the requests
+    // LEARNER-initiated and awaiting the expert: the state the requests
     // queue and the proposal banner are built for.
     const created = await openProposal(candidate, {
       status: "PENDING_REVIEW",
@@ -398,18 +397,18 @@ export async function createRescheduleProposals(): Promise<void> {
   }
 
   // Subscription-origiated open proposals. This cohort existed to produce
-  // COUNTERED rows; it stays because it is the only coverage a subscription
+  // COUNTERED rows; it stays because it is the only coverage a mentorship
   // proposal gets, and it is the shape `checkActiveAppointments` counts.
-  let openedSubscription = 0;
-  for (const candidate of subscriptionCandidates) {
-    if (openedSubscription >= NUM_OPEN_SUBSCRIPTION) break;
+  let openedMentorship = 0;
+  for (const candidate of mentorshipCandidates) {
+    if (openedMentorship >= NUM_OPEN_MENTORSHIP) break;
     const created = await openProposal(candidate, {
       status: "PENDING_REVIEW",
       initiatorRole: "LEARNER",
     });
     if (created) {
       opened.push(candidate);
-      openedSubscription += 1;
+      openedMentorship += 1;
     }
   }
 
@@ -424,6 +423,6 @@ export async function createRescheduleProposals(): Promise<void> {
   }
 
   console.log(
-    `Created ${opened.length} open (${NUM_OPEN_CONSULTATION} consultation + ${openedSubscription} subscription) and ${resolved} resolved reschedule proposals`,
+    `Created ${opened.length} open (${NUM_OPEN_CONSULTATION} consultation + ${openedMentorship} mentorship) and ${resolved} resolved reschedule proposals`,
   );
 }

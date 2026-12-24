@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** `/dashboard/consultee/<id>/appointments/<id>/reschedule`: the booked week and its footer. */
+/** `/dashboard/learner/<id>/appointments/<id>/reschedule`: the booked week and its footer. */
 export function rescheduleScreen(page: Page) {
   return {
     intro: (expert: string) =>

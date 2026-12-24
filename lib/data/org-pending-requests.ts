@@ -2,7 +2,7 @@
  * Org-funded bookings that nobody has scheduled yet — the payer's view.
  *
  * #1166 B2B gap 8. Allocation is a delivery act, so the Requests page is gated
- * on holding a consultant profile. That left the org's OWNER and MAINTAINER —
+ * on holding an expert profile. That left the org's OWNER and MAINTAINER —
  * the people who answer for the money — with no surface at all for a request
  * their organization funded and no expert has put slots against. This read
  * backs that view. It returns display facts only: there is nothing to act on
@@ -81,7 +81,7 @@ export async function readOrgPendingRequests(
     select: { user: { select: { id: true, name: true } } },
   } as const;
 
-  const [consultations, subscriptions] = await Promise.all([
+  const [consultations, mentorships] = await Promise.all([
     prisma.consultation.findMany({
       relationLoadStrategy: "join",
       where: waitingWhere,
@@ -146,7 +146,7 @@ export async function readOrgPendingRequests(
       requestedAt: c.requestedAt.toISOString(),
       awaitingExpertApproval: c.status !== AppointmentStatus.APPROVED,
     })),
-    ...subscriptions.map((s) => ({
+    ...mentorships.map((s) => ({
       id: s.id,
       appointmentId: s.appointment?.id ?? null,
       kind: "MENTORSHIP" as const,

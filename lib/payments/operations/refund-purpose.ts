@@ -1,6 +1,6 @@
 /**
  * Whether every refund on a payment says what it paid for: its key names the
- * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
+ * obligation, or its record (`settledOwed`, `paysTopUps`, `paysSession`) accounts for all of it.
  */
 import {
   ADMIN_EVENT_REFUND_KEY_PREFIX,
@@ -9,7 +9,7 @@ import {
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
-import { handRefundPaidSchema } from "./top-up-record";
+import { handRecordedPaise } from "./top-up-record";
 import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
@@ -17,6 +17,9 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
+
+/** Ops items for one session of a cancelled class the expert missed, whose share a person decides, keyed `<prefix><occurrence>:pay:<payment>`. */
+export const MISSED_SESSION_UNDECIDED_PREFIX = "missed-session-undecided:";
 
 /** Ops items for a credit payment whose undelivered share a person returns in part, keyed `<prefix><payment>`. */
 export const PARTIAL_CREDIT_PREFIX = "partial-credit:";
@@ -64,12 +67,12 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "late-capture:",
   "orphan-auto:",
   "pending-consultation:",
-  "pending-subscription:",
+  "pending-mentorship:",
   "approved-unallocated:",
   "parked-consultation:",
   "trial-cancel:",
   "expert-absent:",
-  "consultant-no-show:",
+  "expert-no-show:",
   // An operator's return of session credits.
   "ops:credits:",
 ] as const;
@@ -111,10 +114,5 @@ export type PaymentRefund = {
 /** Whether a refund's whole amount is accounted for: by its key, or by what its record says it settled and paid. */
 export function purposeRecorded(refund: PaymentRefund): boolean {
   if (namesKnownObligation(refund.dedupeKey)) return true;
-  const meta = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = meta.success
-    ? (meta.data.settledOwed?.settledPaise ?? 0) +
-      (meta.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return recorded >= Number(refund.amountPaise);
+  return handRecordedPaise(refund.metadata) >= Number(refund.amountPaise);
 }

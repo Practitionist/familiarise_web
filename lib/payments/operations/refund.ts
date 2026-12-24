@@ -4,7 +4,7 @@
  * Single entry point for app-initiated refunds. Replaces the ad-hoc
  * inline cascade logic that used to live in
  * `scripts/refunds/cascade-refund-earnings.ts` (which only handled
- * ConsultantEarnings and ignored OrganizationEarnings, the wallet,
+ * ExpertEarnings and ignored OrganizationEarnings, the wallet,
  * BookingUtilization, PaymentLegs, and clawback).
  *
  * Two consumers:
@@ -27,7 +27,7 @@
  *     INVOICE_ACCRUAL negative sibling leg or clawback, LICENSE program
  *     restore, CARD/REFERRAL_CREDIT no-op).
  *   - BookingUtilization reversal via `reverseBookingUtilization`.
- *   - ConsultantEarnings.refundedSharePaise += proportional.
+ *   - ExpertEarnings.refundedSharePaise += proportional.
  *   - OrganizationEarnings.refundedAmountPaise += proportional;
  *     OrganizationPayout clawback when already COMPLETED.
  *   - OrgAuditLog row in PAYOUT category.
@@ -109,7 +109,7 @@ import {
   type SeatDecision,
 } from "./refund-seat";
 import { releaseHoldAnsweredByRefundTx } from "./seat-share-row";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { generateOrgCreditNoteNumber } from "@/lib/payments/billing/credit-note-numbering";
 import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-order-draw";
@@ -164,10 +164,11 @@ import {
 import { reservedRefundRequest } from "./refund-request";
 import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
-import { paysTopUpsTx } from "./top-up-attribution";
+import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
   refundMetadataObject,
   type HandSettledOwed,
+  type PaidSessionPart,
   type PaidTopUp,
 } from "@/schemas/refund-metadata";
 
@@ -216,7 +217,7 @@ export type RefundResult = {
   paymentId: string;
   amountRefundedPaise: number;
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
   /** SUCCEEDED = gateway confirmed and the cascade ran; PENDING = the
@@ -300,7 +301,7 @@ export async function findDedupedRefund(
     paymentId: row.paymentId,
     amountRefundedPaise: Number(row.amountPaise),
     legsReversed: 0,
-    consultantEarningsReversed: 0,
+    expertEarningsReversed: 0,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
     status: row.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
@@ -607,6 +608,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // successful reservation or a typed AMOUNT_EXCEEDS_REFUNDABLE rejection).
   let settledOwed = null as HandSettledOwed | null;
   let paysTopUps = null as PaidTopUp[] | null;
+  let paysSession = null as PaidSessionPart | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
@@ -615,6 +617,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
     ...(paysTopUps ? { paysTopUps } : {}),
+    ...(paysSession ? { paysSession } : {}),
   });
   const reserveRefund = () =>
     withSerializableRetry(() =>
@@ -622,6 +625,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         async (tx) => {
           settledOwed = null;
           paysTopUps = null;
+          paysSession = null;
           await input.assertInTx?.(tx);
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
@@ -714,6 +718,12 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             handPaise: requested,
             settled: settledOwed,
           });
+          paysSession = await paysSessionTx(
+            tx,
+            input.paymentId,
+            input.paysSession,
+            { handPaise: requested, settled: settledOwed },
+          );
 
           return tx.refund.create({
             data: {
@@ -1029,7 +1039,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       // An adopted webhook row may already have settled.
@@ -1048,7 +1058,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     paymentId: string;
     amountRefundedPaise: number;
     legsReversed: number;
-    consultantEarningsReversed: number;
+    expertEarningsReversed: number;
     organizationEarningsReversed: number;
     clawbackInitiated: boolean;
     status: "SUCCEEDED" | "PENDING";
@@ -1094,7 +1104,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               paymentId: payment.id,
               amountRefundedPaise: requested,
               legsReversed: 0,
-              consultantEarningsReversed: 0,
+              expertEarningsReversed: 0,
               organizationEarningsReversed: 0,
               clawbackInitiated: false,
               status:
@@ -1196,7 +1206,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       status:
@@ -1252,7 +1262,7 @@ export type ApplyRefundCascadeInput = {
 
 export type ApplyRefundCascadeResult = {
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
 };
@@ -1291,7 +1301,7 @@ export async function applyRefundCascade(
     });
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1460,7 +1470,7 @@ async function reverseSettledRefund(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1486,7 +1496,7 @@ async function reverseSettledRefund(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1699,7 +1709,7 @@ async function reverseSettledRefund(
   const {
     appliedByEarning,
     appliedByOrgEarning,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
     orgClawbackAudited,
@@ -1901,7 +1911,7 @@ async function reverseSettledRefund(
     // zero (the contract absorbs the cost, so no money moves per booking), yet
     // `Payment.amountPaise` is the full price. So `legAmounts` comes back empty,
     // `fundingTotal` is 0, and this whole block used to be skipped — while
-    // Steps 6 and 7 above had already reversed the consultant's and the org's
+    // Steps 6 and 7 above had already reversed the expert's and the org's
     // share. The booking journal DID post for these: with no funding debit it
     // debits DISCOUNT for the gross and credits the payables and GST
     // (earnings-service.ts). Leaving the reversal unposted stranded those
@@ -2136,7 +2146,7 @@ async function reverseSettledRefund(
 
   return {
     legsReversed,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
   };

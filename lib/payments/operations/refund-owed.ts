@@ -30,7 +30,7 @@ import {
   cancelOpenPayoutsForPayment,
   cancelOpenPayoutsForPayments,
 } from "@/lib/payments/payouts/cancel-open-payouts";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import {
@@ -433,6 +433,8 @@ export type OwedMarkerInput = {
   sentBefore?: readonly string[];
   /** The held top-up (its event key) an operator's refund pays after any owed refund it settles first. */
   paysTopUp?: string;
+  /** The class session an operator's refund pays a part of (the session's own refund key), leaving the rest owed. */
+  paysSession?: string;
   /** A marker drive: it refunds only while this marker still holds the payment as read. */
   owedMarker?: { key: string; amountPaise: number | null };
 };
@@ -728,6 +730,7 @@ export async function stampRefundOwed(
       await sessionKeyAlreadyReturned(tx, {
         paymentId: marker.paymentId,
         key: marker.key,
+        stampPaise: marker.amountPaise ?? undefined,
       })
     ) {
       throw new RefundValidationError(

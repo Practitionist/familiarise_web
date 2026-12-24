@@ -12,7 +12,7 @@ import {
   AppointmentBusyError,
   BookingLockUnavailableError,
 } from "@/utils/appointmentlock";
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import { apiError } from "@/lib/errors/api-error";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
@@ -91,7 +91,7 @@ export async function POST(
         { status: 403 },
       );
     }
-    if (host !== "consultant" && host !== "host-org") {
+    if (host !== "expert" && host !== "host-org") {
       return NextResponse.json(
         {
           error: "Only the webinar's host can re-time it.",
@@ -119,7 +119,7 @@ export async function POST(
         { status: error.httpStatus },
       );
     }
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json(
         { error: error.message, code: "SCHEDULE_CONFLICT" },
         { status: 409 },

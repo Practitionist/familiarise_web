@@ -1,15 +1,19 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { ConductRemovalBodySchema } from "@/schemas/conduct-removal";
 
-const toast = jest.fn();
-const mockCall = { id: "call-1", on: () => () => undefined };
-jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
-jest.mock("@stream-io/video-react-sdk", () => ({
+const toast = vi.hoisted(() => vi.fn());
+const mockCall = vi.hoisted(() => ({
+  id: "call-1",
+  on: () => () => undefined,
+}));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@stream-io/video-react-sdk", () => ({
   useCall: () => mockCall,
   useCallStateHooks: () => ({
     useParticipants: () => [
@@ -35,11 +39,11 @@ beforeEach(() => {
     matches: true,
     media: query,
     onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
   });
 });
 
@@ -51,7 +55,7 @@ function chooseReason(value: string) {
 }
 
 it("the in-room control sends a body the route's schema accepts, and holds Other until it says why", async () => {
-  const fetchMock = jest.fn(
+  const fetchMock = vi.fn(
     async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ removed: true, caseReference: "SR-1" }), {
         status: 200,

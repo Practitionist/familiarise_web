@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,23 +8,26 @@
  * intent that the sweep later drives without ever removing the host.
  */
 
-const mockGuard = jest.fn();
-const mockUpdateCallMembers = jest.fn();
-const mockUpdateUserPermissions = jest.fn();
-const mockReport = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGuard = vi.hoisted(() => vi.fn());
+const mockUpdateCallMembers = vi.hoisted(() => vi.fn());
+const mockUpdateUserPermissions = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/meetings/route-guard", () => ({
+vi.mock("../../lib/meetings/route-guard", () => ({
   guardMeetingRoute: (...a: unknown[]) => mockGuard(...a),
 }));
-jest.mock("../../lib/rate-limit", () => ({ meetingJoinLimiter: {} }));
-jest.mock("../../lib/meetings/room-ready", () => ({
+vi.mock("../../lib/rate-limit", () => ({ meetingJoinLimiter: {} }));
+vi.mock("../../lib/meetings/room-ready", () => ({
   isOneToManyAppointmentType: (t: string | null) =>
     t === "WEBINAR" || t === "CLASS",
 }));
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn(async () => ({ users: {} })),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: vi.fn(async function () {
+    return { users: {} };
+  }),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   isExpectedStreamError: () => false,
   streamHttpStatus: () => null,
@@ -32,55 +35,72 @@ jest.mock("../../lib/stream-client", () => ({
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
   getStreamChatClient: () => ({
-    channel: () => ({ removeMembers: jest.fn(async () => ({})) }),
+    channel: () => ({
+      removeMembers: vi.fn(async function () {
+        return {};
+      }),
+    }),
   }),
   getStreamVideoClient: () => ({
     video: {
       call: (_type: string, id: string) => ({
         updateCallMembers: (payload: unknown) =>
           mockUpdateCallMembers(id, payload),
-        queryMembers: jest.fn(async () => ({ members: [] })),
+        queryMembers: vi.fn(async function () {
+          return { members: [] };
+        }),
         updateUserPermissions: (payload: unknown) =>
           mockUpdateUserPermissions(payload),
-        get: jest.fn(async () => ({ call: {} })),
+        get: vi.fn(async function () {
+          return { call: {} };
+        }),
       }),
     },
   }),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReport(...a),
 }));
-const mockCaptureThrottled = jest.fn();
-jest.mock("../../lib/observability/throttled-capture", () => ({
+const mockCaptureThrottled = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: (...a: unknown[]) => mockCaptureThrottled(...a),
 }));
-jest.mock("../../lib/stream/dm-eligibility", () => ({
-  isDmContextEligible: jest.fn(async () => false),
-  isDmChannelIdEligible: jest.fn(async () => false),
+vi.mock("../../lib/stream/dm-eligibility", () => ({
+  isDmContextEligible: vi.fn(async () => false),
+  isDmChannelIdEligible: vi.fn(async () => false),
 }));
-jest.mock("../../lib/stream/event-channel-service", () => ({
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+vi.mock("../../lib/stream/event-channel-service", () => ({
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
 
-const mockPrisma = {
-  appointment: { findUnique: jest.fn() },
-  appointmentParticipant: { findMany: jest.fn(async () => []) },
-  user: { findMany: jest.fn(async () => []) },
-  collaborator: { findMany: jest.fn(async () => []) },
+const mockPrisma = vi.hoisted(() => ({
+  appointment: { findUnique: vi.fn() },
+  appointmentParticipant: { findMany: vi.fn(async () => []) },
+  user: { findMany: vi.fn(async () => []) },
+  collaborator: { findMany: vi.fn(async () => []) },
   meeting: {
-    findMany: jest.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
-    findFirst: jest.fn(async () => null),
+    findMany: vi.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
+    findFirst: vi.fn(async () => null),
+    findUnique: vi.fn(async function () {
+      return { isRecording: false };
+    }),
   },
   streamRevocationOutbox: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    createMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+    createMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findMany: vi.fn(async () => []),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
@@ -140,7 +160,7 @@ const removals = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUpdateCallMembers.mockResolvedValue({});
   mockUpdateUserPermissions.mockResolvedValue({});
   // The grant lands, then the database fails the post-write seat check.

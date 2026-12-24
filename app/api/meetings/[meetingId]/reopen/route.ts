@@ -100,7 +100,7 @@ interface ReopenPlan {
 
 async function isAuthorizedReopenHost(
   userId: string,
-  occurrenceConsultantProfileId: string | null | undefined,
+  occurrenceExpertProfileId: string | null | undefined,
   appt: {
     consultation?: { consultationPlan?: ReopenPlan | null } | null;
     mentorship?: { mentorshipPlan?: ReopenPlan | null } | null;
@@ -129,10 +129,7 @@ async function isAuthorizedReopenHost(
   if (!(await mayHostSession(prisma, plan, profileId))) return false;
   const planOwnerId = appt.trial?.expertProfileId ?? plan?.expertProfileId;
 
-  if (
-    profileId === planOwnerId ||
-    profileId === occurrenceConsultantProfileId
-  ) {
+  if (profileId === planOwnerId || profileId === occurrenceExpertProfileId) {
     return true;
   }
 

@@ -114,7 +114,7 @@ import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal"
 import { revokeStandaloneSaleEntitlement } from "@/lib/payments/digital-product-entitlement";
 import {
   applyReversal,
-  consultantClawbackKey,
+  expertClawbackKey,
 } from "@/lib/payments/operations/reversal-engine";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -688,7 +688,7 @@ async function recordUnmatchedRefundEvent(
  * Dispatches to one of three branches based on what the refund is paying
  * back:
  *   1. B2C appointment payment (`Payment` row keyed on `paymentIntent`):
- *      reverse consultant earnings + referral credits (legacy path).
+ *      reverse expert earnings + referral credits (legacy path).
  *   2. Enterprise wallet top-up (`WalletEntry.providerPaymentId`):
  *      credit a compensating REFUND WalletEntry so the wallet balance
  *      decreases and FundingLedger stays balanced.
@@ -1490,7 +1490,7 @@ async function placeDisputeHolds(
   paymentId: string,
   disputeRowId: string,
   disputeId: string,
-): Promise<{ consultant: number; org: number }> {
+): Promise<{ expert: number; org: number }> {
   await cancelOpenPayoutsForPayment(
     tx,
     paymentId,
@@ -1498,7 +1498,7 @@ async function placeDisputeHolds(
   );
 
   const hold = { reason: EarningsHoldReason.DISPUTE, sourceRef: disputeRowId };
-  const consultantIds = (
+  const expertIds = (
     await tx.expertEarnings.findMany({
       where: { paymentId, status: { in: DISPUTE_HOLDABLE } },
       select: { id: true },
@@ -1510,14 +1510,9 @@ async function placeDisputeHolds(
       select: { id: true },
     })
   ).map((r) => r.id);
-  const consultant = await placeEarningsHolds(
-    tx,
-    "consultant",
-    consultantIds,
-    hold,
-  );
+  const expert = await placeEarningsHolds(tx, "expert", expertIds, hold);
   const org = await placeEarningsHolds(tx, "org", orgIds, hold);
-  return { consultant: consultant.length, org: org.length };
+  return { expert: expert.length, org: org.length };
 }
 
 /** A dispute event the handlers did not adopt; their transaction returns it and changes nothing. */
@@ -1799,9 +1794,9 @@ export async function handleDisputeCreated(
           created.id,
           disputeId,
         );
-        if (held.consultant + held.org > 0) {
+        if (held.expert + held.org > 0) {
           console.log(
-            `🔒 ${held.consultant} earnings and ${held.org} org earnings held due to dispute ${disputeId}`,
+            `🔒 ${held.expert} earnings and ${held.org} org earnings held due to dispute ${disputeId}`,
           );
         }
 
@@ -2148,20 +2143,20 @@ async function reportFirstSeenSettlement(
   if (settlement?.deductionMismatch) {
     await recordDeductionMismatch(settlement.deductionMismatch);
   }
-  if (settlement?.consultantClawbackPage) {
-    reportConsultantClawbackPage(settlement.consultantClawbackPage);
+  if (settlement?.expertClawbackPage) {
+    reportExpertClawbackPage(settlement.expertClawbackPage);
   }
 }
 
 /** Pages operations about paid shares a lost dispute booked as receivables; after the settlement commits. */
-export function reportConsultantClawbackPage(
-  page: NonNullable<LostDisputeSettlement["consultantClawbackPage"]>,
+export function reportExpertClawbackPage(
+  page: NonNullable<LostDisputeSettlement["expertClawbackPage"]>,
 ): void {
   void recordSystemErrorSafe({
     organizationId: null,
     category: "PAYOUT",
-    summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
-    err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
+    summary: `Chargeback clawback needed: ${page.earnings} PAID expert earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
+    err: new Error("EXPERT_PAID_EARNING_CLAWBACK"),
     context: { ...page },
   });
 }
@@ -2176,7 +2171,7 @@ export interface DisputeSettlementInput {
 }
 
 export interface LostDisputeSettlement {
-  consultantClawbackPage: {
+  expertClawbackPage: {
     disputeId: string;
     paymentId: string;
     /** NET auto-booked as receivable — the figure an operator can collect. */
@@ -2193,7 +2188,7 @@ export interface LostDisputeSettlement {
 }
 
 const NO_CLAWBACK_PAGE: LostDisputeSettlement = {
-  consultantClawbackPage: null,
+  expertClawbackPage: null,
 };
 
 /** Rows a lost chargeback reverses; PENDING/READY rows were frozen into HELD at creation. */
@@ -2215,7 +2210,7 @@ async function releaseDisputeHolds(
     reasons: [EarningsHoldReason.DISPUTE],
     sourceRef: dispute.id,
   };
-  const consultantIds = (
+  const expertIds = (
     await tx.expertEarnings.findMany({
       where: { paymentId: dispute.paymentId },
       select: { id: true },
@@ -2227,16 +2222,11 @@ async function releaseDisputeHolds(
       select: { id: true },
     })
   ).map((r) => r.id);
-  const consultant = await releaseEarningsHolds(
-    tx,
-    "consultant",
-    consultantIds,
-    match,
-  );
+  const expert = await releaseEarningsHolds(tx, "expert", expertIds, match);
   const org = await releaseEarningsHolds(tx, "org", orgIds, match);
-  if (consultant.released.length + org.released.length > 0) {
+  if (expert.released.length + org.released.length > 0) {
     console.log(
-      `🔓 dispute ${dispute.disputeId} released its holds on ${consultant.released.length} earnings and ${org.released.length} org earnings (${consultant.restored.size + org.restored.size} left HELD)`,
+      `🔓 dispute ${dispute.disputeId} released its holds on ${expert.released.length} earnings and ${org.released.length} org earnings (${expert.restored.size + org.restored.size} left HELD)`,
     );
   }
 }
@@ -2347,8 +2337,7 @@ export async function settleLostDispute(
       salePaise,
     });
   }
-  let consultantClawbackPage: LostDisputeSettlement["consultantClawbackPage"] =
-    null;
+  let expertClawbackPage: LostDisputeSettlement["expertClawbackPage"] = null;
 
   const orgFunded =
     (await tx.paymentLeg.count({
@@ -2368,7 +2357,7 @@ export async function settleLostDispute(
     );
 
   // Every share of the payment: a plan's tranche shares as sold size its loss, reversed ones included.
-  const consultantEarnings = await tx.expertEarnings.findMany({
+  const expertEarnings = await tx.expertEarnings.findMany({
     // Nothing left of the shares reverses none.
     where: {
       paymentId: dispute.paymentId,
@@ -2387,33 +2376,33 @@ export async function settleLostDispute(
       payout: { select: { status: true } },
     },
   });
-  const lostConsultantEarnings = consultantEarnings.filter((e) =>
+  const lostExpertEarnings = expertEarnings.filter((e) =>
     LOST_REVERSIBLE.includes(e.status),
   );
-  let consultantManualRecoveryPaise = 0; // NET auto-booked (what we can actually collect)
-  let consultantGrossReversedPaise = 0; // GROSS share reversed (earnings, not cash)
-  let consultantManualRecoveryCount = 0;
+  let expertManualRecoveryPaise = 0; // NET auto-booked (what we can actually collect)
+  let expertGrossReversedPaise = 0; // GROSS share reversed (earnings, not cash)
+  let expertManualRecoveryCount = 0;
   // Accumulated per payout and posted once after the loop: earnings
   // sharing a batch payout share one `clawback:<dispute>:<payout>` key.
-  const consultantClawbacks = new Map<
+  const expertClawbacks = new Map<
     string,
     { expertProfileId: string; amountPaise: number }
   >();
-  const consultantClawbackKeys: string[] = [];
+  const expertClawbackKeys: string[] = [];
   // A plan's tranches bear their sold total's target less what they already bear, unpaid first, so the order of losses never changes the sum.
-  const trancheRows = consultantEarnings.filter(
+  const trancheRows = expertEarnings.filter(
     (e) => typeof e.cycleOrdinal === "number",
   );
   const trancheAbsorb = new Map(
     allocateCycleClawback(
-      lostConsultantEarnings.filter((e) => typeof e.cycleOrdinal === "number"),
+      lostExpertEarnings.filter((e) => typeof e.cycleOrdinal === "number"),
       shareTarget(
         trancheRows.reduce((total, e) => total + e.expertSharePaise, 0),
         trancheRows.reduce((total, e) => total + e.refundedSharePaise, 0),
       ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );
-  for (const earning of lostConsultantEarnings) {
+  for (const earning of lostExpertEarnings) {
     const { reversedPaise: reversalNow } = await applyCappedEarningReversal(
       tx,
       earning,
@@ -2423,12 +2412,12 @@ export async function settleLostDispute(
       { cause: "CHARGEBACK", disputeId: dispute.id },
       LOST_REVERSIBLE,
     );
-    const consultantReversalApplied = reversalNow > 0;
+    const expertReversalApplied = reversalNow > 0;
 
     // Withholding deposited against a charged-back sale nets out of the next
     // return; the helper's dedup cap stops a double reversal after a refund.
     const tdsBack =
-      earning.payoutId && consultantReversalApplied
+      earning.payoutId && expertReversalApplied
         ? await recordTdsReversal(tx, {
             payoutId: earning.payoutId,
             expertProfileId: earning.expertProfileId,
@@ -2443,23 +2432,23 @@ export async function settleLostDispute(
       reversalNow - (tdsBack?.reversedPaise ?? 0),
     );
 
-    if (earning.status === "PAID" && consultantReversalApplied) {
-      consultantManualRecoveryPaise += netClawbackPaise;
-      consultantGrossReversedPaise += reversalNow;
-      consultantManualRecoveryCount++;
+    if (earning.status === "PAID" && expertReversalApplied) {
+      expertManualRecoveryPaise += netClawbackPaise;
+      expertGrossReversedPaise += reversalNow;
+      expertManualRecoveryCount++;
       // Only a COMPLETED payout moved cash. An org-rail payment's funder bore
-      // the chargeback (applyOrgChargeback), so no consultant receivable.
+      // the chargeback (applyOrgChargeback), so no expert receivable.
       if (
         !orgFunded &&
         earning.payoutId &&
         earning.payout?.status === "COMPLETED" &&
         netClawbackPaise > 0
       ) {
-        const prior = consultantClawbacks.get(earning.payoutId);
+        const prior = expertClawbacks.get(earning.payoutId);
         if (prior) {
           prior.amountPaise += netClawbackPaise;
         } else {
-          consultantClawbacks.set(earning.payoutId, {
+          expertClawbacks.set(earning.payoutId, {
             expertProfileId: earning.expertProfileId,
             amountPaise: netClawbackPaise,
           });
@@ -2473,11 +2462,11 @@ export async function settleLostDispute(
   }
   // One receivable per (dispute, payout).
   const clawbackRefundId = `dispute:${dispute.id}`;
-  for (const [consultantPayoutId, claw] of consultantClawbacks) {
+  for (const [expertPayoutId, claw] of expertClawbacks) {
     const applied = await applyReversal(tx, {
       source: {
-        kind: "CONSULTANT_CLAWBACK",
-        consultantPayoutId,
+        kind: "EXPERT_CLAWBACK",
+        expertPayoutId,
         expertProfileId: claw.expertProfileId,
       },
       amountPaise: claw.amountPaise,
@@ -2486,25 +2475,25 @@ export async function settleLostDispute(
     });
     // Name only keys whose journal actually posted.
     if (applied.clawbackPosted) {
-      consultantClawbackKeys.push(
-        consultantClawbackKey(clawbackRefundId, consultantPayoutId),
+      expertClawbackKeys.push(
+        expertClawbackKey(clawbackRefundId, expertPayoutId),
       );
     }
   }
 
-  if (consultantManualRecoveryCount > 0) {
+  if (expertManualRecoveryCount > 0) {
     // Paged post-commit; names the earnings ops must collect.
-    consultantClawbackPage = {
+    expertClawbackPage = {
       disputeId,
       paymentId: dispute.paymentId,
-      amountPaise: consultantManualRecoveryPaise,
-      grossReversedPaise: consultantGrossReversedPaise,
-      earnings: consultantManualRecoveryCount,
-      clawbackKeys: consultantClawbackKeys,
+      amountPaise: expertManualRecoveryPaise,
+      grossReversedPaise: expertGrossReversedPaise,
+      earnings: expertManualRecoveryCount,
+      clawbackKeys: expertClawbackKeys,
     };
   }
 
-  // The HOST org's earnings, mirroring the consultant loop. Distinct from
+  // The HOST org's earnings, mirroring the expert loop. Distinct from
   // applyOrgChargeback below, which recovers the sponsor-FUNDER's money.
   const lostOrgEarnings = await tx.organizationEarnings.findMany({
     where: {
@@ -2622,7 +2611,7 @@ export async function settleLostDispute(
     });
   }
 
-  return { consultantClawbackPage };
+  return { expertClawbackPage };
 }
 
 /** A reported deduction other than the disputed amount, recorded once the settlement commits. */
@@ -2949,7 +2938,7 @@ export async function handleDisputeUpdated(
             emails: [] as StagedRecipientEmail[],
             clawbackPage:
               filled?.kind === "settled"
-                ? filled.settlement.consultantClawbackPage
+                ? filled.settlement.expertClawbackPage
                 : null,
             deductionMismatch:
               filled?.kind === "settled"
@@ -3001,7 +2990,7 @@ export async function handleDisputeUpdated(
           });
         }
 
-        const { consultantClawbackPage: clawbackPage, deductionMismatch } =
+        const { expertClawbackPage: clawbackPage, deductionMismatch } =
           await settleDisputeVerdict(
             tx,
             dispute,
@@ -3053,7 +3042,7 @@ export async function handleDisputeUpdated(
   }
 
   if (txOutcome.clawbackPage) {
-    reportConsultantClawbackPage(txOutcome.clawbackPage);
+    reportExpertClawbackPage(txOutcome.clawbackPage);
   }
 
   if (txOutcome.unadopted) {
@@ -3314,7 +3303,7 @@ async function recordWebhookStatus(
  * which already handles audit log + earnings release + Novu fire.
  *
  * On miss (no matching OrganizationPayout), fall through to the
- * consultant-payout path (`handlePayoutWebhook`). The consultant path
+ * expert-payout path (`handlePayoutWebhook`). The expert path
  * already soft-skips orphan IDs and returns 200 to prevent gateway
  * retry storms.
  *
@@ -3460,7 +3449,7 @@ export async function handleRazorpayPayoutWebhook(
     return;
   }
 
-  // Fall through to the consultant-payout path. Map RazorpayX status to
+  // Fall through to the expert-payout path. Map RazorpayX status to
   // our internal enum.
   const statusMap: Record<
     string,
@@ -3479,9 +3468,8 @@ export async function handleRazorpayPayoutWebhook(
   const status = statusMap[payoutData.status];
 
   if (eventType === "payout.reversed" || payoutData.status === "reversed") {
-    const { markConsultantPayoutReversed } =
-      await import("@/lib/payments/payouts");
-    const { wasNoOp, payoutId } = await markConsultantPayoutReversed(
+    const { markExpertPayoutReversed } = await import("@/lib/payments/payouts");
+    const { wasNoOp, payoutId } = await markExpertPayoutReversed(
       payoutData.id,
       payoutData.failure_reason ?? "RazorpayX reversal",
       payoutData.reference_id,
@@ -3495,7 +3483,7 @@ export async function handleRazorpayPayoutWebhook(
         );
       }
       console.log(
-        `✅ RazorpayX consultant payout ${payoutData.id} reversed after completion`,
+        `✅ RazorpayX expert payout ${payoutData.id} reversed after completion`,
       );
       return;
     }
@@ -3523,7 +3511,7 @@ export async function handleRazorpayPayoutWebhook(
     payoutData.id,
     status,
     payoutData.failure_reason,
-    // UTR — forward the bank reference so a completing consultant payout
+    // UTR — forward the bank reference so a completing expert payout
     // persists it, mirroring the org branch above.
     payoutData.utr,
     payoutData.reference_id,
@@ -3537,6 +3525,6 @@ export async function handleRazorpayPayoutWebhook(
   }
 
   console.log(
-    `✅ RazorpayX consultant payout ${payoutData.id} webhook processed: ${status}`,
+    `✅ RazorpayX expert payout ${payoutData.id} webhook processed: ${status}`,
   );
 }

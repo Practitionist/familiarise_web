@@ -135,7 +135,7 @@ export async function PUT(
     const { session, adminEdit } = auth;
 
     // Never `role` or `email`, whatever the body says. A self-edit that set
-    // role made any consultee an ADMIN, and an email rewrite skips
+    // role made any learner an ADMIN, and an email rewrite skips
     // verification (an account-takeover primitive). Operator roles change on
     // the Team page; onboarding sets the role in its completion transaction.
     const read = await readJsonBody(req);
@@ -336,7 +336,7 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
       : "";
   return NextResponse.json(
     {
-      error: `Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
+      error: `Cannot delete account while you have active or upcoming consultations, mentorships, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
       counts: block.held,
     },

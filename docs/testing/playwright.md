@@ -15,7 +15,7 @@ A browser journey drives the built app the way a person does, then reads the row
 | Redis   | A throwaway Redis, spoken to through `tests/e2e/support/redis-rest.ts`, which answers the Upstash REST API.             |
 | Vendors | All off. No Razorpay, Stream, Resend, Novu, Supabase, Turnstile or Sentry key is set, and storage points at `.invalid`. |
 
-The browser may only reach `localhost`; any other request is aborted (`tests/e2e/support/test.ts`). The run refuses to start when a database or Redis variable names another machine, or when the database is not called `ci` (`assertLocalTargets` in `tests/e2e/support/local-env.ts`, tested in `__tests__/e2e/local-guard.vt.test.ts`).
+The browser may only reach `localhost`; any other request is aborted (`tests/e2e/support/test.ts`). The run refuses to start when a database or Redis variable names another machine, or when the database is not called `ci` (`assertLocalTargets` in `tests/e2e/support/local-env.ts`, tested in `__tests__/e2e/local-guard.test.ts`).
 
 ## The journeys
 

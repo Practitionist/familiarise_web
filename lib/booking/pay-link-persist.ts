@@ -3,10 +3,10 @@ import { AppointmentStatus, PaymentStatus, TrialStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { reportSentryMessage } from "@/lib/observability/report";
 
-export type PayLinkKind = "trial" | "consultation" | "subscription";
+export type PayLinkKind = "trial" | "consultation" | "mentorship";
 
 /**
- * What a caller may hand the consultee after its pay-link persist CAS matched
+ * What a caller may hand the learner after its pay-link persist CAS matched
  * zero rows: the link that is live on the row now (ours, when a concurrent
  * mint under the same atom reused the same order; a sibling's, when it won
  * the persist), or null when the request is no longer payable at all.

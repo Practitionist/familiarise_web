@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,47 +9,49 @@
  * enum contracts on updateCallMembers and updateUserPermissions.
  */
 
-const mockGetSession = jest.fn();
-const mockResolveMeetingAccess = jest.fn();
-const mockGetOrCreate = jest.fn();
-const mockUpdateCallMembers = jest.fn();
-const mockUpdateUserPermissions = jest.fn();
-const mockQueryMembers = jest.fn();
-const mockUpsertUsersToStream = jest.fn();
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockResolveMeetingAccess = vi.hoisted(() => vi.fn());
+const mockGetOrCreate = vi.hoisted(() => vi.fn());
+const mockUpdateCallMembers = vi.hoisted(() => vi.fn());
+const mockUpdateUserPermissions = vi.hoisted(() => vi.fn());
+const mockQueryMembers = vi.hoisted(() => vi.fn());
+const mockUpsertUsersToStream = vi.hoisted(() => vi.fn());
 
 /** Ordered log of what the route did, so we can assert sequence, not just calls. */
-let sequence: string[] = [];
+let sequence: string[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/auth", () => ({
+vi.mock("../../lib/auth", () => ({
   auth: { api: { getSession: (...a: unknown[]) => mockGetSession(...a) } },
 }));
 
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
+  cookies: undefined,
   headers: async () => new Headers(),
 }));
 
 // This suite drives the gate, not the limiter; one user makes more calls here
 // than the per-user join limit allows in a minute.
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingJoinLimiter: {},
   applyRateLimit: async () => null,
 }));
 
-jest.mock("../../actions/stream/chat/user.action", () => ({
+vi.mock("../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: (...a: unknown[]) => mockUpsertUsersToStream(...a),
 }));
 
-jest.mock("../../lib/meetings/access", () => ({
+vi.mock("../../lib/meetings/access", () => ({
   resolveMeetingAccess: (...a: unknown[]) => {
     sequence.push("resolveMeetingAccess");
     return mockResolveMeetingAccess(...a);
   },
 }));
 
-// jest.mock is hoisted above every const in this file, so the class has to be
+// vi.mock is hoisted above every const in this file, so the class has to be
 // built INSIDE the factory and read back off the mocked module below.
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
   streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
   streamErrorCode: (e: { code?: number }) => e?.code ?? null,
   StreamUnavailableError: class StreamUnavailableError extends Error {
@@ -59,70 +61,74 @@ jest.mock("../../lib/stream-client", () => ({
     }
   },
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      call: () => ({
-        getOrCreate: (...a: unknown[]) => {
-          const { assertValidGetOrCreateCall } = jest.requireActual<
-            typeof import("../../lib/stream/video-contracts")
-          >("../../lib/stream/video-contracts");
-          assertValidGetOrCreateCall(a[0]);
-          sequence.push("getOrCreate");
-          return mockGetOrCreate(...a);
-        },
-        updateCallMembers: (...a: unknown[]) => {
-          const { assertValidUpdateCallMembers } = jest.requireActual<
-            typeof import("../../lib/stream/video-contracts")
-          >("../../lib/stream/video-contracts");
-          assertValidUpdateCallMembers(a[0]);
-          sequence.push("updateCallMembers");
-          return mockUpdateCallMembers(...a);
-        },
-        queryMembers: (...a: unknown[]) => mockQueryMembers(...a),
-        updateUserPermissions: (...a: unknown[]) => {
-          const { assertValidUpdateUserPermissions } = jest.requireActual<
-            typeof import("../../lib/stream/video-contracts")
-          >("../../lib/stream/video-contracts");
-          assertValidUpdateUserPermissions(a[0]);
-          return mockUpdateUserPermissions(...a);
-        },
-      }),
-    },
-  })),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        call: () => ({
+          getOrCreate: async (...a: unknown[]) => {
+            const { assertValidGetOrCreateCall } = await vi.importActual<
+              typeof import("../../lib/stream/video-contracts")
+            >("../../lib/stream/video-contracts");
+            assertValidGetOrCreateCall(a[0]);
+            sequence.push("getOrCreate");
+            return mockGetOrCreate(...a);
+          },
+          updateCallMembers: async (...a: unknown[]) => {
+            const { assertValidUpdateCallMembers } = await vi.importActual<
+              typeof import("../../lib/stream/video-contracts")
+            >("../../lib/stream/video-contracts");
+            assertValidUpdateCallMembers(a[0]);
+            sequence.push("updateCallMembers");
+            return mockUpdateCallMembers(...a);
+          },
+          queryMembers: (...a: unknown[]) => mockQueryMembers(...a),
+          updateUserPermissions: async (...a: unknown[]) => {
+            const { assertValidUpdateUserPermissions } = await vi.importActual<
+              typeof import("../../lib/stream/video-contracts")
+            >("../../lib/stream/video-contracts");
+            assertValidUpdateUserPermissions(a[0]);
+            return mockUpdateUserPermissions(...a);
+          },
+        }),
+      },
+    };
+  }),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 // Only the second half of this file uses it: the route never touches prisma,
 // but the REAL resolveMeetingAccess — exercised below through requireActual —
 // is nothing but database reads.
 // The seat fence has its own suite; here every grant re-checks as still admitted.
-const mockCollaboratorFence = jest.fn();
-jest.mock("../../lib/stream/access-revocation", () => ({
-  fenceSeatGrants: jest.fn(async () => ({ verified: true, lost: [] })),
+const mockCollaboratorFence = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/access-revocation", () => ({
+  fenceSeatGrants: vi.fn(async function () {
+    return { verified: true, lost: [] };
+  }),
   fenceCollaboratorGrant: (...args: unknown[]) =>
     mockCollaboratorFence(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    meeting: { findUnique: jest.fn() },
-    user: { findUnique: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn(), findFirst: jest.fn() },
-    appointmentParticipant: { findFirst: jest.fn() },
-    collaborator: { findFirst: jest.fn() },
-    consentArtifact: { findFirst: jest.fn() },
+    meeting: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn(), findFirst: vi.fn() },
+    appointmentParticipant: { findFirst: vi.fn() },
+    collaborator: { findFirst: vi.fn() },
+    consentArtifact: { findFirst: vi.fn() },
   },
 }));
 
@@ -138,7 +144,7 @@ const params = Promise.resolve({ meetingId: "slot-abc" });
 const req = {} as never;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetThrottledCaptureForTesting();
   sequence = [];
   mockGetSession.mockResolvedValue({
@@ -376,7 +382,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
       Object.assign(new Error("Can't find call"), { status: 404, code: 16 }),
     );
     const windowParams = Promise.resolve({ meetingId: "slot-window" });
-    const now = jest.spyOn(Date, "now");
+    const now = vi.spyOn(Date, "now");
 
     now.mockReturnValue(1_000_000);
     await POST(req, { params: windowParams });
@@ -735,7 +741,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
  *
  * The route above mocks this module, so the real one is required directly here.
  */
-const { resolveMeetingAccess } = jest.requireActual<
+const { resolveMeetingAccess } = await vi.importActual<
   typeof import("../../lib/meetings/access")
 >("../../lib/meetings/access");
 
@@ -743,12 +749,12 @@ import prismaClient from "../../lib/prisma";
 import { paidParticipant } from "../../lib/booking/participants";
 
 const db = prismaClient as unknown as {
-  meeting: { findUnique: jest.Mock };
-  user: { findUnique: jest.Mock };
-  appointmentOccurrence: { findMany: jest.Mock; findFirst: jest.Mock };
-  appointmentParticipant: { findFirst: jest.Mock };
-  collaborator: { findFirst: jest.Mock };
-  consentArtifact: { findFirst: jest.Mock };
+  meeting: { findUnique: Mock };
+  user: { findUnique: Mock };
+  appointmentOccurrence: { findMany: Mock; findFirst: Mock };
+  appointmentParticipant: { findFirst: Mock };
+  collaborator: { findFirst: Mock };
+  consentArtifact: { findFirst: Mock };
 };
 
 const MINUTE = 60 * 1000;
@@ -845,7 +851,7 @@ describe("resolveMeetingAccess refuses a booking that is not joinable", () => {
     expect(access.hasAccess).toBe(false);
   });
 
-  it("refuses a request the consultant has not accepted yet", async () => {
+  it("refuses a request the expert has not accepted yet", async () => {
     seedAccess(consultation("PENDING"));
 
     expect((await resolveMeetingAccess("slot-abc", "user_1")).hasAccess).toBe(
@@ -928,7 +934,7 @@ describe("the room of an extra session follows its class or mentorship", () => {
 
   it("is closed to a seat whose payment is under a bank dispute", async () => {
     seedAccess(extraOfClass("SCHEDULED"));
-    (bookingIsFrozen as jest.Mock).mockResolvedValueOnce(true);
+    (bookingIsFrozen as Mock).mockResolvedValueOnce(true);
 
     const access = await enter();
 
@@ -968,7 +974,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
   });
 
   it("admits a webinar attendee through the roster probe (#1554)", async () => {
-    // Group events hang the meeting off the consultant's allocation row; the
+    // Group events hang the meeting off the expert's allocation row; the
     // attendee's seat is their AppointmentParticipant row, and one existence
     // probe on it answers for a 1:1 and a 200-attendee webinar alike.
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: true });
@@ -1098,7 +1104,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
   });
 
   it("gates on the meeting's OWN call, not the wrapper's next one (#1554)", async () => {
-    // A subscription wrapper holds many calls. This room belongs to a call
+    // A mentorship wrapper holds many calls. This room belongs to a call
     // that ended 45 minutes ago; the wrapper's next call is live right now.
     // Evaluating "the current or next occurrence" would admit the visitor
     // into the wrong room — the gate must read the meeting's occurrence.

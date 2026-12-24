@@ -30,10 +30,10 @@ export function OrgScopedEarnings({
   orgName,
 }: Readonly<{ orgId: string; orgName: string }>) {
   const { data, isPending, isError, refetch } = useQuery({
-    queryKey: ["consultant-earnings-org", orgId],
+    queryKey: ["expert-earnings-org", orgId],
     queryFn: async (): Promise<EarningsTotals> => {
       const res = await fetch(
-        `/api/consultant/earnings?orgScope=${encodeURIComponent(orgId)}&limit=1`,
+        `/api/expert/earnings?orgScope=${encodeURIComponent(orgId)}&limit=1`,
       );
       if (!res.ok) throw new Error("Failed to load earnings");
       return res.json();

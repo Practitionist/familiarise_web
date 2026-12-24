@@ -7,7 +7,7 @@
  * settled participant record, stored by `settleOccurrenceAttendance`.
  *
  * The void rule: count the minutes inside the booked window, after the first
- * learner arrived, in which no host-side person (the plan's consultant or any
+ * learner arrived, in which no host-side person (the plan's expert or any
  * accepted collaborator) was present. A user's devices are merged, reconnect
  * gaps under five minutes (`RECONNECT_GRACE_MINUTES`) are ignored, and minutes
  * that both sides spend together after the booked end (up to 30) are credited
@@ -44,7 +44,7 @@ export interface OutageWindow {
 export interface SessionOutcomeInput {
   startsAt: Date;
   endsAt: Date;
-  /** The plan's consultant plus every accepted collaborator (D1). */
+  /** The plan's expert plus every accepted collaborator (D1). */
   hostUserIds: readonly string[];
   intervals: readonly PresenceInterval[];
   meeting: {
@@ -222,7 +222,7 @@ function earlyVerdict(
     return verdict("INCONCLUSIVE");
   }
   if (input.intervals.length === 0) return verdict("NOBODY_JOINED");
-  // No host side on record (a plan with no consultant): attribution is unknowable.
+  // No host side on record (a plan with no expert): attribution is unknowable.
   if (input.hostUserIds.length === 0) return verdict("INCONCLUSIVE");
   return null;
 }

@@ -41,7 +41,7 @@ Link a worker guide when its implementation is present; keep proposed activation
 
 Keep this index and the architecture guide focused on behavior and invariants. After a job registry or schedule change, regenerate the inventory as described in the [jobs index](../jobs/README.md). A future developer should be able to understand the design without reading historical issues.
 
-Use the repository Jest configuration, a matching isolated Prisma client when a worktree schema differs, TypeScript, lint and changed-file formatting. Validate the maintenance phases against mocks or a disposable database. Accepted deployed execution and real alert delivery remain separate rollout checks.
+Use the repository Vitest configuration, a matching isolated Prisma client when a worktree schema differs, TypeScript, lint and changed-file formatting. Validate the maintenance phases against mocks or a disposable database. Accepted deployed execution and real alert delivery remain separate rollout checks.
 
 The numbered pages here are contiguous from 00. When a page is inserted or removed, renumber the pages after it and update every link in the same commit.
 

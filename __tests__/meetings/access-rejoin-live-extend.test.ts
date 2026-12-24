@@ -1,50 +1,53 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockCheckConsent = jest.fn();
-const mockUpsertUsersToStream = jest.fn();
-const mockGetOrCreate = jest.fn();
-const mockUpdateCallMembers = jest.fn();
-const mockUpdateUserPermissions = jest.fn();
-const mockEnd = jest.fn();
-const mockGoLive = jest.fn();
-const mockCallGet = jest.fn();
-const mockCallUpdate = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockCheckConsent = vi.hoisted(() => vi.fn());
+const mockUpsertUsersToStream = vi.hoisted(() => vi.fn());
+const mockGetOrCreate = vi.hoisted(() => vi.fn());
+const mockUpdateCallMembers = vi.hoisted(() => vi.fn());
+const mockUpdateUserPermissions = vi.hoisted(() => vi.fn());
+const mockEnd = vi.hoisted(() => vi.fn());
+const mockGoLive = vi.hoisted(() => vi.fn());
+const mockCallGet = vi.hoisted(() => vi.fn());
+const mockCallUpdate = vi.hoisted(() => vi.fn());
 
-const mockMeetingFindUnique = jest.fn();
-const mockMeetingUpdateMany = jest.fn();
-const mockPresenceFindFirst = jest.fn();
-const mockPresenceCreate = jest.fn();
-const mockParticipantFindFirst = jest.fn();
-const mockParticipantUpdateMany = jest.fn();
-const mockOccurrenceFindFirst = jest.fn();
-const mockUserFindUnique = jest.fn();
+const mockMeetingFindUnique = vi.hoisted(() => vi.fn());
+const mockMeetingUpdateMany = vi.hoisted(() => vi.fn());
+const mockPresenceFindFirst = vi.hoisted(() => vi.fn());
+const mockPresenceCreate = vi.hoisted(() => vi.fn());
+const mockParticipantFindFirst = vi.hoisted(() => vi.fn());
+const mockParticipantUpdateMany = vi.hoisted(() => vi.fn());
+const mockOccurrenceFindFirst = vi.hoisted(() => vi.fn());
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
 
-let sequence: string[] = [];
+let sequence: string[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/auth", () => ({
+vi.mock("../../lib/auth", () => ({
   auth: { api: { getSession: (...a: unknown[]) => mockGetSession(...a) } },
 }));
 
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
 }));
 
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsent: (...a: unknown[]) => mockCheckConsent(...a),
 }));
 
-jest.mock("../../actions/stream/chat/user.action", () => ({
+vi.mock("../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: (...a: unknown[]) => {
     sequence.push("upsertUsersToStream");
     return mockUpsertUsersToStream(...a);
   },
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
+  streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
+  streamErrorCode: (e: { code?: number }) => e?.code ?? null,
   StreamUnavailableError: class StreamUnavailableError extends Error {
     constructor() {
       super("Stream is unavailable");
@@ -52,41 +55,45 @@ jest.mock("../../lib/stream-client", () => ({
     }
   },
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      call: () => ({
-        getOrCreate: (...a: unknown[]) => {
-          sequence.push("getOrCreate");
-          return mockGetOrCreate(...a);
-        },
-        updateCallMembers: (...a: unknown[]) => {
-          sequence.push("updateCallMembers");
-          return mockUpdateCallMembers(...a);
-        },
-        queryMembers: async () => ({ members: [] }),
-        updateUserPermissions: (...a: unknown[]) =>
-          mockUpdateUserPermissions(...a),
-        end: (...a: unknown[]) => mockEnd(...a),
-        goLive: (...a: unknown[]) => mockGoLive(...a),
-        get: (...a: unknown[]) => mockCallGet(...a),
-        update: (...a: unknown[]) => mockCallUpdate(...a),
-      }),
-    },
-  })),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        call: () => ({
+          getOrCreate: (...a: unknown[]) => {
+            sequence.push("getOrCreate");
+            return mockGetOrCreate(...a);
+          },
+          updateCallMembers: (...a: unknown[]) => {
+            sequence.push("updateCallMembers");
+            return mockUpdateCallMembers(...a);
+          },
+          queryMembers: async () => ({ members: [] }),
+          updateUserPermissions: (...a: unknown[]) =>
+            mockUpdateUserPermissions(...a),
+          end: (...a: unknown[]) => mockEnd(...a),
+          goLive: (...a: unknown[]) => mockGoLive(...a),
+          get: (...a: unknown[]) => mockCallGet(...a),
+          update: (...a: unknown[]) => mockCallUpdate(...a),
+        }),
+      },
+    };
+  }),
 }));
 
 // The seat fence has its own suite; here every grant re-checks as still admitted.
-jest.mock("../../lib/stream/access-revocation", () => ({
-  fenceSeatGrants: jest.fn(async () => ({ verified: true, lost: [] })),
+vi.mock("../../lib/stream/access-revocation", () => ({
+  fenceSeatGrants: vi.fn(async function () {
+    return { verified: true, lost: [] };
+  }),
 }));
-const mockDisputeFindFirst = jest.fn(
-  async (..._a: unknown[]): Promise<{ id: string } | null> => null,
+const mockDisputeFindFirst = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]): Promise<{ id: string } | null> => null),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     dispute: { findFirst: (...a: unknown[]) => mockDisputeFindFirst(...a) },
-    consentArtifact: { findFirst: jest.fn() },
-    platformVideoConfig: { findUnique: jest.fn().mockResolvedValue(null) },
+    consentArtifact: { findFirst: vi.fn() },
+    platformVideoConfig: { findUnique: vi.fn().mockResolvedValue(null) },
     meeting: {
       findUnique: (...a: unknown[]) => mockMeetingFindUnique(...a),
       updateMany: (...a: unknown[]) => mockMeetingUpdateMany(...a),
@@ -94,7 +101,7 @@ jest.mock("../../lib/prisma", () => {
     meetingPresence: {
       findFirst: (...a: unknown[]) => mockPresenceFindFirst(...a),
       create: (...a: unknown[]) => mockPresenceCreate(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     appointmentParticipant: {
       findFirst: (...a: unknown[]) => mockParticipantFindFirst(...a),
@@ -102,13 +109,13 @@ jest.mock("../../lib/prisma", () => {
     },
     appointmentOccurrence: {
       findFirst: (...a: unknown[]) => mockOccurrenceFindFirst(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     user: {
       findUnique: (...a: unknown[]) => mockUserFindUnique(...a),
     },
     collaborator: {
-      findFirst: jest.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
   };
   client.$transaction = (fn: (tx: typeof client) => unknown) => fn(client);
@@ -118,22 +125,23 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   meetingQaLimiter: {},
+  meetingJoinLimiter: undefined,
   applyRateLimit: async () => null,
 }));
 
@@ -241,7 +249,7 @@ function makeLiveMeetingRow(opts?: {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   sequence = [];
   mockCheckConsent.mockResolvedValue(true);
   mockGetSession.mockResolvedValue({
@@ -456,9 +464,9 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     }
   });
 
-  it("leaves 1:1 consultee permissions untouched, since Stream rejects any name outside publish permissions", async () => {
+  it("leaves 1:1 learner permissions untouched, since Stream rejects any name outside publish permissions", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "user-consultee", banned: false },
+      user: { id: "user-learner", banned: false },
     });
     mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     mockMeetingFindUnique.mockResolvedValue(
@@ -573,7 +581,9 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     expect(await res.json()).toMatchObject({ code: "EXTEND_SYNC_PENDING" });
     expect(mockMeetingUpdateMany).toHaveBeenCalledTimes(1);
     expect(prisma.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
-    expect(jest.mocked(reportSentryError)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportSentryError, { deep: true })).toHaveBeenCalledTimes(
+      1,
+    );
   });
 
   it("answers 503 and does not call call.update when call.get fails on /extend", async () => {
@@ -705,7 +715,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
       "cutShort",
     );
     expect(
-      slotStatus({ ...baseVm, outcome: "CONSULTANT_NO_SHOW" }, 15 * MINUTE),
+      slotStatus({ ...baseVm, outcome: "EXPERT_NO_SHOW" }, 15 * MINUTE),
     ).toBe("noShow");
     expect(
       slotStatus({ ...baseVm, outcome: "INCONCLUSIVE" }, 15 * MINUTE),

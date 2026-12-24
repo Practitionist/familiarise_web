@@ -265,7 +265,7 @@ All four Stream packages use exact version pins in `package.json` and are groupe
 
 | Package                          | Pinned Version | Upstream Latest Series | Governance & Upgrade Verification Criteria                                                                                                                                                                                                                          |
 | -------------------------------- | -------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`@stream-io/node-sdk`**        | `0.8.10`       | `0.8.x`                | Verify `npx tsc --noEmit` passes without casts on `call.updateCallMembers` in `app/api/meetings/[meetingId]/join/route.ts` and `scripts/backfill/backfill-call-member-role.ts`, and run `npx jest __tests__/stream/ && npx vitest run __tests__/stream/`.           |
+| **`@stream-io/node-sdk`**        | `0.8.10`       | `0.8.x`                | Verify `npx tsc --noEmit` passes without casts on `call.updateCallMembers` in `app/api/meetings/[meetingId]/join/route.ts` and `scripts/backfill/backfill-call-member-role.ts`, and run `npx vitest run __tests__/stream/`.                                         |
 | **`@stream-io/video-react-sdk`** | `1.43.3`       | `1.43.x`               | Verify WebRTC call join, `<StageControls />`, and incoming video resolution caps (`setPreferredIncomingVideoResolution`) in `app/meetings/[id]/components/MeetingRoom.tsx`.                                                                                         |
 | **`stream-chat-react`**          | `14.12.1`      | `14.x`                 | Uses CSS v2 theming tokens (`stream-chat-react/dist/css/index.css`). Before upgrading minor/major versions, audit custom components under `components/chat/` (`CustomMessage.tsx`, `ChatContainer.tsx`, `ChatSidebar.tsx`) across light and dark modes.             |
 | **`stream-chat`**                | `9.53.0`       | `10.x-rc`              | **Pre-Release Hold**: `stream-chat` `v10` remains in release-candidate status with breaking API removals (`Channel.getConfig()` removed, `client.configs` renamed to `client.channelServerConfigs`). Hold on `9.x` stable until `v10` reaches general availability. |
@@ -307,7 +307,7 @@ Stream provides default channel types. For Familiarise, configure:
 **Use Cases:**
 
 - Direct consultations
-- 1-on-1 subscription chats
+- 1-on-1 mentorship chats
 - Private conversations
 
 #### team (Group Channels)
@@ -338,13 +338,13 @@ Every account, platform `ADMIN` and `STAFF` included, receives the standard Stre
 
 #### Role Mapping (`lib/user.ts`)
 
-| App Role     | Global Stream Role | Channel-Scoped Role (Owned Group Events) | Effective Permissions                    |
-| ------------ | ------------------ | ---------------------------------------- | ---------------------------------------- |
-| `ADMIN`      | `user`             | —                                        | Read and send messages in joined threads |
-| `STAFF`      | `user`             | —                                        | Read and send messages in joined threads |
-| `CONSULTANT` | `user`             | `channel_moderator`                      | Moderate own group channels; standard DM |
-| `LEARNER`    | `user`             | —                                        | Read and send messages in joined threads |
-| `USER`       | `user`             | —                                        | Standard permissions                     |
+| App Role  | Global Stream Role | Channel-Scoped Role (Owned Group Events) | Effective Permissions                    |
+| --------- | ------------------ | ---------------------------------------- | ---------------------------------------- |
+| `ADMIN`   | `user`             | —                                        | Read and send messages in joined threads |
+| `STAFF`   | `user`             | —                                        | Read and send messages in joined threads |
+| `EXPERT`  | `user`             | `channel_moderator`                      | Moderate own group channels; standard DM |
+| `LEARNER` | `user`             | —                                        | Read and send messages in joined threads |
+| `USER`    | `user`             | —                                        | Standard permissions                     |
 
 Operators (`ADMIN`, `STAFF`) hold no extra Stream permission in the browser. Their moderation and support powers (report actions, bans, message removal) run in server routes that use the API-secret clients in `lib/stream-client.ts`, which bypass Stream's permission checks and are audited on our side. See `docs/stream/07-user-management.md` for the rollout step that downgrades operators who still hold `admin`.
 

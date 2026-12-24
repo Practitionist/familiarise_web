@@ -84,7 +84,7 @@ test("a verified newcomer onboards as a learner and lands on the dashboard", asy
   });
   await onboarding.acceptAndFinish();
 
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   await expect(
     learnerHomeScreen(page).greeting(name.split(" ")[0]),
   ).toBeVisible();
@@ -99,7 +99,5 @@ test("a verified newcomer onboards as a learner and lands on the dashboard", asy
     // One per purpose, as verification left them: onboarding records none twice.
     _count: { consentArtifacts: 3 },
   });
-  expect(page.url()).toContain(
-    `/dashboard/consultee/${row?.learnerProfile?.id}`,
-  );
+  expect(page.url()).toContain(`/dashboard/learner/${row?.learnerProfile?.id}`);
 });

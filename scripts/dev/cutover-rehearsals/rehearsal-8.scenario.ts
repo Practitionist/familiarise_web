@@ -59,8 +59,8 @@ it("reads and writes the same data in this session's zone", async () => {
   vi.resetModules();
   const { default: prisma } = await import("../../../lib/prisma");
   const { readPendingAges } = await import("../../../lib/cron/pending-ages");
-  const { getConsultantMonthlyEarnings } =
-    await import("../../../lib/data/consultant-earnings-analytics");
+  const { getExpertMonthlyEarnings } =
+    await import("../../../lib/data/expert-earnings-analytics");
   const { getOrgAnalytics } = await import("../../../lib/data/org-analytics");
   const { defaultMetricsEnvironment, readJobRunMetrics } =
     await import("../../../lib/backoffice/job-run-metrics");
@@ -162,7 +162,7 @@ it("reads and writes the same data in this session's zone", async () => {
     take: 1,
   });
   results.monthlyEarnings = json(
-    await getConsultantMonthlyEarnings(earner[0].expertProfileId, 6),
+    await getExpertMonthlyEarnings(earner[0].expertProfileId, 6),
   );
   const org = await prisma.organization.findFirst({
     select: { id: true },

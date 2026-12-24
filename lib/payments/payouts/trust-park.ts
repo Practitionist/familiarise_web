@@ -14,7 +14,7 @@ export interface TrustParkRelease {
 }
 
 /**
- * Releases every earning parked on sponsor `sponsorOrgId`'s trust, consultant
+ * Releases every earning parked on sponsor `sponsorOrgId`'s trust, expert
  * and host-org alike, keyed on the payment's sponsor rather than the earner.
  * A matured, releasable row goes READY, any other PENDING; a HELD row will
  * restore to PENDING when its last hold lifts. A row whose booking has a

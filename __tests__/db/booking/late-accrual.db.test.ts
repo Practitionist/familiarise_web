@@ -3,6 +3,7 @@
  * co-hosts' and host organisations' shares, each share's reversal rows, its holds, and every ledger account of the
  * payment. Real Postgres; each case runs one sale in both orders and compares them.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -11,10 +12,10 @@ import { seedOrgWithExpert } from "../enterprise/harness-org";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 import { banLearner } from "./harness-ban";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
@@ -23,19 +24,23 @@ import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
 import { refundedPaise } from "./harness-refunds";
 import { seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_HOST_ORGS: true,
 }));
 /** How many of the next earnings writes fail. */
-const mockAccrual = { failures: 0 };
-jest.mock("../../../lib/payments/payouts/earnings-service", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/earnings-service",
-  );
+const mockAccrual = vi.hoisted(() => ({ failures: 0 }));
+vi.mock("../../../lib/payments/payouts/earnings-service", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/earnings-service")
+  >("../../../lib/payments/payouts/earnings-service");
   return {
     ...actual,
-    createEarningsFromPayment: async (...args: unknown[]) => {
+    createEarningsFromPayment: async (
+      ...args: Parameters<typeof actual.createEarningsFromPayment>
+    ) => {
       if (mockAccrual.failures > 0) {
         mockAccrual.failures--;
         throw new Error("earnings write failed");
@@ -119,7 +124,7 @@ const SALES: Record<string, () => Promise<Sale>> = {
     const booking = await seedOneToOne(
       "consultation",
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "APPROVED",
@@ -130,9 +135,9 @@ const SALES: Record<string, () => Promise<Sale>> = {
     return sold(booking.payment!.id, "CONSULTATION");
   },
   "mentorship in cycles": async () => {
-    const { appointmentId } = await seedPaidSubscription(
+    const { appointmentId } = await seedPaidMentorship(
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       futureAt(2, 9),
     );
     const { id } = await prisma.payment.findFirstOrThrow({
@@ -535,9 +540,11 @@ it("a late class capture whose earnings writes both failed keeps the expert's pa
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(
     (
-      jest.requireActual(
+      (await vi.importActual<
+        typeof import("../../../lib/payments/operations/booking-refund")
+      >(
         "../../../lib/payments/operations/booking-refund",
-      ) as typeof import("../../../lib/payments/operations/booking-refund")
+      )) as typeof import("../../../lib/payments/operations/booking-refund")
     ).refundBookingPayment,
   );
   const lateSeat = async () => {

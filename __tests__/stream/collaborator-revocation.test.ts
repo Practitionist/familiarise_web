@@ -1,12 +1,22 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockCallUpdate = jest.fn();
-const mockCallMute = jest.fn();
-const mockCallKick = jest.fn();
-const mockReport = jest.fn();
-const mockConsent = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
+const mockCallUpdate = vi.hoisted(() => vi.fn());
+const mockCallMute = vi.hoisted(() => vi.fn());
+const mockCallKick = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockConsent = vi.hoisted(() => vi.fn());
 /** An accepted presenter's row, as `teamCallRole` selects it. */
 const acceptedCoHost = {
   role: "CO_HOST",
@@ -17,12 +27,12 @@ const acceptedCoHost = {
 
 type Intent = { nextRetryAt: Date; status: string };
 /** The open `COLLAB_REVOKE` row as Postgres would hold it. */
-let intent: Intent | null = null;
+let intent: Intent | null = vi.hoisted(() => null);
 
-const mockDb = {
-  collaborator: { findFirst: jest.fn() },
+const mockDb = vi.hoisted(() => ({
+  collaborator: { findFirst: vi.fn() },
   streamRevocationOutbox: {
-    updateMany: jest.fn(async (args: unknown) => {
+    updateMany: vi.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { nextRetryAt?: Date };
         data: { status: string };
@@ -34,22 +44,26 @@ const mockDb = {
       intent.status = "SENT";
       return { count: 1 };
     }),
-    createMany: jest.fn(async (args: unknown) => {
+    createMany: vi.fn(async (args: unknown) => {
       const { data } = args as { data: { nextRetryAt: Date }[] };
       intent = { nextRetryAt: data[0].nextRetryAt, status: "PENDING" };
       return { count: 1 };
     }),
   },
-  webinar: { findMany: jest.fn() },
+  webinar: { findMany: vi.fn() },
   appointmentParticipant: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    findMany: jest.fn(),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+    findMany: vi.fn(),
   },
-  appointmentOccurrence: { findMany: jest.fn() },
-};
+  appointmentOccurrence: { findMany: vi.fn() },
+  // No recording runs, so nobody's answer to one decides their voice.
+  meeting: { findUnique: async () => ({ isRecording: false }) },
+}));
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
+vi.mock("../../lib/stream-client", () => ({
   getStreamVideoClient: () => ({
     video: {
       call: (_type: string, id: string) => ({
@@ -60,13 +74,14 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
   isStreamConfigured: () => true,
+  withStreamCircuitBreaker: (op: () => unknown) => op(),
   isExpectedStreamError: () => false,
 }));
-jest.mock("../../lib/stream/dm-eligibility", () => ({}));
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/stream/dm-eligibility", () => ({}));
+vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsent: (...args: unknown[]) => mockConsent(...args),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
 
@@ -90,7 +105,7 @@ const collabIntent = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetThrottledCaptureForTesting();
   intent = null;
   mockDb.collaborator.findFirst.mockResolvedValue(null);
@@ -110,8 +125,12 @@ describe("a collaborator's revocation intent", () => {
   it("is written through the ending transaction at a generation it returns", async () => {
     const tx = {
       streamRevocationOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        createMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        createMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
     };
 
@@ -137,7 +156,7 @@ describe("a collaborator's revocation intent", () => {
 
     const written = mockDb.streamRevocationOutbox.createMany.mock;
     expect(written.calls[0][0]).toMatchObject({ data: [collabIntent] });
-    const firstOf = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
+    const firstOf = (mock: Mock) => mock.mock.invocationCallOrder[0];
     expect(written.invocationCallOrder[0]).toBeLessThan(
       firstOf(mockDb.collaborator.findFirst),
     );
@@ -267,11 +286,11 @@ describe("the drive's time budget", () => {
       await import("../../lib/stream/collaborator-access")
     ).driveCollaboratorRevocation(ref, "u-1", deadlineMs);
   let now: number;
-  let clock: jest.SpiedFunction<typeof Date.now>;
+  let clock: MockInstance<typeof Date.now>;
 
   beforeEach(() => {
     now = 1_000;
-    clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     mockDb.appointmentOccurrence.findMany.mockResolvedValue([
       liveRoom("a-1", "occurrence-1"),
       liveRoom("a-2", "occurrence-2"),
@@ -389,7 +408,7 @@ describe("the re-check after the writes", () => {
   });
 
   it("of seat holders made viewers persists every place it cannot read, in one write", async () => {
-    const findMany = jest.fn().mockRejectedValue(new Error("db timeout"));
+    const findMany = vi.fn().mockRejectedValue(new Error("db timeout"));
     Object.assign(mockDb.collaborator, { findMany });
 
     await (await revocation()).restoreTeamPlaces(ref, ["u-1", "u-2"]);

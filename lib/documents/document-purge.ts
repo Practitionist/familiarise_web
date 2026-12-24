@@ -109,7 +109,7 @@ async function tombstoneExpiredBookings(
       const booking = toDocumentBooking(row, now);
       if (!booking?.keptUntil || booking.keptUntil > now) continue;
       attempted += 1;
-      // Re-read under the booking lock: a reschedule or a subscription
+      // Re-read under the booking lock: a reschedule or a mentorship
       // extension between the candidate scan and the write moves `keptUntil`
       // into the future, and the tombstone must not outrun it. One contended
       // booking must not stop the others or the purge that follows.

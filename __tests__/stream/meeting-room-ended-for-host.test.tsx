@@ -13,45 +13,46 @@
  * the ended screen and no layout at all, exactly like a guest does.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const push = jest.fn();
-let sessionUser: Record<string, unknown> | null = null;
-let callingState = "left";
+const push = vi.hoisted(() => vi.fn());
+let sessionUser: Record<string, unknown> | null = vi.hoisted(() => null);
+let callingState = vi.hoisted(() => "left");
 let endedAt: Date | undefined;
-let isCallLive = true;
-let canMuteUsers = false;
+let isCallLive = vi.hoisted(() => true);
+let canMuteUsers = vi.hoisted(() => false);
 let callSettings: Record<string, unknown> | undefined;
-const custom: Record<string, unknown> = {
+const custom: Record<string, unknown> = vi.hoisted(() => ({
   hostUserIds: ["owner", "co-host"],
   consultantUserId: "owner",
-  consulteeUserId: "guest",
+  learnerUserId: "guest",
   sessionStartsAt: "2026-09-12T17:54:26.718Z",
   sessionEndsAt: "2026-09-12T18:54:26.718Z",
   appointmentType: "WEBINAR",
-};
-const call = {
+}));
+const call = vi.hoisted(() => ({
   id: "slot-A",
-  setDisconnectionTimeout: jest.fn(),
-  setIncomingVideoEnabled: jest.fn(),
-  setPreferredIncomingVideoResolution: jest.fn(),
-  on: jest.fn(() => () => {}),
+  setDisconnectionTimeout: vi.fn(),
+  setIncomingVideoEnabled: vi.fn(),
+  setPreferredIncomingVideoResolution: vi.fn(),
+  on: vi.fn(() => () => {}),
   state: { recording: false },
-};
+}));
 
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 // jsdom has no `matchMedia`; the room reads it to lay the speaker out.
-jest.mock("../../hooks/use-media-query", () => ({ useIsDesktop: () => true }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../hooks/use-media-query", () => ({ useIsDesktop: () => true }));
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: sessionUser ? { user: sessionUser } : null }),
 }));
-jest.mock("../../lib/stream/media-teardown", () => ({
+vi.mock("../../lib/stream/media-teardown", () => ({
   leaveCallAndReleaseMedia: () => Promise.resolve(),
 }));
-jest.mock("@stream-io/video-react-sdk", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
+vi.mock("@stream-io/video-react-sdk", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
   const stub = (testId: string) => () =>
     React.createElement("div", { "data-testid": testId });
   return {
@@ -119,7 +120,7 @@ beforeEach(() => {
   canMuteUsers = false;
   callSettings = undefined;
   custom.appointmentType = "WEBINAR";
-  global.fetch = jest.fn(() =>
+  global.fetch = vi.fn(() =>
     Promise.resolve({ ok: false, status: 404 }),
   ) as unknown as typeof fetch;
   host = document.createElement("div");
@@ -142,7 +143,7 @@ describe("the room after the call is ended by someone else", () => {
   it("shows a host the ended screen, not an empty stage", async () => {
     // The owner: the host by every definition the room has had. A co-host is
     // one only from #1580 on, and the fix is the same branch for both.
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "left";
     endedAt = new Date("2026-09-12T18:16:30.317Z");
 
@@ -167,7 +168,7 @@ describe("the room after the call is ended by someone else", () => {
 
   it("renders the stage for a host while the call is live", async () => {
     // The control: the same host, same custom data, call not ended.
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
 
@@ -201,7 +202,7 @@ describe("the room after the call is ended by someone else", () => {
   });
 
   it("shows the mute-everyone control to a host who holds the capability only", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
 
@@ -224,7 +225,7 @@ describe("the room after the call is ended by someone else", () => {
   });
 
   it("applies the 480p incoming video cap on mount for 1:1 consultations", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
     custom.appointmentType = "CONSULTATION";
@@ -268,7 +269,7 @@ describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
   });
 
   it("keeps CallLayout and Go Live controls visible for the host during backstage prep", async () => {
-    sessionUser = { id: "owner", role: "CONSULTANT" };
+    sessionUser = { id: "owner", role: "EXPERT" };
     isCallLive = false;
 
     await render();

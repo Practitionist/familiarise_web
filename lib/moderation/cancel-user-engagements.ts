@@ -13,7 +13,7 @@
  *
  * #1846 SM-B14 — each engagement's writes run under its appointment lock, the
  * atom the cancel, reschedule and withdraw routes take, so a ban cannot
- * interleave with a consultee's cancel or a consultant's accept. A held lock
+ * interleave with a learner's cancel or an expert's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
@@ -62,7 +62,7 @@ import {
   coverWithGoodwill,
   owedWithoutGoodwillPaise,
 } from "@/lib/payments/operations/goodwill-cost";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   recordSystemErrorSafe,
@@ -83,7 +83,7 @@ import {
   transitionClassEvent,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -132,7 +132,7 @@ interface BulkCancelOptions {
 }
 
 type WorkItem =
-  | { kind: "consultation" | "subscription"; id: string }
+  | { kind: "consultation" | "mentorship"; id: string }
   | { kind: "webinar-event" | "class-event"; id: string }
   | { kind: "webinar-attendance" | "class-attendance"; id: string }
   | { kind: "extra-session"; id: string; classAppointmentId: string };
@@ -174,14 +174,14 @@ async function collectWork(
   };
   return {
     booked: target?.learnerProfileId
-      ? await collectConsulteeWork(
+      ? await collectLearnerWork(
           target.learnerProfileId,
           targetUserId,
           futureSlot,
         )
       : [],
     hosted: target?.expertProfileId
-      ? await collectConsultantWork(target.expertProfileId, futureSlot)
+      ? await collectExpertWork(target.expertProfileId, futureSlot)
       : [],
   };
 }
@@ -246,15 +246,15 @@ export async function cancelFutureEngagementsForUser(
   return summary;
 }
 
-// Engagements where the target is the buyer (consultee): exclusive
+// Engagements where the target is the buyer (learner): exclusive
 // consultations/subscriptions they own, plus group events they merely attend.
 // A plan is collected while it is live, whether or not a session is placed ahead.
-async function collectConsulteeWork(
+async function collectLearnerWork(
   learnerProfileId: string,
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
-  const [consultations, subscriptions, attendedSlots] = await Promise.all([
+  const [consultations, mentorships, attendedSlots] = await Promise.all([
     prisma.consultation.findMany({
       where: {
         requestedById: learnerProfileId,
@@ -288,7 +288,7 @@ async function collectConsulteeWork(
 
   const work: WorkItem[] = [
     ...consultations.map((c) => ({ kind: "consultation" as const, id: c.id })),
-    ...subscriptions.map((s) => ({ kind: "subscription" as const, id: s.id })),
+    ...mentorships.map((s) => ({ kind: "mentorship" as const, id: s.id })),
   ];
   const webinarIds = new Set<string>();
   const classIds = new Set<string>();
@@ -309,18 +309,18 @@ async function collectConsulteeWork(
   return work;
 }
 
-// Engagements the target hosts (consultant): exclusive engagements plus whole
+// Engagements the target hosts (expert): exclusive engagements plus whole
 // group events they run — every attendee is refunded when these cancel.
 // A plan is collected while it is live, whether or not a session is placed ahead.
-async function collectConsultantWork(
-  consultantProfileId: string,
+async function collectExpertWork(
+  expertProfileId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
-  const [consultations, subscriptions, webinars, classes, extras] =
+  const [consultations, mentorships, webinars, classes, extras] =
     await Promise.all([
       prisma.consultation.findMany({
         where: {
-          consultationPlan: { expertProfileId: consultantProfileId },
+          consultationPlan: { expertProfileId },
           status: { in: [...CANCELLABLE_FROM] },
           appointment: { occurrences: { some: futureSlot } },
         },
@@ -328,14 +328,14 @@ async function collectConsultantWork(
       }),
       prisma.mentorship.findMany({
         where: {
-          mentorshipPlan: { expertProfileId: consultantProfileId },
+          mentorshipPlan: { expertProfileId },
           status: { in: [...CANCELLABLE_FROM] },
         },
         select: { id: true },
       }),
       prisma.webinar.findMany({
         where: {
-          webinarPlan: { expertProfileId: consultantProfileId },
+          webinarPlan: { expertProfileId },
           status: { in: EVENT_ALLOWED_FROM.CANCELLED },
           appointment: { occurrences: { some: futureSlot } },
         },
@@ -343,7 +343,7 @@ async function collectConsultantWork(
       }),
       prisma.class.findMany({
         where: {
-          classPlan: { expertProfileId: consultantProfileId },
+          classPlan: { expertProfileId },
           status: { in: EVENT_ALLOWED_FROM.CANCELLED },
           appointment: { occurrences: { some: futureSlot } },
         },
@@ -354,7 +354,7 @@ async function collectConsultantWork(
         where: {
           occurrences: { some: { ...futureSlot, deletedAt: null } },
           extraOf: {
-            class: { classPlan: { expertProfileId: consultantProfileId } },
+            class: { classPlan: { expertProfileId } },
             NOT: {
               class: { status: { in: EVENT_ALLOWED_FROM.CANCELLED } },
               occurrences: { some: futureSlot },
@@ -366,7 +366,7 @@ async function collectConsultantWork(
     ]);
   return [
     ...consultations.map((c) => ({ kind: "consultation" as const, id: c.id })),
-    ...subscriptions.map((s) => ({ kind: "subscription" as const, id: s.id })),
+    ...mentorships.map((s) => ({ kind: "mentorship" as const, id: s.id })),
     ...webinars.map((w) => ({ kind: "webinar-event" as const, id: w.id })),
     ...classes.map((c) => ({ kind: "class-event" as const, id: c.id })),
     ...extras.flatMap(({ id, extraOfAppointmentId: classAppointmentId }) =>
@@ -393,7 +393,7 @@ async function runWorkItem(
   try {
     switch (item.kind) {
       case "consultation":
-      case "subscription":
+      case "mentorship":
         await cancelExclusiveEngagement(item.kind, item.id, {
           initiatedByUserId,
           notes,
@@ -448,8 +448,8 @@ async function runWorkItem(
 
 interface NormalizedEngagement {
   planTitle?: string;
-  consultantUser?: { id: string; name: string | null } | null;
-  consulteeUser?: { id: string; name: string | null } | null;
+  expertUser?: { id: string; name: string | null } | null;
+  learnerUser?: { id: string; name: string | null } | null;
   appointments: Array<{
     id: string;
     appointmentType: string;
@@ -458,7 +458,7 @@ interface NormalizedEngagement {
 }
 
 async function loadExclusiveEngagement(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
 ): Promise<NormalizedEngagement | null> {
   const planSelect = {
@@ -495,8 +495,8 @@ async function loadExclusiveEngagement(
     if (!row) return null;
     return {
       planTitle: row.consultationPlan?.title,
-      consultantUser: row.consultationPlan?.expertProfile?.user,
-      consulteeUser: row.requestedBy?.user,
+      expertUser: row.consultationPlan?.expertProfile?.user,
+      learnerUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
   }
@@ -513,8 +513,8 @@ async function loadExclusiveEngagement(
   if (!row) return null;
   return {
     planTitle: row.mentorshipPlan?.title,
-    consultantUser: row.mentorshipPlan?.expertProfile?.user,
-    consulteeUser: row.requestedBy?.user,
+    expertUser: row.mentorshipPlan?.expertProfile?.user,
+    learnerUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
 }
@@ -526,11 +526,11 @@ async function loadExclusiveEngagement(
  */
 async function quoteModerationRefund(
   tx: Tx,
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
   appointmentId: string,
 ) {
-  if (kind === "subscription") await lockBookingPayments(tx, appointmentId);
+  if (kind === "mentorship") await lockBookingPayments(tx, appointmentId);
   const bookingCtx = await resolveBookingRefundContext(
     kind === "consultation"
       ? { appointmentId, consultationId: engagementId }
@@ -558,8 +558,8 @@ async function quoteModerationRefund(
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
     outageVoids: bookingCtx.outageVoids,
-    isSubscription: kind === "subscription",
-    isConsultantInitiated: true,
+    isMentorship: kind === "mentorship",
+    isExpertInitiated: true,
     isFreeCreditFunded:
       paid.amountPaise === 0 && paid.paymentIntent.startsWith("free_"),
     grossPaise: paid.amountPaise,
@@ -608,7 +608,7 @@ type ExclusiveCancel = {
  * terminal, or every session was held and none is owed.
  */
 async function casCancelExclusiveEngagement(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
   appointmentId: string | null,
   ctx: { initiatedByUserId: string; notes?: string },
@@ -643,7 +643,7 @@ async function casCancelExclusiveEngagement(
             data: cancellationData,
           });
         } else {
-          await transitionSubscriptionRequest(tx, {
+          await transitionMentorshipRequest(tx, {
             ...audit,
             // Pinned to the removed-session count the quote read, so a support
             // refund committing meanwhile is never paid a second time.
@@ -660,7 +660,7 @@ async function casCancelExclusiveEngagement(
         }
       } catch (err) {
         if (!(err instanceof IllegalTransitionError)) throw err;
-        if (kind === "subscription" && refund) {
+        if (kind === "mentorship" && refund) {
           const plan = await tx.mentorship.findUnique({
             where: { id: engagementId },
             select: { status: true, sessionsRefunded: true },
@@ -677,7 +677,7 @@ async function casCancelExclusiveEngagement(
         }
         return null;
       }
-      if (kind === "subscription" && refund?.covers)
+      if (kind === "mentorship" && refund?.covers)
         await coverWithGoodwill(tx, refund.covers);
       // The refund the ban owes commits with the cancel; one another door
       // already owes is reported instead (first writer wins).
@@ -701,7 +701,7 @@ async function casCancelExclusiveEngagement(
       // With no refund to cascade, the plan's kept tranches start their hold in
       // this commit; a credit return awaiting review keeps them unheld.
       if (
-        kind === "subscription" &&
+        kind === "mentorship" &&
         paymentId &&
         !refund?.owed &&
         !refund?.creditReturnNeedsReview
@@ -724,7 +724,7 @@ async function casCancelExclusiveEngagement(
       return {
         owed: held ? null : (refund?.owed ?? null),
         held,
-        planPaymentId: kind === "subscription" ? paymentId : null,
+        planPaymentId: kind === "mentorship" ? paymentId : null,
         cancelledAt: now,
       };
     }, BAN_TX_OPTIONS);
@@ -743,7 +743,7 @@ const GROUP_EVENT_REFUND_REASON = STAFF_CANCEL_REFUND_REASON.MODERATION;
 /**
  * Tombstone the engagement's live slots. Since #1694 the overlap constraint
  * exempts only `deletedAt IS NOT NULL`, so a CANCELLED row without the
- * tombstone stayed armed and phantom-blocked the consultant's time.
+ * tombstone stayed armed and phantom-blocked the expert's time.
  */
 async function releaseEngagementOccurrences(
   tx: Pick<Tx, "appointmentOccurrence" | "bookingStatusHistory">,
@@ -782,27 +782,27 @@ function moderationRefundOwed(
 }
 
 async function notifyExclusiveCancellation(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagement: NormalizedEngagement,
 ): Promise<void> {
   const userIds = [
-    engagement.consultantUser?.id,
-    engagement.consulteeUser?.id,
+    engagement.expertUser?.id,
+    engagement.learnerUser?.id,
   ].filter((id): id is string => !!id);
   if (userIds.length === 0) return;
 
   const engagementOrgId = engagement.appointments[0]?.organizationId ?? null;
   const appointmentType =
     engagement.appointments[0]?.appointmentType ??
-    (kind === "subscription" ? "MENTORSHIP" : "CONSULTATION");
+    (kind === "mentorship" ? "MENTORSHIP" : "CONSULTATION");
   await notifyAppointmentCancelled(
     userIds,
     {
       ...notificationScope(engagementOrgId),
       appointmentId: engagement.appointments[0]?.id,
       appointmentType,
-      consultantName: engagement.consultantUser?.name || "Consultant",
-      consulteeName: engagement.consulteeUser?.name || "Consultee",
+      expertName: engagement.expertUser?.name || "Expert",
+      learnerName: engagement.learnerUser?.name || "Learner",
       // #536 — never show the customer a placeholder as the session's name.
       planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
       dashboardUrl: notificationHref(engagementOrgId, "appointments"),
@@ -819,7 +819,7 @@ async function notifyExclusiveCancellation(
         appointmentId: engagementAppointmentId,
         userIds,
         // Required only for the learner; the expert's copy follows their switch, unlike the bell.
-        attendeeUserIds: [engagement.consulteeUser?.id],
+        attendeeUserIds: [engagement.learnerUser?.id],
         cancelledBy: "Familiarise",
         reason: "Account moderation",
         dashboardUrl: appointmentItemHref(engagementAppointmentId),
@@ -830,7 +830,7 @@ async function notifyExclusiveCancellation(
 }
 
 async function cancelExclusiveEngagement(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
   ctx: {
     initiatedByUserId: string;
@@ -957,7 +957,7 @@ async function casCancelGroupEvent(
  * THE FULL REFUND IS A DELIBERATE CHOICE, NOT THE CORRECT ARITHMETIC. Netting a
  * seat to `amount − unit × deliveredHeld` is the right answer; returning the
  * whole balance because the read failed is the second-best one, and it costs the
- * consultant the share for every session actually taught. It is taken anyway
+ * expert the share for every session actually taught. It is taken anyway
  * because the alternatives are worse: this runs once, inside a staff-triggered
  * moderation action, so deferring the event loses the cancellation AND the
  * refunds, and refunding nothing strands an innocent attendee's money on a
@@ -1009,7 +1009,7 @@ async function readClassSeriesLedgers(
         reason,
         // What the caller does with this `null`, stated on the durable row: the
         // refund that follows is every seat at its FULL balance, not the
-        // pro-rata net. A reader reconciling the consultant's earnings needs to
+        // pro-rata net. A reader reconciling the expert's earnings needs to
         // know which of the two they are looking at.
         fallbackRefundBasis:
           "full balance for every seat (pro-rata netting skipped)",
@@ -1125,8 +1125,8 @@ async function cancelGroupEvent(
         ...notificationScope(eventOrgId),
         appointmentId: eventAppointment?.id,
         appointmentType: isWebinar ? "WEBINAR" : "CLASS",
-        consultantName: "Consultant",
-        consulteeName: "Attendee",
+        expertName: "Expert",
+        learnerName: "Attendee",
         // #536 — the event's own title is not loaded on this path, so the
         // session label stands in rather than a placeholder.
         planTitle: planTitleOrSessionLabel(
@@ -1270,7 +1270,7 @@ async function stampKeptTranches(
     await recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",
-      summary: `Failed to stamp subscription tranches after a moderation cancel for payment ${paymentId}`,
+      summary: `Failed to stamp mentorship tranches after a moderation cancel for payment ${paymentId}`,
       err: error,
       context: { paymentId },
     });

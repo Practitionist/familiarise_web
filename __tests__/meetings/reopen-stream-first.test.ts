@@ -1,34 +1,41 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Reopen creates the fresh Stream call first; the Meeting rotates only once that call exists. */
 
-const mockGetOrCreate = jest.fn();
-const mockMeetingUpdateMany = jest.fn();
-const mockCallIds: string[] = [];
-const mockUpsertUser = jest.fn(async (..._a: unknown[]) => ({}));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetOrCreate = vi.hoisted(() => vi.fn());
+const mockMeetingUpdateMany = vi.hoisted(() => vi.fn());
+const mockCallIds: string[] = vi.hoisted(() => []);
+const mockUpsertUser = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+);
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: { id: "user-host" } } }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   applyRateLimit: async () => null,
 }));
-jest.mock("../../lib/meetings/access", () => ({
+vi.mock("../../lib/meetings/access", () => ({
   hasStreamConsent: async () => true,
 }));
-jest.mock("../../lib/meetings/route-guard", () => ({
+vi.mock("../../lib/meetings/route-guard", () => ({
   meetingIdParamSchema: {
     safeParse: (v: string) => ({ success: true, data: v }),
   },
 }));
-const mockFence = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/stream/access-revocation", () => ({
+const mockFence = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/stream/access-revocation", () => ({
   fenceRoomGrant: (...a: unknown[]) => mockFence(...a),
 }));
-jest.mock("../../lib/meetings/call-provisioning", () => ({
+vi.mock("../../lib/meetings/call-provisioning", () => ({
   roomGrantOf: (_authorized: unknown, members: unknown) => ({ members }),
   readSlotForCaller: async () => ({ slot: { id: "slot-1" } }),
   buildRoomCallPlan: async (
@@ -43,7 +50,7 @@ jest.mock("../../lib/meetings/call-provisioning", () => ({
     },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: { findUnique: async () => ({ id: "cp-host" }) },
@@ -82,7 +89,8 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
+  streamHttpStatus: undefined,
   isStreamConfigured: () => true,
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
@@ -98,11 +106,11 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import { clearAllStreamCaches } from "../../lib/stream-cache";
@@ -114,7 +122,7 @@ const reopen = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCallIds.length = 0;
   clearAllStreamCaches();
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });

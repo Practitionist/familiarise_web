@@ -1,31 +1,34 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockMeetingFindUnique = jest.fn();
-const mockMeetingUpdateMany = jest.fn();
-const mockParticipantFindFirst = jest.fn();
-const mockParticipantUpdateMany = jest.fn();
-const mockOccurrenceFindFirst = jest.fn();
-const mockOccurrenceUpdateMany = jest.fn();
-const mockUserFindUnique = jest.fn();
-const mockEnd = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockMeetingFindUnique = vi.hoisted(() => vi.fn());
+const mockMeetingUpdateMany = vi.hoisted(() => vi.fn());
+const mockParticipantFindFirst = vi.hoisted(() => vi.fn());
+const mockParticipantUpdateMany = vi.hoisted(() => vi.fn());
+const mockOccurrenceFindFirst = vi.hoisted(() => vi.fn());
+const mockOccurrenceUpdateMany = vi.hoisted(() => vi.fn());
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
+const mockEnd = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth", () => ({
+vi.mock("../../lib/auth", () => ({
   auth: { api: { getSession: (...a: unknown[]) => mockGetSession(...a) } },
 }));
 
-jest.mock("../../lib/auth-client", () => ({
-  useSession: jest.fn(() => ({ data: null, isPending: false })),
+vi.mock("../../lib/auth-client", () => ({
+  useSession: vi.fn(function () {
+    return { data: null, isPending: false };
+  }),
 }));
 
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
   StreamUnavailableError: class StreamUnavailableError extends Error {
     constructor() {
       super("Stream is unavailable");
@@ -34,20 +37,22 @@ jest.mock("../../lib/stream-client", () => ({
   },
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
   getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      call: () => ({
-        end: (...a: unknown[]) => mockEnd(...a),
-        getOrCreate: jest.fn().mockResolvedValue({ members: [] }),
-      }),
-    },
-  })),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        call: () => ({
+          end: (...a: unknown[]) => mockEnd(...a),
+          getOrCreate: vi.fn().mockResolvedValue({ members: [] }),
+        }),
+      },
+    };
+  }),
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const txClient: Record<string, unknown> = {
     consentArtifact: {
-      findFirst: jest.fn().mockResolvedValue({ id: "consent-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "consent-1" }),
     },
     meeting: {
       findUnique: (...args: unknown[]) => mockMeetingFindUnique(...args),
@@ -71,40 +76,38 @@ jest.mock("../../lib/prisma", () => {
           } | null
         )?.expertProfile ?? null,
     },
-    collaborator: { findFirst: jest.fn().mockResolvedValue(null) },
+    collaborator: { findFirst: vi.fn().mockResolvedValue(null) },
   };
   txClient.$transaction = (run: (tx: typeof txClient) => unknown) =>
     run(txClient);
   return { __esModule: true, default: txClient };
 });
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   applyRateLimit: async () => null,
 }));
 
-jest.mock("../../lib/stream/access-revocation", () => ({
-  fenceRoomGrant: jest.fn(async () => undefined),
+vi.mock("../../lib/stream/access-revocation", () => ({
+  fenceRoomGrant: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/meetings/call-provisioning", () => ({
+vi.mock("../../lib/meetings/call-provisioning", () => ({
   roomGrantOf: () => ({}),
-  readSlotForCaller: jest
-    .fn()
-    .mockResolvedValue({ slot: { id: "occ-perm-1" } }),
-  buildRoomCallPlan: jest.fn().mockResolvedValue({
+  readSlotForCaller: vi.fn().mockResolvedValue({ slot: { id: "occ-perm-1" } }),
+  buildRoomCallPlan: vi.fn().mockResolvedValue({
     data: { created_by_id: "system-video" },
   }),
 }));
@@ -159,7 +162,7 @@ function makeMeetingRow(overrides: Record<string, unknown> = {}) {
 
 describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockGetSession.mockResolvedValue({ user: { id: "host-user-1" } });
     mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
     mockParticipantFindFirst.mockResolvedValue(null);
@@ -219,7 +222,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         {
           appointmentType: "CONSULTATION",
           request: { kind: "CONSULTATION", status: "APPROVED" },
-          names: { consultant: "Dr. Rao", payer: "Ananya" },
+          names: { expert: "Dr. Rao", payer: "Ananya" },
           occurrences: [
             {
               ...baseOcc,
@@ -244,7 +247,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         {
           appointmentType: "CONSULTATION",
           request: { kind: "CONSULTATION", status: "APPROVED" },
-          names: { consultant: "Dr. Rao", payer: "Ananya" },
+          names: { expert: "Dr. Rao", payer: "Ananya" },
           occurrences: [
             {
               ...baseOcc,
@@ -286,7 +289,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               meeting: { id: "mtg-overrun", endedAt: null, endedReason: null },
             },
           ],
-          "dashboard/consultant/c-1/appointments",
+          "dashboard/expert/c-1/appointments",
           now,
         ),
       ).not.toBeNull();
@@ -308,7 +311,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               },
             },
           ],
-          "dashboard/consultant/c-1/appointments",
+          "dashboard/expert/c-1/appointments",
           now,
         ),
       ).toBeNull();
@@ -405,7 +408,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       });
     });
 
-    it("refuses consultees on POST /reopen with 403", async () => {
+    it("refuses learners on POST /reopen with 403", async () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
         role: "USER",

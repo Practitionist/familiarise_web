@@ -1,5 +1,5 @@
 /**
- * An operator's hold and release of one earning, consultant or organisation.
+ * An operator's hold and release of one earning, expert or organisation.
  *
  * Hold places an OPERATOR hold on a PENDING or READY row. Release clears the
  * operator and moderation holds (the ones an admin disposes of) and is refused
@@ -27,6 +27,7 @@ import {
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   PARTIAL_CREDIT_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
@@ -47,6 +48,7 @@ const HELD_FOR_AN_ANSWER = [
   OWED_ALREADY_HELD_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   PARTIAL_CREDIT_PREFIX,
 ] as const;
 
@@ -73,20 +75,20 @@ function requireReason(reason: string) {
   }
 }
 
-/** The earning and the table it lives in; consultant ids are tried first. */
+/** The earning and the table it lives in; expert ids are tried first. */
 async function readEarning(db: EarningsHoldDb, id: string) {
   const select = { id: true, status: true, payment: OPEN_CLAIMS } as const;
-  const consultant = await db.expertEarnings.findUnique({
+  const expert = await db.expertEarnings.findUnique({
     where: { id },
     select,
   });
   const row =
-    consultant ??
+    expert ??
     (await db.organizationEarnings.findUnique({ where: { id }, select }));
   if (!row) {
     throw new OpsRefusal("EARNING_NOT_FOUND", "Earning not found.", 404);
   }
-  const side: EarningsSide = consultant ? "consultant" : "org";
+  const side: EarningsSide = expert ? "expert" : "org";
   return {
     side,
     status: row.status,
@@ -162,7 +164,7 @@ export async function releaseHeldEarnings(
   if (out.released.length === 0) {
     const [waiting] = await db.earningsHold.findMany({
       where: {
-        ...(row.side === "consultant"
+        ...(row.side === "expert"
           ? { expertEarningsId: id }
           : { organizationEarningsId: id }),
         reason: EarningsHoldReason.OPERATOR,

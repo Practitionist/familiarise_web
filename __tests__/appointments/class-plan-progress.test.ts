@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,15 @@
  * never "0/25 sessions".
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   classProgress,
   groupProgressLabel,
   hostClassCountLine,
 } from "@/lib/appointments/class-progress";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointmentWithSeats } from "@/types/appointment";
@@ -141,12 +142,12 @@ describe("the labels", () => {
 
 describe("a host's partly scheduled class", () => {
   it("the list row counts against the plan's 36", () => {
-    const [vm] = mapConsultantAppointments(
+    const [vm] = mapExpertAppointments(
       {
         appointments: [
           classBooking(saved(25)) as unknown as TAppointmentWithSeats,
         ],
-        consultantId: "cp-host",
+        expertId: "cp-host",
       },
       NOW,
     );
@@ -158,9 +159,9 @@ describe("a host's partly scheduled class", () => {
       appointment: classBooking(saved(25)),
     } as unknown as TAppointmentDetail;
     expect(
-      mapAppointmentDetail(detail, "consultant", NOW, "cp-host").vm.group,
+      mapAppointmentDetail(detail, "expert", NOW, "cp-host").vm.group,
     ).toEqual({ total: 36, completed: 0, scheduled: 25 });
-    expect(mapAppointmentDetail(detail, "consultee", NOW).vm.group).toEqual({
+    expect(mapAppointmentDetail(detail, "learner", NOW).vm.group).toEqual({
       total: 25,
       completed: 0,
     });
@@ -176,18 +177,17 @@ describe("a class that can take no more sessions counts the sessions it has", ()
   const groupsOf = (over: Parameters<typeof classBooking>[1]) => {
     const booking = classBooking(threeLive, over);
     booking.class.classPlan.totalSessions = 4;
-    const [row] = mapConsultantAppointments(
+    const [row] = mapExpertAppointments(
       {
         appointments: [booking as unknown as TAppointmentWithSeats],
-        consultantId: "cp-host",
+        expertId: "cp-host",
       },
       NOW,
     );
     const detail = { appointment: booking } as unknown as TAppointmentDetail;
     return {
       row: row.group,
-      detail: mapAppointmentDetail(detail, "consultant", NOW, "cp-host").vm
-        .group,
+      detail: mapAppointmentDetail(detail, "expert", NOW, "cp-host").vm.group,
     };
   };
   const LIVE_COUNT = { total: 3, completed: 0 };
@@ -223,7 +223,7 @@ describe("a class that can take no more sessions counts the sessions it has", ()
       appointment: classBooking(threeLive, { status: "SCHEDULED" }),
     } as unknown as TAppointmentDetail;
     expect(
-      mapAppointmentDetail(detail, "consultant", NOW, "cp-host").vm.group,
+      mapAppointmentDetail(detail, "expert", NOW, "cp-host").vm.group,
     ).toEqual(LIVE_COUNT);
   });
 });

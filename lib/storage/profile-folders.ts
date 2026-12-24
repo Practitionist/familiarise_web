@@ -1,14 +1,14 @@
 /**
  * The per-person folders of the public profile buckets, built and parsed only
  * here: `avatars/<userId>` and `display/<userId>` in `profile-images`,
- * `covers/<consultantProfileId>` and `intro/<consultantProfileId>` in `profile-media`.
+ * `covers/<expertProfileId>` and `intro/<expertProfileId>` in `profile-media`.
  */
 
 const PROFILE_FOLDERS = {
   avatars: { bucket: "profile-images", owner: "user" },
   display: { bucket: "profile-images", owner: "user" },
-  covers: { bucket: "profile-media", owner: "consultantProfile" },
-  intro: { bucket: "profile-media", owner: "consultantProfile" },
+  covers: { bucket: "profile-media", owner: "expertProfile" },
+  intro: { bucket: "profile-media", owner: "expertProfile" },
 } as const;
 
 export type ProfileFolder = keyof typeof PROFILE_FOLDERS;

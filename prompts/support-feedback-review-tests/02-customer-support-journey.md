@@ -10,15 +10,15 @@ Walk the support journey as a frustrated customer would, from "I have a problem 
 
 | Persona | Use |
 | --- | --- |
-| Customer A (a consultee picked in lane 01, onboarded, with a held occurrence) | Main UI and API journey, escalation, callback tickets. UI cases need an onboarded account; not every roster consultee is onboarded. |
+| Customer A (a learner picked in lane 01, onboarded, with a held occurrence) | Main UI and API journey, escalation, callback tickets. UI cases need an onboarded account; not every roster learner is onboarded. |
 | Customer B and Customer C | Second and third per-route budgets, forged-marker and invalid-phone tickets |
-| Consultant (one with an appointment) | Provider-side intents |
+| Expert (one with an appointment) | Provider-side intents |
 | Organisation operator (a member of the organisation that sponsors an appointment; the owner of one organisation can be only a maintainer of another) | Organisation-operator intents |
 
 ## Preconditions and fixture setup
 
 1. Lane 01 produced `fixtures.json`, the jars exist, and the schema check passed.
-2. Pick one customer appointment with no existing support thread. Record the appointment id, the customer's `consulteeProfileId` and the consultant profile id.
+2. Pick one customer appointment with no existing support thread. Record the appointment id, the customer's `learnerProfileId` and the expert profile id.
 3. Rate-limit plan: ticket create, ticket reply, attachment upload, attachment delete and the per-appointment support bot each have their own key with five tokens per hour per user (shared setup section 6). Budget per account and per route before starting; do SFR-02-33 last.
 4. Record the baseline ticket count and the reference counter row:
 
@@ -37,7 +37,7 @@ values (uuidv7(), '{RUN_TAG}-closed', '<customer A id>', '<customer A id>', '{RU
 
    Check the live column list first with `information_schema.columns`; add any required column. Timestamps written by SQL must be truncated to milliseconds, because microsecond values make every optimistic write conflict.
 6. For SFR-02-15, insert five `SupportTicketAttachment` rows on one tagged ticket owned by Customer A (copy the live column list, point `url` at a non-existent tagged path) so that the sixth upload meets the cap without five hourly upload tokens being spent first.
-7. For SFR-02-26, pick by query a booking of a lane 01 consultee that has a `Refund` in a non-terminal status. Do not insert a refund.
+7. For SFR-02-26, pick by query a booking of a lane 01 learner that has a `Refund` in a non-terminal status. Do not insert a refund.
 
 ## Case table
 
@@ -60,8 +60,8 @@ values (uuidv7(), '{RUN_TAG}-closed', '<customer A id>', '<customer A id>', '{RU
 | SFR-02-15 | Customer A | On the pre-seeded ticket that already holds five attachments, upload a sixth. At the end of the lane (after SFR-02-16, which still needs Customer A's upload budget), observe the limiter as Customer C: upload five files to a fresh ticket and then a sixth. | The sixth upload on the full ticket shows the readable "Maximum 5 attachments" message, not a generic 429; the cap is checked before the rate limiter, which is the only way the message is reachable inside an hour. On a closed ticket upload and delete both return 400. | [PR-specific] |
 | SFR-02-16 | Customer A | Upload a file, delete it through the API, then request the object's public storage URL. | The delete removes the database row and the storage object; the public URL no longer serves the file (404). If the object stays reachable, record a privacy FAIL with the status code and the object path, so lane 06 deletes it through the Storage API. | [SUBSYSTEM] |
 | SFR-02-17 | Customer A | Send three replies in parallel to the same ticket. | Exactly one 201 and the others 409 "Ticket was updated concurrently; please refresh and retry."; one `SupportResponse` row; the draft remains in the UI. | [PR-specific] |
-| SFR-02-18 | Consultant and organisation operator | Open booking help as a consultant and as the organisation owner. Try to force a forbidden intent through the API. | Each persona sees only its intents; a forged `RECORDING_ACCESS` intent as an operator returns 403. | [SUBSYSTEM] |
-| SFR-02-19 | Consultant | Open the payment-status intent as an expert. | The wording is expert-appropriate (payout, earnings), not "Money was deducted" or "I was charged twice". | [SUBSYSTEM] |
+| SFR-02-18 | Expert and organisation operator | Open booking help as an expert and as the organisation owner. Try to force a forbidden intent through the API. | Each persona sees only its intents; a forged `RECORDING_ACCESS` intent as an operator returns 403. | [SUBSYSTEM] |
+| SFR-02-19 | Expert | Open the payment-status intent as an expert. | The wording is expert-appropriate (payout, earnings), not "Money was deducted" or "I was charged twice". | [SUBSYSTEM] |
 | SFR-02-20 | Customer A | Send malformed JSON to the ticket create, ticket response and attachment delete routes. | 400 with a generic message, never 500; no `details` field, stack or SQL text in any error body. | [SUBSYSTEM] |
 | SFR-02-21 | Customer A | After a reference exists, look for a confirmation to the requester: `NotificationOutbox` rows addressed to the requester, and the in-app bell. | The requester receives a confirmation carrying the `FAM-` reference and the response-time promise, in the app and by email (held mail is checked in the outbox or `FailedEmail`). Staff-only fan-out is a FAIL. | [SUBSYSTEM] [CX-A5] |
 | SFR-02-22 | Customer A | Submit a ticket from the create-ticket dialog (not the booking bot). | The success state shows the reference and a response-time promise that matches the stored `ackDueAt`. | [SUBSYSTEM] [CX-A15] |

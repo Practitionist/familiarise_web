@@ -8,8 +8,6 @@ export function exploreExpertsScreen(page: Page) {
     },
     async openExpert(name: string) {
       await page.getByRole("searchbox", { name: "Search experts" }).fill(name);
-      // The search is written to the address a moment later, and a click before that is lost.
-      await page.waitForURL(/[?&]search=/);
       await page
         .getByRole("article", { name })
         .getByRole("link", { name: "View Profile" })

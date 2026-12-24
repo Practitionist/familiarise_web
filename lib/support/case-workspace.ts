@@ -11,7 +11,7 @@ import type {
 } from "@/types/support-case";
 import { listStatusFacts } from "@/lib/appointments/list-status-facts";
 import { PARKED_SESSIONS_COUNT } from "@/lib/booking/awaiting-decision";
-import type { OpenRescheduleProposal } from "@/lib/appointments/consultee-affordances";
+import type { OpenRescheduleProposal } from "@/lib/appointments/learner-affordances";
 import { toDate } from "@/lib/appointments/view-model";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";

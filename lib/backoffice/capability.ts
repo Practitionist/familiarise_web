@@ -10,7 +10,7 @@ import {
  * tree segment picks the AUDIENCE (what that console shows); the session role
  * caps it. An admin opening the staff tree sees exactly what staff see, and
  * staff never get an admin audience. Pure: server pages, the client provider
- * and jest all read the same functions.
+ * and tests all read the same functions.
  */
 
 export const BACKOFFICE_TREES = ["admin", "staff"] as const;
