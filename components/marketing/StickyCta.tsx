@@ -8,7 +8,10 @@ import { CtaLink } from "./CtaLink";
 import type { Cta } from "./types";
 
 /** Phone-only button bar that appears once the hero has scrolled away. */
-export function StickyCta({ cta }: Readonly<{ cta: Cta }>) {
+export function StickyCta({
+  cta,
+  className,
+}: Readonly<{ cta: Cta; className?: string }>) {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -25,7 +28,7 @@ export function StickyCta({ cta }: Readonly<{ cta: Cta }>) {
         visible ? "visible translate-y-0" : "invisible translate-y-full",
       )}
     >
-      <CtaLink cta={cta} className="w-full py-4" />
+      <CtaLink cta={cta} className={cn("w-full py-4", className)} />
     </div>
   );
 }

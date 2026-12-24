@@ -10,8 +10,15 @@ import type { Cta, Palette } from "./types";
 export function Shell({
   palette,
   cta,
+  ctaClassName,
   children,
-}: Readonly<{ palette: Palette; cta: Cta; children: ReactNode }>) {
+}: Readonly<{
+  palette: Palette;
+  cta: Cta;
+  /** Recolours the phone's sticky button. */
+  ctaClassName?: string;
+  children: ReactNode;
+}>) {
   const style = {
     "--page-deep": palette.deep,
     "--page-soft": palette.soft,
@@ -26,7 +33,7 @@ export function Shell({
       )}
     >
       {children}
-      <StickyCta cta={cta} />
+      <StickyCta cta={cta} className={ctaClassName} />
     </div>
   );
 }

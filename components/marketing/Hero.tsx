@@ -12,11 +12,13 @@ export function Hero({
   subtitle,
   note,
   cta,
+  ctaClassName,
 }: Readonly<{
   title: string;
   subtitle: string;
   note?: ReactNode;
   cta: Cta;
+  ctaClassName?: string;
 }>) {
   return (
     <header className={cn(WRAP, "pb-10 pt-8 md:pt-12")}>
@@ -28,7 +30,7 @@ export function Hero({
           <p className={LEAD}>{subtitle}</p>
           {note && <div className="mt-3 text-[0.9375rem]">{note}</div>}
         </div>
-        <CtaLink cta={cta} />
+        <CtaLink cta={cta} className={ctaClassName} />
       </div>
     </header>
   );

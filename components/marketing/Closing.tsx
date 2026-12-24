@@ -8,7 +8,13 @@ export function Closing({
   title,
   description,
   cta,
-}: Readonly<{ title: string; description: string; cta: Cta }>) {
+  ctaClassName,
+}: Readonly<{
+  title: string;
+  description: string;
+  cta: Cta;
+  ctaClassName?: string;
+}>) {
   return (
     <section className="bg-page-deep py-[clamp(5rem,10vw,9.375rem)] text-white">
       <div className={WRAP}>
@@ -16,7 +22,7 @@ export function Closing({
           {title}
         </h2>
         <p className={cn(LEAD, "mb-8 mt-6")}>{description}</p>
-        <CtaLink cta={cta} inverted />
+        <CtaLink cta={cta} inverted className={ctaClassName} />
       </div>
     </section>
   );
