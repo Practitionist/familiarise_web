@@ -330,10 +330,10 @@ export async function POST(req: NextRequest) {
         if (!existingExpert) {
           // Deliberately strict (not a lazy placeholder): an expert identity
           // carries domain/rates/verification/payout prerequisites no invite
-          // click can substitute for. Emits the NOT_A_EXPERT code (not
+          // click can substitute for. Emits the NOT_AN_EXPERT code (not
           // free-form copy) so lib/labels/org-errors.ts humanizes it; the
           // invite page links the (already onboarded) user to add mode.
-          throw Object.assign(new Error("NOT_A_EXPERT"), {
+          throw Object.assign(new Error("NOT_AN_EXPERT"), {
             httpStatus: 400,
           });
         }

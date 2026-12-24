@@ -181,7 +181,7 @@ describe.each(["MANAGER", "EXPERT"])(
 );
 
 it("a brand-new EXPERT invitee reaches add mode once the gate has run", () => {
-  // The invite page's NOT_A_EXPERT link leads into the wizard's add mode.
+  // The invite page's NOT_AN_EXPERT link leads into the wizard's add mode.
   expect(canAddExpertIdentity(sessionUser({ onboardingCompleted: true }))).toBe(
     true,
   );

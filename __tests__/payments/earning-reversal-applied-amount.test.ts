@@ -189,7 +189,7 @@ function partlyReversedEarning(): Earn {
 }
 
 /**
- * A `expertEarnings` delegate whose `updateMany` really evaluates the
+ * An `expertEarnings` delegate whose `updateMany` really evaluates the
  * WHERE — a mock that ignored the predicates would pass regardless of the code
  * under test. `refuseAlways` models a row a concurrent writer keeps outrunning.
  */

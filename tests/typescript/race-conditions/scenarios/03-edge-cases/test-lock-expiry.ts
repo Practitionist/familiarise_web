@@ -80,12 +80,7 @@ async function runTest() {
   try {
     // User 1: Acquire lock with short TTL and DON'T release it (simulating hung request)
     const lock1Start = Date.now();
-    const lock1 = await lockSlotBooking(
-      expertId,
-      slot.start,
-      thirtyAfter(slot.start),
-      2000,
-    ); // 2s TTL
+    await lockSlotBooking(expertId, slot.start, thirtyAfter(slot.start), 2000); // 2s TTL
 
     // Simulate processing but DON'T unlock (testing auto-expiry)
     await new Promise((resolve) => setTimeout(resolve, 100));

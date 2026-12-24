@@ -1229,7 +1229,7 @@ async function stageExpertPayoutNotice(
           payoutId: params.payoutId,
           dashboardUrl,
         },
-        { tx, entityRef: `expertPayout:${params.payoutId}` },
+        { tx, entityRef: `consultantPayout:${params.payoutId}` },
       );
       bell = triggered?.staged ?? null;
     } else {
@@ -1247,7 +1247,7 @@ async function stageExpertPayoutNotice(
         },
         {
           tx,
-          entityRef: `expertPayout:${params.payoutId}:${params.status}`,
+          entityRef: `consultantPayout:${params.payoutId}:${params.status}`,
         },
       );
       bell = triggered?.staged ?? null;
@@ -3194,7 +3194,7 @@ async function parkExpertPayoutTx(
     message: `PAYOUT_NEEDS_RECONCILIATION: expert payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
     context: {
       payoutId: row.id,
-      expertProfileId: row.expertProfileId,
+      consultantProfileId: row.expertProfileId,
       cause,
       detail,
       retryCount: row.retryCount,
@@ -3214,7 +3214,7 @@ async function parkExpertPayoutTx(
           delayed: true,
           dashboardUrl: `${getAppUrl()}${goHref("expert", "earnings")}`,
         },
-        { tx, entityRef: `expertPayout:${row.id}:DELAYED` },
+        { tx, entityRef: `consultantPayout:${row.id}:DELAYED` },
       )
     : null;
   return {
@@ -3741,7 +3741,7 @@ async function completeExpertPayoutInTx(
         message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amountPaise}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
         context: {
           payoutId: matched.id,
-          expertProfileId: matched.expertProfileId,
+          consultantProfileId: matched.expertProfileId,
           disbursedPaise: matched.amountPaise,
           owedPaise,
           shortfallPaise,
@@ -4491,7 +4491,7 @@ export async function markExpertPayoutReversed(
               message: `PAYOUT_REVERSED_CLAWBACK_ALREADY_RECOVERED: payout ${payout.id} was reversed after ${voided.alreadyRecoveredPaise}p of the clawbacks raised on it had been recovered from later payouts; that sum is owed back to the expert`,
               context: {
                 payoutId: payout.id,
-                expertProfileId: payout.expertProfileId,
+                consultantProfileId: payout.expertProfileId,
                 ...voided,
               },
             });
@@ -4537,7 +4537,7 @@ export async function markExpertPayoutReversed(
               message: `PAYOUT_REVERSED_NO_ACCOUNT_SNAPSHOT: payout ${payout.id} was returned by the bank and names no payout account, so none was frozen`,
               context: {
                 payoutId: payout.id,
-                expertProfileId: payout.expertProfileId,
+                consultantProfileId: payout.expertProfileId,
               },
             });
           }

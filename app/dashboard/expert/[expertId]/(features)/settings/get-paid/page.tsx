@@ -15,8 +15,8 @@ type PageProps = {
 };
 
 /**
- * /dashboard/expert/[expertId]/settings/get-paid — Get paid (#1675
- * PR-Y2; a hub section since #1785 L-2, components unchanged under ../payouts).
+ * /dashboard/expert/[expertId]/settings/get-paid — Get paid,
+ * a hub section whose components live under ../payouts.
  *
  * The bank/UPI account and the tax details an expert has to give us before
  * a payout can reach them. Server component like the Earnings page: the guard

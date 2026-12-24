@@ -58,7 +58,7 @@ export function useSessionInfo(
   const custom = useCallCustomData();
   const { data: session } = useSession();
 
-  const expertUserId = str(custom?.expertUserId);
+  const expertUserId = str(custom?.consultantUserId);
   const hostUserIds = Array.isArray(custom?.hostUserIds)
     ? custom.hostUserIds.filter((id): id is string => typeof id === "string")
     : [];

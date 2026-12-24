@@ -342,7 +342,7 @@ describe("applyReversal — EXPERT_CLAWBACK: failure handling", () => {
         category: "LEDGER",
         context: expect.objectContaining({
           expertPayoutId: "cpay-1",
-          expertProfileId: "cp_xyz",
+          consultantProfileId: "cp_xyz",
           refundId: "dispute:disp_1",
         }),
       }),

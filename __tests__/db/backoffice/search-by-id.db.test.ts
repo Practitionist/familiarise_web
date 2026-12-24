@@ -69,14 +69,14 @@ it("the expert TDS view finds a deductee by text in the name and by the whole pr
   const find = async (q: string) => {
     const response = await tdsGet(
       new NextRequest(
-        `http://test/api/admin/tds?fy=2041-42&view=consultants&q=${encodeURIComponent(q)}`,
+        `http://test/api/admin/tds?fy=2041-42&view=experts&q=${encodeURIComponent(q)}`,
       ),
     );
     expect(response.status).toBe(200);
     const body = await response.json();
     return body.experts.map((c: { deducteeKey: string }) => c.deducteeKey);
   };
-  const wanted = `consultant:${host.expertProfileId}`;
+  const wanted = `expert:${host.expertProfileId}`;
 
   expect(await find(name.toUpperCase())).toEqual([wanted]);
   expect(await find(host.expertProfileId.toUpperCase())).toEqual([wanted]);

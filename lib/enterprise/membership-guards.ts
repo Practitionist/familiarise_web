@@ -20,7 +20,7 @@ export type MembershipGuardCode =
   | "ROLE_REQUIRES_OWNER"
   | "ROLE_TRANSITION_BLOCKED"
   | "REMOVE_AND_REINVITE"
-  | "NOT_A_EXPERT"
+  | "NOT_AN_EXPERT"
   | "MEMBER_REQUIRES_PERSONA"
   | "EXPERT_REQUIRES_CANHOST"
   | "LEARNER_REQUIRES_CANSPONSOR"
@@ -437,7 +437,7 @@ export async function assertRoleChangeAllowed(
       });
       if (!profile) {
         throw new MembershipGuardError(
-          "NOT_A_EXPERT",
+          "NOT_AN_EXPERT",
           "This account has no expert profile yet, so it cannot become an Expert.",
           400,
         );

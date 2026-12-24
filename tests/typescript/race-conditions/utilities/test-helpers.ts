@@ -246,7 +246,7 @@ export function generateTestReport(
 /**
  * Log test start with configuration
  */
-export function logTestStart(testName: string, config: any): void {
+export function logTestStart(testName: string, config: object): void {
   console.log("\n🧪 RACE CONDITION TEST: " + testName);
   console.log("=".repeat(60));
   console.log("\n📋 Configuration:");
@@ -377,7 +377,7 @@ export function generateMarkdownReport(report: SummaryReport): string {
  * Save JSON report to file
  */
 export async function saveJsonReport(
-  report: any,
+  report: unknown,
   filename: string,
 ): Promise<void> {
   const fs = await import("fs/promises");

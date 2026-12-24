@@ -21,7 +21,7 @@ import { CatalogClient } from "./CatalogClient";
  * plans. No toggle sensibly spans them.
  *
  * Only Webinar and Class appear here. `ConsultationPlan` and `MentorshipPlan`
- * require a `expertProfileId` in the schema, so an org can never solely own
+ * require an `expertProfileId` in the schema, so an org can never solely own
  * one — those stay on the expert's own Sell pages with the org as a tag.
  */
 export default async function OrgCatalogPage({

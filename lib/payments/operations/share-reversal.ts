@@ -167,7 +167,7 @@ export async function reverseShares(
             paymentId: payment.id,
             refundId: by.key,
             expertPayoutId,
-            expertProfileId: claw.expertProfileId,
+            consultantProfileId: claw.expertProfileId,
             clawbackPaise: claw.netAmountPaise,
           },
         });

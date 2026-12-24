@@ -69,7 +69,7 @@ async function testConcurrentLockAcquisition() {
         message: "Lock acquired while User A holds it!",
       };
     })
-    .catch((error) => {
+    .catch(() => {
       locks.push(null);
       return {
         user: "User B",
@@ -92,7 +92,7 @@ async function testConcurrentLockAcquisition() {
         message: "Lock acquired while User A holds it!",
       };
     })
-    .catch((error) => {
+    .catch(() => {
       locks.push(null);
       return {
         user: "User C",
@@ -132,9 +132,6 @@ async function testConcurrentLockAcquisition() {
   }
 
   // Analyze results
-  const successes = resultsTable.filter(
-    (r) => r.status.includes("SUCCESS") && !r.status.includes("BUG"),
-  ).length;
   const blocked = bcResults.filter((r) => r.status.includes("BLOCKED")).length;
 
   console.log("\n   " + "-".repeat(58));

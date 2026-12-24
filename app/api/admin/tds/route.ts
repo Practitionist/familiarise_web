@@ -46,7 +46,7 @@ function deducteeKey(row: {
   expertProfileId: string | null;
   organizationId: string | null;
 }): string {
-  if (row.expertProfileId) return `consultant:${row.expertProfileId}`;
+  if (row.expertProfileId) return `expert:${row.expertProfileId}`;
   if (row.organizationId) return `org:${row.organizationId}`;
   return "unknown";
 }
@@ -129,7 +129,7 @@ async function readExpertsPage(
         : [],
     ]);
     matched = new Set([
-      ...profileHits.map((p) => `consultant:${p.id}`),
+      ...profileHits.map((p) => `expert:${p.id}`),
       ...orgHits.map((o) => `org:${o.id}`),
     ]);
   }

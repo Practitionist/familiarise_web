@@ -467,7 +467,7 @@ async function detectDoubleBookings(now: Date): Promise<{
                 `Overlapping occurrences ${current.slot.id} / ${next.slot.id}`,
               ),
               context: {
-                expertProfileId: current.expertProfileId,
+                consultantProfileId: current.expertProfileId,
                 occurrenceIds: [current.slot.id, next.slot.id],
                 appointmentIds: doubleBooking.appointments,
                 // A webinar's or class's status per side; DRAFT is an unpublished event's placed session.

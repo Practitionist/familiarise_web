@@ -9,7 +9,7 @@ exports[`humanizeOrgError > snapshot of the full mapping table 1`] = `
   "HOST_ORGS_GATED": "Hosting sessions isn't available for your organisation yet. Please contact us at connect@practitionist.com to switch it on.",
   "INVALID_PINCODE": "Enter the 6-digit PIN code of the registered address.",
   "LEARNER_REQUIRES_CANSPONSOR": "Learners can only be added to organisations that sponsor sessions. Turn on sponsorship under Settings → Capabilities first.",
-  "NOT_A_EXPERT": "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
+  "NOT_AN_EXPERT": "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
   "NOT_A_LEARNER": "This person doesn't have a learner profile on Familiarise yet. They need to sign up or finish setting up their account before they can be added as a Learner.",
   "ORG_NOT_VERIFIED": "Your organisation is awaiting review. This will be available once our team verifies your account, which usually takes 1–2 business days.",
   "PO_BALANCE_EXCEEDED": "This purchase order doesn't have enough remaining budget for the invoice. Reduce the invoice total or add a new PO.",

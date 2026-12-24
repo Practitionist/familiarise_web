@@ -38,11 +38,11 @@ export function allKeys(node: unknown, keys: string[] = []) {
   return keys;
 }
 
-/** Every value found under a `expertProfile` key, at any depth. */
+/** Every value found under an `expertProfile` key, at any depth. */
 export const expertProfileValues = (node: unknown) =>
   valuesAtKey(node, "expertProfile");
 
-/** A `expertProfile` value that is `true` or carries an `include`. */
+/** An `expertProfile` value that is `true` or carries an `include`. */
 export const isBare = (value: unknown) =>
   value === true ||
   (typeof value === "object" && value !== null && "include" in value);

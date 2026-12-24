@@ -118,7 +118,7 @@ const SYNONYMS: Record<string, string[]> = {
   complaint: ["report a problem", "request"],
   chat: ["message"],
   message: ["chat"],
-  expert: ["expert", "mentor", "coach"],
+  expert: ["consultant", "mentor", "coach"],
   organisation: ["organization", "org", "company", "enterprise", "team"],
   organization: ["organisation", "org", "company", "enterprise", "team"],
 };

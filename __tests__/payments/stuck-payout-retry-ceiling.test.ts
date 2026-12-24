@@ -508,7 +508,8 @@ it("re-sends the staged body until the ceiling, then parks the payout for a pers
       delayed: true,
     }),
     expect.objectContaining({
-      entityRef: "expertPayout:0190a000-0000-7000-8000-000000000001:DELAYED",
+      entityRef:
+        "consultantPayout:0190a000-0000-7000-8000-000000000001:DELAYED",
     }),
   );
 });

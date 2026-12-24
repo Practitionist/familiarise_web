@@ -11,6 +11,10 @@ export type CancelSide = "expert" | "learner" | "organisation" | "staff";
 
 const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
 
+/** Stored refund reasons spell the expert side "consultant". */
+const storedSide = (side: CancelSide): string =>
+  side === "expert" ? "consultant" : side;
+
 /**
  * Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can
  * be told apart. They come back in full whatever the policy says, so `refundPct` is then no policy percentage.
@@ -24,7 +28,7 @@ export function cancelRefundReason(
     outage && outage.sessions > 0
       ? `${refundPct}% of the unused sessions' price, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
       : `${refundPct}% per booking-time policy`;
-  return `cancellation (${share}, ${side}-initiated)`;
+  return `cancellation (${share}, ${storedSide(side)}-initiated)`;
 }
 
 const OUTAGE_REFUND =
@@ -69,7 +73,7 @@ export function creditCancelRefundReason(
   tierRefundPct: number,
   side: CancelSide,
 ): string {
-  return `cancellation (credit-funded booking, credit restored in full from the ${tierRefundPct}% tier, ${side}-initiated)`;
+  return `cancellation (credit-funded booking, credit restored in full from the ${tierRefundPct}% tier, ${storedSide(side)}-initiated)`;
 }
 
 /** A paid trial's cancel reason; the credit-funded form names its tier. */
@@ -78,8 +82,8 @@ export function trialCancelRefundReason(
   quote: { tierRefundPct: number; creditRestoresInFull: boolean },
 ): string {
   return quote.creditRestoresInFull
-    ? `trial cancellation (credit-funded trial, credit restored in full from the ${quote.tierRefundPct}% tier, ${side}-initiated)`
-    : `trial cancellation (${quote.tierRefundPct}% per booking-time policy, ${side}-initiated)`;
+    ? `trial cancellation (credit-funded trial, credit restored in full from the ${quote.tierRefundPct}% tier, ${storedSide(side)}-initiated)`
+    : `trial cancellation (${quote.tierRefundPct}% per booking-time policy, ${storedSide(side)}-initiated)`;
 }
 
 export function wholeEventCancelRefundReason(

@@ -246,7 +246,7 @@ describe("a quarter read that took one group past its cap", () => {
 
 describe("the year summary file", () => {
   const deductee = (overrides: Partial<ExpertBreakdown>): ExpertBreakdown => ({
-    deducteeKey: "consultant:cp-a",
+    deducteeKey: "expert:cp-a",
     expertProfileId: "cp-a",
     organizationId: null,
     userId: "user-a",

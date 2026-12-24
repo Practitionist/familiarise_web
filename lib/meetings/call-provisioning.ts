@@ -653,7 +653,7 @@ function buildCallCustom(args: {
           organization_id: args.organizationId,
         }
       : {}),
-    ...(expertUserId ? { expertUserId } : {}),
+    ...(expertUserId ? { consultantUserId: expertUserId } : {}),
     ...(hostUserIds.length > 0 ? { hostUserIds } : {}),
     ...(learnerUserId ? { learnerUserId } : {}),
     ...(profile

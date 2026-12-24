@@ -57,7 +57,7 @@ describe("readOneOnOnePlanList", () => {
     expertProfile: { verificationStatus: "VERIFIED", deletedAt: null },
   };
 
-  it("filters as the public marketplace without a expertId, and never reads the session", async () => {
+  it("filters as the public marketplace without an expertId, and never reads the session", async () => {
     const out = await read("");
     expect(out.where).toEqual(DISCOVERABLE);
     expect(mockGetSession).not.toHaveBeenCalled();

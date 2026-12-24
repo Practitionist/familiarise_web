@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Capability, not PlatformRole (#org-appts): gate on owning a expertProfile.
+    // Capability, not PlatformRole (#org-appts): gate on owning an expertProfile.
     // An org EXPERT (whose top-level role may be LEARNER) legitimately searches
     // the learners they're delivering to; the old `role !== "EXPERT"` half
     // wrongly blocked them. The query is already scoped to their own profile id.

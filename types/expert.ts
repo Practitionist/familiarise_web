@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 /**
- * Represents a ExpertProfile with specific included relations.
+ * Represents an ExpertProfile with specific included relations.
  * This type uses Prisma's generated types to ensure type safety and consistency with the database schema.
  *
  * @typedef {Object} TExpertProfile

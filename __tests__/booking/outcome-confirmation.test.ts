@@ -1514,7 +1514,7 @@ describe("ops set-outcome", () => {
       expect(strikes.rows.map((r) => r.context)).toEqual([
         {
           strike: "CONSULTANT_NO_SHOW",
-          expertProfileId: "cp-hannah",
+          consultantProfileId: "cp-hannah",
           appointmentId: "apt-a",
           occurrenceIds: ["a"],
         },

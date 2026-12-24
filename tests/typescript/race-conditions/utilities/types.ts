@@ -20,7 +20,7 @@ export interface BookingResult {
   status: number;
   duration: number;
   timestamp: string;
-  data?: any;
+  data?: unknown;
   error?: string;
 }
 

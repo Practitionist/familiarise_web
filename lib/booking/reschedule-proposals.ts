@@ -427,7 +427,7 @@ export function rescheduleProposeOutcome(args: {
   }
   // The one AWAITING_ANSWER case whose next actor is not the expert.
   // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a LEARNER
-  // initiator only — so a EXPERT_INITIATED refusal means the caller reading
+  // initiator only — so an EXPERT_INITIATED refusal means the caller reading
   // this response IS the expert, and the shared sentence below told them
   // their own request had been "sent to the expert". The code is unchanged
   // (a proposal is open and the client has it to answer, which is what

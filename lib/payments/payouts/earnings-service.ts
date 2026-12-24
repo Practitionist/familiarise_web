@@ -332,7 +332,7 @@ async function resolveOrgSplit(
   if (!ENABLE_HOST_ORGS) return null;
 
   // Only Webinar and Class can be org-owned — Consultation and Mentorship
-  // require a expertProfileId, so an org can never solely own one.
+  // require an expertProfileId, so an org can never solely own one.
   const ownerOrgId = await resolveScopeOrganizationId(tx, plan);
 
   // Arch-4: OrgMembership where role=EXPERT and parent org canHost=true.

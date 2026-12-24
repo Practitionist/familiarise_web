@@ -126,7 +126,7 @@ export const payoutOf = (id: string) =>
 /** The approved sentence staged for the expert's bell about one payout, or null. */
 export async function bellMessageFor(payoutId: string): Promise<string[]> {
   const rows = await prisma.notificationOutbox.findMany({
-    where: { entityRef: { startsWith: `expertPayout:${payoutId}` } },
+    where: { entityRef: { startsWith: `consultantPayout:${payoutId}` } },
     select: { payload: true },
   });
   return rows.flatMap((r) => {

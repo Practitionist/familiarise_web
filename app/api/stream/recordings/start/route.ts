@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
-    // Capability, not PlatformRole (#org-appts): owning a expertProfile is what
+    // Capability, not PlatformRole (#org-appts): owning an expertProfile is what
     // matters (an org EXPERT counts); the per-appointment ownership check below
     // is the real authz.
     if (!session.user.expertProfileId) return fileApiError("FORBIDDEN");

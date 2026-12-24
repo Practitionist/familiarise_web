@@ -397,7 +397,7 @@ export function useExpertEventActions({
       }
 
       // A cancellation the expert makes is quoted at the 100% tier, whatever
-      // the policy's notice tiers say (expertInitiatedPct is 100, #1527) —
+      // the policy's notice tiers say (expertInitiatedPct is 100) —
       // but the actual refund can still be pending/failed, so the toast reads
       // the route's own refund result instead of assuming success.
       const refundSentence = cancelRefundSentence(body);
