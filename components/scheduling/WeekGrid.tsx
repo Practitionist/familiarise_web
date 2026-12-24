@@ -173,6 +173,8 @@ interface SlotCellProps {
   isFocusTarget: boolean;
   /** Fraction down the cell where the now-line sits, or null. */
   nowFraction: number | null;
+  /** What a click here picks, or why it picks nothing. */
+  pickNote?: string;
   readOnly: boolean;
   tooltip: CellTooltip | null;
   /** Called with the atom start; the host resolves its live cell. */
@@ -228,6 +230,7 @@ function sameCellProps(
     a.isFocusTarget === b.isFocusTarget &&
     a.nowFraction === b.nowFraction &&
     a.readOnly === b.readOnly &&
+    a.pickNote === b.pickNote &&
     sameTooltip(a.tooltip, b.tooltip) &&
     a.onActivate === b.onActivate &&
     a.onKeyDown === b.onKeyDown &&
@@ -250,6 +253,7 @@ const SlotCell = memo(function SlotCell({
   nowFraction,
   readOnly,
   tooltip,
+  pickNote,
   onActivate,
   onKeyDown,
   onFocusCell,
@@ -272,12 +276,12 @@ const SlotCell = memo(function SlotCell({
     <button
       type="button"
       tabIndex={isFocusTarget ? 0 : -1}
-      aria-label={label}
+      aria-label={pickNote ? `${label}. ${pickNote}` : label}
       aria-disabled={interactive ? undefined : true}
       title={
         tooltip
           ? undefined
-          : `${label}. ${closedStart ? "Click to place a session here, for this booking only." : token.hint}`
+          : `${label}. ${[pickNote ?? token.hint, closedStart && "For this booking only."].filter(Boolean).join(". ")}`
       }
       data-day-index={dayIndex}
       data-row-key={rowKey}
@@ -595,6 +599,8 @@ export interface WeekGridProps {
   audience?: SlotAudience;
   refreshing: boolean;
   tooltipOf: (cell: CellView) => CellTooltip | null;
+  /** What a click on a free cell picks, or why it picks nothing, by the cell's start. */
+  pickNotes?: ReadonlyMap<number, string>;
   onActivate: (startMs: number) => void;
   onFocusChange: (focus: GridFocus) => void;
   onPageWeek: (direction: -1 | 1) => void;
@@ -672,6 +678,7 @@ export function WeekGrid({
   audience = "host",
   refreshing,
   tooltipOf,
+  pickNotes,
   onActivate,
   onFocusChange,
   onPageWeek,
@@ -1112,6 +1119,7 @@ export function WeekGrid({
                       }
                       readOnly={readOnly}
                       tooltip={tooltipOf(cell)}
+                      pickNote={pickNotes?.get(cell.startMs)}
                       onActivate={handleActivate}
                       onKeyDown={handleKeyDown}
                       onFocusCell={handleFocusCell}

@@ -22,10 +22,11 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 - 1: a dashed ghost over 09:00–10:00 labelled "New session · 9:00 am–10:00 am".
 - 2: 12:00 → ghost 12:00–13:00. 12:30 → the ghost grows **backward** (12:00–13:00) because forward hits the closed gap; label shows 12:00 am/pm–1:00 pm. Record exactly what it does.
 - 3: the click selects exactly the ghost's atoms (tray "Session 1 · Mon <date> · 12:00 pm–1:00 pm"); clicking again removes it.
-- 4: 11:30 → 11:30–13:00 fits; 12:00 → backward to 11:30–13:00 or red "Doesn't fit here" (record).
+- 4: 11:30 → 11:30–13:00 fits; 12:00 → backward to 11:30–13:00 or red with the reason (record).
+- Before any click, each open cell's tooltip and name say "Picks \<range\>", the same range as the ghost and as the saved session; after the click the tray's live line reads it out.
 - Keyboard focus resting on a cell shows the same ghost (Tab into the grid, arrow to 09:00).
 
-**Probe further:** hover a free cell squeezed between two busy blocks with less than a session free (create none; use the 30-min gap if any exists after HM-27). The ghost must turn red "Doesn't fit here" and a click must toast "Not enough consecutive slots" / "Each session requires 1 hours (2 consecutive slots). Only 1 available here." Report the grammar ("1 hours") and the "slots" wording as COPY.
+**Probe further:** hover a free cell squeezed between two busy blocks with less than a session free (create none; use the 30-min gap if any exists after HM-27). The ghost must turn red and say "No room for a 1 hour session." with the time that is in the way and its state; the tooltip says the same, and a click toasts "Not enough time here" with that reason. "consecutive slots" anywhere is a **BUG**.
 
 ## HM-32 — Click anywhere in a picked session removes that whole session only
 

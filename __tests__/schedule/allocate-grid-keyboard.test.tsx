@@ -80,6 +80,7 @@ beforeEach(() => {
     validationErrors: [],
     requiredSlots: 2,
     toggleSlot: toggleSlotMock,
+    canAddSlot: () => true,
     clearSlots: vi.fn(),
     removeSlots: vi.fn(),
     manualAllocate: vi.fn(),

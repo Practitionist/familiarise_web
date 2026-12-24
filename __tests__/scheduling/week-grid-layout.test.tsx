@@ -430,8 +430,62 @@ describe("UnifiedCalendar hover ghost", () => {
       .getByTestId("grid-blocks")
       .querySelector("[data-ghost]");
     expect(ghost).toHaveAttribute("data-ghost", "blocked");
-    expect(ghost?.textContent).toBe("Doesn't fit here");
+    expect(ghost?.textContent).toBe(
+      "No room for a 1 hour session. 12:00 pm: Closed",
+    );
   });
+
+  it("a cell that picks an earlier start says the whole range before the click, and again after it", () => {
+    // 11:30 is the last free half-hour before lunch, so a click takes 11:00.
+    renderGrid();
+    const cell = cellButton(at(12, 11, 30));
+    expect(cell).toHaveAccessibleName(
+      /^Open · Wed.*11:30.*\. Picks 11:00 am – 12:00 pm$/,
+    );
+    expect(cell.title).toContain("Picks 11:00 am – 12:00 pm");
+    expect(cell.title).not.toContain("Open to book");
+    fireEvent.click(cell);
+    const group = (allocation.toggleSlot as Mock).mock.calls[0][1] as {
+      startTime: Date;
+    }[];
+    expect(group[0].startTime.getTime()).toBe(at(12, 11));
+    expect(
+      within(screen.getByTestId("session-tray")).getByRole("status"),
+    ).toHaveTextContent(/^Picked Wed.*11:00 am – 12:00 pm\. /);
+  });
+
+  it.each([
+    ["a booking", { bookingStatus: "fully-booked" }, "Booked"],
+    [
+      "a co-host's closed time",
+      { outsideCoHostHours: true },
+      "Outside a co-host's hours",
+    ],
+  ])(
+    "a start cut short by %s says so on the cell and on the click",
+    (_what, busy, state) => {
+      const cells = openDays();
+      const mark = (startMs: number, extra: object) =>
+        cells.set(startMs, {
+          ...(cells.get(startMs) as ServerCell),
+          ...extra,
+        });
+      mark(at(12, 9, 30), { bookingStatus: "fully-booked" });
+      mark(at(12, 10, 30), busy);
+      calendarData.serverCells = cells;
+      renderGrid();
+      const cell = cellButton(at(12, 10));
+      const reason = `No room for a 1 hour session. 10:30 am: ${state}`;
+      expect(cell).toHaveAccessibleName(new RegExp(`${reason}$`));
+      fireEvent.click(cell);
+      expect(allocation.toggleSlot).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: `${reason}. Pick another time.`,
+        }),
+      );
+    },
+  );
 
   it("clears when the pointer leaves the grid", () => {
     renderGrid();
@@ -957,7 +1011,7 @@ describe("UnifiedCalendar ways forward", () => {
       expect(lunch).not.toHaveAttribute("aria-disabled");
       expect(lunch).toHaveAttribute("data-slot-state", "unavailable");
       expect(lunch.getAttribute("title")).toContain(
-        "Click to place a session here, for this booking only.",
+        "Picks 12:00 pm – 1:00 pm. For this booking only.",
       );
 
       fireEvent.click(lunch);

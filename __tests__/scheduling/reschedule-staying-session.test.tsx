@@ -231,7 +231,7 @@ describe("a session of this booking that is not being moved", () => {
 
     expect(mockToggleSlot).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Not enough consecutive slots" }),
+      expect.objectContaining({ title: "Not enough time here" }),
     );
   });
 

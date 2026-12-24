@@ -75,7 +75,7 @@ import {
   savedClassSession,
   selectionDropped,
   slotUnavailable,
-  notEnoughConsecutive,
+  noRoomForSession,
 } from "@/lib/scheduling/allocationMessages";
 import { useToast } from "@/hooks/use-toast";
 import { classProgress } from "@/lib/appointments/class-progress";
@@ -117,6 +117,7 @@ import {
   atomIsPlaceableAfterStart,
   buildWeekCells,
   describeAtom,
+  stateLabelOf,
   expandToSession,
   ownSessionsNeedingAttention,
   fitLabel,
@@ -176,7 +177,7 @@ import {
   type GhostPiece,
   type GridFocus,
 } from "@/components/scheduling/WeekGrid";
-import { timeRange } from "@/lib/time/time-range";
+import { timeRange, timeRangeParts } from "@/lib/time/time-range";
 import { type DisplayZone } from "@/lib/time/use-display-zone";
 
 function getSlotsPerCall(sessionDurationInHours?: number): number {
@@ -1501,6 +1502,79 @@ export function UnifiedCalendar({
     [selectedSlots, slotLimits.slotsPerSession],
   );
 
+  /** A session's first and last half-hour starts as one range on the grid's clock. */
+  const sessionRange = useCallback(
+    (starts: readonly number[]) =>
+      timeRange(
+        new Date(starts[0]),
+        new Date(starts[starts.length - 1] + ATOM_MS),
+        gridZone,
+        { clock: "grid" },
+      ),
+    [gridZone],
+  );
+
+  /** Why no session starts at this free time: the next half hour, and what it is. */
+  const noRoomAt = useCallback(
+    (startMs: number): string => {
+      const size = slotLimits.slotsPerSession;
+      let next = startMs + ATOM_MS;
+      while (
+        next < startMs + (size - 1) * ATOM_MS &&
+        isExpandableAtom(next, true)
+      ) {
+        next += ATOM_MS;
+      }
+      const state = stateLabelOf(
+        describeAtom(next, next + ATOM_MS, atomContext),
+      );
+      const { from } = timeRangeParts(
+        new Date(next),
+        new Date(next + ATOM_MS),
+        gridZone,
+        { clock: "grid" },
+      );
+      return `No room for a ${formatDurationLabel(size * 30)} session. ${from}: ${state}`;
+    },
+    [slotLimits.slotsPerSession, isExpandableAtom, atomContext, gridZone],
+  );
+
+  // What a click on each free cell does, so its name says the range and not only the half hour.
+  const pickNotes = useMemo(() => {
+    const notes = new Map<number, string>();
+    const size = Math.max(1, slotLimits.slotsPerSession || 1);
+    if (mode === "view" || selectedSlots.length >= requiredSlots) return notes;
+    for (const [startMs, cell] of weekCells.byStart) {
+      if (!isFreeStatusKey(cell.statusKey) && !atomIsClosedStart(cell)) {
+        continue;
+      }
+      const starts = expandToSession(
+        startMs,
+        size,
+        (at) => at === startMs || isExpandableAtom(at, at > startMs),
+      );
+      notes.set(
+        startMs,
+        starts.length < size
+          ? noRoomAt(startMs)
+          : `Picks ${sessionRange(starts)}`,
+      );
+    }
+    return notes;
+  }, [
+    mode,
+    selectedSlots.length,
+    requiredSlots,
+    slotLimits.slotsPerSession,
+    weekCells,
+    isExpandableAtom,
+    noRoomAt,
+    sessionRange,
+  ]);
+
+  // The pick just made, read out with the count.
+  const [lastPick, setLastPick] = useState<number | null>(null);
+
   // What a click on the hovered or focused cell would place, drawn as a ghost.
   const [previewStart, setPreviewStart] = useState<number | null>(null);
   const ghost = useMemo<GhostPiece[]>(() => {
@@ -1535,7 +1609,7 @@ export function UnifiedCalendar({
           fits: false,
           startMs: previewStart,
           endMs: previewStart + size * ATOM_MS,
-          label: "Doesn't fit here",
+          label: noRoomAt(previewStart),
         },
       ];
     }
@@ -1565,7 +1639,7 @@ export function UnifiedCalendar({
     }
     return pieces.map((piece) => ({
       ...piece,
-      label: `New session · ${timeRange(new Date(starts[0]), new Date(starts[starts.length - 1] + ATOM_MS), gridZone, { clock: "grid" })}`,
+      label: `New session · ${sessionRange(starts)}`,
     }));
   }, [
     mode,
@@ -1575,7 +1649,8 @@ export function UnifiedCalendar({
     slotLimits.slotsPerSession,
     buildAutoExpandGroup,
     canAddSlot,
-    gridZone,
+    noRoomAt,
+    sessionRange,
   ]);
 
   const handleCellActivate = useCallback(
@@ -1702,15 +1777,19 @@ export function UnifiedCalendar({
       }
 
       if (isSelected) {
+        setLastPick(null);
         removeSlots(sessionAtomsAt(cell.startMs));
         return;
       }
       const group = buildAutoExpandGroup(slot);
       const needed = slotLimits.slotsPerSession;
       if (needed > 1 && group.length < needed) {
-        toast(notEnoughConsecutive(needed, group.length));
+        toast(noRoomForSession(noRoomAt(cell.startMs)));
         return;
       }
+      setLastPick(
+        canAddSlot(slot, group) ? group[0].startTime.getTime() : null,
+      );
       toggleSlot(slot, group);
     },
     [
@@ -1732,6 +1811,8 @@ export function UnifiedCalendar({
       outsideHoursAllowed,
       placingOutside,
       classAdds,
+      canAddSlot,
+      noRoomAt,
     ],
   );
 
@@ -2444,6 +2525,7 @@ export function UnifiedCalendar({
                 audience={audience}
                 refreshing={refreshing}
                 tooltipOf={tooltipOf}
+                pickNotes={pickNotes}
                 onActivate={handleCellActivate}
                 onFocusChange={setGridFocus}
                 onPageWeek={pageWeek}
@@ -2538,7 +2620,7 @@ export function UnifiedCalendar({
                 : null
             }
             status={statusNotes}
-            liveText={`${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`}
+            liveText={`${lastPick !== null ? `Picked ${formatDayLabel(new Date(lastPick), { zone: gridZone })}, ${sessionRange([lastPick, lastPick + (slotLimits.slotsPerSession - 1) * ATOM_MS])}. ` : ""}${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`}
             actions={
               showAllocationButtons && mode === "allocate" ? (
                 <>

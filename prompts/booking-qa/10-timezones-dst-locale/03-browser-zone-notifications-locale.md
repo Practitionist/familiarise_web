@@ -230,14 +230,14 @@ Report one **INCONSISTENCY** (P3) with the table you observed. A London or US us
 **Steps:** collect these strings while running the folder (and trigger them where you can):
 
 1. Consultation checkout "Duration" for 60, 90 and 30-min plans.
-2. The grid's "Not enough consecutive slots" toast on a 60-min plan (HM-31).
+2. The grid's "Not enough time here" toast on a 60-min plan (HM-31).
 3. The tray and partial toasts with 1 and 2 remaining sessions.
 4. The allocator's `ALREADY_ALLOCATED` copy ("… (1 confirmed slot(s) exist).").
 5. "Remind sent · next in 1 h" and the remind toast.
 
 **Expect:** "1 hour", "1.5 hours" or "90 minutes", "30 minutes"; no "slot(s)"; one name for a time unit across a page.
 
-**Probe further:** code today: checkout `{durationInHours} hours` ("1 hours", "0.5 hours"); `notEnoughConsecutive` "Each session requires 1 hours (2 consecutive slots)"; "slot(s)". Report each as **COPY** (P3) with the page. 13-copy-a11y-responsive references this case instead of repeating it.
+**Probe further:** code today: checkout `{durationInHours} hours` ("1 hours", "0.5 hours"); "slot(s)". Report each as **COPY** (P3) with the page. 13-copy-a11y-responsive references this case instead of repeating it.
 
 ## TZ-50 — Twelve or twenty-four hours
 
