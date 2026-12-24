@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { CheckList } from "@/components/marketing/CheckList";
 import { Closing } from "@/components/marketing/Closing";
 import { TextLink } from "@/components/marketing/CtaLink";
 import { Experts } from "@/components/marketing/Experts";
@@ -13,12 +14,11 @@ import { LEAD, Section } from "@/components/marketing/Section";
 import { Shell } from "@/components/marketing/Shell";
 import { Trust } from "@/components/marketing/Trust";
 
-import { Checklist } from "./_components/Checklist";
 import { HourPlan } from "./_components/HourPlan";
 import { ResumeQuestions } from "./_components/ResumeQuestions";
 import { RoundPicker } from "./_components/RoundPicker";
 import { SeasonPicker } from "./_components/SeasonPicker";
-import { CTA, FAQS, ROUNDS } from "./data";
+import { CHECKLIST, CTA, FAQS, ROUNDS } from "./data";
 
 export const revalidate = 3600;
 
@@ -83,7 +83,7 @@ export default function CollegeStudentsPage() {
         <HourPlan />
       </Section>
       <Section title="The night before, five small things" tone="soft" split>
-        <Checklist />
+        <CheckList items={CHECKLIST} />
       </Section>
       <Section title="If plans change, here’s what you get back" tone="deep">
         <RefundSlider />

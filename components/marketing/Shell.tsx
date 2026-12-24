@@ -22,7 +22,7 @@ export function Shell({
       style={style}
       className={cn(
         hanken.variable,
-        "w-full overflow-x-clip bg-white pb-20 text-zinc-950 md:pb-0",
+        "w-full overflow-x-clip bg-white text-zinc-950",
       )}
     >
       {children}

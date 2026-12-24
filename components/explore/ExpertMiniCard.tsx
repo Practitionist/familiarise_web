@@ -59,7 +59,7 @@ function ExpertMiniCardImpl({ expert, badge, className }: ExpertMiniCardProps) {
           </AvatarFallback>
         </Avatar>
         {badge && (
-          <span className="rounded-full bg-background px-3 py-1 text-xs font-semibold">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-background px-2.5 py-1 text-[0.6875rem] font-semibold">
             {badge === "trending" ? "Recently reviewed" : "New"}
           </span>
         )}
