@@ -8,7 +8,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("@/lib/novu/service", () => ({
   notifyTrialCompleted: vi.fn(async () => [{ staged: { id: "bell" } }]),
 }));
