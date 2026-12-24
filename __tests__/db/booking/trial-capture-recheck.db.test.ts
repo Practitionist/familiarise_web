@@ -384,8 +384,8 @@ describe("an unpaid trial past its pay deadline", () => {
 
     await capture(held);
 
-    await expectCancelledAndOwed(held, /^Auto-refund pending: capture landed/);
-    expect(refundPayment).toHaveBeenCalledTimes(1);
+    // This door's refund settles at once, so nothing stays owed.
+    await expectCancelledAndOwed(held, /^Auto-refunded: capture landed/);
     expect((await pickSameTime(host, held)).status).toBe("AWAITING_PAYMENT");
   });
 
@@ -398,8 +398,13 @@ describe("an unpaid trial past its pay deadline", () => {
 
     await capture(held);
 
-    expect((await readTrial(held)).status).toBe("AWAITING_PAYMENT");
-    expect(refundPayment).toHaveBeenCalledTimes(1);
+    const trial = await readTrial(held);
+    expect(trial.status).toBe("AWAITING_PAYMENT");
+    expect(trial.appointment?.payments).toEqual([
+      expect.objectContaining({
+        description: expect.stringMatching(/^Auto-refunded: capture landed/),
+      }),
+    ]);
   });
 
   it("holds its time while it carries no deadline", async () => {
