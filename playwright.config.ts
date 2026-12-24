@@ -5,6 +5,7 @@ import {
   APP_PORT,
   APP_URL,
   localAppEnv,
+  RAZORPAY_PORT,
   REDIS_REST_PORT,
 } from "./tests/e2e/support/local-env";
 
@@ -44,9 +45,18 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node_modules/.bin/tsx tests/e2e/support/razorpay.ts",
+      port: RAZORPAY_PORT,
+      env,
+      reuseExistingServer: false,
+    },
+    {
       command: `node_modules/.bin/next start -p ${APP_PORT}`,
       url: `${APP_URL}/api/health/live`,
-      env,
+      env: {
+        ...env,
+        NODE_OPTIONS: "--import ./tests/e2e/support/razorpay-to-stand-in.mjs",
+      },
       reuseExistingServer: false,
       stdout: "pipe",
       timeout: 120_000,
