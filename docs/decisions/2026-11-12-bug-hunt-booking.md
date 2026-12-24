@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-12). All four decisions and the smaller fixes are built on the branch that adds this record. The two new columns reach the shared database through the owner's ordered procedure in [docs/prisma/README.md](../prisma/README.md) (preflight, push, sidecars, assert), which runs two `ADD COLUMN` statements; nothing is backfilled.
 - **Date**: 2026-11-12
 - **Author**: Platform engineering
-- **Related**: [The booking follow-up train](2026-11-12-booking-follow-up-train.md) (its decision 3 asked for a trace of what happens when a held booking outside the new hours is approved), [Booking v2 train B](2026-11-04-booking-v2-train-b.md) (the frozen subscription terms this extends), [Scheduling surfaces, feasibility before money, and booking correctness](2026-11-09-scheduling-surfaces-and-feasibility.md), [Schema reference](../booking/21-schema-reference.md), [Approval payments](../finance/10-money-in/05-approval-payments.md), [Trial sessions](../booking/09-trials.md)
+- **Related**: [The booking follow-up train](2026-11-12-booking-follow-up-train.md) (its decision 3 asked for a trace of what happens when a held booking outside the new hours is approved), [plans and classes](../booking/16-recurring-events-journey.md) (the frozen subscription terms this extends), [Scheduling surfaces, feasibility before money, and booking correctness](2026-11-09-scheduling-surfaces-and-feasibility.md), [Schema reference](../booking/21-schema-reference.md), [Approval payments](../finance/10-money-in/05-approval-payments.md), [Trial sessions](../booking/09-trials.md)
 
 ## Context
 

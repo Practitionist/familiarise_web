@@ -28,7 +28,7 @@ Dev switches first. Production is not touched until dev is healthy and the owner
 
 The split is gated on the Pro upgrade of the Supabase organisation and the versioned-migration cutover ([the schema freeze and cutover plan](../prisma/02-schema-freeze-and-migration-cutover.md)), and it must be done before the first live Razorpay keys go in. Owner decision of 2026-12-01: the split is a go-live gate ([Gate 1 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#gate-1-a-separate-production-database-before-the-live-razorpay-keys)), not something to wait for the first customers to trigger. Nothing below runs before the cutover branch is merged, so every step is **(planned)**.
 
-The [load-test plan](../enterprise/50-operations/11-load-test-plan.md) can only run after the dev half of this split.
+The [load-test plan](../enterprise/50-operations/10-load-test-plan.md) can only run after the dev half of this split.
 
 ## Why the split exists
 

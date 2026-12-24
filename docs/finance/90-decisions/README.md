@@ -38,7 +38,6 @@ All of these live in `docs/enterprise/70-design-decisions/`.
 | [Class-series money rules](../../decisions/2026-09-25-class-series-money-rules.md)                                                       | How refunds, credits and make-ups work for a class series.                                                      |
 | [Appointment money is per seat](../00-overview/02-glossary-and-status-reference.md#why-a-group-booking-shows-money-as-a-status-per-seat) | On a group event, money is a status per seat, and an attendee sees only their own.                              |
 | [Session outcomes](../../decisions/2026-09-25-session-outcomes.md)                                                                       | How presence, voids and misses decide a session's outcome, which in turn decides whether money is owed back.    |
-| [RBI payment aggregator posture](../../enterprise/40-compliance-and-data/07-rbi-payment-aggregator-posture.md)                           | Why the platform is not a payment aggregator and what must stay true for that to hold.                          |
 | [Payment gateways: one rail](../10-money-in/04-razorpay-gateway-and-currency.md#why-razorpay-and-razorpayx-only)                         | Why only Razorpay and RazorpayX are integrated, what was rejected, and what is deferred with a revisit trigger. |
 
 ## Where in code

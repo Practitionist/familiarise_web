@@ -199,6 +199,8 @@ No back office page lists or settles parked payouts, so this is an API call. Bot
 | Expert       | `GET /api/admin/payouts?needsReconciliation=1`     | `POST /api/admin/payouts/[id]`, `resolve-not-paid` or `resolve-paid`       |
 | Organisation | `GET /api/admin/org-payouts?needsReconciliation=1` | `POST /api/admin/org-payouts/[id]/resolve`, `outcome` `not-paid` or `paid` |
 
+Vendor guidance, not enforced by our code: an IMPS or UPI payout `processing` past 3 minutes may be network-deemed successful and settle up to three working days later. Never fail or resend it.
+
 First check the RazorpayX statement of the debit account the first send recorded. **Not paid** fails the payout, returns its earnings and tells the payee. It first asks RazorpayX by the payout's own reference and refuses (`GATEWAY_KNOWS_PAYOUT`) while a payout is held there, so a transfer the list shows late is bound instead of paid again. **Paid**, with the RazorpayX payout id, binds it, and the jobs and webhooks then settle it. A parked payout that carries a gateway id is settled only while RazorpayX still does not know that id.
 
 "Paid" binds only on positive evidence that the RazorpayX payout is this one.
@@ -237,7 +239,7 @@ A "no record" can be wrong: the list can miss a payout, or the debit account can
 
 ## What a run reports
 
-Each key is one report per run, naming the payouts it touched.
+Each key is one report per run, naming the payouts it touched. Set `ENABLE_BETTERSTACK_TELEMETRY=true`, with its token and URL, before live payouts, or payout events never leave Postgres.
 
 | Report key                                                                       | Meaning                                                                                     |
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |

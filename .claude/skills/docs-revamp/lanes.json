@@ -77,53 +77,21 @@
         "docs/booking/01-architecture.md",
         "docs/booking/02-event-types-and-validation.md",
         "docs/booking/03-interval-math-and-calculations.md",
-        "docs/booking/04-api-reference.md",
         "docs/booking/05-troubleshooting-and-changelog.md",
         "docs/booking/09-trials.md",
         "docs/booking/10-checkout-payment-integration.md",
-        "docs/booking/11-dependency-graphs.md",
-        "docs/booking/12-concurrency-and-locking.md",
         "docs/booking/13-cron-jobs-and-background-tasks.md",
         "docs/booking/14-local-development-and-testing.md",
         "docs/booking/15-checklist.md",
         "docs/booking/16-recurring-events-journey.md",
-        "docs/booking/17-org-funded-checkout.md",
         "docs/booking/19-dst-and-timezone-posture.md",
-        "docs/booking/20-availability-grid-cost.md",
         "docs/booking/21-schema-reference.md",
         "docs/booking/22-explore-booking-dialog.md",
         "docs/booking/23-allocator-objective-earliest-fit.md",
         "docs/booking/README.md",
-        "docs/booking/research/01-v2a-booking-product-and-system-review.md",
-        "docs/booking/research/02-v2a-appendix-a-requests-reschedule-cancel.md",
-        "docs/booking/research/03-v2a-appendix-b-heatmap.md",
-        "docs/booking/research/04-v2a-appendix-c-allocation-multiweek-naming.md",
-        "docs/booking/research/05-v2a-appendix-d-competitors.md",
-        "docs/booking/research/06-v2b-retention-conversion-lifecycle.md",
-        "docs/booking/research/README.md",
         "docs/calendar/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/13-postgres-native-concurrency.md",
-        "docs/enterprise/70-design-decisions/16-slot-freshness-without-realtime.md",
-        "docs/enterprise/70-design-decisions/17-timezone-pinned-to-ist-for-launch.md",
-        "docs/enterprise/70-design-decisions/24-offering-content-model.md",
-        "docs/enterprise/70-design-decisions/33-booking-mode-pay-link-window-and-request-caps.md",
-        "docs/decisions/2026-09-27-offering-plan-draft-status.md",
-        "docs/decisions/2026-11-03-booking-v2-direction.md",
-        "docs/decisions/2026-11-04-booking-v2-train-b.md",
-        "docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md",
-        "docs/decisions/2026-11-12-booking-follow-up-train.md",
-        "docs/decisions/2026-11-13-product-lifecycles.md",
-        "docs/decisions/2026-11-13-subscription-demand-bounds.md",
-        "docs/decisions/2026-11-13-trial-and-public-booking-surfaces.md",
-        "docs/decisions/2026-11-14-booking-states-and-demand-guidance.md",
-        "docs/decisions/2026-11-15-trial-history-many-per-pair.md",
-        "docs/decisions/2026-11-19-booking-audit-decisions.md",
-        "docs/decisions/2026-11-19-schedule-switch-blockers.md",
-        "docs/decisions/2026-11-21-unverified-experts-cannot-be-booked.md",
-        "docs/decisions/2026-12-23-a-class-is-created-without-a-calendar.md"
-      ]
+      "decisions": []
     },
     {
       "id": "booking-changes",
@@ -133,6 +101,10 @@
       "needs": ["booking"],
       "notes": "Follow the plan the owner approved on the booking lane.",
       "files": [
+        "docs/booking/04-api-reference.md",
+        "docs/booking/12-concurrency-and-locking.md",
+        "docs/booking/17-org-funded-checkout.md",
+        "docs/booking/20-availability-grid-cost.md",
         "docs/booking/06-booking-lifecycle.md",
         "docs/booking/07-rescheduling-flow.md",
         "docs/booking/08-cancellation-flow.md",
@@ -140,6 +112,17 @@
         "docs/booking/24-late-joiners.md"
       ],
       "decisions": [
+        "docs/enterprise/70-design-decisions/13-postgres-native-concurrency.md",
+        "docs/enterprise/70-design-decisions/16-slot-freshness-without-realtime.md",
+        "docs/enterprise/70-design-decisions/33-booking-mode-pay-link-window-and-request-caps.md",
+        "docs/decisions/2026-11-03-booking-v2-direction.md",
+        "docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md",
+        "docs/decisions/2026-11-12-booking-follow-up-train.md",
+        "docs/decisions/2026-11-13-product-lifecycles.md",
+        "docs/decisions/2026-11-13-subscription-demand-bounds.md",
+        "docs/decisions/2026-11-13-trial-and-public-booking-surfaces.md",
+        "docs/decisions/2026-11-14-booking-states-and-demand-guidance.md",
+        "docs/decisions/2026-11-19-booking-audit-decisions.md",
         "docs/enterprise/70-design-decisions/28-typed-versioned-cancellation-policy.md",
         "docs/decisions/2026-09-25-session-outcomes.md",
         "docs/decisions/2026-11-05-reallocation-keeps-held-seats.md",
@@ -198,11 +181,7 @@
         "docs/enterprise/40-compliance-and-data/",
         "docs/enterprise/50-operations/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/09-webhook-rotation-grace.md",
-        "docs/decisions/2026-11-19-org-billing-drafts-and-account-pages.md",
-        "docs/decisions/2026-12-12-org-tax-country-and-address-country-unchecked-at-launch.md"
-      ]
+      "decisions": []
     },
     {
       "id": "stream",

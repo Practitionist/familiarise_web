@@ -12,7 +12,7 @@
  *
  * The rule: the expert's `User.timezone` is the source, a caller-supplied
  * value may only agree with it, and an absent or unusable zone falls back to
- * the launch offset rather than to UTC (ADR 17 — IST-only at launch).
+ * the launch offset rather than to UTC (IST-only at launch; docs/booking/19-dst-and-timezone-posture.md).
  */
 
 import { getTimezoneOffsetMinutes } from "@/utils/scheduling-engine/slotTimeUtils";
@@ -40,7 +40,7 @@ export function weeklyLocalColumnsForSave(
   );
 }
 
-/** IST. The platform's only market at launch (ADR 17). */
+/** IST. The platform's only market at launch. */
 export const LAUNCH_UTC_OFFSET_MINUTES = 330;
 export const LAUNCH_TIMEZONE = "Asia/Kolkata";
 
