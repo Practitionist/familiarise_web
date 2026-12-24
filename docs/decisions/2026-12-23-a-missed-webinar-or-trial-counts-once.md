@@ -19,7 +19,8 @@ An expert who cancelled a sold webinar or a trial got a strike, and one who did 
 
 ## Consequences
 
-- Until the absence is confirmed the free trial reads `COMPLETED`, so the pair stays blocked for up to 48 hours.
+- Until the absence is confirmed the free trial stays `SCHEDULED`, so the pair stays blocked: up to 48 hours, or until an operator decides a verdict on weak evidence. The auto-complete pass waits for it (`NO_OPEN_TRIAL_VERDICT`).
+- Nobody gets "Continue with {expert}" for a trial the expert missed, whichever door completes it (`stageTrialCompletedNotices`).
 - A freed trial can no longer convert. A trial whose learner already subscribed stays `CONVERTED`.
 - An operator who later rules that the session was held does not bring the trial or the strike back, as on a mentorship.
 

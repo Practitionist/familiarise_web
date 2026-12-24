@@ -3,12 +3,13 @@
  * public page, so the real reader offers it only while that page is public:
  * the expert VERIFIED and not deleted.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readLapsedPayLinks } from "../../../lib/data/lapsed-pay-links";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -25,12 +26,12 @@ async function lapsedLink(expert: {
       deletedAt: expert.deleted ? new Date() : null,
     },
   });
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(4, 9);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "EXPIRED",
@@ -48,7 +49,7 @@ async function lapsedLink(expert: {
       reason: "PAYMENT_LAPSED",
     },
   });
-  return { consultee, request };
+  return { learner, request };
 }
 
 describe("the lapsed pay-link reader", () => {
@@ -64,10 +65,8 @@ describe("the lapsed pay-link reader", () => {
 
     const links = async (c: { learnerProfileId: string }) =>
       (await readLapsedPayLinks(c.learnerProfileId)).map((l) => l.id);
-    expect(await links(shown.consultee)).toEqual([
-      shown.request.consultationId,
-    ]);
-    expect(await links(unverified.consultee)).toEqual([]);
-    expect(await links(deleted.consultee)).toEqual([]);
+    expect(await links(shown.learner)).toEqual([shown.request.consultationId]);
+    expect(await links(unverified.learner)).toEqual([]);
+    expect(await links(deleted.learner)).toEqual([]);
   });
 });

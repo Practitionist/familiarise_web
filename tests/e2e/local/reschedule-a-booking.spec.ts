@@ -48,12 +48,12 @@ test("a learner moves a free booking to another time, and it is confirmed at onc
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(MOVING_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   await page.goto(`/explore/experts/${expert.id}`);
   await expertProfileScreen(page).bookOnLastFreeDay(MOVABLE_PLAN.title);
   await checkoutScreen(page).confirmFreeBooking();
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   await expect.poll(async () => (await booking())?.status).toBe("APPROVED");
   const [booked] = (await booking())?.appointment?.occurrences ?? [];
 

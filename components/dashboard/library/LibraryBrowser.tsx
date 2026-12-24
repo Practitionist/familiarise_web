@@ -124,7 +124,7 @@ export function toPlayerItem(
   };
 }
 
-/** "Subscription · Started 7 Sept 2026 · 6 sessions". */
+/** "Mentorship · Started 7 Sept 2026 · 6 sessions". */
 function sessionLine(
   session: LibrarySession,
   day: (iso: string | null) => string,

@@ -27,7 +27,7 @@ const COPY_BY_TAG: Record<string, string> = {
     "One of these times has passed or starts too soon to confirm. Pick a later time.",
   TOO_FAR: SLOT_TOO_FAR_MESSAGE,
   OUTSIDE_PLAN_WEEK:
-    "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar.",
+    "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar.",
   PLAN_WEEK_FULL:
     "That's more sessions than this plan week has room for. Remove a time, or place it next week.",
   PLAN_TOTAL_REACHED:

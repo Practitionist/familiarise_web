@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), B4 (IST), DR (Australia/Sydney) buyers.
 **Docs under test:** `docs/booking/16-recurring-events-journey.md` §3b-i (batches and late join); `lib/payments/checkout/handlers/class.ts`; `lib/booking/class-enrolment.ts` (`classEnrolmentFrom`, `sessionsBoughtLabel`); `lib/booking/seat-leave.ts`; `components/booking/CancellationPolicyNote.tsx`.
 
-A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's single wrapper appointment, covering every session. `sessionsPurchased` records how many sessions the seat paid for (N for an on-time buyer, fewer for a late joiner). Seat-leave before any session is delivered follows the window rule: full refund outside the plan's free-cancellation window (default 24 h before the **next** session), refused inside it (409 `REFUND_WINDOW_CLOSED`). Once the class is under way a leave refunds by the class quote (06-f, CL-63).
+A seat is one `AppointmentParticipant` (`role = LEARNER`) on the class's single wrapper appointment, covering every session. `sessionsPurchased` records how many sessions the seat paid for (N for an on-time buyer, fewer for a late joiner). Seat-leave before any session is delivered follows the window rule: full refund outside the plan's free-cancellation window (default 24 h before the **next** session), refused inside it (409 `REFUND_WINDOW_CLOSED`). Once the class is under way a leave refunds by the class quote (06-f, CL-63).
 
 **Run order inside this file:** CL-27 → CL-30, then CL-34 → CL-37, then CL-31 → CL-33 last (they shift `qa-CL-01`'s first sessions into the past, after which the class is under way and the leave rule changes).
 
@@ -21,7 +21,7 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 
 - Card: "Starts Mon <date> · Mondays…" or "Varies" (two weekdays; record), "5 seats left" style count, the free-cancellation line.
 - Checkout: price ₹1,000 for all 8 sessions; note "Cancel at least 24 hours before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded."
-- DB: B2 `CONSULTEE` participant `CONFIRMED` (after capture), `sessionsPurchased = 8`; R-04 `Payment` `SUCCEEDED` ₹1,000 (+ tax), earnings for H2 with the class hold (24 h after each session or per the money rules; 08 checks).
+- DB: B2 `LEARNER` participant `CONFIRMED` (after capture), `sessionsPurchased = 8`; R-04 `Payment` `SUCCEEDED` ₹1,000 (+ tax), earnings for H2 with the class hold (24 h after each session or per the money rules; 08 checks).
 - B2's Appointments lists the class with 8 sessions in London time (Mon 12:30, Thu 12:30… per CL-01's times).
 
 **Cross-check:** H2's Participants and Offerings seats (1/5); B2's Payments; bells and outbox.
@@ -36,7 +36,7 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 
 **Probe further:** the batch card says "Mondays" (host weekday). For a buyer in a zone where the session falls on another calendar day, is "Mondays" still right? (Try a Tue 07:00 IST session: Monday 17:30 in LA.)
 
-## CL-29 — Enrolling twice; a consultant or co-host can't enrol
+## CL-29 — Enrolling twice; an expert or co-host can't enrol
 
 **Steps:**
 

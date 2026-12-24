@@ -96,7 +96,7 @@ export interface PollFetchOutcome {
 }
 
 export interface PollContext {
-  /** autoLoad && consultantId — the same gate the fetch effects use. */
+  /** autoLoad && expertId — the same gate the fetch effects use. */
   enabled: boolean;
   /** document.visibilityState at decision time. */
   visibilityState: DocumentVisibilityState;
@@ -137,7 +137,7 @@ export function shouldRefetchOnReturn(msSinceLastFetch: number): boolean {
 
 /** Everything the scheduler asks the hook, so none of it is captured stale. */
 export interface AvailabilityPollerDeps {
-  /** `autoLoad && consultantId` — the same gate the fetch effects use. */
+  /** `autoLoad && expertId` — the same gate the fetch effects use. */
   isEnabled: () => boolean;
   visibilityState: () => DocumentVisibilityState;
   /** Milliseconds since the last availability fetch stamped its time. */

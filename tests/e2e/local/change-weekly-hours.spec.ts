@@ -33,7 +33,7 @@ test("an expert changes their weekly hours, and a learner is offered only the ne
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   const profile = expertProfileScreen(page);
   await page.goto(`/explore/experts/${expert.id}`);
@@ -46,7 +46,7 @@ test("an expert changes their weekly hours, and a learner is offered only the ne
   const theirSignIn = signInScreen(theirPage);
   await theirSignIn.open();
   await theirSignIn.signIn(HOURS_EXPERT.email, PASSWORD);
-  await expect(theirPage).toHaveURL(/\/dashboard\/consultant\//);
+  await expect(theirPage).toHaveURL(/\/dashboard\/expert\//);
 
   const availability = availabilityScreen(theirPage);
   await availability.open();

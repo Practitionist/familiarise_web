@@ -53,7 +53,7 @@ Three guarantees follow. The buyer's money state is exact when Phase 1 commits, 
 
 ## 2. A refund and a payout
 
-A refund is two-phase: the `Refund` row reserves the amount, Razorpay is called outside any transaction with the refund id as its idempotency key, and the cascade (legs, earnings, tax documents, journal) runs only when the gateway confirms. A consultant payout releases earnings after the hold, batches them, and writes the withholding record only when the RazorpayX webhook says the money moved.
+A refund is two-phase: the `Refund` row reserves the amount, Razorpay is called outside any transaction with the refund id as its idempotency key, and the cascade (legs, earnings, tax documents, journal) runs only when the gateway confirms. An expert payout releases earnings after the hold, batches them, and writes the withholding record only when the RazorpayX webhook says the money moved.
 
 ```mermaid
 flowchart LR
@@ -65,9 +65,9 @@ flowchart LR
     RC["applyRefundCascade:<br/>legs, earnings, credit notes, refund:id journal"]
     RS["reconcile-refunds / retry-auto-refunds"]
   end
-  subgraph Payout["Consultant payout"]
+  subgraph Payout["Expert payout"]
     REL["release-earnings after the hold period"]
-    PB["create-payout-batch: ConsultantPayout BATCHED"]
+    PB["create-payout-batch: ExpertPayout BATCHED"]
     RX[("RazorpayX")]
     PW["payout.processed webhook: COMPLETED<br/>payout:id journal, TDSRecord"]
     TR["tds-return-draft each quarter"]
@@ -77,7 +77,7 @@ flowchart LR
   REL --> PB --> RX --> PW --> TR
 ```
 
-The refund path has one front door on purpose. Every rail that can return money, whether a cancellation, a removed seat, an incident or a support remedy, produces a `Refund` row through `refundBookingPayment`, so the reservation, the idempotency key and the credit note are never skipped. Detail: [refunds](../30-refunds-disputes/01-refunds.md), [consultant payouts](../40-payouts/03-consultant-payouts.md).
+The refund path has one front door on purpose. Every rail that can return money, whether a cancellation, a removed seat, an incident or a support remedy, produces a `Refund` row through `refundBookingPayment`, so the reservation, the idempotency key and the credit note are never skipped. Detail: [refunds](../30-refunds-disputes/01-refunds.md), [expert payouts](../40-payouts/03-consultant-payouts.md).
 
 ## 3. An organisation funds its members
 

@@ -31,7 +31,7 @@ interface RetimeDialogProps {
   onCancel: () => void;
   title: string;
   /** The host whose calendar labels the new times. */
-  consultantId: string;
+  expertId: string;
   /** The session keeps its length; the picker checks that much free time. */
   sessionMinutes: number;
   /** The webinar being moved: its own session reads free, its co-hosts' time busy. */
@@ -51,7 +51,7 @@ export function RetimeDialog({
   onConfirm,
   onCancel,
   title,
-  consultantId,
+  expertId,
   sessionMinutes,
   webinarId,
   appointmentId,
@@ -120,7 +120,7 @@ export function RetimeDialog({
         )}
         {!usedUp && (
           <SingleTimePicker
-            consultantId={consultantId}
+            expertId={expertId}
             zone={zone}
             theme="light"
             audience="host"

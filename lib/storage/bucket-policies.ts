@@ -60,7 +60,7 @@ export const BUCKET_POLICIES = {
     // No SVG: an SVG can carry script, and nothing here can sanitise one.
     allowedMimeTypes: [...IMAGE_TYPES],
   },
-  // Consultant cover images and intro videos; both sit on cached public pages.
+  // Expert cover images and intro videos; both sit on cached public pages.
   "profile-media": {
     public: true,
     fileSizeLimit: 50 * MB,

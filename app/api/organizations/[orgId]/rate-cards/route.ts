@@ -2,7 +2,7 @@
  * GET  /api/organizations/[orgId]/rate-cards
  * POST /api/organizations/[orgId]/rate-cards
  *
- * Org-scoped rate cards govern the 3-way split (platform / org / consultant)
+ * Org-scoped rate cards govern the 3-way split (platform / org / expert)
  * in basis points. Bps are integer — no float drift — and must sum to 10000.
  *
  * A RateCard is never mutated after creation; a "change" rotates via

@@ -6,8 +6,8 @@ import { TeamPageClient } from "./TeamPageClient";
  *
  * ## Why here and not under `/dashboard/admin/users`
  *
- * The `users` page is the *whole platform's* directory — 400+ consultees and
- * consultants, paginated, with User 360 drill-down. This page is the
+ * The `users` page is the *whole platform's* directory — 400+ learners and
+ * experts, paginated, with User 360 drill-down. This page is the
  * twenty-person list of people who can reach the console, and the actions
  * that change their access (add staff, reset 2FA).
  *

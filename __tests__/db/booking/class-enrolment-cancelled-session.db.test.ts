@@ -6,6 +6,7 @@
  * other seat's; once the window lapsed into refunds they are sold the five that
  * will run for ₹5,000. Real quote, checkout, capture, sweep and leave.
  */
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -25,29 +26,42 @@ import {
   seatPaidWith,
 } from "./harness-seat-leave-route";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 /** The op of every error report sent, so a run's report can be counted. */
-const mockReported: string[] = [];
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+const mockReported: string[] = vi.hoisted(() => []);
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryError: (error: unknown, opts: { op: string }) => {
+    reportSentryError: (
+      error: unknown,
+      opts: Parameters<typeof actual.reportSentryError>[1] & { op: string },
+    ) => {
       mockReported.push(opts.op);
       return actual.reportSentryError(error, opts);
     },
   };
 });
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -65,7 +79,7 @@ import { seatLedger } from "../../../lib/booking/class-series";
 import { transitionOccurrenceCompletion } from "../../../lib/booking/transitions";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const UNIT = 100_000;
 
@@ -297,7 +311,7 @@ describe("inside session 5's make-up window", () => {
 
     expect(await leaveWithNotice(cls, buyer.userId)).toBe(200);
     expect(await refundedPaise(order.id)).toBe(6 * UNIT);
-    jest.useRealTimers();
+    vi.useRealTimers();
 
     await lapseSession5(cls);
     expect(await refundedPaise(order.id)).toBe(6 * UNIT);
@@ -718,9 +732,10 @@ describe.each(Object.entries(SESSION_5_MISSES))(
       });
       const held = await holdSeat(cls);
       await lapse(cls.session5);
-      const door = jest.requireMock(
-        "../../../lib/payments/operations/booking-refund",
-      ) as { refundBookingPayment: jest.Mock };
+      const door =
+        (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+          refundBookingPayment: Mock;
+        };
       door.refundBookingPayment.mockImplementationOnce(
         async (args: Parameters<typeof refundOnRows>[0]) => {
           await captureSeat(cls, held);

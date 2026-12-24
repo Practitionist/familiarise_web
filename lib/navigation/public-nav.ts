@@ -56,7 +56,7 @@ const EXPLORE_COLUMNS: NavColumn[] = [
       {
         label: "Find experts",
         href: "/explore/experts",
-        description: "Verified consultants across every field",
+        description: "Verified experts across every field",
         icon: Search,
       },
       {

@@ -40,7 +40,7 @@ export interface CreateOrganizationWizardProps {
   /**
    * #863 — whether host orgs are enabled (ENABLE_HOST_ORGS). The flag is
    * server-only, so the render sites read it and pass it here; OrgInfoStep
-   * hides the "Host consultants" capability when false so a user can't tick a
+   * hides the "Host experts" capability when false so a user can't tick a
    * box the POST would only reject with 400 HOST_ORGS_GATED.
    */
   hostOrgsEnabled?: boolean;

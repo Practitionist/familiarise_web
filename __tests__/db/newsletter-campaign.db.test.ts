@@ -10,33 +10,46 @@
  *  - a send held past the provider's replay window is recorded as unconfirmed;
  *  - a relay that runs out of time still leaves the campaign its turn.
  */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 
 import type { CreateEmailOptions, CreateEmailRequestOptions } from "resend";
 
-const mockSend = jest.fn();
-const mockConfirmSend = jest.fn();
-const mockCaptureMessage = jest.fn();
+const mockSend = vi.hoisted(() => vi.fn());
+const mockConfirmSend = vi.hoisted(() => vi.fn());
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual<typeof import("@sentry/core")>("@sentry/core"),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/core")>("@sentry/core")),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    emails: { send: (...args: unknown[]) => mockSend(...args) },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
+      emails: { send: (...args: unknown[]) => mockSend(...args) },
+    };
+  }),
 }));
 /** Runs right after a campaign message is staged, before its transaction commits. */
-const mockAfterStage: { hook: ((to: string) => Promise<void>) | null } = {
-  hook: null,
-};
-jest.mock("../../lib/email/deliver", () => {
-  const actual = jest.requireActual<typeof import("../../lib/email/deliver")>(
-    "../../lib/email/deliver",
-  );
+const mockAfterStage: { hook: ((to: string) => Promise<void>) | null } =
+  vi.hoisted(() => ({
+    hook: null,
+  }));
+vi.mock("../../lib/email/deliver", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/email/deliver")
+  >("../../lib/email/deliver");
   return {
     ...actual,
     stage: async (...args: Parameters<typeof actual.stage>) => {
@@ -46,8 +59,10 @@ jest.mock("../../lib/email/deliver", () => {
     },
   };
 });
-jest.mock("../../lib/email", () => ({
-  ...jest.requireActual<typeof import("../../lib/email")>("../../lib/email"),
+vi.mock("../../lib/email", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email")>(
+    "../../lib/email",
+  )),
   sendNewsletterConfirmEmail: (...args: unknown[]) => mockConfirmSend(...args),
 }));
 
@@ -170,7 +185,7 @@ function relayFor(campaignId: string, minutesAhead: number) {
     prisma: store,
     resend: {
       emails: { send: (...args) => mockSend(...args) },
-      batch: { send: jest.fn() },
+      batch: { send: vi.fn() },
     },
     now: () => Date.now() + minutesAhead * 60_000,
   });
@@ -203,10 +218,12 @@ beforeEach(async () => {
   mockCaptureMessage.mockReset();
   mockAfterStage.hook = null;
   mockSend.mockReset();
-  mockSend.mockImplementation(async () => ({
-    data: { id: `re_${randomUUID()}` },
-    error: null,
-  }));
+  mockSend.mockImplementation(async function () {
+    return {
+      data: { id: `re_${randomUUID()}` },
+      error: null,
+    };
+  });
   mockConfirmSend.mockReset();
   mockConfirmSend.mockResolvedValue({ success: true, staged: true });
 });
@@ -901,7 +918,7 @@ describe("a relay that runs out of time with a campaign waiting", () => {
 
   beforeEach(async () => {
     skewMs = 0;
-    jest.spyOn(Date, "now").mockImplementation(() => realNow() + skewMs);
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + skewMs);
     // The whole job runs here, so mail and campaigns other cases left are put aside.
     await prisma.emailOutbox.updateMany({
       where: { status: { in: ["PENDING", "RETRY"] } },
@@ -912,7 +929,7 @@ describe("a relay that runs out of time with a campaign waiting", () => {
       data: { status: "FINISHED" },
     });
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("gives the campaign a turn on every busy run, and none once a refusal stops sending", async () => {
     const tag = randomUUID();

@@ -1,7 +1,7 @@
 /**
  * `@/components/ui/select` as a native `<select>` named by the trigger's
  * `aria-label`, so a jsdom test picks an option with `fireEvent.change`.
- * Use: `jest.mock("<path>/components/ui/select", () => require("<path>/__tests__/fixtures/native-select"))`.
+ * Use: `vi.mock("<path>/components/ui/select", () => vi.importActual("<path>/__tests__/fixtures/native-select"))`.
  */
 
 import * as React from "react";

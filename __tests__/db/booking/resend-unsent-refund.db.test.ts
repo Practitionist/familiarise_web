@@ -3,6 +3,7 @@
  * under the same key, once the capture's complete listing proves the gateway holds no such refund. Real Postgres,
  * the real refund writer and the real job; the gateway is a fake answering by key.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -29,7 +30,7 @@ type GatewayRefund = {
 type Request = { url: string; key: string; body: string };
 
 /** The fake gateway: what it was sent, what it holds, and how it answers next. */
-const mockGateway = {
+const mockGateway = vi.hoisted(() => ({
   capture: { id: "", status: "captured", amount: 0 },
   sent: [] as Request[],
   refunds: [] as GatewayRefund[],
@@ -37,52 +38,66 @@ const mockGateway = {
   unreachable: false,
   refuses: null as { status: number; description: string } | null,
   captureRead: true,
-};
+}));
 
-jest.mock("razorpay", () =>
-  jest.fn().mockImplementation(() => ({
-    orders: {
-      fetchPayments: async () => ({
-        count: 1,
-        items: [{ ...mockGateway.capture, currency: "INR" }],
-      }),
-    },
-    payments: {
-      fetch: async (id: string) => {
-        if (!mockGateway.captureRead) throw new Error("socket hang up");
-        return {
-          ...mockGateway.capture,
-          id,
-          order_id: "order_dbtier",
-          currency: "INR",
-          notes: {},
-        };
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
+      orders: {
+        fetchPayments: async () => ({
+          count: 1,
+          items: [{ ...mockGateway.capture, currency: "INR" }],
+        }),
       },
-      fetchMultipleRefund: async (
-        _id: string,
-        page: { count: number; skip: number },
-      ) => ({
-        items: mockGateway.refunds.slice(page.skip, page.skip + page.count),
-      }),
-    },
-  })),
+      payments: {
+        fetch: async (id: string) => {
+          if (!mockGateway.captureRead) throw new Error("socket hang up");
+          return {
+            ...mockGateway.capture,
+            id,
+            order_id: "order_dbtier",
+            currency: "INR",
+            notes: {},
+          };
+        },
+        fetchMultipleRefund: async (
+          _id: string,
+          page: { count: number; skip: number },
+        ) => ({
+          items: mockGateway.refunds.slice(page.skip, page.skip + page.count),
+        }),
+      },
+    };
+  }),
+}));
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-jest.mock("../../../lib/payments/discovery/refund-discovery", () => ({
+vi.mock("../../../lib/payments/discovery/refund-discovery", () => ({
   discoverGatewayRefunds: async () => quietRefundDiscovery(),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import { moveClassSessions } from "../../../lib/booking/class-session-move";
@@ -90,9 +105,9 @@ import { giveUpMovedSession } from "../../../lib/booking/moved-session-share";
 import { refundLateCapture } from "../../../lib/payments/webhooks/handlers";
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
 
-const writer = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as typeof import("../../../lib/payments/operations/booking-refund");
+const writer = await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>("../../../lib/payments/operations/booking-refund");
 
 const PRICE = 400_000;
 const PART = 100_000;

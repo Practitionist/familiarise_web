@@ -60,11 +60,11 @@ export function availabilityDigest(input: AvailabilityDigestInput): string {
 /** The digest of the schedule as `db` reads it now; null for a missing profile. */
 export async function readAvailabilityDigest(
   db: Pick<Tx, "expertProfile">,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<string | null> {
   // join-loading: allow shared helper whose client can be a transaction
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       scheduleType: true,
       user: { select: { timezone: true } },

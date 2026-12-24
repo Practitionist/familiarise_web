@@ -2,6 +2,7 @@
  * A money notice belongs to the event that caused it, not to its figures: a second top-up, failed
  * payment, reopened dispute or low-balance reminder that reads the same still rings.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import {
@@ -14,16 +15,22 @@ import { NOVU_WORKFLOWS } from "../../lib/novu/workflows";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
 import { seedHeldSeat, seedWebinar } from "./booking/harness-seats";
 import { seedUser } from "./seed";
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 const bells = (
@@ -124,7 +131,7 @@ it("reminds the owner of an unchanged low balance again after the cooldown", asy
 
 it("rings each of two equal payments to one expert that failed for one reason", async () => {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   for (const day of [5, 6]) {
     const startsAt = futureAt(day, 9);
     const { payment } = await seedOneToOne(

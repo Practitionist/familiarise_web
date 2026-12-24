@@ -13,7 +13,7 @@ import {
   readEventListQuery,
 } from "@/lib/api/bookings/event-list-query";
 import { withListPaymentCurrency } from "@/lib/booking/list-selects";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 
 /** The unscheduled side list is a to-do list, not a history. */
 const UNSCHEDULED_TAKE = 100;
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     if (!query.ok) return query.response;
     const {
       learnerProfileId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startDateStr,
       endDateStr,
       unscheduled,
@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
           where: {
             ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
             OR: [
-              // Get classes where consultee is registered through appointments
+              // Get classes where learner is registered through appointments
               { appointment: learnerLiveSeat(learnerProfileId) },
             ],
             ...dateFilter,
@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
             appointment: {
               include: {
                 occurrences: { orderBy: { startsAt: "asc" } },
-                // A group appointment carries every attendee's Payment; return only this consultee's.
+                // A group appointment carries every attendee's Payment; return only this learner's.
                 payments: {
                   where: {
                     user: { learnerProfile: { id: learnerProfileId } },
@@ -104,12 +104,12 @@ export async function GET(request: NextRequest) {
           ],
         })
         .then((rows) => rows.map(withListPaymentCurrency));
-    } else if (consultantProfileId) {
+    } else if (expertProfileId) {
       classes = await prisma.class.findMany({
         relationLoadStrategy: "join",
         where: {
           classPlan: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             ...(classPlanOrgWhere ?? {}),
           },
           ...dateFilter,
@@ -121,7 +121,7 @@ export async function GET(request: NextRequest) {
         include: {
           classPlan: {
             include: {
-              expertProfile: { select: consultantPublicScalars },
+              expertProfile: { select: expertPublicScalars },
               topics: true,
               classContents: {
                 orderBy: {

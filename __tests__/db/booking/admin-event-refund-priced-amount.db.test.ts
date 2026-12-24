@@ -3,6 +3,7 @@
  * route and the refund writer, and never pays more than its own seat plan priced: a plan that comes out lower
  * when it runs pays the lower figure and alerts once, and one that comes out higher is refused.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockRefundAnswers } from "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -16,9 +17,11 @@ import { opsAdmin, refundDoor } from "./harness-edges";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 
-const mockSentryMessage = jest.fn();
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
+const mockSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
   reportSentryMessage: (...a: unknown[]) => mockSentryMessage(...a),
 }));
 
@@ -31,12 +34,14 @@ beforeAll(async () => {
   // A second ADMIN row: no door may behave differently because of the count.
   await seedUser("ADMIN");
 });
-beforeEach(() => {
+beforeEach(async () => {
   opsAdmin.id = admin;
   mockSentryMessage.mockClear();
-  const writer = jest.requireActual(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: (...a: unknown[]) => unknown };
+  const writer = (await vi.importActual<
+    typeof import("../../../lib/payments/operations/booking-refund")
+  >("../../../lib/payments/operations/booking-refund")) as {
+    refundBookingPayment: (...a: unknown[]) => unknown;
+  };
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(
     writer.refundBookingPayment,
@@ -150,7 +155,7 @@ async function partialRefund(paymentId: string, amountPaise: number) {
 
 /** Runs `move` after the door has priced the refund and before its run reads the seat plan again. */
 const betweenPricingAndRun = (move: () => Promise<void>) =>
-  jest.mocked(assertMoneyOpsBudget).mockImplementationOnce(move);
+  vi.mocked(assertMoneyOpsBudget, { deep: true }).mockImplementationOnce(move);
 
 describe("a whole-webinar refund whose plan moves after it was priced", () => {
   it("priced at ₹40,000, run after a ₹5,000 partial refund, pays the ₹35,000 left and alerts once", async () => {

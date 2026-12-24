@@ -113,7 +113,10 @@ import {
 } from "./seat-session-refund";
 import { queueCreditSessionTx } from "./credit-session-item";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
-import { sessionNumberRefunded } from "./session-number-refunds";
+import {
+  readSessionShare,
+  sessionNumberRefunded,
+} from "./session-number-refunds";
 import { liveLearnerSeat } from "./participants";
 import { assertClassDailyCap } from "./class-daily-cap";
 
@@ -269,7 +272,7 @@ async function onExitRightTripped(
         summary: `Class ${hosted.cls.id} reached the learner exit right`,
         err: new Error("CLASS_RELIABILITY"),
         context: {
-          consultantProfileId: hosted.cls.classPlan.expertProfileId,
+          expertProfileId: hosted.cls.classPlan.expertProfileId,
           misses: ledger.hostMisses,
           N: ledger.N,
         },
@@ -289,7 +292,7 @@ async function onExitRightTripped(
       payload: {
         planTitle: hosted.cls.classPlan.title,
         misses,
-        // #1527 — every seat holder here is a consultee.
+        // every seat holder here is a learner.
         dashboardUrl,
       },
       dedupeKey: `exit-avail:${hosted.cls.id}:${userId}`,
@@ -381,7 +384,7 @@ export async function cancelClassSession(
       const { bells, emails } = noNotices();
       const cancelBell = (url: string) => (zone: string) => ({
         planTitle: hosted.cls.classPlan.title,
-        consultantName: hostName,
+        expertName: hostName,
         dateTime: zoned(session.startsAt, zone),
         makeUpBy: zoned(makeUpBy, zone),
         dashboardUrl: url,
@@ -411,7 +414,7 @@ export async function cancelClassSession(
         );
       }
       if (seatUserIds.length > 0) {
-        // Every seat holder here is a consultee.
+        // Every seat holder here is a learner.
         const cancelPayload = cancelBell(dashboardUrl);
         // A seat holder who cancelled the session themself keeps their own switches.
         const others = seatUserIds.filter((id) => id !== actorUserId);
@@ -534,7 +537,7 @@ function seatVoidEmailArgs(args: {
     kind: "CANCELLED",
     voided: true,
     planTitle: args.planTitle,
-    consultantName: args.hostName,
+    expertName: args.hostName,
     startsAt: args.startsAt,
     makeUpBy: makeUpDeadline(args.windowStart),
     dashboardUrl: goHref("client", "appointments"),
@@ -638,10 +641,10 @@ async function stageVoidMakeUpNotice(
       voided: true,
       appointmentId: args.appointmentId,
       planTitle: args.planTitle,
-      consultantName: args.hostName,
+      expertName: args.hostName,
       dateTime: zoned(args.startsAt, zone),
       makeUpBy: zoned(makeUpDeadline(args.windowStart), zone),
-      // Every seat holder here is a consultee.
+      // Every seat holder here is a learner.
       dashboardUrl,
     }),
     `occ-void:${args.occurrenceId}`,
@@ -915,7 +918,7 @@ export async function verifyHostFreeForMove(
   tx: Tx,
   args: {
     expertProfileId: string;
-    consultantUserId: string;
+    expertUserId: string;
     startsAt: Date;
     endsAt: Date;
     appointmentId: string | null;
@@ -931,7 +934,7 @@ export async function verifyHostFreeForMove(
   }
   const check = await new ScheduleValidationService(tx).revalidateConflicts(
     slots,
-    args.consultantUserId,
+    args.expertUserId,
     args.appointmentId ? [args.appointmentId] : [],
     undefined,
     undefined,
@@ -1143,7 +1146,7 @@ export async function scheduleClassMakeUp(
               startsAt.getTime() +
                 (source.endsAt.getTime() - source.startsAt.getTime()),
             );
-            const consultantProfileId =
+            const expertProfileId =
               source.expertProfileId ?? hosted.cls.classPlan.expertProfileId;
             await verifyCohostsFreeForMove(tx, {
               planType: "CLASS",
@@ -1152,10 +1155,10 @@ export async function scheduleClassMakeUp(
               appointmentId,
               viewer: opts.viewer,
             });
-            if (consultantProfileId) {
+            if (expertProfileId) {
               await verifyHostFreeForMove(tx, {
-                expertProfileId: consultantProfileId,
-                consultantUserId: plan.expertProfile?.user.id ?? "",
+                expertProfileId,
+                expertUserId: plan.expertProfile?.user.id ?? "",
                 startsAt,
                 endsAt,
                 appointmentId,
@@ -1166,7 +1169,7 @@ export async function scheduleClassMakeUp(
               ordinal: source.ordinal,
               startsAt,
               endsAt,
-              expertProfileId: consultantProfileId,
+              expertProfileId,
               movedAt: now,
             });
             // #1569 — the hold anchors on the last live session's end.
@@ -1201,7 +1204,7 @@ export async function scheduleClassMakeUp(
                     dateTime: zoned(startsAt, zone),
                     leaveBy: zoned(leaveBy, zone),
                     clash: group.clash,
-                    // #1527 — every seat holder here is a consultee.
+                    // every seat holder here is a learner.
                     dashboardUrl,
                   }),
                   `makeup:${sourceOccurrenceId}${group.clash ? ":clash" : ""}`,
@@ -1463,7 +1466,7 @@ async function skipUnderLock(args: {
       "This session can no longer be refunded.",
     );
   }
-  if (ledger.unitPaise <= BigInt(0)) {
+  if (!ledger.prices.get(source.ordinal)) {
     // A free seat of a zero-priced class paid nothing and spent no credit: no refund, and nobody to tell.
     if (!seatCarriesMoney(payment)) {
       throw new BookingRuleError(
@@ -1487,10 +1490,17 @@ async function skipUnderLock(args: {
   if (pending) {
     throw new BookingRuleError("MAKEUP_SKIP_WAITS_FOR_VERDICT", pending);
   }
+  // What a person already returned of this session comes off its price.
+  const { outstandingPaise } = await readSessionShare(prisma, {
+    appointmentId: args.appointmentId,
+    paymentId: payment.id,
+    ordinal: source.ordinal,
+    exceptKey: dedupeKey,
+  });
   return refundSeatSession({
     payment,
     dedupeKey,
-    amountPaise: Number(ledger.unitPaise),
+    amountPaise: outstandingPaise,
     reason: `class session ${args.sourceOccurrenceId} skipped — make-up not attended`,
     initiatedByUserId: args.initiatedByUserId ?? args.userId,
     refusal: "MAKEUP_NOT_SKIPPABLE",

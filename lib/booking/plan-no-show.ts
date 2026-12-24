@@ -27,7 +27,7 @@ import {
   stagePlanSessionNotices,
   type StagedPlanSessionNotices,
 } from "./plan-session-notices";
-import { sessionsTotalOf, subscriptionPlanEnd } from "./entitlement";
+import { sessionsTotalOf, mentorshipPlanEnd } from "./entitlement";
 import {
   PLAN_MONEY_SELECT,
   planNoShowEffect,
@@ -211,7 +211,7 @@ export async function applyPlanNoShowTx(
   );
   const newEnd =
     effect === "reopens"
-      ? reopenedPlanEnd(subscriptionPlanEnd(sub), args.now)
+      ? reopenedPlanEnd(mentorshipPlanEnd(sub), args.now)
       : null;
   if (newEnd) {
     const { count } = await tx.mentorship.updateMany({
@@ -230,7 +230,7 @@ export async function applyPlanNoShowTx(
       : null;
   await recordExpertStrike(tx, {
     expertProfileId: plan.expertProfileId,
-    cause: "CONSULTANT_NO_SHOW",
+    cause: "EXPERT_NO_SHOW",
     appointmentId: occ.appointmentId,
     occurrenceIds: [occ.id],
     organizationId: occ.appointment.organizationId,

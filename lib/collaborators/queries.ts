@@ -67,19 +67,16 @@ type PeerRow = {
 };
 
 /** The accepted team and the viewer's own row; only the viewer's own share is shown. */
-function peersFor<T extends PeerRow>(peers: T[], consultantProfileId: string) {
+function peersFor<T extends PeerRow>(peers: T[], expertProfileId: string) {
   return peers
     .filter(
       (peer) =>
-        peer.status === "ACCEPTED" ||
-        peer.expertProfile.id === consultantProfileId,
+        peer.status === "ACCEPTED" || peer.expertProfile.id === expertProfileId,
     )
     .map((peer) => ({
       ...peer,
       revenueShareBps:
-        peer.expertProfile.id === consultantProfileId
-          ? peer.revenueShareBps
-          : null,
+        peer.expertProfile.id === expertProfileId ? peer.revenueShareBps : null,
     }));
 }
 
@@ -91,13 +88,13 @@ const OWN_ROW_OMIT = {
 } as const;
 
 /** The collaborations an expert was invited to or is on, with each plan's schedule. */
-export async function getMyCollaborations(consultantProfileId: string) {
+export async function getMyCollaborations(expertProfileId: string) {
   const [webinarCollabs, classCollabs, verifiedPayoutAccount] =
     await Promise.all([
       prisma.collaborator.findMany({
         relationLoadStrategy: "join",
         where: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...LIVE_WEBINAR_COLLABORATOR,
           status: { in: ["PENDING", "ACCEPTED"] },
         },
@@ -172,7 +169,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
       prisma.collaborator.findMany({
         relationLoadStrategy: "join",
         where: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...LIVE_CLASS_COLLABORATOR,
           status: { in: ["PENDING", "ACCEPTED"] },
         },
@@ -254,7 +251,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
         orderBy: { createdAt: "desc" },
       }),
       prisma.payoutAccount.findFirst({
-        where: { expertProfileId: consultantProfileId, isVerified: true },
+        where: { expertProfileId, isVerified: true },
         select: { id: true },
       }),
     ]);
@@ -270,7 +267,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
             ...collab.webinarPlan,
             collaborators: peersFor(
               collab.webinarPlan.collaborators,
-              consultantProfileId,
+              expertProfileId,
             ),
           }
         : null,
@@ -283,7 +280,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
             ...collab.classPlan,
             collaborators: peersFor(
               collab.classPlan.collaborators,
-              consultantProfileId,
+              expertProfileId,
             ),
           }
         : null,
@@ -296,11 +293,11 @@ export async function getMyCollaborations(consultantProfileId: string) {
  * scope: an organisation's plan only while its active expert.
  */
 export async function getHostedCollaborations(
-  consultantProfileId: string,
+  expertProfileId: string,
   scope: Scope = { kind: "personal" },
 ) {
   return hostedCollaborationsWhere({
-    ...managedAsNamedExpertWhere(consultantProfileId),
+    ...managedAsNamedExpertWhere(expertProfileId),
     ...scopeToWhereOrgId(scope),
   });
 }

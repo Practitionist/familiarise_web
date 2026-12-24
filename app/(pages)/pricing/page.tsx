@@ -81,7 +81,7 @@ const SERVICES = [
   },
   {
     icon: Repeat,
-    title: "Subscription Plans",
+    title: "Mentorship Plans",
     badge: "Recurring",
     description:
       "Ongoing programs with regular live sessions over a set period.",

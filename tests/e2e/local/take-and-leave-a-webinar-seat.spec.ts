@@ -44,7 +44,7 @@ test("a learner takes a free webinar seat, finds it in their bookings and leaves
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(WEBINAR_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   const webinar = webinarPageScreen(page);
   await webinar.open(plan.id);
@@ -54,7 +54,7 @@ test("a learner takes a free webinar seat, finds it in their bookings and leaves
   const checkout = checkoutScreen(page);
   await expect(checkout.planTitle(FREE_WEBINAR.title)).toBeVisible();
   await checkout.confirmFreeBooking();
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   await expect.poll(async () => (await seat())?.status).toBe("CONFIRMED");
   const taken = await seat();
   expect(taken?.payment?.paymentStatus).toBe("SUCCEEDED");

@@ -2,7 +2,7 @@
 
 Scenario scripts under `scenarios/`, each a standalone `tsx` process that exits 0 (pass or skip) or 1 (fail). `master-runner.ts` runs them by category.
 
-**No workflow runs this harness; run it by hand.** It holds two things the Jest tiers do not: the many-contender lock scenarios (categories 10 and 11 among them) and the drives over real HTTP against a running app (07 and 09). Run the in-process categories after a change to `utils/appointmentlock.ts`, and 07 and 09 after a change to checkout, cancellation, rescheduling or webhook storage. `npm run test:race` runs every category.
+**No workflow runs this harness; run it by hand.** It holds two things the Vitest tiers do not: the many-contender lock scenarios (categories 10 and 11 among them) and the drives over real HTTP against a running app (07 and 09). Run the in-process categories after a change to `utils/appointmentlock.ts`, and 07 and 09 after a change to checkout, cancellation, rescheduling or webhook storage. `npm run test:race` runs every category.
 
 | Category                              | Kind                                                     | Needs                                                                             |
 | ------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |

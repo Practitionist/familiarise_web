@@ -2,7 +2,7 @@
  * GET    /api/organizations/[orgId]/members
  * POST   /api/organizations/[orgId]/members (405: members join by invitation)
  *
- * The single members endpoint subsumes the old /consultants and /learners
+ * The single members endpoint subsumes the old /experts and /learners
  * views. GET takes `role`, `persona` and `status` (comma lists), `q`, `departmentLabel`,
  * `sort` (name|role|joined) + `dir` and pagination, all bounded by
  * `MembersListQuerySchema`, and returns `counts` by role and `personaCounts`
@@ -65,10 +65,10 @@ export async function GET(
         user: {
           select: { id: true, name: true, email: true, image: true },
         },
-        // ConsultantProfile + LearnerProfile are 1:1 optionals. Always
-        // including them here means the consultants page gets
+        // ExpertProfile + LearnerProfile are 1:1 optionals. Always
+        // including them here means the experts page gets
         // `headline / rating / isVerified` in one round-trip without
-        // needing a separate /consultants endpoint.
+        // needing a separate /experts endpoint.
         expertProfile: { select: MEMBER_EXPERT_SELECT },
         learnerProfile: {
           select: { id: true },

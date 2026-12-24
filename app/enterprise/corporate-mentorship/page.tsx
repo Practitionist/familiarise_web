@@ -56,7 +56,7 @@ export default function CorporateMentorshipPage() {
           items: [
             "Fund a credit pool or wallet balance for the cycle.",
             "Assign eligible learners (and optionally managers who oversee utilisation).",
-            "People book 1:1 consultations or subscriptions against the pool.",
+            "People book 1:1 consultations or mentorships against the pool.",
             "Low-balance alerts and overage rules keep spend inside the plan you agreed.",
           ],
           footnote:

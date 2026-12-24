@@ -3,6 +3,7 @@
  * own plans, including a trial and one the learner paid for, to an operator who manages the
  * catalog; the same page of an organisation the plan is not on offers nothing.
  */
+import { expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { futureAt } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
@@ -15,14 +16,18 @@ import {
   type SeededOrg,
 } from "./harness-org";
 
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("../booking/harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).authHelpersMock(),
 );
-jest.mock("../../../lib/time/viewer-zone-server", () => ({
+vi.mock("../../../lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => ({ zone: "Asia/Kolkata" }),
 }));
 for (const client of [
@@ -30,7 +35,7 @@ for (const client of [
   "DelivererDetailClient",
   "OrgActorDetail",
 ]) {
-  jest.doMock(
+  vi.doMock(
     `../../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/${client}`,
     () => ({ __esModule: true, default: () => null, [client]: () => null }),
   );

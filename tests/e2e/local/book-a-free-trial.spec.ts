@@ -43,7 +43,7 @@ test("a learner books a free trial, and the profile offers no second one", async
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(TRIAL_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   await page.goto(profilePage);
   const profile = expertProfileScreen(page);

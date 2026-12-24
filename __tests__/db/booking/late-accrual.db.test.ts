@@ -3,6 +3,7 @@
  * co-hosts' and host organisations' shares, each share's reversal rows, its holds, and every ledger account of the
  * payment. Real Postgres; each case runs one sale in both orders and compares them.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -11,30 +12,35 @@ import { seedOrgWithExpert } from "../enterprise/harness-org";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
+import { banLearner } from "./harness-ban";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
 import { refundedPaise } from "./harness-refunds";
 import { seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_HOST_ORGS: true,
 }));
 /** How many of the next earnings writes fail. */
-const mockAccrual = { failures: 0 };
-jest.mock("../../../lib/payments/payouts/earnings-service", () => {
-  const actual = jest.requireActual(
-    "../../../lib/payments/payouts/earnings-service",
-  );
+const mockAccrual = vi.hoisted(() => ({ failures: 0 }));
+vi.mock("../../../lib/payments/payouts/earnings-service", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/earnings-service")
+  >("../../../lib/payments/payouts/earnings-service");
   return {
     ...actual,
-    createEarningsFromPayment: async (...args: unknown[]) => {
+    createEarningsFromPayment: async (
+      ...args: Parameters<typeof actual.createEarningsFromPayment>
+    ) => {
       if (mockAccrual.failures > 0) {
         mockAccrual.failures--;
         throw new Error("earnings write failed");
@@ -49,7 +55,12 @@ import {
   createEarningsFromPayment,
   resolvePaymentForEarnings,
 } from "../../../lib/payments/payouts/earnings-service";
+import { stampClassEndRefundsOwed } from "../../../lib/payments/operations/event-refunds";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
+import {
+  seatShareRefundKey,
+  seatShareRowKey,
+} from "../../../lib/payments/operations/seat-share-row";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { syncPaymentEarnings } from "../../../scripts/earnings/sync-payment-earnings";
 
@@ -113,7 +124,7 @@ const SALES: Record<string, () => Promise<Sale>> = {
     const booking = await seedOneToOne(
       "consultation",
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "APPROVED",
@@ -124,9 +135,9 @@ const SALES: Record<string, () => Promise<Sale>> = {
     return sold(booking.payment!.id, "CONSULTATION");
   },
   "mentorship in cycles": async () => {
-    const { appointmentId } = await seedPaidSubscription(
+    const { appointmentId } = await seedPaidMentorship(
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       futureAt(2, 9),
     );
     const { id } = await prisma.payment.findFirstOrThrow({
@@ -229,7 +240,7 @@ async function settleRefund(
 }
 
 /** Everything the two orders must agree on: shares with their reversals and holds, and each ledger account's balance. */
-async function endState({ paymentId }: Sale) {
+async function endState({ paymentId }: Sale, classId = "no class") {
   const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId },
     select: {
@@ -239,6 +250,11 @@ async function endState({ paymentId }: Sale) {
       expertSharePaise: true,
       refundedSharePaise: true,
       holdUntilAt: true,
+      holds: {
+        where: { releasedAt: null },
+        select: { reason: true, sourceRef: true },
+        orderBy: { sourceRef: "asc" },
+      },
       reversals: {
         select: { amountPaise: true, cause: true, refundedTotalPaise: true },
         orderBy: { refundedTotalPaise: "asc" },
@@ -288,6 +304,13 @@ async function endState({ paymentId }: Sale) {
     earnings: earnings.map((e) => ({
       ...e,
       holdUntilAt: e.holdUntilAt !== null,
+      holds: e.holds.map((h) => ({
+        ...h,
+        // The two sales differ in their ids alone.
+        sourceRef: h.sourceRef
+          .replaceAll(paymentId, "<payment>")
+          .replaceAll(classId, "<class>"),
+      })),
     })),
     organisations,
     accounts: Object.fromEntries(
@@ -442,13 +465,86 @@ it("a share another refund still owes to a person holds the late earnings, as it
   expect(state.earnings.map((e) => e.status)).toEqual(["HELD", "HELD"]);
 });
 
+/** What leaves a class seat's refund to a person, after a refund that records no purpose. */
+const LEFT_TO_A_PERSON: [
+  string,
+  (seat: {
+    paymentId: string;
+    userId: string;
+    classId: string;
+    appointmentId: string;
+  }) => Promise<unknown>,
+][] = [
+  ["a released seat", ({ userId }) => banLearner(userId)],
+  [
+    "a released seat whose answer the gateway has not settled",
+    async ({ userId, paymentId }) => {
+      await banLearner(userId);
+      const row = await prisma.systemEvent.findFirstOrThrow({
+        where: { correlationId: seatShareRowKey(paymentId) },
+        select: { id: true },
+      });
+      await prisma.refund.create({
+        data: {
+          paymentId,
+          amountPaise: BigInt(10_000),
+          status: "PENDING",
+          refundId: `pending_${randomUUID()}`,
+          dedupeKey: seatShareRefundKey(row.id, paymentId),
+          paymentGateway: "RAZORPAY",
+        },
+      });
+    },
+  ],
+  [
+    "a class end",
+    async ({ classId, appointmentId }) => {
+      await prisma.appointmentOccurrence.deleteMany({
+        where: { appointmentId, completionStatus: "SCHEDULED" },
+      });
+      await prisma.$transaction(
+        (tx) => stampClassEndRefundsOwed(tx, classId),
+        SERIALIZABLE,
+      );
+    },
+  ],
+];
+
+it.each(LEFT_TO_A_PERSON)(
+  "%s left to a person holds the late earnings, as it holds earnings written at capture",
+  async (_name, leave) => {
+    const states: Awaited<ReturnType<typeof endState>>[] = [];
+    for (const atCapture of [true, false]) {
+      const cls = await seedClassUnderWay(await seedHost(), {
+        ...CLASS,
+        delivered: 2,
+      });
+      const seat = await seatClassBuyer(cls, CLASS);
+      const sale = await sold(seat.paymentId, "CLASS");
+      if (atCapture) await accrueAtCapture(sale);
+      await settleRefund(sale, 5_003);
+      await leave({ ...cls, ...seat });
+      await syncPaymentEarnings();
+      states.push(await endState(sale, cls.classId));
+    }
+
+    const [normal, late] = states;
+    expect(normal.earnings.map((e) => [e.status, e.holds.length])).toEqual([
+      ["HELD", 1],
+    ]);
+    expect(late).toEqual(normal);
+  },
+);
+
 it("a late class capture whose earnings writes both failed keeps the expert's part of the sessions still ahead", async () => {
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(
     (
-      jest.requireActual(
+      (await vi.importActual<
+        typeof import("../../../lib/payments/operations/booking-refund")
+      >(
         "../../../lib/payments/operations/booking-refund",
-      ) as typeof import("../../../lib/payments/operations/booking-refund")
+      )) as typeof import("../../../lib/payments/operations/booking-refund")
     ).refundBookingPayment,
   );
   const lateSeat = async () => {

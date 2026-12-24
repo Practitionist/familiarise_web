@@ -1,24 +1,37 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const txMock = {
-    $queryRaw: jest.fn(),
-    $executeRaw: jest.fn(),
+    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
     meeting: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      count: vi.fn(async () => 0),
+      update: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
+    streamRevocationOutbox: { updateMany: vi.fn() },
     appointmentOccurrence: {
-      update: jest.fn(),
+      update: vi.fn(),
     },
     newsletterMailingListMember: {
-      updateMany: jest.fn(),
+      updateMany: vi.fn(),
     },
   };
 
@@ -27,63 +40,65 @@ jest.mock("../../lib/prisma", () => {
     default: {
       ...txMock,
       recording: {
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
-        create: jest.fn(),
-        updateMany: jest.fn(),
-        updateManyAndReturn: jest.fn(),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        create: vi.fn(),
+        updateMany: vi.fn(),
+        updateManyAndReturn: vi.fn(),
       },
-      webhookEvent: { create: jest.fn() },
-      $transaction: jest.fn((fn: (tx: typeof txMock) => unknown) => fn(txMock)),
+      webhookEvent: { create: vi.fn() },
+      $transaction: vi.fn((fn: (tx: typeof txMock) => unknown) => fn(txMock)),
       __tx: txMock,
     },
   };
 });
 
-jest.mock("../../lib/webhooks/event-log", () => {
-  const actual = jest.requireActual("../../lib/webhooks/event-log");
+vi.mock("../../lib/webhooks/event-log", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/webhooks/event-log")
+  >("../../lib/webhooks/event-log");
   return {
     ...actual,
-    markWebhookEventProcessed: jest.fn(),
-    isDbHealthy: jest.fn().mockResolvedValue(true),
+    markWebhookEventProcessed: vi.fn(),
+    isDbHealthy: vi.fn().mockResolvedValue(true),
   };
 });
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/novu/service", () => ({
-  notifyRecordingAvailable: jest.fn().mockResolvedValue([]),
-  notifyRecordingFailed: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/service", () => ({
+  notifyRecordingAvailable: vi.fn().mockResolvedValue([]),
+  notifyRecordingFailed: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/novu", () => ({
-  attemptTrigger: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu", () => ({
+  attemptTrigger: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/stream/recording-decline", () => ({
-  recordingDiscardReason: jest.fn().mockResolvedValue(null),
-  discardRecording: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/stream/recording-decline", () => ({
+  recordingDiscardReason: vi.fn().mockResolvedValue(null),
+  discardRecording: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/stream/recording-utils", () => ({
-  generateRecordingTitle: jest.fn(() => "Session Recording"),
-  getEventAttendeeIds: jest.fn().mockResolvedValue([]),
-  streamCopyExpiresAt: jest.fn(
+vi.mock("../../lib/stream/recording-utils", () => ({
+  generateRecordingTitle: vi.fn(() => "Session Recording"),
+  getEventAttendeeIds: vi.fn().mockResolvedValue([]),
+  streamCopyExpiresAt: vi.fn(
     (d: Date) => new Date(d.getTime() + 14 * 86_400_000),
   ),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn(),
-  getStreamVideoClient: jest.fn(),
-  isStreamConfigured: jest.fn(() => true),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn(),
+  getStreamVideoClient: vi.fn(),
+  isStreamConfigured: vi.fn(() => true),
 }));
 
 import prisma from "../../lib/prisma";
@@ -160,7 +175,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
   const origApiKey = process.env.NEXT_PUBLIC_STREAM_API_KEY;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.STREAM_WEBHOOK_SECRET = SECRET;
     process.env.NEXT_PUBLIC_STREAM_API_KEY = API_KEY;
     delete process.env.STREAM_WEBHOOK_SECRET_PREVIOUS;
@@ -195,7 +210,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         "x-signature": "invalid-signature",
         "x-api-key": API_KEY,
       });
-      const getReaderSpy = jest.spyOn(req.body!, "getReader");
+      const getReaderSpy = vi.spyOn(req.body!, "getReader");
 
       const res = await POST(req);
       expect(res.status).toBe(401);
@@ -208,7 +223,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         { "x-signature": "a".repeat(64), "x-api-key": "different-app-key" },
       ]) {
         const req = makeWebhookRequest(Buffer.from("{}"), headers);
-        const getReaderSpy = jest.spyOn(req.body!, "getReader");
+        const getReaderSpy = vi.spyOn(req.body!, "getReader");
 
         const res = await POST(req);
         expect(res.status).toBe(401);
@@ -298,9 +313,9 @@ describe("Stream Webhook Megafix Regression Suite", () => {
       });
       expect(prisma.webhookEvent.create).not.toHaveBeenCalled();
 
-      (prisma.webhookEvent.create as jest.Mock).mockResolvedValue({});
-      (markWebhookEventProcessed as jest.Mock).mockResolvedValue(undefined);
-      (prisma.meeting.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.webhookEvent.create as Mock).mockResolvedValue({});
+      (markWebhookEventProcessed as Mock).mockResolvedValue(undefined);
+      (prisma.meeting.findUnique as Mock).mockResolvedValue(null);
 
       for (const offsetMs of [-9 * 60_000, 90_000]) {
         const validRes = await postSignedJsonWebhook({
@@ -318,9 +333,9 @@ describe("Stream Webhook Megafix Regression Suite", () => {
     });
 
     it("uses stream_${X-Webhook-Id} and skips redundant isDbHealthy() inside dispatch", async () => {
-      (prisma.webhookEvent.create as jest.Mock).mockResolvedValue({});
-      (markWebhookEventProcessed as jest.Mock).mockResolvedValue(undefined);
-      (prisma.meeting.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.webhookEvent.create as Mock).mockResolvedValue({});
+      (markWebhookEventProcessed as Mock).mockResolvedValue(undefined);
+      (prisma.meeting.findUnique as Mock).mockResolvedValue(null);
 
       const uncompressed = Buffer.from(
         JSON.stringify({
@@ -388,8 +403,8 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         ).extra,
       ).toEqual(["call.session_started"]);
 
-      const updateAppSettings = jest.fn().mockResolvedValue({});
-      const getAppSettings = jest
+      const updateAppSettings = vi.fn().mockResolvedValue({});
+      const getAppSettings = vi
         .fn()
         // 1. Dormant legacy wildcard with empty webhook_url -> no drift
         .mockResolvedValueOnce({
@@ -413,7 +428,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
           },
         });
 
-      (getStreamChatClient as jest.Mock).mockReturnValue({
+      (getStreamChatClient as Mock).mockReturnValue({
         getAppSettings,
         updateAppSettings,
       });
@@ -441,7 +456,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
     const windowStart = new Date("2026-10-10T10:00:00Z");
     const windowEnd = new Date("2026-10-10T11:00:00Z");
 
-    it("does not penalize host with CUT_SHORT when consultee clicked End early or call timed out", () => {
+    it("does not penalize host with CUT_SHORT when learner clicked End early or call timed out", () => {
       const baseIntervals = [
         {
           userId: "host-1",
@@ -505,7 +520,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
     });
 
     it("maps a Stream-side end with no user actor to stream_ended, never the raw reason", async () => {
-      (prisma.meeting.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.meeting.findUnique as Mock).mockResolvedValue({
         id: "mtg-1",
         endedAt: null,
         occurrence: {
@@ -514,7 +529,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
           appointment: { webinar: null, class: null },
         },
       });
-      (prisma.meeting.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.meeting.updateMany as Mock).mockResolvedValue({ count: 1 });
 
       await handleCallEnded({
         type: "call.ended",
@@ -540,15 +555,15 @@ describe("Stream Webhook Megafix Regression Suite", () => {
     });
 
     it("advances recordingStartedAt monotonically on handleRecordingStarted; a stop writes no recording row", async () => {
-      (prisma.meeting.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.meeting.findUnique as Mock).mockResolvedValue({
         id: "mtg-rec",
         streamCallId: "call-rec",
         recordingStartedAt: new Date("2026-10-10T10:10:00Z"),
         recordingStartedBy: "host-1",
       });
-      (prisma.meeting.update as jest.Mock).mockResolvedValue({});
-      (prisma.meeting.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-      (prisma.recording.updateMany as jest.Mock).mockResolvedValue({
+      (prisma.meeting.update as Mock).mockResolvedValue({});
+      (prisma.meeting.updateMany as Mock).mockResolvedValue({ count: 1 });
+      (prisma.recording.updateMany as Mock).mockResolvedValue({
         count: 1,
       });
 
@@ -558,10 +573,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         call_cid: "default:call-rec",
         created_at: "2026-10-10T10:05:00Z",
       });
-      expect(prisma.meeting.updateMany).toHaveBeenLastCalledWith({
-        where: { id: "mtg-rec", streamCallId: "call-rec", endedAt: null },
-        data: { isRecording: true },
-      });
+      expect(prisma.meeting.updateMany).not.toHaveBeenCalled();
 
       // Newer started timestamp advances recordingStartedAt
       await handleRecordingStarted({
@@ -570,9 +582,8 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         created_at: "2026-10-10T10:15:00Z",
       });
       expect(prisma.meeting.updateMany).toHaveBeenLastCalledWith({
-        where: { id: "mtg-rec", streamCallId: "call-rec", endedAt: null },
+        where: { id: "mtg-rec" },
         data: {
-          isRecording: true,
           recordingStartedAt: new Date("2026-10-10T10:15:00Z"),
         },
       });
@@ -588,7 +599,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
 
     it("promotes FAILED to READY via CAS on handleRecordingReady and never resurrects EXPIRED rows", async () => {
       // 1. Rebound fallback + FAILED -> READY promotion
-      (prisma.meeting.findUnique as jest.Mock)
+      (prisma.meeting.findUnique as Mock)
         .mockResolvedValueOnce(null) // direct lookup misses after room rebind
         .mockResolvedValueOnce({
           id: "mtg-rebound",
@@ -596,7 +607,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
           occurrence: { appointment: { organizationId: "org-1" } },
         });
       // By filename, then the erased-row lookup, then the FAILED placeholder.
-      (prisma.recording.findFirst as jest.Mock)
+      (prisma.recording.findFirst as Mock)
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({
@@ -604,10 +615,10 @@ describe("Stream Webhook Megafix Regression Suite", () => {
           status: "FAILED",
           storageType: "STREAM_S3",
         });
-      (prisma.recording.updateManyAndReturn as jest.Mock).mockResolvedValue([
+      (prisma.recording.updateManyAndReturn as Mock).mockResolvedValue([
         { id: "rec-failed-placeholder", status: "READY" },
       ]);
-      (prisma.meeting.update as jest.Mock).mockResolvedValue({});
+      (prisma.meeting.update as Mock).mockResolvedValue({});
 
       await handleRecordingReady({
         type: "call.recording_ready",
@@ -639,13 +650,13 @@ describe("Stream Webhook Megafix Regression Suite", () => {
       );
 
       // 2. EXPIRED row is never resurrected to READY
-      jest.clearAllMocks();
-      (prisma.meeting.findUnique as jest.Mock).mockResolvedValue({
+      vi.clearAllMocks();
+      (prisma.meeting.findUnique as Mock).mockResolvedValue({
         id: "mtg-exp",
         isRecording: false,
         occurrence: { appointment: { organizationId: null } },
       });
-      (prisma.recording.findFirst as jest.Mock).mockResolvedValue({
+      (prisma.recording.findFirst as Mock).mockResolvedValue({
         id: "rec-expired",
         status: "EXPIRED",
         storageType: "STREAM_S3",
@@ -669,13 +680,13 @@ describe("Stream Webhook Megafix Regression Suite", () => {
     it("chunks Novu failure notifications with max concurrency of 5", async () => {
       let active = 0;
       let peakActive = 0;
-      (notifyRecordingFailed as jest.Mock).mockImplementation(async () => {
+      (notifyRecordingFailed as Mock).mockImplementation(async () => {
         active += 1;
         peakActive = Math.max(peakActive, active);
         await new Promise((r) => setTimeout(r, 10));
         active -= 1;
       });
-      (prisma.meeting.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.meeting.findUnique as Mock).mockResolvedValue({
         id: "mtg-fail",
         occurrence: {
           appointment: {
@@ -685,10 +696,10 @@ describe("Stream Webhook Megafix Regression Suite", () => {
           },
         },
       });
-      (prisma.meeting.update as jest.Mock).mockResolvedValue({});
-      (prisma.recording.findFirst as jest.Mock).mockResolvedValue(null);
-      (prisma.recording.create as jest.Mock).mockResolvedValue({ id: "rec-f" });
-      (getEventAttendeeIds as jest.Mock).mockResolvedValue(
+      (prisma.meeting.update as Mock).mockResolvedValue({});
+      (prisma.recording.findFirst as Mock).mockResolvedValue(null);
+      (prisma.recording.create as Mock).mockResolvedValue({ id: "rec-f" });
+      (getEventAttendeeIds as Mock).mockResolvedValue(
         Array.from({ length: 13 }, (_, idx) => `u-${idx}`),
       );
 

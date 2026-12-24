@@ -51,11 +51,11 @@ import {
   shownSeatQuote,
   type SeatLeaveOutcome,
 } from "@/lib/appointments/seat-leave-requote";
-import { SeatRefundLine } from "@/components/appointments/consultee/CancelConfirmationDialog";
-import { useSeatLeavePreview } from "@/components/appointments/consultee/useSeatLeavePreview";
+import { SeatRefundLine } from "@/components/appointments/learner/CancelConfirmationDialog";
+import { useSeatLeavePreview } from "@/components/appointments/learner/useSeatLeavePreview";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
-/** The consultant's answer to a request, wired to the Requests page's mutations. */
+/** The expert's answer to a request, wired to the Requests page's mutations. */
 export interface RequestDecision {
   request: DecidableRequest;
   /** Requested times exist to confirm; else Approve sends them to the allocator. */
@@ -67,7 +67,7 @@ export interface RequestDecision {
 }
 
 /**
- * #1775 — the consultant's two actions on an unpaid approval, wired to the
+ * the expert's two actions on an unpaid approval, wired to the
  * remind / withdraw-approval routes by the detail page's mutations. Each
  * resolves on 2xx and throws an `ApiResponseError` otherwise.
  */
@@ -88,7 +88,7 @@ export interface ExitSeriesControl {
 
 export interface NeedsYouCalloutProps {
   presentation: BookingPresentation;
-  names: { payer: string; consultant: string };
+  names: { payer: string; expert: string };
   heldCount: number;
   awaitingPayment?: AwaitingPaymentActions;
   /** The live pay link's row, for the amount and its GST split. */

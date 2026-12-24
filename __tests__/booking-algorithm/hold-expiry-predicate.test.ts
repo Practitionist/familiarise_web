@@ -10,14 +10,15 @@
  * regression there is a 504 under contention, which no unit test can observe.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
 // needs-you is read for BEING_MOVED and the cap count only; its client and
 // payout reads never run here.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/data/consultant-payout-setup", () => ({
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/data/expert-payout-setup", () => ({
   __esModule: true,
-  readPayoutRequirements: jest.fn(),
+  readPayoutRequirements: vi.fn(),
 }));
 
 import { readFileSync } from "node:fs";
@@ -107,10 +108,10 @@ describe("an unanswered request stops holding at the caps' clock", () => {
     requestedAt: hoursAgo(hours),
   });
   const capWhere = async () => {
-    const count = jest.fn().mockResolvedValue(0);
+    const count = vi.fn().mockResolvedValue(0);
     await countActiveConsultationRequests(
       { consultation: { count } },
-      "consultee-1",
+      "learner-1",
       NOW,
     );
     return count.mock.calls[0][0].where;
@@ -254,8 +255,7 @@ describe("buildDeadHoldFilter — the SQL twin", () => {
 
 describe("lock budgets and names (source pins)", () => {
   it("request paths use the bounded retry config, not the 204 s default", () => {
-    // Source pins, not imports: the lock module loads @upstash/redis, whose
-    // ESM build jest cannot parse without a transform the suites don't carry.
+    // Source pins, not imports: the lock module loads @upstash/redis.
     const src = read("utils/appointmentlock.ts");
     expect(src).toMatch(/APPROVAL_LOCK_TTL_MS = 45_?000/);
     expect(src).toMatch(
@@ -270,7 +270,7 @@ describe("lock budgets and names (source pins)", () => {
     const src = read("lib/payments/operations/approval-payment.ts");
     expect(src).toMatch(/lockApprovalPaymentMint\(/);
     expect(src).not.toMatch(
-      /lockConsultationApproval\(|lockSubscriptionApproval\(/,
+      /lockConsultationApproval\(|lockMentorshipApproval\(/,
     );
     expect(src).not.toMatch(/from "@\/lib\/redis"/);
     const locks = read("utils/appointmentlock.ts");

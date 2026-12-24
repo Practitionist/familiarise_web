@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Shared inner layout for the consultant + consultee dashboards (Batch C3).
+ * Shared inner layout for the expert + learner dashboards (Batch C3).
  * The two layouts were ~85% identical (session/userId plumbing, Stream
  * provider, capability gate + guarded redirect, prefetch, breadcrumbs,
  * auth/access/skeleton/error early returns) with a repeated joint-fix history
@@ -67,7 +67,7 @@ export interface PersonalDashboardExtrasCtx<P> {
 
 export interface PersonalDashboardCoreProps<P> {
   routeParam: string;
-  /** Pure nav from `lib/dashboard/nav/{consultant,consultee}.ts`. */
+  /** Pure nav from `lib/dashboard/nav/{expert,learner}.ts`. */
   nav: DashboardNav;
   /** This tree's Settings sections, listed in Find for the owner. */
   settingsGroups?: FindSettingsGroup[];
@@ -81,7 +81,7 @@ export interface PersonalDashboardCoreProps<P> {
   offeringsConfig?: OfferingsCrumbConfig;
   profileQueryKey: readonly unknown[];
   fetchProfile: () => Promise<P | null>;
-  /** False for the consultee tree, whose profile gates on the route param. */
+  /** False for the learner tree, whose profile gates on the route param. */
   profileGatesOnUser?: boolean;
   profileDisplayName?: (
     profile: P | null | undefined,
@@ -99,9 +99,9 @@ export interface PersonalDashboardCoreProps<P> {
   ) => boolean;
   resolveRedirectTarget: (user: PersonalDashboardUser) => string;
   prefetchSuffixes: string[];
-  /** Consultee tree returns to skeleton when userDetails is absent. */
+  /** Learner tree returns to skeleton when userDetails is absent. */
   requireUserDetails?: boolean;
-  /** Consultee tree counts a user-query failure as a layout error. */
+  /** Learner tree counts a user-query failure as a layout error. */
   includeUserError?: boolean;
   renderError?: (message: string) => React.ReactNode;
   useExtras?: (ctx: PersonalDashboardExtrasCtx<P>) => PersonalDashboardExtras;
@@ -439,8 +439,8 @@ export function PersonalDashboardLayoutCore<P>({
     return <DashboardShellSkeleton />;
   }
 
-  // Error state (the consultee tree also counts a user-query failure;
-  // the consultant tree surfaces profile errors through ErrorDisplay).
+  // Error state (the learner tree also counts a user-query failure;
+  // the expert tree surfaces profile errors through ErrorDisplay).
   const error = (profileError ||
     (includeUserError ? userQueryError : null)) as Error | null;
   if (error) {

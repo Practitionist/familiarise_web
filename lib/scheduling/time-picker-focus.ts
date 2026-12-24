@@ -78,7 +78,7 @@ function periodAnchor(now: Date, start?: Date, end?: Date): Date {
  * A released session outranks everything because it is the one AWAITING a
  * time: on a partly-placed program the job is filling the gaps, not admiring
  * what is already booked. Failing that, the next session that has not
- * happened is what a consultant means by "this booking".
+ * happened is what an expert means by "this booking".
  *
  * The most recent past session is the last resort, and only once the window
  * has closed. A program whose placed sessions have all run but whose period
@@ -143,7 +143,7 @@ export function focusGridPosition(
 }
 
 /**
- * The consultant's earliest published time of day, as minutes since local
+ * The expert's earliest published time of day, as minutes since local
  * midnight — a better vertical anchor than midnight when the target is only
  * a window bound. Null when nothing is published.
  */

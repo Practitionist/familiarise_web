@@ -1,6 +1,6 @@
 # 07-trials (TR-)
 
-Free and paid trials on subscription plans: the buyer picks the time, a free trial confirms at once, a paid trial holds its time until payment, each side may move it once, either side may cancel (expert: full refund and a strike), late captures are refunded, completion and conversion to a subscription.
+Free and paid trials on mentorship plans: the buyer picks the time, a free trial confirms at once, a paid trial holds its time until payment, each side may move it once, either side may cancel (expert: full refund and a strike), late captures are refunded, completion and conversion to a mentorship.
 
 | File | Cases | What |
 | --- | --- | --- |

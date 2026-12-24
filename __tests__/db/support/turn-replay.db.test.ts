@@ -1,4 +1,5 @@
 /** A double-sent customer turn through appendSupportCaseTurn on real Postgres (ports the retired raw-SQL check). */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { appendSupportCaseTurn } from "../../../lib/support/case-service";

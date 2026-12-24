@@ -4,6 +4,7 @@
  * host and the team on the hosted side, members of the booking's organisation
  * in it, and anyone no longer on the booking on a page that refuses them.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { resolveGoHref, type GoViewer } from "../../lib/dashboard/go";
@@ -17,7 +18,7 @@ import { seedUser } from "./seed";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
@@ -52,8 +53,8 @@ async function landing(
     organizationId: null,
     scope: "personal",
     appointmentType: "Consultation",
-    consultantName: "Host",
-    consulteeName: "Learner",
+    expertName: "Host",
+    learnerName: "Learner",
     planTitle: "Plan",
     dashboardUrl: "https://app.example/dashboard/go/auto/appointments",
   });
@@ -80,7 +81,7 @@ async function seedOrg() {
 describe("a booking bell's link on an organisation-funded booking", () => {
   it("sends the outside host to their hosted view and the buying organisation's members to its view", async () => {
     const host = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = futureAt(5, 10);
     const { appointmentId } = await seedOneToOne(
       "consultation",
@@ -107,7 +108,7 @@ describe("a booking bell's link on an organisation-funded booking", () => {
     await prisma.orgMembership.create({
       data: { userId: owner.userId, organizationId: org.id, role: "OWNER" },
     });
-    const removed = await seedConsultee();
+    const removed = await seedLearner();
     await prisma.orgMembership.create({
       data: {
         userId: removed.userId,
@@ -119,13 +120,13 @@ describe("a booking bell's link on an organisation-funded booking", () => {
 
     const orgView = `/dashboard/organization/${org.id}/appointments/${appointmentId}`;
     expect(await landing(host.userId, appointmentId)).toBe(
-      `/dashboard/consultant/${host.expertProfileId}/appointments/${appointmentId}`,
+      `/dashboard/expert/${host.expertProfileId}/appointments/${appointmentId}`,
     );
     expect(await landing(learner.userId, appointmentId)).toBe(orgView);
     expect(await landing(owner.userId, appointmentId)).toBe(orgView);
-    // Not a party and no longer a member: the consultee page's party check refuses it.
+    // Not a party and no longer a member: the learner page's party check refuses it.
     expect(await landing(removed.userId, appointmentId)).toBe(
-      `/dashboard/consultee/${removed.learnerProfileId}/appointments/${appointmentId}`,
+      `/dashboard/learner/${removed.learnerProfileId}/appointments/${appointmentId}`,
     );
   });
 });
@@ -168,7 +169,7 @@ describe("a booking bell's link for the plan's team", () => {
     const gone = await team("MODERATOR", "CREW", "REMOVED");
 
     const hosted = (expertProfileId: string) =>
-      `/dashboard/consultant/${expertProfileId}/appointments/${appointmentId}`;
+      `/dashboard/expert/${expertProfileId}/appointments/${appointmentId}`;
     expect(await landing(host.userId, appointmentId)).toBe(
       hosted(host.expertProfileId),
     );
@@ -178,10 +179,10 @@ describe("a booking bell's link for the plan's team", () => {
     expect(await landing(moderator.userId, appointmentId)).toBe(
       hosted(moderator.expertProfileId),
     );
-    // The same URL shape, but the consultant page admits only the plan's
+    // The same URL shape, but the expert page admits only the plan's
     // owner and ACCEPTED collaborators, so it answers 404.
     expect(await readGoParticipation(gone.userId, appointmentId)).toMatchObject(
-      { asConsultant: false, asConsultee: false },
+      { asExpert: false, asLearner: false },
     );
     expect(await landing(gone.userId, appointmentId)).toBe(
       hosted(gone.expertProfileId),
@@ -250,8 +251,8 @@ describe("a recording-ready bell on an organisation-hosted webinar", () => {
 
     const recordings = `/appointments/${appointmentId}/recordings`;
     const expected = new Map<string, [string, string]>([
-      [webinar.host.userId, ["consultant", "host"]],
-      [individual.userId, ["consultee", "learner"]],
+      [webinar.host.userId, ["expert", "host"]],
+      [individual.userId, ["learner", "learner"]],
       [member.userId, ["organization", "learner"]],
     ]);
     for (const userId of recipients) {
@@ -305,12 +306,12 @@ describe("a bell's link for a seat another organisation paid for", () => {
     for (const seat of [payerOnly, both]) {
       // Their own seat is what they could always open; no organisation page is offered.
       expect(await readGoParticipation(seat.userId, appointmentId)).toEqual({
-        asConsultant: false,
-        asConsultee: true,
+        asExpert: false,
+        asLearner: true,
         organizationId: null,
       });
       expect(await landing(seat.userId, appointmentId)).toBe(
-        `/dashboard/consultee/${seat.learnerProfileId}/appointments/${appointmentId}`,
+        `/dashboard/learner/${seat.learnerProfileId}/appointments/${appointmentId}`,
       );
     }
   });

@@ -20,7 +20,7 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 // Hours, not days: gateway orders expire well inside a day, and a longer hold
 // keeps a learner from rebooking the time. 24h keeps margin over
 // Payment.expiresAt and the 15-minute job cadence; the parent status guard
-// below still protects requests under consultant review.
+// below still protects requests under expert review.
 const TENTATIVE_EXPIRATION_HOURS = 24;
 
 const REVIEWING = ["PENDING", "APPROVED_PENDING_PAYMENT"] as const;
@@ -159,7 +159,7 @@ async function cleanupTentativeSlotsUnlocked(
   try {
     // Find tentative slots with no successful payment AND whose parent event
     // is not actively pending review (PENDING / APPROVED_PENDING_PAYMENT).
-    // Without this check, we could release slots a consultant is reviewing.
+    // Without this check, we could release slots an expert is reviewing.
     const staleTentativeSlots = await prisma.appointmentOccurrence.findMany({
       take: maxPerRun,
       orderBy: { updatedAt: "asc" },
@@ -210,7 +210,7 @@ async function cleanupTentativeSlotsUnlocked(
       appointmentsAffected.add(slot.appointmentId);
     }
 
-    // Release the stale tentative slots so the consultant's calendar frees
+    // Release the stale tentative slots so the expert's calendar frees
     // up. Doctrine rule 2: the slot is freed by status alone, so this is a
     // CAS soft-cancel — the row survives for support and disputes.
     // Only slots whose IDs we already confirmed are safe to release.

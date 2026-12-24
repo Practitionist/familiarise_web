@@ -1,8 +1,14 @@
 "use client";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { format } from "date-fns";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { format, formatDuration, intervalToDuration } from "date-fns";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import {
   Attachment,
   useChatContext,
@@ -20,7 +26,8 @@ import {
   FlagIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import { Input } from "@/components/ui/input";
+import { z } from "zod";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -56,6 +63,53 @@ import { BOOKING_TAG_FIELD } from "@/lib/stream/booking-tag";
 import { MessageBookingTag } from "./BookingTag";
 import { DELETED_MESSAGE_TEXT, isDeletedMessage } from "./utils/channelUtils";
 
+/** Seconds on the channel type; 0 or absent means no limit. */
+const messageWindowsSchema = z.object({
+  message_edit_window: z.number().int().nonnegative().default(0),
+  message_delete_window: z.number().int().nonnegative().default(0),
+});
+/** Stream's refusal of an edit or delete after the window. */
+const windowClosedError = z.object({ code: z.literal(142) });
+
+/** True until `deadline` (epoch ms, null for none), re-rendering when it passes. */
+function useBeforeDeadline(deadline: number | null): boolean {
+  const [passed, setPassed] = useState<number | null>(null);
+  const open =
+    deadline === null || (passed !== deadline && Date.now() < deadline);
+  useEffect(() => {
+    if (deadline === null || !open) return;
+    const timer = setTimeout(() => setPassed(deadline), deadline - Date.now());
+    return () => clearTimeout(timer);
+  }, [deadline, open]);
+  return open;
+}
+
+/** Whether `url` is one of the links in `text`, not merely the start of a longer one. */
+function hasLink(text: string, url: string): boolean {
+  return text
+    .split(/\s+/)
+    .some(
+      (word) =>
+        word.startsWith(url) &&
+        /^[.,;:!?)\]>"']*$/.test(word.slice(url.length)),
+    );
+}
+
+/** What the client adds to a message it holds; sent back, Stream stores it as custom data. */
+const CLIENT_ONLY_FIELDS = [
+  "status",
+  "member",
+  "reaction_groups",
+  "deleted_reply_count",
+] as const;
+
+function windowSentence(seconds: number): string {
+  const length = formatDuration(
+    intervalToDuration({ start: 0, end: seconds * 1000 }),
+  );
+  return `Messages can be changed for ${length} after sending`;
+}
+
 export const CustomMessage = () => {
   const { message, handleRetry } = useMessageContext();
   const { client, channel } = useChatContext();
@@ -83,6 +137,15 @@ export const CustomMessage = () => {
     "(hover: hover) and (pointer: fine)",
     true,
   );
+  // The open editor, which grows with its text.
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.style.height = "auto";
+    const borders = editor.offsetHeight - editor.clientHeight;
+    editor.style.height = `${editor.scrollHeight + borders}px`;
+  }, [isEditing, editText]);
   // Touch shows a bubble's actions only after a tap on it; a tap elsewhere hides them.
   const [actionsOpen, setActionsOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -99,6 +162,25 @@ export const CustomMessage = () => {
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [actionsOpen]);
+
+  const windows = messageWindowsSchema.safeParse(channel?.getConfig() ?? {});
+  const editWindow = windows.data?.message_edit_window ?? 0;
+  // Stream exempts a holder of delete-any-message from the delete window.
+  const deleteWindow = channel?.data?.own_capabilities?.includes(
+    "delete-any-message",
+  )
+    ? 0
+    : (windows.data?.message_delete_window ?? 0);
+  const sentAt =
+    isMyMessage && message.created_at
+      ? new Date(message.created_at).getTime()
+      : null;
+  const canEdit = useBeforeDeadline(
+    sentAt && editWindow ? sentAt + editWindow * 1000 : null,
+  );
+  const canDelete = useBeforeDeadline(
+    sentAt && deleteWindow ? sentAt + deleteWindow * 1000 : null,
+  );
 
   // Map Stream reaction types to actual emoji characters
   const reactionTypeToEmoji: Record<string, string> = {
@@ -181,22 +263,49 @@ export const CustomMessage = () => {
   const handleEditClick = () => {
     setIsEditing(true);
     setEditText(message.text || "");
+    setActionsOpen(false);
+  };
+
+  const explainFailure = (
+    error: unknown,
+    action: "edit" | "delete",
+    seconds: number,
+  ) => {
+    const late = windowClosedError.safeParse(error).success;
+    const tooLate = seconds
+      ? `${windowSentence(seconds)}.`
+      : "It is too long since this message was sent.";
+    const failed = action === "edit" ? "Edit failed" : "Delete failed";
+    toast({
+      title: late ? `Too late to ${action}` : failed,
+      description: late
+        ? tooLate
+        : `Could not ${action} the message. Please try again.`,
+      variant: "destructive",
+    });
+    return late;
   };
 
   const handleEditSave = async () => {
     if (!client || !editText.trim()) return;
+    // An update replaces the message, so all of it goes back with the new text.
+    const edited = {
+      ...message,
+      text: editText,
+      // A preview whose link was edited out goes with it.
+      attachments: message.attachments?.filter(
+        (a) => !a.og_scrape_url || hasLink(editText, a.og_scrape_url),
+      ),
+    };
+    for (const field of CLIENT_ONLY_FIELDS) {
+      Reflect.deleteProperty(edited, field);
+    }
     try {
-      await client.updateMessage({
-        id: message.id,
-        text: editText,
-      });
+      await client.updateMessage(edited);
       setIsEditing(false);
-    } catch {
-      toast({
-        title: "Edit failed",
-        description: "Could not edit the message. Please try again.",
-        variant: "destructive",
-      });
+    } catch (error) {
+      // A late edit can never succeed, so the editor closes on the sent text.
+      if (explainFailure(error, "edit", editWindow)) handleEditCancel();
     }
   };
 
@@ -213,12 +322,8 @@ export const CustomMessage = () => {
     if (!client) return;
     try {
       await client.deleteMessage(message.id);
-    } catch {
-      toast({
-        title: "Delete failed",
-        description: "Could not delete the message. Please try again.",
-        variant: "destructive",
-      });
+    } catch (error) {
+      explainFailure(error, "delete", deleteWindow);
     }
     setShowDeleteDialog(false);
   };
@@ -367,20 +472,43 @@ export const CustomMessage = () => {
               <MoreHorizontalIcon className="h-4 w-4 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-[140px]">
+          <DropdownMenuContent
+            align="end"
+            className="min-w-[140px]"
+            // The closing menu would take focus back from an editor it opened.
+            onCloseAutoFocus={(event) => {
+              const editor = editorRef.current;
+              if (!editor) return;
+              event.preventDefault();
+              editor.focus();
+              editor.setSelectionRange(
+                editor.value.length,
+                editor.value.length,
+              );
+            }}
+          >
             {isMyMessage ? (
               <>
-                <DropdownMenuItem onSelect={handleEditClick}>
-                  <EditIcon className="mr-2 h-4 w-4" />
-                  Edit
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={handleDeleteClick}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <Trash2Icon className="mr-2 h-4 w-4" />
-                  Delete
-                </DropdownMenuItem>
+                {canEdit && (
+                  <DropdownMenuItem onSelect={handleEditClick}>
+                    <EditIcon className="mr-2 h-4 w-4" />
+                    Edit
+                  </DropdownMenuItem>
+                )}
+                {canDelete && (
+                  <DropdownMenuItem
+                    onSelect={handleDeleteClick}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <Trash2Icon className="mr-2 h-4 w-4" />
+                    Delete
+                  </DropdownMenuItem>
+                )}
+                {!canEdit && !canDelete && (
+                  <DropdownMenuItem disabled className="max-w-[220px]">
+                    {windowSentence(Math.max(editWindow, deleteWindow))}
+                  </DropdownMenuItem>
+                )}
               </>
             ) : (
               <DropdownMenuItem
@@ -431,6 +559,7 @@ export const CustomMessage = () => {
         className={cn(
           "relative min-w-0",
           isFinePointer ? "max-w-[85%]" : "max-w-[75%]",
+          isEditing && "flex-1",
         )}
       >
         {/* Action Toolbar - appears on hover or keyboard focus. `focus-within`
@@ -515,7 +644,13 @@ export const CustomMessage = () => {
 
           {/* Render Attachments if they exist */}
           {hasAttachments && (
-            <div className={`attachments ${hasText ? "mb-1" : ""} grid gap-2`}>
+            <div
+              className={cn(
+                "attachments grid gap-2",
+                hasText && "mb-1",
+                isMyMessage && "chat-own-attachments",
+              )}
+            >
               {message.attachments?.map((attachment, index) => (
                 <div
                   key={`${message.id}-attachment-${index}`}
@@ -530,13 +665,25 @@ export const CustomMessage = () => {
           {/* Render Text - show input if editing, otherwise show text */}
           {isEditing ? (
             <div className="flex flex-col gap-2">
-              <Input
+              <Textarea
+                ref={editorRef}
+                aria-label="Edit message"
+                rows={1}
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
-                className={`w-full min-w-[200px] ${isMyMessage ? "bg-primary-foreground/10 text-primary-foreground placeholder:text-primary-foreground/60 border-primary-foreground/30" : "bg-background text-foreground"}`}
-                autoFocus
+                className={cn(
+                  "max-h-40 min-h-9 w-full min-w-[200px] resize-none",
+                  isMyMessage
+                    ? "border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground"
+                    : "bg-background text-foreground",
+                )}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  // Shift+Enter adds a line; an input method's Enter ends a composition.
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
                     e.preventDefault();
                     handleEditSave();
                   }
@@ -567,7 +714,9 @@ export const CustomMessage = () => {
             </div>
           ) : (
             hasText && (
-              <div className="message-text break-words">{message.text}</div>
+              <div className="message-text whitespace-pre-wrap break-words">
+                {message.text}
+              </div>
             )
           )}
 
@@ -607,6 +756,7 @@ export const CustomMessage = () => {
             className={`text-xs mt-1 text-right ${isMyMessage ? "text-primary-foreground/80" : "text-muted-foreground"}`}
           >
             {message.created_at && format(new Date(message.created_at), "p")}
+            {message.message_text_updated_at && " · Edited"}
           </div>
 
           {/* The SDK keeps a failed send in the list with status "failed";
@@ -644,8 +794,9 @@ export const CustomMessage = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Message</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete this message? This action cannot
-              be undone.
+              Others in this chat will see “This message was deleted”. Our
+              support team can still read it if it is part of a report or a
+              support case. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -24,7 +24,7 @@ async function openMySettings(page: Page) {
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(NOTICES_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   const settings = notificationSettingsScreen(page);
   await settings.open();
   return settings;

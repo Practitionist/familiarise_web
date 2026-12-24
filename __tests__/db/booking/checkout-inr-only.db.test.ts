@@ -2,6 +2,7 @@
  * A paid checkout through the route mints an INR gateway order, even when a
  * stale page still sends a display currency. The Payment row stores none.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -16,11 +17,15 @@ import {
   seedConsultationPlan,
 } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
 
 import { POST as checkout } from "../../../app/api/checkout/route";
@@ -49,7 +54,9 @@ it("a checkout body with displayCurrency mints an INR order", async () => {
     },
   });
   expect(payment).toMatchObject({ paymentStatus: "PENDING" });
-  expect(jest.mocked(createPaymentIntent).mock.calls[0][0]).toMatchObject({
+  expect(
+    vi.mocked(createPaymentIntent, { deep: true }).mock.calls[0][0],
+  ).toMatchObject({
     currency: "INR",
   });
 });

@@ -2,7 +2,7 @@
  * Plain-English copy for money that is waiting rather than moving: the
  * new-expert hold, earnings awaiting an organisation, a payout parked while
  * live transfers are off, and the org "Paid out" tile. Pure and Prisma-free so
- * client pages and jest both import it; every number is read from
+ * client pages and tests both import it; every number is read from
  * `PAYOUT_CONSTANTS`, never written twice.
  */
 

@@ -1,31 +1,37 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
 
 /** Every R2 call and transaction boundary, in order: no R2 call may sit inside the transaction. */
-const events: string[] = [];
-const file = { bytes: concat(ftyp(), moov(video(), audio())) };
+const events: string[] = vi.hoisted(() => []);
+const file = await vi.hoisted(async () => {
+  const { audio, concat, ftyp, moov, video } = await import("../fixtures/mp4");
+  return { bytes: concat(ftyp(), moov(video(), audio())) };
+});
 /** The signal each R2 read got, and a HEAD a test makes hang. */
-const probe = {
+const probe = vi.hoisted(() => ({
   signals: [] as Array<AbortSignal | undefined>,
   head: null as null | ((signal?: AbortSignal) => Promise<unknown>),
-};
+}));
 
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => ({
     user: { id: "host-1", expertProfileId: "cp-1" },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   streamApiLimiter: {},
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/storage/r2-client", () => ({
-  ...jest.requireActual("@/lib/storage/r2-client"),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/storage/r2-client")>(
+    "@/lib/storage/r2-client",
+  )),
   headR2Object: async (o: { signal?: AbortSignal }) => {
     events.push("r2:head");
     probe.signals.push(o.signal);
@@ -50,10 +56,12 @@ jest.mock("@/lib/storage/r2-client", () => ({
     return { success: true };
   },
 }));
-const announce = jest.fn(async () => {
-  events.push("announce");
-});
-jest.mock("@/lib/stream/recording-handlers", () => ({
+const announce = vi.hoisted(() =>
+  vi.fn(async () => {
+    events.push("announce");
+  }),
+);
+vi.mock("@/lib/stream/recording-handlers", () => ({
   stageAndSendRecordingReadyNotifications: (...a: unknown[]) =>
     announce(...(a as [])),
 }));
@@ -61,15 +69,17 @@ jest.mock("@/lib/stream/recording-handlers", () => ({
 const staged: Array<{
   kind: "bell" | "email";
   input: Record<string, unknown>;
-}> = [];
-jest.mock("@/lib/novu/stage-bell", () => ({
+}> = vi.hoisted(() => []);
+vi.mock("@/lib/novu/stage-bell", () => ({
   stageBell: async (_tx: unknown, input: Record<string, unknown>) => {
     events.push("bell");
     staged.push({ kind: "bell", input });
   },
 }));
-jest.mock("@/lib/email/senders/booking", () => ({
-  ...jest.requireActual("@/lib/email/senders/booking"),
+vi.mock("@/lib/email/senders/booking", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/email/senders/booking")>(
+    "@/lib/email/senders/booking",
+  )),
   stageDocumentAndRecordingEmail: async (
     _tx: unknown,
     input: Record<string, unknown>,
@@ -78,21 +88,23 @@ jest.mock("@/lib/email/senders/booking", () => ({
     staged.push({ kind: "email", input });
   },
 }));
-jest.mock("@/lib/novu/humanize", () => ({
-  ...jest.requireActual("@/lib/novu/humanize"),
+vi.mock("@/lib/novu/humanize", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/novu/humanize")>(
+    "@/lib/novu/humanize",
+  )),
   resolveRecipientTimezones: async () => new Map(),
   formatNotificationDateTime: () => "28 Nov 2026, 2:30 pm",
 }));
 /** Runs while the appointment lock is taken, as a concurrent request committing meanwhile would. */
-const whileLocking = { run: null as null | (() => void) };
-jest.mock("@/lib/documents/upload-pipeline", () => ({
+const whileLocking = vi.hoisted(() => ({ run: null as null | (() => void) }));
+vi.mock("@/lib/documents/upload-pipeline", () => ({
   lockAppointment: async () => {
     events.push("lock");
     whileLocking.run?.();
   },
 }));
 
-const state = {
+const state = vi.hoisted(() => ({
   upload: null as Record<string, unknown> | null,
   rows: [] as unknown[],
   /** The status the session holds when the final CAS runs. */
@@ -101,27 +113,27 @@ const state = {
   statusOnTx: "ASSEMBLED",
   /** Postgres refuses every statement of an aborted transaction until it rolls back to a savepoint. */
   txAborted: false,
-};
-const sql: string[] = [];
-const unlessAborted = () => {
+}));
+const sql: string[] = vi.hoisted(() => []);
+const unlessAborted = vi.hoisted(() => () => {
   if (state.txAborted) {
     throw Object.assign(new Error("current transaction is aborted"), {
       code: "25P02",
     });
   }
-};
-const tx = {
+});
+const tx = vi.hoisted(() => ({
   meeting: {
-    create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
       unlessAborted();
       return { id: "m-new", ...data };
     }),
-    findUnique: jest.fn(async (): Promise<unknown> => {
+    findUnique: vi.fn(async (): Promise<unknown> => {
       unlessAborted();
       return null;
     }),
   },
-  $executeRaw: jest.fn(async (strings: TemplateStringsArray) => {
+  $executeRaw: vi.fn(async (strings: TemplateStringsArray) => {
     const text = strings.join("?");
     sql.push(text);
     if (text.startsWith("ROLLBACK TO SAVEPOINT")) state.txAborted = false;
@@ -129,7 +141,7 @@ const tx = {
     return 0;
   }),
   recording: {
-    create: jest.fn(async () => {
+    create: vi.fn(async () => {
       unlessAborted();
       // The first verify already committed this pre-allocated id.
       if (state.statusOnTx === "DONE") {
@@ -148,11 +160,11 @@ const tx = {
   },
   mentorship: { findUnique: async () => null },
   multipartUpload: {
-    findUnique: jest.fn(async () => {
+    findUnique: vi.fn(async () => {
       unlessAborted();
       return { status: state.statusOnTx };
     }),
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -167,8 +179,8 @@ const tx = {
       },
     ),
   },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     multipartUpload: {
@@ -219,7 +231,7 @@ const plan = {
   organizationId: null,
   expertProfile: { user: { name: "Host" } },
 };
-const startsAt = new Date(Date.now() - 3 * 60 * 60 * 1000);
+const startsAt = vi.hoisted(() => new Date(Date.now() - 3 * 60 * 60 * 1000));
 const endsAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
 const gateRow = (over: Record<string, unknown> = {}) => ({
   id: "occ-1",
@@ -268,7 +280,7 @@ const insideTx = () =>
   events.slice(events.indexOf("tx:begin"), events.indexOf("tx:end"));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   events.length = 0;
   file.bytes = concat(ftyp(), moov(video(), audio()));
   state.upload = upload();
@@ -293,7 +305,7 @@ describe("the server probe's deadline", () => {
   });
 
   it("cuts a HEAD that never answers at the same deadline and opens no transaction", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       let headStarted!: () => void;
       const started = new Promise<void>((resolve) => {
@@ -306,14 +318,14 @@ describe("the server probe's deadline", () => {
         });
       const pending = verify();
       await started;
-      await jest.advanceTimersByTimeAsync(15_000);
+      await vi.advanceTimersByTimeAsync(15_000);
       expect(await pending).toEqual({
         status: 503,
         json: expect.objectContaining({ code: "STORAGE_UNAVAILABLE" }),
       });
       expect(events).toEqual(["r2:head"]);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 });
@@ -372,9 +384,13 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
         id: "m-1",
         isRecording: false,
         endedAt: endsAt,
+        attendanceSettledAt: endsAt,
+        presences: [],
         recordings: [],
         _count: { recordings: 0 },
-        recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+        recordingConsents: [
+          { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+        ],
       },
     });
     state.rows = [
@@ -489,10 +505,10 @@ describe("verify under the appointment lock", () => {
   });
 
   it("judges retention by the clock read after the lock, not before the probe", async () => {
-    jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toNotFake: ["setTimeout", "clearTimeout"] });
     try {
       const t0 = Date.now();
-      jest.setSystemTime(t0);
+      vi.setSystemTime(t0);
       // An org cap of 7 days from the start puts the deadline one minute after t0.
       const start = new Date(t0 - 7 * 24 * 60 * 60 * 1000 + 60_000);
       const row = gateRow({
@@ -508,7 +524,7 @@ describe("verify under the appointment lock", () => {
           },
         },
       ];
-      whileLocking.run = () => jest.setSystemTime(t0 + 2 * 60_000);
+      whileLocking.run = () => vi.setSystemTime(t0 + 2 * 60_000);
       const res = await verify();
       expect(res).toEqual({
         status: 409,
@@ -516,7 +532,7 @@ describe("verify under the appointment lock", () => {
       });
       expect(tx.recording.create).not.toHaveBeenCalled();
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

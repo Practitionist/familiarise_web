@@ -174,7 +174,7 @@ function headerRetention(
         r.shared === null &&
         r.keptUntil?.kind === "WHILE_ACTIVE",
     );
-  if (kind === "MENTORSHIP" && running) return { kind: "SUBSCRIPTION_ACTIVE" };
+  if (kind === "MENTORSHIP" && running) return { kind: "MENTORSHIP_ACTIVE" };
   if (kind === "CLASS" && running) return { kind: "CLASS_RUNNING" };
   return dominantLabel(rows);
 }
@@ -196,7 +196,7 @@ export function rowRetention(
     (header.kind === "DATE" || header.kind === "WHILE_ACTIVE") &&
     sameLabel(label, header);
   const runningHeader =
-    header?.kind === "SUBSCRIPTION_ACTIVE" || header?.kind === "CLASS_RUNNING";
+    header?.kind === "MENTORSHIP_ACTIVE" || header?.kind === "CLASS_RUNNING";
   if (endsSoon) return { label, warning: true };
   if (sameAsHeader || (runningHeader && label.kind === "WHILE_ACTIVE")) {
     return null;

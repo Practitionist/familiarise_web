@@ -4,7 +4,7 @@ import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 /**
  * Shared Prisma SELECT fragments for the booking list endpoints (#997
  * Phase 0). The narrow selects replaced the old include trees, which joined
- * consultant domain/subdomain/tag M2Ms and a per-slot user M2M that no list
+ * expert domain/subdomain/tag M2Ms and a per-slot user M2M that no list
  * consumer reads, and over-shared user PII (email/role/phone) against the
  * #946 allowlist direction. Both list routes must stay field-identical for
  * their shared consumers, so the fragments live here rather than being
@@ -24,7 +24,7 @@ export const PARTY_USER_SELECT = {
 } as const;
 
 /** A profile row reduced to its id and public user identity. Used for both
- * the requesting consultee and the plan's consultant profile. */
+ * the requesting learner and the plan's expert profile. */
 export const PROFILE_WITH_USER_SELECT = {
   select: {
     id: true,
@@ -53,17 +53,17 @@ export function isStaffNonParty(
   return role === "STAFF" && !isParty;
 }
 
-/** A consultant profile reduced to the ids an ownership check compares. */
+/** An expert profile reduced to the ids an ownership check compares. */
 export const PROFILE_OWNER_SELECT = {
   select: { id: true, userId: true },
 } as const;
 
-/** The plan's consultant as one party of a booking on the detail routes. */
+/** The plan's expert as one party of a booking on the detail routes. */
 export const PARTY_PROFILE_SELECT = {
   select: { id: true, userId: true, user: PARTY_USER_SELECT },
 } as const;
 
-/** The plan's consultant on read-only detail payloads a learner or seat
+/** The plan's expert on read-only detail payloads a learner or seat
  * holder receives: ids plus public identity, no email. */
 export const HOST_PROFILE_SELECT = {
   select: { id: true, userId: true, user: PUBLIC_USER_SELECT },
@@ -96,8 +96,8 @@ export const APPOINTMENT_LIST_SELECT = {
         amountPaise: true,
       },
     },
-    // The live reschedule proposal, if the consultee named times they want.
-    // Without this the consultant sees a request back in their queue with no
+    // The live reschedule proposal, if the learner named times they want.
+    // Without this the expert sees a request back in their queue with no
     // idea what was actually asked for, which is the state every reschedule
     // used to arrive in.
     rescheduleRequests: {
@@ -114,7 +114,7 @@ export const APPOINTMENT_LIST_SELECT = {
         expiresAt: true,
         originStatus: true,
         initiatorRole: true,
-        // #1065 — only auto-allocate reads these; a consultant placing times by
+        // only auto-allocate reads these; an expert placing times by
         // hand on the grid would otherwise have no idea one was stated, which
         // is the same "arrives carrying less information than the booking did"
         // complaint that motivated proposals in the first place.

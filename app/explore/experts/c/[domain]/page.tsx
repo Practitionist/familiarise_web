@@ -31,9 +31,9 @@ async function loadDomain(slug: string) {
   const domain = findDomainBySlug(metadata.domains, slug);
   if (!domain) return null;
   const count =
-    metadata.consultantMetadata.consultantsByDomain.find(
+    metadata.expertMetadata.expertsByDomain.find(
       (entry) => entry.id === domain.id,
-    )?.consultantCount ?? 0;
+    )?.expertCount ?? 0;
   const subdomains = metadata.subdomains.filter(
     (subdomain) => subdomain.domainId === domain.id,
   );
@@ -47,7 +47,7 @@ export async function generateMetadata({
   const found = await loadDomain(slug).catch(() => null);
   if (!found) return { robots: { index: false } };
   const { domain, count } = found;
-  const title = `${domain.name} experts and mentors | Familiarise`;
+  const title = `${domain.name} experts | Familiarise`;
   const who = count > 0 ? `${count} vetted` : "vetted";
   const description = `Book a session with ${who} ${domain.name.toLowerCase()} experts. Compare ratings, experience and prices.`;
   return {
@@ -122,7 +122,7 @@ export default async function ExpertsByFieldPage({
         >
           <div className="space-y-4">
             <h1 className="text-3xl md:text-5xl font-bold tracking-tight text-zinc-900">
-              {domain.name} experts and mentors
+              {domain.name} experts
             </h1>
             {detail && (
               <p className="text-lg text-zinc-700">{detail.tagline}</p>

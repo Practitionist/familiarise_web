@@ -36,15 +36,15 @@ import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
-  subscriptionIsOver,
-  subscriptionPlanEnd,
+  mentorshipIsOver,
+  mentorshipPlanEnd,
   sessionShareOf,
 } from "./entitlement";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { storedSessionsSold } from "./class-series";
+import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import {
   lateOutageShortfall,
@@ -53,14 +53,12 @@ import {
 } from "./late-outage";
 import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
+import { settleCancelledClassMissTx } from "./cancelled-class-miss";
 import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
 import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
-import {
-  lockPlanTranches,
-  redateTranchesAfterVoid,
-} from "./subscription-cycle";
+import { lockPlanTranches, redateTranchesAfterVoid } from "./mentorship-cycle";
 import { transitionOccurrenceCompletion } from "./transitions";
 
 const HOUR_MS = 3_600_000;
@@ -69,7 +67,7 @@ const MAX_INCIDENT_HOURS = 24;
 const INCIDENT_LOOKBACK_DAYS = 7;
 /** A consultation or paid trial is refunded this long after its remedy row is written. */
 const INCIDENT_REFUND_DELAY_MS = 48 * HOUR_MS;
-/** A subscription voided by an incident gets this much more plan time per session. */
+/** A mentorship voided by an incident gets this much more plan time per session. */
 const INCIDENT_PLAN_EXTENSION_MS = 7 * DAY_MS;
 /** Re-reads an extension makes when a concurrent end move wins its CAS. */
 const EXTENSION_CAS_ATTEMPTS = 3;
@@ -189,7 +187,7 @@ export function planIsExtendable(
   return (
     plan.status === "APPROVED" &&
     !plan.deletedAt &&
-    !subscriptionIsOver(plan, now)
+    !mentorshipIsOver(plan, now)
   );
 }
 
@@ -314,8 +312,8 @@ type RetroOutcome = "voided" | "relabelled" | "kept" | "skipped" | "lost";
  * repay a session voided there, so the incident owes its unit in cash itself.
  */
 function settledParent(occ: RetroOccurrence, now: Date): boolean {
-  const { mentorship: subscription, class: cls } = occ.appointment;
-  if (subscription) return !planIsExtendable(subscription, now);
+  const { mentorship, class: cls } = occ.appointment;
+  if (mentorship) return !planIsExtendable(mentorship, now);
   return cls?.status === "CANCELLED";
 }
 
@@ -616,7 +614,10 @@ async function answeredSeats(
   if (occ.completionStatus !== "VOIDED") return new Set();
   if (occ.seatsSettledAt) return "every-seat";
   const { classId, webinarId } = occ.appointment;
-  if (classId) return paymentsRefundedForSession(tx, occ.id);
+  // A part of the session's price a person returned leaves the rest of the session owed.
+  if (classId) {
+    return paymentsRefundedForSession(tx, occ.id, refundSettlesPaise);
+  }
   // A webinar seat is refunded its remaining balance, so what it already got back counts there.
   if (webinarId) return new Set();
   return (await voidRefundExists(tx, occ.id)) ? "every-seat" : new Set();
@@ -811,6 +812,9 @@ async function commitIncidentVoid(
         });
         if (count === 0) throw new IncidentVoidLost();
         outcome = "relabelled";
+        if (occ.appointment.classId) {
+          await settleCancelledClassMissTx(tx, occ.id);
+        }
       }
       const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };
@@ -1033,7 +1037,7 @@ export async function reportClaimedNoShows(
       strict: true,
       category: "BOOKING",
       severity: "WARN",
-      message: `A consultant no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
+      message: `An expert no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
       context: {
         incidentId: incident.id,
         occurrenceId: occ.id,
@@ -1088,29 +1092,29 @@ async function enumeratePage(
  */
 export async function extendPlanForIncident(
   tx: Pick<Tx, "mentorship">,
-  subscriptionId: string,
+  mentorshipId: string,
   now: Date,
 ): Promise<boolean> {
   for (let attempt = 0; attempt < EXTENSION_CAS_ATTEMPTS; attempt++) {
     const sub = await tx.mentorship.findUnique({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: EXTENDABLE_SELECT,
     });
     if (!sub || !planIsExtendable(sub, now)) return false;
     const { count } = await tx.mentorship.updateMany({
       where: {
-        id: subscriptionId,
+        id: mentorshipId,
         status: sub.status,
         planEndsAt: sub.planEndsAt,
       },
       data: {
         planEndsAt: new Date(
-          subscriptionPlanEnd(sub).getTime() + INCIDENT_PLAN_EXTENSION_MS,
+          mentorshipPlanEnd(sub).getTime() + INCIDENT_PLAN_EXTENSION_MS,
         ),
       },
     });
     if (count === 1) return true;
   }
   // Rolls the remedy's done stamp back with it; the next run re-applies.
-  throw new Error(`Subscription ${subscriptionId} moved under the extension`);
+  throw new Error(`Mentorship ${mentorshipId} moved under the extension`);
 }

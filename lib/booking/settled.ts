@@ -1,7 +1,7 @@
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import {
   SETTLED_CONSULTATION,
-  SETTLED_SUBSCRIPTION,
+  SETTLED_MENTORSHIP,
 } from "@/lib/booking/approve-request";
 
 /**
@@ -22,7 +22,7 @@ export async function bookingSettled(
   if (parent.mentorshipId) {
     return (
       (await db.mentorship.count({
-        where: { id: parent.mentorshipId, ...SETTLED_SUBSCRIPTION },
+        where: { id: parent.mentorshipId, ...SETTLED_MENTORSHIP },
       })) > 0
     );
   }

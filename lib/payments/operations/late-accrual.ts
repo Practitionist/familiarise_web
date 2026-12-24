@@ -7,16 +7,18 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { topUpStatuses } from "@/lib/backoffice/needs-human";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { holdsOfUnansweredShares } from "@/lib/backoffice/unrecorded-share";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { splitOnSale, takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
 import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
 import { prorate } from "@/lib/payments/utils/money";
+import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
 import { sharesAfterRefund } from "./goodwill-cost";
-import { holdForHandTopUp } from "./refund-owed";
+import { handTopUpCopy } from "./refund-owed";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 
 const SALE_INCLUDE = {
@@ -147,10 +149,20 @@ export async function settleLateAccrualTx(
   tx: Tx,
   paymentId: string,
 ): Promise<void> {
+  // A credit seat's return never waits here: a credit sale writes its earnings inside checkout.
+  for (const hold of await holdsOfUnansweredShares(tx, paymentId)) {
+    await holdPaymentEarnings(tx, [hold]);
+  }
   const topUps = await topUpStatuses(tx, [paymentId]);
   for (const topUp of topUps.values()) {
     if (topUp.unpaid > 0) {
-      await holdForHandTopUp(tx, paymentId, topUp.ref, topUp.unpaid);
+      await holdPaymentEarnings(tx, [
+        {
+          paymentId,
+          sourceRef: topUp.ref,
+          note: handTopUpCopy(topUp.unpaid, true),
+        },
+      ]);
     }
   }
   const { refunds } = await readSale(tx, paymentId);

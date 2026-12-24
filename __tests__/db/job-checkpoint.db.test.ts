@@ -1,4 +1,5 @@
 /** A job's resume cursor survives any run of finished runs that recorded none; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { readJobCheckpoint } from "../../lib/cron/with-cron-lock";

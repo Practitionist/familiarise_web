@@ -68,7 +68,7 @@ export interface PlanMaterialsConfig {
 
 /**
  * Audit metadata when an organization operator manages a plan's materials.
- * Null when the plan's own consultant manages materials directly.
+ * Null when the plan's own expert manages materials directly.
  */
 interface OrgMaterialActor {
   organizationId: string;
@@ -93,7 +93,7 @@ interface MaterialPlan {
 }
 
 /**
- * Grants access to either the owning consultant (on an org-owned plan, only
+ * Grants access to either the owning expert (on an org-owned plan, only
  * while an ACTIVE EXPERT member) or an organization operator holding
  * `materials.manage.orgPlan` over an org-owned plan.
  */
@@ -227,7 +227,7 @@ async function resolveMaterialRowAccess(
 
   const candidates: Array<[PlanType, MaterialPlan | null]> = [
     ["consultation", material.consultationPlan],
-    ["subscription", material.mentorshipPlan],
+    ["mentorship", material.mentorshipPlan],
     ["webinar", material.webinarPlan],
     ["class", material.classPlan],
   ];
@@ -257,7 +257,7 @@ const MATERIAL_AUDIT_ACTIONS = [
 
 /**
  * Records an organization operator's material change against the owning
- * consultant's membership so the consultant's dashboard surfaces `orgChanges`.
+ * expert's membership so the expert's dashboard surfaces `orgChanges`.
  */
 async function auditOrgMaterialChange(
   tx: Pick<Tx, "orgAuditLog" | "orgMembership">,
@@ -293,7 +293,7 @@ async function auditOrgMaterialChange(
   });
 }
 
-/** One org change to a plan material, as the plan's consultant sees it. */
+/** One org change to a plan material, as the plan's expert sees it. */
 export interface OrgMaterialChange {
   action: "added" | "updated" | "removed";
   materialId: string | null;
@@ -405,7 +405,7 @@ const PLAN_MODEL: Record<
     planIdField: "consultationPlanId",
     planModel: "consultationPlan",
   },
-  subscription: {
+  mentorship: {
     planIdField: "mentorshipPlanId",
     planModel: "mentorshipPlan",
   },

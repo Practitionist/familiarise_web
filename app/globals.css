@@ -255,7 +255,7 @@
  * position:absolute at the control's REAL size with no clip (checkbox 1.3.3,
  * switch 1.2.6, radio-group 1.3.8; still unpinned in checkbox 1.3.11, switch
  * 1.3.7, radio-group 1.4.7, select 2.3.7 — upstream fix #3876 was closed
- * unmerged). The consultant settings form (Session Types checkboxes,
+ * unmerged). The expert settings form (Session Types checkboxes,
  * notification switches, availability radios) and the org SSO switch all
  * grew the document this way.
  *
@@ -1456,6 +1456,18 @@ main > div:has(> .content-flush-bottom) {
   color: hsl(var(--muted-foreground));
   margin-bottom: 2px;
   text-align: left;
+}
+
+/* A virtualized list cannot scroll above its first row, where that row's hover
+   toolbar opens. */
+.str-chat .str-chat__virtual-list [data-index="0"] {
+  padding-top: 2.5rem;
+}
+
+/* The SDK colours attachment cards with its own text colour, which does not read
+   on the sender's dark bubble. */
+.str-chat .chat-own-attachments {
+  --str-chat__text-primary: hsl(var(--primary-foreground));
 }
 
 /* ======== Novu Notification Inbox CSS Overrides ======== */
