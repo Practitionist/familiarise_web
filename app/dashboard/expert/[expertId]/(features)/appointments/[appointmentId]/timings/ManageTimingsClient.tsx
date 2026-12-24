@@ -1,0 +1,149 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { TimePicker } from "@/components/scheduling/TimePicker";
+import { ClassPatternScheduler } from "@/components/scheduling/ClassPatternScheduler";
+import {
+  manageTimingsPolicy,
+  type TimePickerSubject,
+} from "@/components/scheduling/time-picker-policy";
+import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
+import type { ContextChip } from "@/components/scheduling/SchedulingContextBar";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { Button } from "@/components/ui/button";
+import {
+  classProgress,
+  classScheduledLine,
+} from "@/lib/appointments/class-progress";
+
+/**
+ * The expert half of the manage-timings page. A class opens on its weekly
+ * pattern scheduler (mobile-friendly, previews all N sessions); the week grid
+ * stays one click away as the calendar view. A class with some sessions
+ * scheduled opens on the grid, which keeps them and adds the missing ones. The grid owns its own submit
+ * (`useEventSlotAllocation` POSTs and toasts), so this only decides where to
+ * go afterwards.
+ */
+export function ManageTimingsClient({
+  subject,
+  backHref,
+  title,
+  contextChips,
+  laterHref,
+}: Readonly<{
+  subject: TimePickerSubject;
+  backHref: string;
+  title: string;
+  contextChips?: ContextChip[];
+  /** Set when the class editor opened this page: where "Do this later" leads. */
+  laterHref?: string;
+}>) {
+  const router = useRouter();
+  const { zone: viewerZone } = useViewerZone();
+  // Replaces the generic "timings" crumb with the offering's own name (#1064).
+  useSetBreadcrumbLabel(title);
+  const isClass = subject.eventType === "class" && Boolean(subject.eventId);
+  const [calendarView, setCalendarView] = useState(!isClass);
+  const progress = isClass
+    ? classProgress(subject.slots ?? [], subject.totalSessions ?? 0)
+    : null;
+  const partly =
+    progress !== null && progress.scheduled > 0 && progress.toPlace > 0
+      ? progress
+      : null;
+  const opensOnCalendar = partly !== null;
+  useEffect(() => {
+    // The grid needs a wide screen; a phone keeps the pattern, which works there.
+    if (opensOnCalendar && window.matchMedia("(min-width: 1024px)").matches) {
+      setCalendarView(true);
+    }
+  }, [opensOnCalendar]);
+
+  const goBack = () => {
+    router.push(backHref);
+    router.refresh();
+  };
+
+  const laterBar = laterHref ? (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 p-3">
+      <p className="text-sm text-muted-foreground">
+        Your class is saved. Learners can enrol once every session has a time;
+        until then its page says &quot;Dates to be announced&quot;.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => router.push(laterHref)}
+      >
+        Do this later
+      </Button>
+    </div>
+  ) : null;
+
+  const policy = manageTimingsPolicy({ onSubmit: goBack });
+  const partlyLine = partly && (
+    <div className="shrink-0 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
+      <p className="font-medium text-foreground">
+        {classScheduledLine(partly.scheduled, partly.total)}
+      </p>
+      <p className="text-muted-foreground">
+        {calendarView
+          ? "The scheduled sessions stay. Pick times for the ones still missing."
+          : `Saving a weekly pattern replaces the ${partly.scheduled} sessions already scheduled. The calendar view, on a wider screen, keeps them and adds the rest.`}
+      </p>
+    </div>
+  );
+
+  if (isClass && !calendarView && subject.eventId) {
+    // The page is a fixed-height viewport fill, so the scheduler scrolls inside it.
+    return (
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        {laterBar}
+        {partlyLine}
+        <ClassPatternScheduler
+          classId={subject.eventId}
+          expertId={subject.expertProfileId}
+          zone={subject.schedulingTimezone ?? viewerZone}
+          sessionMinutes={Math.round(
+            (subject.sessionDurationInHours ?? 1) * 60,
+          )}
+          totalSessions={subject.totalSessions ?? subject.sessionsPerWeek ?? 1}
+          sessionsPerWeek={subject.sessionsPerWeek ?? 1}
+          hasSessions={(subject.slots?.length ?? 0) > 0}
+          onSaved={goBack}
+          onUseCalendar={() => setCalendarView(true)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {laterBar}
+      {partlyLine}
+      {isClass && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setCalendarView(false)}
+          >
+            {partly
+              ? "Plan the whole class again"
+              : "Schedule from a weekly pattern instead"}
+          </Button>
+        </div>
+      )}
+      <TimePicker
+        className="min-h-0 flex-1"
+        policy={policy}
+        subject={subject}
+        onCancel={goBack}
+        contextChips={contextChips}
+      />
+    </div>
+  );
+}

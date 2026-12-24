@@ -5,28 +5,33 @@
  * is the third miss; each learner gets one exit bell and one exit email, sent
  * only once the void has committed, and the same change made again sends none.
  */
+import { expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
-jest.mock("../../../lib/email/render", () => ({
+// The staged row is what is pinned, not the rendered email.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
 
-const mockFlush = jest.fn();
-jest.mock("../../../lib/booking/session-outcome-sweep", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/session-outcome-sweep",
-  );
+const mockFlush = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep");
   return {
     ...actual,
-    flushClassVoidNotices: (...a: unknown[]) => {
+    flushClassVoidNotices: (
+      ...a: Parameters<typeof actual.flushClassVoidNotices>
+    ) => {
       mockFlush(...a);
       return actual.flushClassVoidNotices(...a);
     },
@@ -35,7 +40,7 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => {
 import prisma from "../../../lib/prisma";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { seriesLedger } from "../../../lib/booking/class-series";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import {
   CLASS_UNDER_WAY as SHAPE,
   seatClassBuyer,
@@ -102,7 +107,7 @@ async function exitNotices(appointmentId: string, userId: string) {
 
 it("ops voiding a held session as expert absent opens the exit right: each seated learner gets one bell and one email after the void commits, and the same change made again sends none", async () => {
   const { host, cls, learnerIds, held } = await seedClassOneMissFromExit();
-  const actorUserId = (await seedConsultee()).userId;
+  const actorUserId = (await seedLearner()).userId;
   expect(await seriesLedger(prisma, cls.appointmentId)).toMatchObject({
     misses: 2,
     exitRight: false,

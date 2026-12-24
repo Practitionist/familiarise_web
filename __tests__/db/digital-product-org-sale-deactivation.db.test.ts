@@ -10,6 +10,7 @@
  * a removal committed first, or in flight, refuses it, and a removal that reads
  * before a claim commits fails to serialize and its retry leaves the entitlement.
  */
+import { beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "../../lib/prisma";
@@ -19,7 +20,7 @@ import {
   transitionMembership,
   transitionOrganization,
 } from "../../lib/enterprise/transitions";
-import { seedConsultee } from "./booking/harness";
+import { seedLearner } from "./booking/harness";
 import { learnerSeat } from "./seed";
 
 const TX = { timeout: 20_000 } as const;
@@ -62,7 +63,7 @@ async function seedSellingProduct(pricePaise: number) {
       verifiedAt: new Date(),
     },
   });
-  const { userId: buyerId } = await seedConsultee();
+  const { userId: buyerId } = await seedLearner();
   return { orgId: org.id, productId: product.id, buyerId };
 }
 

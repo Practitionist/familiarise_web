@@ -99,7 +99,7 @@ function pairs(sessions: ClassSessionRow[]) {
 export function useClassSessionActions({
   appointmentId,
   classId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   sessions,
   role,
   liveSeats,
@@ -114,7 +114,7 @@ export function useClassSessionActions({
   /** The host whose calendar labels make-up times. */
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
-  role: "consultant" | "consultee";
+  role: "expert" | "learner";
   /** Live learner seats on the class; with none there is no session cancel, the class is re-planned. */
   liveSeats: number;
   /** The class's scheduling zone, which its two-sessions-a-day cap is counted in. */
@@ -170,10 +170,7 @@ export function useClassSessionActions({
     onError: (error: Error) => {
       failed("Couldn't book the make-up")(error);
       // The picker was read before whatever the server refused.
-      void invalidateAvailability(
-        queryClient,
-        consultantProfileId ?? undefined,
-      );
+      void invalidateAvailability(queryClient, expertProfileId ?? undefined);
     },
   });
   const skip = useMutation({
@@ -192,7 +189,7 @@ export function useClassSessionActions({
     <SessionConfirmDialog pending={pending} onClose={() => setPending(null)} />
   );
 
-  if (role === "consultee") {
+  if (role === "learner") {
     // Skippable only while the make-up is still ahead (the server's rule).
     const skippable = open.filter(
       (p) => p.makeUp && toDate(p.makeUp.startsAt).getTime() > now,
@@ -297,10 +294,10 @@ export function useClassSessionActions({
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
-            {consultantProfileId && (
+            {expertProfileId && (
               <SingleTimePicker
                 className="w-full"
-                consultantId={consultantProfileId}
+                expertId={expertProfileId}
                 zone={viewer.zone}
                 theme="light"
                 audience="host"

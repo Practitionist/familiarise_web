@@ -27,11 +27,11 @@ interface ApprovalPayment {
   id: string;
   /** The booking row, when one exists (a trial may not have one yet). */
   appointmentId: string | null;
-  type: "consultation" | "subscription" | "trial";
+  type: "consultation" | "mentorship" | "trial";
   title: string;
-  consultantName: string;
-  consulteeName: string;
-  consulteeEmail: string;
+  expertName: string;
+  learnerName: string;
+  learnerEmail: string;
   amountPaise: number;
   currency: string;
   paymentUrl: string;
@@ -95,7 +95,7 @@ export function AwaitingPaymentPanel({
         <div>
           <p className="font-medium">{p.title}</p>
           <p className="text-xs text-muted-foreground">
-            {humanizeEnum(p.type)} · {p.consultantName}
+            {humanizeEnum(p.type)} · {p.expertName}
           </p>
         </div>
       ),
@@ -105,8 +105,8 @@ export function AwaitingPaymentPanel({
       header: "Buyer",
       cell: (p) => (
         <div>
-          <p className="text-sm">{p.consulteeName}</p>
-          <p className="text-xs text-muted-foreground">{p.consulteeEmail}</p>
+          <p className="text-sm">{p.learnerName}</p>
+          <p className="text-xs text-muted-foreground">{p.learnerEmail}</p>
         </div>
       ),
     },
@@ -157,11 +157,11 @@ export function AwaitingPaymentPanel({
               <KeyValueList
                 items={[
                   { label: "Type", value: humanizeEnum(request.type) },
-                  { label: "Expert", value: request.consultantName },
+                  { label: "Expert", value: request.expertName },
                   {
                     label: "Learner",
-                    value: request.consulteeName,
-                    hint: request.consulteeEmail,
+                    value: request.learnerName,
+                    hint: request.learnerEmail,
                   },
                   {
                     label: "Amount",

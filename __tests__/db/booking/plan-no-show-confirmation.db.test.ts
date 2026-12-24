@@ -13,15 +13,22 @@
  * path keeps its strike. A late ruling on a closed plan is
  * `plan-no-show-late-refund.db.test.ts`.
  */
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
-const mockRender = { fails: false };
-jest.mock("../../../lib/email/render", () => ({
+// The staged row is what is pinned, not the rendered email.
+const mockRender = vi.hoisted(() => ({ fails: false }));
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => {
     if (mockRender.fails) throw new Error("Database tier template failure");
@@ -29,17 +36,21 @@ jest.mock("../../../lib/email/render", () => ({
   },
 }));
 // What reaches Sentry: one event per call to either.
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
-  reportSentryError: jest.fn(),
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
+  captureException: vi.fn(),
 }));
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
@@ -57,7 +68,7 @@ import {
   confirmSessionOutcome,
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import {
   confirmedAt,
   fileReport,
@@ -117,7 +128,7 @@ const DOORS: Record<string, Door> = {
     overturnSessionOutcome({
       occurrenceId,
       outcome: "HOST_ABSENT",
-      actorUserId: (await seedConsultee()).userId,
+      actorUserId: (await seedLearner()).userId,
     }),
 };
 
@@ -128,7 +139,7 @@ it.each(Object.keys(DOORS))(
     const once = {
       extendedDays: 7,
       dropped: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     };
 
@@ -162,7 +173,7 @@ it("reaches both sides with their bells and appointment emails switched off: bot
   expect(await planAfter(plan)).toEqual({
     extendedDays: 7,
     dropped: 0,
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
     ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
   });
   const bells = await prisma.notificationOutbox.findMany({
@@ -181,8 +192,8 @@ it("reaches both sides with their bells and appointment emails switched off: bot
 it("a window-close pass whose notice emails fail to render reports them once for the run, not once per recipient", async () => {
   const first = await seedMissedFourth();
   const second = await seedMissedFourth();
-  jest.mocked(reportSentryError).mockClear();
-  jest.mocked(Sentry.captureException).mockClear();
+  vi.mocked(reportSentryError, { deep: true }).mockClear();
+  vi.mocked(Sentry.captureException, { deep: true }).mockClear();
   mockRender.fails = true;
   try {
     await DOORS["the window-close pass"](first.plan, first.missed);
@@ -194,19 +205,19 @@ it("a window-close pass whose notice emails fail to render reports them once for
   for (const { plan } of [first, second]) {
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 7,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
   }
-  const perRecipient = jest
-    .mocked(Sentry.captureException)
+  const perRecipient = vi
+    .mocked(Sentry.captureException, { deep: true })
     .mock.calls.filter(
       ([, hint]) =>
         (hint as { tags?: { emailType?: string } } | undefined)?.tags
           ?.emailType === "PLAN_SESSION_MISSED",
     );
   expect(perRecipient).toEqual([]);
-  const renderReports = jest
-    .mocked(reportSentryError)
+  const renderReports = vi
+    .mocked(reportSentryError, { deep: true })
     .mock.calls.filter(([, opts]) => opts?.op === "plan-no-show.notice-render");
   expect(renderReports).toHaveLength(1);
   const [[, opts]] = renderReports;
@@ -237,7 +248,7 @@ it("the learner's agreeing report confirms the miss before the window closes: on
   const once = {
     extendedDays: 7,
     dropped: 0,
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
     ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
   };
 
@@ -256,7 +267,7 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
   await overturnSessionOutcome({
     occurrenceId: missed,
     outcome: "HELD",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
   expect(
@@ -267,7 +278,7 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
   ).toEqual({ completionStatus: "COMPLETED", outcome: "HELD" });
   expect(await planAfter(plan)).toMatchObject({
     extendedDays: 7,
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
   });
 });
 
@@ -304,7 +315,7 @@ it("confirmed a day after the plan's end, the plan reopens until 7 days after th
     new Date(at.getTime() + 7 * DAY_MS),
   );
   expect(await planAfter(plan)).toMatchObject({
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
     ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
   });
 });
@@ -368,7 +379,7 @@ describe.each([
       expect(await planAfter(plan)).toEqual({
         extendedDays: 0,
         dropped: 0,
-        strikes: ["CONSULTANT_NO_SHOW"],
+        strikes: ["EXPERT_NO_SHOW"],
         ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
       });
       const bells = await bellsFor(plan);
@@ -404,13 +415,15 @@ it("an organisation's plan: both bells carry the organisation's scope", async ()
 describe("the plan-end settlement around a late confirmation", () => {
   beforeEach(() => {
     refundDoor.refundBookingPayment.mockReset();
-    refundDoor.refundBookingPayment.mockImplementation(
-      async (args: { amountPaise?: number }) => ({
+    refundDoor.refundBookingPayment.mockImplementation(async function (args: {
+      amountPaise?: number;
+    }) {
+      return {
         refundId: `rf_${randomUUID()}`,
         amountRefundedPaise: args.amountPaise ?? 0,
         status: "SUCCEEDED",
-      }),
-    );
+      };
+    });
   });
 
   const planEndRefunds = (plan: LivePlan) =>

@@ -1,6 +1,8 @@
 /** A refund front door for the database tier that writes real Refund rows. */
+import { beforeEach, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import * as bookingRefund from "../../../lib/payments/operations/booking-refund";
 import { RefundValidationError } from "../../../lib/payments/operations/refund";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -71,9 +73,7 @@ export const refundedPaise = async (paymentId: string) =>
 
 /** Every test in the suite refunds through {@link refundOnRows}, reset before each. */
 export function refundOnRowsEachTest(): void {
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
+  const door = bookingRefund as unknown as { refundBookingPayment: Mock };
   beforeEach(() => {
     door.refundBookingPayment.mockReset();
     door.refundBookingPayment.mockImplementation(refundOnRows);

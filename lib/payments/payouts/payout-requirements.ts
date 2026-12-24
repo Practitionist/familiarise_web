@@ -1,13 +1,13 @@
 /**
- * What a consultant still has to give us before money can reach them, as one
+ * What an expert still has to give us before money can reach them, as one
  * pure derivation (#1675 PR-Y2). The Earnings banner, the Get-paid page's step
  * list and the Home needs-you row all read THIS, so the three surfaces cannot
  * disagree about what is missing.
  *
  * The shape borrows Stripe Connect's vocabulary: `currentlyDue` is what stands
- * between the consultant and their next payout, `eventuallyDue` is what we will
+ * between the expert and their next payout, `eventuallyDue` is what we will
  * need at some point but nothing waits on today. A GSTIN is only ever
- * eventually due — most consultants are below the registration threshold.
+ * eventually due — most experts are below the registration threshold.
  *
  * Prisma-free on purpose: the inputs are structural so the client can import
  * the labels without dragging the database client into the bundle.
@@ -243,7 +243,7 @@ export interface PayoutRequirementsInput {
     taxEntityType: string | null;
   } | null;
   defaultAccount: DefaultAccountState | null;
-  /** ConsultantEarnings rows of any status — the signal that money exists. */
+  /** ExpertEarnings rows of any status — the signal that money exists. */
   earningsCount: number;
   isIndianResident: boolean;
   livePayoutsEnabled: boolean;
@@ -256,9 +256,9 @@ export interface PayoutRequirements {
   blocked: boolean;
 }
 
-export function payoutSettingsHref(consultantProfileId: string): string {
+export function payoutSettingsHref(expertProfileId: string): string {
   // The hub section itself.
-  return `/dashboard/consultant/${encodeURIComponent(consultantProfileId)}/settings/get-paid`;
+  return `/dashboard/expert/${encodeURIComponent(expertProfileId)}/settings/get-paid`;
 }
 
 const REQUIREMENT_LABEL: Record<RequirementCode, string> = {
@@ -307,12 +307,12 @@ function accountRequirement(
 
 function requirement(
   code: RequirementCode,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Requirement {
   return {
     code,
     label: REQUIREMENT_LABEL[code],
-    href: `${payoutSettingsHref(consultantProfileId)}#${REQUIREMENT_ANCHOR[code]}`,
+    href: `${payoutSettingsHref(expertProfileId)}#${REQUIREMENT_ANCHOR[code]}`,
   };
 }
 
@@ -353,7 +353,7 @@ export function payoutRequirements(
   input: PayoutRequirementsInput,
 ): PayoutRequirements {
   const {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     taxInfo,
     defaultAccount,
     earningsCount,
@@ -370,11 +370,11 @@ export function payoutRequirements(
   const eventuallyDue: Requirement[] = [];
   for (const code of missing) {
     (hasEarnings ? currentlyDue : eventuallyDue).push(
-      requirement(code, consultantProfileId),
+      requirement(code, expertProfileId),
     );
   }
   if (isIndianResident && !taxInfo?.gstin) {
-    eventuallyDue.push(requirement("GSTIN", consultantProfileId));
+    eventuallyDue.push(requirement("GSTIN", expertProfileId));
   }
 
   return {
@@ -408,7 +408,7 @@ const UNVERIFIED_REASON: Record<
 
 /**
  * The first failing gate, or null when a payout can go out. The order is the
- * order the batch job would refuse in, so the consultant is told the thing that
+ * order the batch job would refuse in, so the expert is told the thing that
  * actually stops the money rather than the first thing we happened to check.
  */
 export function payoutEligibilityReason(

@@ -13,8 +13,8 @@ import {
 } from "./utils";
 
 // Configuration
-const MIN_ACCOUNTS_PER_CONSULTANT = 1;
-const MAX_ACCOUNTS_PER_CONSULTANT = 2;
+const MIN_ACCOUNTS_PER_EXPERT = 1;
+const MAX_ACCOUNTS_PER_EXPERT = 2;
 // 80% validated by the bank; none verified, since the seed confirms no PAN to check the name against.
 const VALIDATION_RATE = 0.8;
 
@@ -42,14 +42,12 @@ type PayoutAccountDetails = Pick<
 /**
  * Generate bank account details
  */
-function generateBankAccountDetails(
-  consultantName: string,
-): PayoutAccountDetails {
+function generateBankAccountDetails(expertName: string): PayoutAccountDetails {
   const bank = faker.helpers.arrayElement(INDIAN_BANKS);
   return {
     provider: PaymentGateway.RAZORPAY,
     accountType: PayoutAccountType.BANK_ACCOUNT,
-    accountHolderName: consultantName,
+    accountHolderName: expertName,
     bankName: bank.name,
     accountNumberLast4: generateAccountNumberLast4(),
     ifscCode: generateIfscCode(bank),
@@ -61,14 +59,12 @@ function generateBankAccountDetails(
 /**
  * Generate UPI account details
  */
-function generateUpiAccountDetails(
-  consultantName: string,
-): PayoutAccountDetails {
+function generateUpiAccountDetails(expertName: string): PayoutAccountDetails {
   return {
     provider: PaymentGateway.RAZORPAY,
     accountType: PayoutAccountType.UPI,
-    accountHolderName: consultantName,
-    upiId: generateUpiId(consultantName),
+    accountHolderName: expertName,
+    upiId: generateUpiId(expertName),
     razorpayContactId: generateRazorpayContactId(),
     razorpayFundAccId: generateRazorpayFundAccountId(),
   };
@@ -78,8 +74,8 @@ function generateUpiAccountDetails(
  * Generate payout account data based on account type
  */
 function generatePayoutAccountData(
-  consultantProfileId: string,
-  consultantName: string,
+  expertProfileId: string,
+  expertName: string,
   accountType: PayoutAccountType,
   isDefault: boolean,
 ): PayoutAccountData {
@@ -87,17 +83,17 @@ function generatePayoutAccountData(
 
   switch (accountType) {
     case PayoutAccountType.BANK_ACCOUNT:
-      accountDetails = generateBankAccountDetails(consultantName);
+      accountDetails = generateBankAccountDetails(expertName);
       break;
     case PayoutAccountType.UPI:
-      accountDetails = generateUpiAccountDetails(consultantName);
+      accountDetails = generateUpiAccountDetails(expertName);
       break;
     default:
-      accountDetails = generateBankAccountDetails(consultantName);
+      accountDetails = generateBankAccountDetails(expertName);
   }
 
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     validated: faker.datatype.boolean({ probability: VALIDATION_RATE }),
     isDefault,
     ...accountDetails,
@@ -107,8 +103,8 @@ function generatePayoutAccountData(
 export async function createPayoutAccounts(): Promise<void> {
   console.log("Creating payout accounts...");
 
-  // Get all consultants with their profiles
-  const consultants = await prisma.user.findMany({
+  // Get all experts with their profiles
+  const experts = await prisma.user.findMany({
     where: {
       expertProfile: {
         isNot: null,
@@ -125,26 +121,26 @@ export async function createPayoutAccounts(): Promise<void> {
     },
   });
 
-  if (consultants.length === 0) {
-    console.warn("No consultants found for payout account creation");
+  if (experts.length === 0) {
+    console.warn("No experts found for payout account creation");
     return;
   }
 
-  console.log(`Found ${consultants.length} consultants`);
+  console.log(`Found ${experts.length} experts`);
 
   let totalCreated = 0;
   const payoutAccountsToCreate: PayoutAccountData[] = [];
 
-  for (const consultant of consultants) {
-    if (!consultant.expertProfile) continue;
+  for (const expert of experts) {
+    if (!expert.expertProfile) continue;
 
-    const consultantProfileId = consultant.expertProfile.id;
-    const consultantName = consultant.name || "Account Holder";
+    const expertProfileId = expert.expertProfile.id;
+    const expertName = expert.name || "Account Holder";
 
-    // Determine number of accounts for this consultant (1-3)
+    // Determine number of accounts for this expert (1-3)
     const numAccounts = faker.number.int({
-      min: MIN_ACCOUNTS_PER_CONSULTANT,
-      max: MAX_ACCOUNTS_PER_CONSULTANT,
+      min: MIN_ACCOUNTS_PER_EXPERT,
+      max: MAX_ACCOUNTS_PER_EXPERT,
     });
 
     // Track used account types to avoid duplicates
@@ -165,8 +161,8 @@ export async function createPayoutAccounts(): Promise<void> {
       usedTypes.add(accountType);
 
       const accountData = generatePayoutAccountData(
-        consultantProfileId,
-        consultantName,
+        expertProfileId,
+        expertName,
         accountType,
         isDefault,
       );

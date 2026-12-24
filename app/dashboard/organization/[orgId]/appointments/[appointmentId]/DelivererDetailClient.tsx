@@ -4,29 +4,29 @@ import { useMemo } from "react";
 
 import { AppointmentDetailClient } from "@/components/appointments/detail/AppointmentDetailClient";
 import { readOnlyAdapter } from "@/lib/appointments/adapter";
-import { CONSULTANT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
-import { useConsultantAppointmentsAdapter } from "@/app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { EXPERT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
+import { useExpertAppointmentsAdapter } from "@/app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 
 /**
  * The delivering expert's view of one org session (#1527 §7.3). Experts used
  * to 404 here because the page admitted only the attendee. Same detail client
- * and consultant adapter as the personal tree, so actions stay identical;
+ * and expert adapter as the personal tree, so actions stay identical;
  * only `detailHref` is pinned to the org URL so navigating within the detail
  * keeps the expert in the org context.
  */
 export function DelivererDetailClient({
   orgId,
   appointmentId,
-  consultantId,
+  expertId,
   readOnly = false,
 }: Readonly<{
   orgId: string;
   appointmentId: string;
-  consultantId: string;
+  expertId: string;
   /** SUSPENDED membership: view and Join only (#1527 decision 6). */
   readOnly?: boolean;
 }>) {
-  const base = useConsultantAppointmentsAdapter(consultantId);
+  const base = useExpertAppointmentsAdapter(expertId);
   const adapter = useMemo(() => {
     const scoped = {
       ...base,
@@ -39,12 +39,12 @@ export function DelivererDetailClient({
   return (
     <AppointmentDetailClient
       appointmentId={appointmentId}
-      role="consultant"
+      role="expert"
       adapter={adapter}
       backHref={`/dashboard/organization/${orgId}/appointments`}
       supportRequestsBase={`/dashboard/organization/${orgId}/support/requests`}
-      joinWindowMs={CONSULTANT_JOIN_WINDOW_MS}
-      consultantId={consultantId}
+      joinWindowMs={EXPERT_JOIN_WINDOW_MS}
+      expertId={expertId}
       // The org page admits only the booking's own learner or expert.
       operatorView={false}
       resourceHrefs={{

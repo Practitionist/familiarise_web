@@ -4,6 +4,7 @@
  * session check when the erasure starts waits for it and is refused, leaving no
  * live membership; one that commits first is marked ERASED by the erasure.
  */
+import { describe, expect, it, vi } from "vitest";
 import "../../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 import type { MemberStatus } from "@prisma/client";
@@ -11,24 +12,29 @@ import { NextRequest } from "next/server";
 import { invitationAcceptBody } from "../../../schemas/organizations";
 import { holdOpen, openDuringErasure } from "../erasure-harness";
 
-const mockCaller = {
+const mockCaller = vi.hoisted(() => ({
   id: "",
   email: "",
   name: "Member",
   role: "USER",
   emailVerified: true,
   onboardingCompleted: true,
-};
-const mockAccess = { member: { id: "", role: "OWNER" }, org: {} };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+}));
+const mockAccess = vi.hoisted(() => ({
+  member: { id: "", role: "OWNER" },
+  org: {},
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: { ...mockCaller } } }),
   requireOrgAccess: async () => ({
     ...mockAccess,
     session: { user: { id: "operator", name: "Operator" } },
   }),
 }));
-jest.mock("../../../lib/api/after-safe", () => ({
+vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
 

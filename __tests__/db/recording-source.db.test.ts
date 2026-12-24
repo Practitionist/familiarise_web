@@ -3,12 +3,13 @@
  * the rules inside the update's `where`, the not-self CHECK, two hosts
  * setting the pin at once, and the picker's learner count.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/auth-helpers", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   isPrivileged: (role: string | null | undefined) =>
     role === "ADMIN" || role === "STAFF",
-  requireApiAuth: jest.fn(),
+  requireApiAuth: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -19,7 +20,7 @@ import {
 import { recordingSourceOptionLabel } from "../../lib/stream/recording-sharing-contract";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   type SeededHost,
 } from "./booking/harness";
@@ -165,7 +166,7 @@ describe("loadRecordingSource", () => {
       prisma.appointmentParticipant.create({
         data: {
           appointmentId,
-          userId: (await seedConsultee()).userId,
+          userId: (await seedLearner()).userId,
           role: "LEARNER",
           status,
         },

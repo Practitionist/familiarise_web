@@ -16,11 +16,11 @@ import type { MaterialScope } from "@/lib/plans/material-scope";
 /** Browser side of plan-material uploads: policy check, presign, PUT, then commit or replace. */
 
 export type MaterialPlanKind =
-  "consultation" | "subscription" | "webinar" | "class";
+  "consultation" | "mentorship" | "webinar" | "class";
 
 const PLURAL: Record<MaterialPlanKind, string> = {
   consultation: "consultations",
-  subscription: "subscriptions",
+  mentorship: "mentorships",
   webinar: "webinars",
   class: "classes",
 };

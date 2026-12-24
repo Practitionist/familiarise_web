@@ -50,7 +50,7 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(ORG_OWNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   const members = organisationMembersScreen(page);
   await members.openInvitations(organisation.id);
@@ -73,7 +73,7 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   const invite = invitationScreen(theirPage);
   await invite.open(sent!.token);
   await expect(invite.heading(ORGANISATION.name)).toBeVisible();
-  await expect(invite.invitedAs).toContainText("Member");
+  await expect(invite.invitedAs).toContainText("as a Learner");
   await invite.signInToAccept();
   await signInScreen(theirPage).signIn(INVITEE.email, PASSWORD);
 

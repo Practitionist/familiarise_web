@@ -51,7 +51,7 @@ export const refundNeedsSchema = z.object({
         .nullish(),
       /** Record refs (plan, refund) kept out of the message. */
       details: z.string().nullish(),
-      /** An ended credit plan: ops may answer that no credit is owed. */
+      /** A queued partial credit return: ops may answer that no credit is owed. */
       creditPlan: z.boolean().optional(),
       /** Who paid, and for which booking. */
       target: targetRefSchema.nullable().optional(),

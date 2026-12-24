@@ -5,6 +5,7 @@
  * reviewer's name go, and the person's own replies to reviews lose their text, also for a person
  * erased before these rules, whose pages are purged.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
 import prisma, { type Tx } from "../../lib/prisma";
@@ -25,10 +26,12 @@ import { inRolledBackTransaction } from "./rollback-harness";
 import { seedHost } from "./booking/harness";
 import { seedConsultationRoom, type Room } from "./stream/harness-rooms";
 
-jest.mock("../../lib/data/public-cache", () => ({
-  ...jest.requireActual("../../lib/data/public-cache"),
-  purgeReviewSurfaces: jest.fn(),
-  purgeDigitalProductSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/data/public-cache")>(
+    "../../lib/data/public-cache",
+  )),
+  purgeReviewSurfaces: vi.fn(),
+  purgeDigitalProductSurfaces: vi.fn(),
 }));
 
 const JOINED = new Date("2026-11-02T10:00:00Z");
@@ -416,8 +419,8 @@ it("erases the words of the seller's report on a review, and keeps that a report
 
 it("scrubs the reviews and replies of a person erased before these rules, and purges the pages that show them", async () => {
   const [host, coHost] = [await seedHost(), await seedHost()];
-  jest.mocked(purgeReviewSurfaces).mockClear();
-  jest.mocked(purgeDigitalProductSurfaces).mockClear();
+  vi.mocked(purgeReviewSurfaces, { deep: true }).mockClear();
+  vi.mocked(purgeDigitalProductSurfaces, { deep: true }).mockClear();
   const left = await inRolledBackTransaction(async (tx) => {
     const subject = await seedSubject(tx);
     const written = await review(

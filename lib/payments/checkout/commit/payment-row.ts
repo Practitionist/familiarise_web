@@ -69,7 +69,7 @@ export async function writeCheckoutPayment(
     originalAmount,
     taxAmount,
     discountCodeId,
-    consulteeBillingStateCode,
+    learnerBillingStateCode,
     attributionSource,
     attributionReferralId,
     platformFeeBps,
@@ -139,7 +139,7 @@ export async function writeCheckoutPayment(
     expiresAt: skipPayment ? null : holdExpiresAt,
     buyerCountry: CONSUMER_TAX_COUNTRY,
     consumerStateCode:
-      validatedData.consumerStateCode ?? consulteeBillingStateCode ?? null,
+      validatedData.consumerStateCode ?? learnerBillingStateCode ?? null,
     organizationId,
     hostOrganizationId,
     billingAccountId,
@@ -255,7 +255,7 @@ export async function writeCheckoutPayment(
 
   if (
     validatedData.consumerStateCode &&
-    validatedData.consumerStateCode !== consulteeBillingStateCode
+    validatedData.consumerStateCode !== learnerBillingStateCode
   ) {
     await tx.learnerProfile.updateMany({
       where: { userId },

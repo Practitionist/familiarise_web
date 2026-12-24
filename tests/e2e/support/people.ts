@@ -32,6 +32,23 @@ export const PAID_PLAN = {
   durationInHours: 1,
 };
 
+// The paid journey's own pair: it pays for the plan and gets the money back.
+export const BUYING_LEARNER = {
+  name: "Bina Buyer",
+  email: "bina.buyer@e2e.example.invalid",
+};
+
+export const PAID_EXPERT = {
+  name: "Pavan Paid",
+  email: "pavan.paid@e2e.example.invalid",
+};
+
+export const REFUNDABLE_PLAN = {
+  title: "Offer negotiation session",
+  pricePaise: 120_000,
+  durationInHours: 1,
+};
+
 export const FREE_PLAN = {
   title: "Free intro chat",
   pricePaise: 0,

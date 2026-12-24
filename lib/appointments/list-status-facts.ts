@@ -1,11 +1,8 @@
 import type { Prisma } from "@prisma/client";
-import {
-  subscriptionIsOver,
-  type PlanEndShape,
-} from "@/lib/booking/entitlement";
+import { mentorshipIsOver, type PlanEndShape } from "@/lib/booking/entitlement";
 
 import type { BucketInput } from "./bucket";
-import { openProposalTarget } from "./consultee-affordances";
+import { openProposalTarget } from "./learner-affordances";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
@@ -73,9 +70,7 @@ export function paymentsLapsed(
 }
 
 const proposalSide = (p: { initiatorRole: string }) =>
-  p.initiatorRole === "EXPERT"
-    ? ("CONSULTANT" as const)
-    : ("REQUESTER" as const);
+  p.initiatorRole === "EXPERT" ? ("EXPERT" as const) : ("REQUESTER" as const);
 
 /** What a list row knows about payment and an open reschedule, for its status chip. */
 export function listStatusFacts(
@@ -109,7 +104,7 @@ export function listStatusFacts(
     | undefined,
   occurrences: OccurrenceVM[],
   /** The list's side and the signed-in user, so an open move knows whose it is. */
-  viewer?: { side: "CONSULTANT" | "REQUESTER"; userId?: string | null },
+  viewer?: { side: "EXPERT" | "REQUESTER"; userId?: string | null },
 ): Pick<
   AppointmentVM,
   | "paid"
@@ -169,6 +164,7 @@ export function listStatusFacts(
       refundedPaise > 0
         ? {
             paise: refundedPaise,
+            paidPaise: charged.reduce((t, p) => t + Number(p.amountPaise), 0),
             currency: charged[0]?.currency ?? "INR",
             at: refundedAt ?? null,
           }
@@ -199,7 +195,7 @@ export function listStatusFacts(
 }
 
 /**
- * A subscription row's plan end has passed, as its booking page reads it;
+ * A mentorship row's plan end has passed, as its booking page reads it;
  * undefined for other kinds and for a row whose end cannot be resolved.
  */
 export function planEndedOf(
@@ -212,10 +208,10 @@ export function planEndedOf(
   now: Date,
 ): boolean | undefined {
   if (!sub) return undefined;
-  const { mentorshipPlan: subscriptionPlan } = sub;
-  if (!sub.planEndsAt && !subscriptionPlan) return undefined;
-  return subscriptionIsOver(
-    { ...sub, mentorshipPlan: subscriptionPlan ?? { durationInMonths: 0 } },
+  const { mentorshipPlan } = sub;
+  if (!sub.planEndsAt && !mentorshipPlan) return undefined;
+  return mentorshipIsOver(
+    { ...sub, mentorshipPlan: mentorshipPlan ?? { durationInMonths: 0 } },
     now,
   );
 }

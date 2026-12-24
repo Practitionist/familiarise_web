@@ -23,7 +23,7 @@ export function reportIncompleteWeeklyRows(
       extra: {
         refusedCount: refused.length,
         refusedIds: refused.slice(0, 10).map((row) => row.id ?? null),
-        consultantProfileId: context.expertProfileId ?? null,
+        expertProfileId: context.expertProfileId ?? null,
       },
     },
     ONE_HOUR_MS,

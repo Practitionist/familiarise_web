@@ -33,7 +33,7 @@ test("a signed-out person and a learner are kept out of the back office", async 
 
   await signIn.open();
   await signIn.signIn(LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   const { role } = await db.user.findUniqueOrThrow({
     where: { email: LEARNER.email },
     select: { role: true },
@@ -42,7 +42,7 @@ test("a signed-out person and a learner are kept out of the back office", async 
 
   for (const path of PAGES) {
     await office.visit(path);
-    await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+    await expect(page).toHaveURL(/\/dashboard\/learner\//);
     await expect(office.ownAppointmentsLink).toBeVisible();
     await expect(office.supportInboxLink).toBeHidden();
     await expect(office.usersHeading).toBeHidden();

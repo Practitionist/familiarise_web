@@ -13,20 +13,29 @@
  * taken off it twice. A plan paid wholly in referral credit goes to an
  * operator's credit return.
  */
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
-jest.mock("../../../lib/email/render", () => ({
+// The staged row is what is pinned, not the rendered email.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
@@ -56,7 +65,7 @@ import {
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { refundDoor } from "./harness-edges";
 import { refundOnRows } from "./harness-refunds";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { settledRoomWithStay } from "./harness-verdicts";
 import {
   payInCredit,
@@ -105,7 +114,7 @@ const ruleAbsent = async (occurrenceId: string) =>
   overturnSessionOutcome({
     occurrenceId,
     outcome: "HOST_ABSENT",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
 /** The operator's Confirm of the same session; a confirmed one answers SESSION_MOVED and changes nothing. */
@@ -193,7 +202,7 @@ describe("a late ruling on a plan the learner cancelled while the session waited
     expect(await planAfter(plan)).toEqual({
       extendedDays: 0,
       dropped: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     });
     expect(await learnerBell(plan)).toMatch(LATE_REFUND_LINE);
@@ -210,7 +219,7 @@ describe("a late ruling on a plan the learner cancelled while the session waited
 
     expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
     expect(await planAfter(plan)).toMatchObject({
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     });
     expect(
@@ -235,7 +244,7 @@ describe("a late ruling on a plan the learner cancelled while the session waited
       `occ:${missed}:pay:${plan.paymentId}=150000`,
     ]);
     expect(await planAfter(plan)).toMatchObject({
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
     expect(await learnerBell(plan)).toMatch(NOTHING_LEFT_LINE);
   });
@@ -252,7 +261,7 @@ describe("a late ruling on a completed plan, on a session recorded held", () => 
     expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     });
   });
@@ -295,7 +304,7 @@ describe("a late ruling on a completed plan, on a session recorded held", () => 
 
     expect(await refundsOf(plan)).toEqual([]);
     expect(await planAfter(plan)).toMatchObject({
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
     expect(await learnerBell(plan)).toMatch(NOTHING_LEFT_LINE);
   });
@@ -445,7 +454,7 @@ describe("a ruling corrected to held, then made again after the plan closed", ()
     await overturnSessionOutcome({
       occurrenceId: missed,
       outcome: "HELD",
-      actorUserId: (await seedConsultee()).userId,
+      actorUserId: (await seedLearner()).userId,
     });
     await prisma.mentorship.update({
       where: { id: plan.mentorshipId },
@@ -466,7 +475,7 @@ describe("a ruling corrected to held, then made again after the plan closed", ()
     await settleCancelledSessions();
 
     expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
-    expect((await planAfter(plan)).strikes).toEqual(["CONSULTANT_NO_SHOW"]);
+    expect((await planAfter(plan)).strikes).toEqual(["EXPERT_NO_SHOW"]);
     const bells = await prisma.notificationOutbox.findMany({
       where: {
         entityRef: `appointment:${plan.appointmentId}`,

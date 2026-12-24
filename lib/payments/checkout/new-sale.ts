@@ -6,15 +6,15 @@ import { assertWelcomeDiscountFree } from "@/lib/referrals/attribution";
 import { assertSessionsShownOnSale } from "@/lib/payments/checkout/handlers/class";
 import { assertWebinarOnSale } from "@/lib/payments/checkout/handlers/webinar";
 import {
-  ownOpenOrderSubscriptionIds,
+  ownOpenOrderMentorshipIds,
   type OpenOrderTarget,
 } from "@/lib/payments/checkout/order-reuse";
 import type { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import {
   assertPlanNotHeldWithSessionsLeft,
-  assertSubscriptionDemandRoom,
-  resolveSubscriptionPurchase,
-} from "@/lib/payments/checkout/subscription-demand";
+  assertMentorshipDemandRoom,
+  resolveMentorshipPurchase,
+} from "@/lib/payments/checkout/mentorship-demand";
 
 /**
  * Runs before `releaseSupersededHolds`, so a refused checkout leaves the order it would have
@@ -38,25 +38,19 @@ export async function assertNewSaleStands(sale: {
     );
   }
   if (data.appointmentType === "MENTORSHIP") {
-    const purchase = await resolveSubscriptionPurchase(
+    const purchase = await resolveMentorshipPurchase(
       prisma,
       data,
       priced.learnerProfileId,
-      priced.subscriptionSchedulingPeriod,
-      replaces && target
-        ? await ownOpenOrderSubscriptionIds(prisma, target)
-        : [],
+      priced.mentorshipSchedulingPeriod,
+      replaces && target ? await ownOpenOrderMentorshipIds(prisma, target) : [],
     );
     await assertPlanNotHeldWithSessionsLeft(
       prisma,
       purchase,
       priced.learnerProfileId,
     );
-    await assertSubscriptionDemandRoom(
-      prisma,
-      purchase,
-      priced.learnerProfileId,
-    );
+    await assertMentorshipDemandRoom(prisma, purchase, priced.learnerProfileId);
   }
   // With nothing to release, the commit's own refusal of these two costs the buyer nothing.
   if (replaces && data.appointmentType === "WEBINAR" && data.eventId) {

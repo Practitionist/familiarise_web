@@ -23,7 +23,7 @@ business fastest.
 ## The scenarios
 
 **1. Same-slot two-user race (Playwright, two browser contexts, ~30 min).**
-Both contexts POST `/api/checkout` for the identical consultant slot, then
+Both contexts POST `/api/checkout` for the identical expert slot, then
 both complete sandbox payments so both `payment.captured` webhooks land. The
 pass condition is exactly one confirmed slot, with the loser's payment
 **auto-refunded** — a `CONFIRMATION_BLOCKED_DOUBLE_BOOKING` system event
@@ -120,7 +120,7 @@ multiple winners are legal; the invariants are zero server errors, terminal
 slots never resurrected to RESCHEDULED, and a single coherent final state.
 
 **11. Approve versus decline race (implemented:
-`test-approve-decline-race`).** A consultant approves while the same pending
+`test-approve-decline-race`).** An expert approves while the same pending
 request is concurrently declined. The #836 allowed-from guard must admit
 exactly one transition; the loser receives 409, never a silent overwrite.
 
@@ -191,16 +191,16 @@ order: push before deploy, or the same route families 500.
 
 **17. Flash-sale hot-slot + hot-event storm (staged — needs k6 or equivalent
 load generator against staging; booking-journey hardening train #1201–#1211).**
-Simulates a popular consultant releasing availability: 50+ concurrent
+Simulates a popular expert releasing availability: 50+ concurrent
 consultation checkouts for the SAME 1:1 slot, plus 200 concurrent webinar
 checkouts against a `maxParticipants: 20` event. The guards under test are
 the full B4/B5/B8 stack shipped on the train:
 
 - Optimistic capacity pre-check (`readEventCapacity`) must answer SOLD OUT
   for webinar losers before the mutex is requested.
-- The event mutex and consultee lock waiters use `CHECKOUT_WAIT_RETRY_CONFIG`
+- The event mutex and learner lock waiters use `CHECKOUT_WAIT_RETRY_CONFIG`
   (~7s worst case) — no request may hang past the ~26s function ceiling.
-- Structured BUSY 409s (`EVENT_CHECKOUT_BUSY`, `CONSULTEE_BOOKING_BUSY`,
+- Structured BUSY 409s (`EVENT_CHECKOUT_BUSY`, `LEARNER_BOOKING_BUSY`,
   `EVENT_SOLD_OUT`) carry `retryAfter` and are never raw 504/500s.
 - The client's single auto-retry fires once per BUSY 409 and cannot mint a
   duplicate order (same idempotency key).

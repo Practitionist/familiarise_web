@@ -4,14 +4,23 @@
  * else none), and the audited door that sets them, whose one statement holds
  * tiers or writes the stop at once and releases held mail in tier order.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...args: unknown[]) => mockAuth(...args),
 }));
 // The crossing's ops-chat line runs after the commit; these cases read the row.
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
@@ -175,7 +184,7 @@ describe("the limit in force at the gate", () => {
 });
 
 describe("the plan-limit door", () => {
-  beforeEach(() => mockAuth.mockResolvedValue({ session: session() }));
+  beforeEach(() => void mockAuth.mockResolvedValue({ session: session() }));
 
   it("sets the limits for an admin with a fresh session and leaves one audit row with before and after", async () => {
     const res = await post({

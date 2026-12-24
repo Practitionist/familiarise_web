@@ -5,6 +5,7 @@
  * refundable balance whatever was held; the preview says which seats a person
  * decides; and a seat parked twice shows the later door's facts.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -57,10 +58,10 @@ function flatness(name: string, one: number, thirty: number) {
 }
 
 /** The host's unpaid earning on the payment, so a held top-up places its hold. */
-const hostEarning = (consultantProfileId: string, paymentId: string) =>
+const hostEarning = (expertProfileId: string, paymentId: string) =>
   prisma.expertEarnings.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       paymentId,
       grossAmountPaise: BigInt(SHAPE.price),
       platformFeePaise: BigInt(160_000),

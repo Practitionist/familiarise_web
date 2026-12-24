@@ -15,10 +15,10 @@ import {
   Globe,
 } from "lucide-react";
 import { CompanyLogo } from "@/components/ui/company-logo";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 
 interface FeaturedExpertsProps {
-  experts: IConsultantCardData[];
+  experts: IExpertCardData[];
   isLoading: boolean;
 }
 

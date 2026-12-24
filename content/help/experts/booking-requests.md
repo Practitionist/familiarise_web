@@ -2,7 +2,7 @@
 title: How do I handle booking requests?
 excerpt: Approve, reject, or allocate slots — and what rejection triggers.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/availability-and-pricing
   - booking/reschedule

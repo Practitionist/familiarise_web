@@ -2,18 +2,27 @@
  * A paid consultation parked after a failed restore, on real Postgres: the
  * expiry run leaves it alone inside both deadlines, and cancels it with a full
  * refund owed in the same commit once 48 h pass after the released session's
- * original start; a strike lands only when the consultant started the move.
+ * original start; a strike lands only when the expert started the move.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { cancelAgedParkedConsultations } from "../../../lib/booking/parked-consultation-sweep";
@@ -29,12 +38,12 @@ async function seedParked(opts: {
   initiator: "LEARNER" | "EXPERT";
 }) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + opts.startsInHours * HOUR_MS);
   const booking = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED",
@@ -48,8 +57,7 @@ async function seedParked(opts: {
     data: {
       appointmentId: booking.appointmentId,
       initiatorRole: opts.initiator,
-      initiatedById:
-        opts.initiator === "EXPERT" ? host.userId : consultee.userId,
+      initiatedById: opts.initiator === "EXPERT" ? host.userId : learner.userId,
       status: "DECLINED",
       releasedOccurrenceIds: [booking.occurrenceId],
       releasedSessions: [{ ordinal: 1, startsAt: startsAt.toISOString() }],
@@ -59,12 +67,12 @@ async function seedParked(opts: {
       reason: `db tier ${randomUUID().slice(0, 6)}`,
     },
   });
-  return { host, consultee, booking };
+  return { host, learner, booking };
 }
 
-async function strikesFor(consultantProfileId: string) {
+async function strikesFor(expertProfileId: string) {
   return prisma.systemEvent.count({
-    where: { correlationId: `expert-reliability:${consultantProfileId}` },
+    where: { correlationId: `expert-reliability:${expertProfileId}` },
   });
 }
 
@@ -85,7 +93,7 @@ describe("the parked-consultation sweep", () => {
     expect(row.status).toBe("APPROVED");
   });
 
-  it("cancels 48 h past the original start with a full refund and a strike on a consultant-started move", async () => {
+  it("cancels 48 h past the original start with a full refund and a strike on an expert-started move", async () => {
     const { host, booking } = await seedParked({
       startsInHours: -50,
       resolvedHoursAgo: 24,
@@ -109,7 +117,7 @@ describe("the parked-consultation sweep", () => {
     expect(await strikesFor(host.expertProfileId)).toBe(1);
   });
 
-  it("cancels 7 days after the park with no strike on a consultee-started move", async () => {
+  it("cancels 7 days after the park with no strike on a learner-started move", async () => {
     const { host, booking } = await seedParked({
       startsInHours: 24 * 10,
       resolvedHoursAgo: 24 * 7 + 1,
@@ -180,7 +188,7 @@ describe("the parked-consultation sweep", () => {
   });
 
   it("leaves a park whose newest failed restore is recent, whatever older ones exist", async () => {
-    const { consultee, booking } = await seedParked({
+    const { learner, booking } = await seedParked({
       startsInHours: 24 * 10,
       resolvedHoursAgo: 24 * 8,
       initiator: "LEARNER",
@@ -191,7 +199,7 @@ describe("the parked-consultation sweep", () => {
       data: {
         appointmentId: booking.appointmentId,
         initiatorRole: "LEARNER",
-        initiatedById: consultee.userId,
+        initiatedById: learner.userId,
         status: "EXPIRED",
         releasedOccurrenceIds: [booking.occurrenceId],
         releasedSessions: [],

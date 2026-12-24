@@ -23,9 +23,9 @@ export const CONTACT_CAPTCHA_COPY = {
 } as const;
 
 export const POLICY_DATES = {
-  privacyLastUpdated: "December 21, 2026",
-  termsLastUpdated: "November 25, 2026",
-  refundLastUpdated: "December 22, 2026",
+  privacyLastUpdated: "December 24, 2026",
+  termsLastUpdated: "December 24, 2026",
+  refundLastUpdated: "December 24, 2026",
   grievanceLastUpdated: "October 21, 2026",
   reviewsPolicyLastUpdated: "December 2026",
   howWeRankLastUpdated: "December 18, 2026",
@@ -48,7 +48,7 @@ export const INQUIRY_CATEGORIES = [
   { value: "technical", label: "Technical Support" },
   { value: "billing", label: "Billing & Payments" },
   { value: "booking", label: "Booking Issues" },
-  { value: "consultant", label: "Consultant Support" },
+  { value: "expert", label: "Expert Support" },
   { value: "grievance", label: "Grievance Redressal" },
   { value: "enterprise", label: "Enterprise / Platform demo" },
   { value: "team-training", label: "Team training program" },
@@ -129,7 +129,7 @@ export const ABOUT_DATA = {
         "Personal sessions with an expert on a subject or skill, tailored to your goals",
     },
     {
-      title: "Subscriptions",
+      title: "Mentorships",
       description:
         "Recurring programs with regular live sessions over a set period",
     },

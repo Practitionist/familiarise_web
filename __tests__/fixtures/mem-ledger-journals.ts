@@ -1,10 +1,11 @@
 /** Ledger transaction and account doubles that append each posted journal to `txns`. */
+import { vi } from "vitest";
 export function memLedgerJournals<T extends { idempotencyKey: string }>(
   txns: T[],
 ) {
   return {
     ledgerTransaction: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) => {
           const i = txns.findIndex(
             (t) => t.idempotencyKey === where.idempotencyKey,
@@ -12,13 +13,15 @@ export function memLedgerJournals<T extends { idempotencyKey: string }>(
           return i < 0 ? null : { id: `ltxn-${i}` };
         },
       ),
-      create: jest.fn(async ({ data }: { data: T }) => {
+      create: vi.fn(async ({ data }: { data: T }) => {
         txns.push(data);
         return { id: `ltxn-${txns.length - 1}` };
       }),
     },
     ledgerAccount: {
-      createMany: jest.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
   };
 }

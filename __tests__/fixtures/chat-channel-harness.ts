@@ -1,8 +1,9 @@
 /**
  * Fakes for the chat reconciler's unit tests: Postgres and Stream doubles, and
  * builders for rows and desired states. Wire a module with
- * `jest.mock("@/lib/prisma", () => jest.requireActual("./chat-channel-harness").prismaModule)`.
+ * `vi.mock("@/lib/prisma", async () => (await vi.importActual("./chat-channel-harness")).prismaModule)`.
  */
+import { vi } from "vitest";
 import type { DesiredChatChannelState } from "@/lib/stream/chat-channel/desired-state";
 
 export const NOW = Date.now();
@@ -12,32 +13,36 @@ export const B = "00000000-0000-7000-8000-00000000000b";
 export const C = "00000000-0000-7000-8000-00000000000c";
 
 export const fakes = {
-  desired: jest.fn(),
-  fold: jest.fn(),
-  configured: jest.fn(() => true),
-  queryChannels: jest.fn(),
-  deleteChannels: jest.fn(),
-  getTask: jest.fn(),
+  desired: vi.fn(),
+  fold: vi.fn(),
+  configured: vi.fn(() => true),
+  queryChannels: vi.fn(),
+  deleteChannels: vi.fn(),
+  getTask: vi.fn(),
   /** The one raw endpoint the job posts to: Stream's list of soft-deleted channels. */
-  post: jest.fn(),
-  systemMessage: jest.fn(async (..._a: unknown[]) => true),
-  standing: jest.fn(async (..._a: unknown[]) => true),
-  sentry: jest.fn(),
+  post: vi.fn(),
+  systemMessage: vi.fn(async (..._a: unknown[]) => true),
+  standing: vi.fn(async (..._a: unknown[]) => true),
+  sentry: vi.fn(),
   rows: {
-    findMany: jest.fn(),
-    findUnique: jest.fn(),
-    createMany: jest.fn(async () => ({ count: 1 })),
-    updateMany: jest.fn(),
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    createMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    updateMany: vi.fn(),
     /** Chats of erased people the ledger does not yet hold read-only. */
-    count: jest.fn(async (..._a: unknown[]) => 0),
+    count: vi.fn(async (..._a: unknown[]) => 0),
   },
-  staff: jest.fn(async () => [] as { id: string }[]),
-  upsert: jest.fn(async (..._a: unknown[]) => ({ droppedIds: [] as string[] })),
+  staff: vi.fn(async () => [] as { id: string }[]),
+  upsert: vi.fn(async function (..._a: unknown[]) {
+    return { droppedIds: [] as string[] };
+  }),
   channels: new Map<string, FakeChannel>(),
   /** The row the lock reads `FOR UPDATE`: revision 3 and the delete the run last saved. */
-  lock: jest.fn(async (_sql: unknown, id?: unknown) => [lockedRow(id)]),
+  lock: vi.fn(async (_sql: unknown, id?: unknown) => [lockedRow(id)]),
   /** A DM's two `User` rows a reopen or create shares; both unerased by default. */
-  pair: jest.fn(async (..._a: unknown[]) => [
+  pair: vi.fn(async (..._a: unknown[]) => [
     { erasedAt: null as Date | null },
     { erasedAt: null as Date | null },
   ]),
@@ -85,20 +90,32 @@ export function fakeChannel(
         Object.entries(members).map(([u, role]) => [u, { channel_role: role }]),
       ),
     },
-    create: jest.fn(async () => ({})),
-    addMembers: jest.fn(async () => ({})),
-    removeMembers: jest.fn(async () => ({})),
-    assignRoles: jest.fn(async () => ({})),
+    create: vi.fn(async function () {
+      return {};
+    }),
+    addMembers: vi.fn(async function () {
+      return {};
+    }),
+    removeMembers: vi.fn(async function () {
+      return {};
+    }),
+    assignRoles: vi.fn(async function () {
+      return {};
+    }),
     // Applies the write, so a later read sees it as Stream would.
-    updatePartial: jest.fn(
+    updatePartial: vi.fn(
       async (update: { set?: Record<string, unknown>; unset?: string[] }) => {
         Object.assign(channelData, update.set ?? {});
         for (const key of update.unset ?? []) delete channelData[key];
         return {};
       },
     ),
-    queryMembers: jest.fn(async () => ({ members: [] })),
-    show: jest.fn(async () => ({})),
+    queryMembers: vi.fn(async function () {
+      return { members: [] };
+    }),
+    show: vi.fn(async function () {
+      return {};
+    }),
   };
 }
 
@@ -172,7 +189,7 @@ export function world(
 }
 
 export function resetFakes() {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fakes.breakerReporters.length = 0;
   fakes.queryChannels.mockReset();
   fakes.deleteChannels.mockReset().mockResolvedValue({ task_id: "task-1" });
@@ -184,7 +201,9 @@ export function resetFakes() {
     { erasedAt: null },
     { erasedAt: null },
   ]);
-  fakes.upsert.mockImplementation(async () => ({ droppedIds: [] }));
+  fakes.upsert.mockImplementation(async function () {
+    return { droppedIds: [] };
+  });
   fakes.configured.mockReturnValue(true);
   fakes.fold.mockResolvedValue({ marksFolded: 0, rowsCreated: 0, dirtied: [] });
   fakes.rows.updateMany.mockResolvedValue({ count: 1 });
@@ -256,13 +275,17 @@ export const streamClientModule = {
   StreamUnavailableError: class StreamUnavailableError extends Error {},
 };
 
-export const desiredStateModule = () => ({
-  ...jest.requireActual("@/lib/stream/chat-channel/desired-state"),
+export const desiredStateModule = async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/stream/chat-channel/desired-state")
+  >("@/lib/stream/chat-channel/desired-state")),
   desiredChatChannelStates: (...a: unknown[]) => fakes.desired(...a),
 });
 
-export const marksModule = () => ({
-  ...jest.requireActual("@/lib/stream/chat-channel/marks"),
+export const marksModule = async () => ({
+  ...(await vi.importActual<typeof import("@/lib/stream/chat-channel/marks")>(
+    "@/lib/stream/chat-channel/marks",
+  )),
   foldChatDirtyMarks: (...a: unknown[]) => fakes.fold(...a),
 });
 
@@ -283,7 +306,7 @@ export const sideModules = {
   },
   report: { reportSentryError: (...a: unknown[]) => fakes.sentry(...a) },
   runFailures: {
-    createRunFailureReporter: () => ({ add: jest.fn(), flush: jest.fn() }),
+    createRunFailureReporter: () => ({ add: vi.fn(), flush: vi.fn() }),
   },
   authHelpers: {
     isPrivileged: (r: string) => r === "ADMIN" || r === "STAFF",

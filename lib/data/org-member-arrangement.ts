@@ -14,10 +14,10 @@ import type { CoveredPlanType, PayoutRecipient } from "@prisma/client";
 
 // #1270 — the shared HOST window (15 min), not the learner's 10. This surface
 // is the expert's own per-org view and used to hold a local 10-minute copy, so
-// the consultant saw Join appear five minutes later here than on the dashboard
+// the expert saw Join appear five minutes later here than on the dashboard
 // the page links them to.
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   liveOccurrenceWhere,
 } from "@/lib/appointments/occurrences";
 
@@ -57,11 +57,11 @@ async function scopedPlanTitles(
       }),
     );
   }
-  const subscription = idsOf("MENTORSHIP");
-  if (subscription.length > 0) {
+  const mentorship = idsOf("MENTORSHIP");
+  if (mentorship.length > 0) {
     add(
       await prisma.mentorshipPlan.findMany({
-        where: where(subscription),
+        where: where(mentorship),
         select,
       }),
     );
@@ -83,12 +83,8 @@ export async function getMyArrangementData(params: {
   expertProfileId: string | null;
   rateCardOverrideId: string | null;
 }) {
-  const {
-    orgId,
-    payoutRecipient,
-    expertProfileId: consultantProfileId,
-    rateCardOverrideId,
-  } = params;
+  const { orgId, payoutRecipient, expertProfileId, rateCardOverrideId } =
+    params;
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -198,18 +194,18 @@ export async function getMyArrangementData(params: {
         })
       : null;
 
-  // Recent earnings for this consultant on this org's hosted payments. Push the
-  // consultantProfileId filter into the organizationEarnings query before
+  // Recent earnings for this expert on this org's hosted payments. Push the
+  // expertProfileId filter into the organizationEarnings query before
   // take: 20 so other experts' payments in the org cannot crowd out this
-  // consultant's recent rows.
-  const orgEarningPaymentIds = consultantProfileId
+  // expert's recent rows.
+  const orgEarningPaymentIds = expertProfileId
     ? (
         await prisma.organizationEarnings.findMany({
           where: {
             organizationId: orgId,
             payment: {
               earnings: {
-                some: { expertProfileId: consultantProfileId },
+                some: { expertProfileId },
               },
             },
           },
@@ -224,7 +220,7 @@ export async function getMyArrangementData(params: {
     orgEarningPaymentIds.length > 0
       ? await prisma.expertEarnings.findMany({
           where: {
-            expertProfileId: consultantProfileId!,
+            expertProfileId: expertProfileId!,
             paymentId: { in: orgEarningPaymentIds },
           },
           orderBy: { id: "desc" },
@@ -251,7 +247,7 @@ export async function getMyArrangementData(params: {
       : [];
 
   // #754 — upcoming sessions this expert hosts VIA this org. Appointment is
-  // polymorphic, so we match the plan's consultantProfileId on whichever
+  // polymorphic, so we match the plan's expertProfileId on whichever
   // sub-relation applies. Earnings map onto sessions via the shared appointmentId.
   const earningsByAppointmentId = new Map(
     earnings
@@ -259,7 +255,7 @@ export async function getMyArrangementData(params: {
       .map((e) => [e.payment.appointment!.id, e]),
   );
 
-  const hostedSessions = consultantProfileId
+  const hostedSessions = expertProfileId
     ? await prisma.appointment.findMany({
         relationLoadStrategy: "join",
         where: {
@@ -271,21 +267,21 @@ export async function getMyArrangementData(params: {
           OR: [
             {
               consultation: {
-                consultationPlan: { expertProfileId: consultantProfileId },
+                consultationPlan: { expertProfileId },
               },
             },
             {
               mentorship: {
-                mentorshipPlan: { expertProfileId: consultantProfileId },
+                mentorshipPlan: { expertProfileId },
               },
             },
             {
               webinar: {
-                webinarPlan: { expertProfileId: consultantProfileId },
+                webinarPlan: { expertProfileId },
               },
             },
-            { class: { classPlan: { expertProfileId: consultantProfileId } } },
-            { trial: { expertProfileId: consultantProfileId } },
+            { class: { classPlan: { expertProfileId } } },
+            { trial: { expertProfileId } },
           ],
         },
         select: {
@@ -339,7 +335,7 @@ export async function getMyArrangementData(params: {
       const endMs = new Date(slot.endsAt).getTime();
       const joinable =
         !slot.isTentative &&
-        nowMs >= startMs - CONSULTANT_JOIN_WINDOW_MS &&
+        nowMs >= startMs - EXPERT_JOIN_WINDOW_MS &&
         nowMs <= endMs;
       return {
         id: a.id,

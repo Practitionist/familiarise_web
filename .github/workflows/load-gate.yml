@@ -78,10 +78,10 @@ jobs:
       BUYER_COOKIES: ${{ secrets.LOAD_GATE_AUTH_TOKEN }}
       ORG_ADMIN_COOKIES: ${{ secrets.LOAD_GATE_ORG_ADMIN_TOKEN }}
       VERIFY_COOKIE: ${{ secrets.LOAD_GATE_VERIFY_TOKEN }}
-      # The consultant is the COUNTERPARTY on a reschedule the buyer opened, so
+      # The expert is the COUNTERPARTY on a reschedule the buyer opened, so
       # the respond leg needs its own credential; a buyer answering their own
       # proposal is refused 404 by design.
-      CONSULTANT_COOKIES: ${{ secrets.LOAD_GATE_CONSULTANT_TOKEN }}
+      EXPERT_COOKIES: ${{ secrets.LOAD_GATE_CONSULTANT_TOKEN }}
       # Fallback when no cookies are supplied. the seed default is the
       # seed suite's password; the harness signs in at most four of each pool.
       BUYER_EMAILS: ${{ secrets.LOAD_GATE_BUYER_EMAILS }}
@@ -93,8 +93,8 @@ jobs:
       AUTH_ORIGIN: ${{ secrets.LOAD_GATE_AUTH_ORIGIN }}
 
       # --- fixtures (repository VARIABLES — identifiers, not secrets) -------
-      CONSULTANT_IDS: ${{ vars.LOAD_GATE_CONSULTANT_IDS }}
-      CONSULTANT_PROFILE_IDS: ${{ vars.LOAD_GATE_CONSULTANT_PROFILE_IDS }}
+      EXPERT_IDS: ${{ vars.LOAD_GATE_CONSULTANT_IDS }}
+      EXPERT_PROFILE_IDS: ${{ vars.LOAD_GATE_CONSULTANT_PROFILE_IDS }}
       PLAN_IDS: ${{ vars.LOAD_GATE_PLAN_IDS }}
       SLOT_AVAILABILITY_WEEKLY_ID: ${{ vars.LOAD_GATE_SLOT_AVAILABILITY_WEEKLY_ID }}
       SLOT_AVAILABILITY_CUSTOM_ID: ${{ vars.LOAD_GATE_SLOT_AVAILABILITY_CUSTOM_ID }}
@@ -104,7 +104,7 @@ jobs:
       CLASS_SESSIONS_SHOWN: ${{ vars.LOAD_GATE_CLASS_SESSIONS_SHOWN }}
       EVENT_CAPACITY: ${{ vars.LOAD_GATE_EVENT_CAPACITY }}
       EVENT_EXCLUDE_USER_IDS: ${{ vars.LOAD_GATE_EVENT_EXCLUDE_USER_IDS }}
-      HOT_CONSULTANT_ID: ${{ vars.LOAD_GATE_HOT_CONSULTANT_ID }}
+      HOT_EXPERT_ID: ${{ vars.LOAD_GATE_HOT_CONSULTANT_ID }}
       HOT_PLAN_ID: ${{ vars.LOAD_GATE_HOT_PLAN_ID }}
       HOT_SLOT_STARTS_AT: ${{ vars.LOAD_GATE_HOT_SLOT_STARTS_AT }}
       HOT_SLOT_ENDS_AT: ${{ vars.LOAD_GATE_HOT_SLOT_ENDS_AT }}
@@ -112,7 +112,7 @@ jobs:
       ALLOCATE_EVENT_KIND: ${{ vars.LOAD_GATE_ALLOCATE_EVENT_KIND }}
       CANCEL_APPOINTMENT_IDS: ${{ vars.LOAD_GATE_CANCEL_APPOINTMENT_IDS }}
       RESCHEDULE_APPOINTMENT_IDS: ${{ vars.LOAD_GATE_RESCHEDULE_APPOINTMENT_IDS }}
-      CONSULTEE_PROFILE_IDS: ${{ vars.LOAD_GATE_CONSULTEE_PROFILE_IDS }}
+      LEARNER_PROFILE_IDS: ${{ vars.LOAD_GATE_CONSULTEE_PROFILE_IDS }}
       WINDOW_START: ${{ vars.LOAD_GATE_WINDOW_START }}
 
     steps:
@@ -335,7 +335,7 @@ jobs:
             fail=1
           fi
           if [ "${VERIFY_OUTCOME}" = "failure" ]; then
-            echo "::error::booking integrity violated — a consultant-minute or an event is over-subscribed"
+            echo "::error::booking integrity violated — an expert-minute or an event is over-subscribed"
             fail=1
           fi
           if [ "${CLEANUP_OUTCOME}" = "failure" ]; then

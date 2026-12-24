@@ -10,7 +10,7 @@ export function webinarPageScreen(page: Page) {
       page.getByRole("heading", { level: 1, name: title, exact: true }),
     /** The registration card's link, shown once the signed-in person is known. */
     async register() {
-      await page.getByRole("link", { name: /& Register Now$/ }).click();
+      await page.getByRole("link", { name: "Register Now" }).click();
     },
   };
 }

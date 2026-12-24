@@ -33,7 +33,7 @@ export interface ListDocumentsParams {
  *
  * Note the `all` (admin/staff) arm also stops at metadata. Its only consumer is
  * the back-office documents page, which states on itself that reviewing is the
- * consultant's call and it exists so support can explain an outcome; it renders
+ * expert's call and it exists so support can explain an outcome; it renders
  * no file link. Giving the back office the file is a decision someone should
  * make deliberately, not inherit from an `include`.
  */

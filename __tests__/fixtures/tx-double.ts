@@ -1,11 +1,12 @@
+import { type Mock } from "vitest";
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 
 /** The delegates and raw methods a test stubs; every other member stays absent. */
 export type TxDouble = {
   [K in keyof Tx]?: Tx[K] extends (...args: never[]) => unknown
-    ? Tx[K] | jest.Mock
-    : { [M in keyof Tx[K]]?: Tx[K][M] | jest.Mock };
+    ? Tx[K] | Mock
+    : { [M in keyof Tx[K]]?: Tx[K][M] | Mock };
 };
 
 /** A transaction client built from only the stubs the code under test calls. */

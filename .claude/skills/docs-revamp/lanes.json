@@ -493,7 +493,6 @@
       "priority": "P3",
       "worker": "sonnet-high",
       "needs": ["finance"],
-      "notes": "`docs/testing/jest-to-vitest.md` belongs to the Vitest programme: leave it.",
       "files": ["docs/team/", "docs/testing/"],
       "decisions": [
         "docs/decisions/2026-10-31-ci-on-github-hosted-with-cuts.md",

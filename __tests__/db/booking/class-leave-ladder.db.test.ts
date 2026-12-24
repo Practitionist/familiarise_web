@@ -5,6 +5,7 @@
  * each) whose plan sets a 168-hour window and whose booking carries a 72-hour
  * ladder: neither prices a class leave. Real participant DELETE, real Postgres.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "./harness";
@@ -20,17 +21,21 @@ import {
   type SeatRef,
 } from "./harness-seat-leave-route";
 
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** An expert ladder that would refund a quarter inside 72 hours, if a class leave read it. */
 async function expertLadderOn(appointmentId: string) {

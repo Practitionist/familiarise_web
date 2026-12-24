@@ -4,6 +4,7 @@
  * accepted send, and the atomic upsert that records a refusal, with the same match rules as the SQL. The quota numbers
  * are set by the test; the statement that records them runs on the database tier.
  */
+import { vi } from "vitest";
 import type { EmailSendingStopReason, Prisma } from "@prisma/client";
 import type {
   FailedEmailStore,
@@ -132,10 +133,10 @@ export function fakeStopStore(
   };
   const hasUsage = Object.keys(usage).length > 0;
   const emailSendingStop = {
-    findUnique: jest.fn(async () =>
+    findUnique: vi.fn(async () =>
       row ? { ...row, ...quota } : hasUsage ? { ...NO_STOP, ...quota } : null,
     ),
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async (args: {
         where: Where;
         data: Partial<Record<keyof StoredRow | keyof FakeUsage, unknown>>;
@@ -164,7 +165,7 @@ export function fakeStopStore(
    * write that first makes the stop actionable (a quota, or more than
    * `ACTIONABLE_STOP_MS` left) stamps `alertedAt` and reports `alert`.
    */
-  const $queryRaw = jest.fn(
+  const $queryRaw = vi.fn(
     async (sql: TemplateStringsArray, ...values: unknown[]) => {
       const text = sql.join("?");
       // The admission read around a claim: the locked row with the database clock.

@@ -11,7 +11,7 @@ import type {
  * the allowlist cannot leave the type behind — and, more importantly, so a column
  * NOT on the allowlist cannot be referenced by a component that then compiles.
  */
-export type TConsultantReview = Prisma.ExpertReviewGetPayload<{
+export type TExpertReview = Prisma.ExpertReviewGetPayload<{
   select: typeof publicReviewSelect;
 }>;
 
@@ -20,4 +20,4 @@ export type TConsultantReview = Prisma.ExpertReviewGetPayload<{
  * moderation-removed reply dropped. Components must handle the reviewer being
  * absent rather than be typed as though they are always there.
  */
-export type TPublicConsultantReview = PublicReview<TConsultantReview>;
+export type TPublicExpertReview = PublicReview<TExpertReview>;

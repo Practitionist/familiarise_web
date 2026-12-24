@@ -13,11 +13,11 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("expertProfileId");
+  const expertProfileId = searchParams.get("expertProfileId");
 
-  if (!consultantProfileId) {
+  if (!expertProfileId) {
     return NextResponse.json(
-      { error: "consultantProfileId is required" },
+      { error: "expertProfileId is required" },
       { status: 400 },
     );
   }
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   // Non-privileged users can only view their own trial stats
   if (
     !isPrivileged(session.user.role) &&
-    session.user.expertProfileId !== consultantProfileId
+    session.user.expertProfileId !== expertProfileId
   ) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   try {
     const counts = await prisma.trial.groupBy({
       by: ["status"],
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
       _count: { status: true },
     });
 

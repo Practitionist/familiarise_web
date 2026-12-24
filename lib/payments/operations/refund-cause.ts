@@ -7,21 +7,24 @@ import type {
  * Refund reasons keep the cancellation cause, which every later refund notice reads back.
  * `organisation` is the one that owns the plan, cancelling for the host's side.
  */
-export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
+export type CancelSide = "expert" | "learner" | "organisation" | "staff";
 
-const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
+const HOST_SIDE_CANCEL = /, (expert|organisation)-initiated\)$/;
 
-/** Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can be told apart. */
+/**
+ * Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can
+ * be told apart. They come back in full whatever the policy says, so `refundPct` is then no policy percentage.
+ */
 export function cancelRefundReason(
   refundPct: number,
   side: CancelSide,
   outage?: { sessions: number; refundPaise: number },
 ): string {
-  const named =
+  const share =
     outage && outage.sessions > 0
-      ? `, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
-      : "";
-  return `cancellation (${refundPct}% per booking-time policy${named}, ${side}-initiated)`;
+      ? `${refundPct}% of the unused sessions' price, ₹${(outage.refundPaise / 100).toFixed(2)} with ${outage.sessions} lost to a platform problem in full`
+      : `${refundPct}% per booking-time policy`;
+  return `cancellation (${share}, ${side}-initiated)`;
 }
 
 const OUTAGE_REFUND =
@@ -97,7 +100,7 @@ export function seatRemovalRefundReason(
 }
 
 export function rejectionRefundReason(kind: string, refundPct: number): string {
-  return `${kind} request rejected by consultant (${refundPct}%)`;
+  return `${kind} request rejected by expert (${refundPct}%)`;
 }
 
 /** The refund reasons of the staff doors that end bookings: moderation and a maintenance freeze. */
@@ -117,7 +120,7 @@ export const CLASS_SESSION_REFUND_REASON = {
 
 const SEAT_REMOVED_BY_ORGANISER =
   /^removed from (class|webinar) \S+ by the organiser /;
-const REQUEST_REJECTED = / request rejected by consultant \(\d+(\.\d+)?%\)$/;
+const REQUEST_REJECTED = / request rejected by expert \(\d+(\.\d+)?%\)$/;
 
 /** The required notice kind a refund with this reason announces, or null when it stays optional. */
 export function refundNoticeKind(

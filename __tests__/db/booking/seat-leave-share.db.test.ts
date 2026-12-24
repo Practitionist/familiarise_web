@@ -9,6 +9,7 @@
  * The seat: ₹8,000 for eight ₹1,000 sessions, two delivered, the other six more
  * than a day out, so every one is quoted in full.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -32,7 +33,7 @@ import {
 } from "./harness-seat-leave-route";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 async function seatUnderWay() {
   const { cls, seat } = await paidClassSeat(EIGHT_SESSIONS_TWO_HELD);

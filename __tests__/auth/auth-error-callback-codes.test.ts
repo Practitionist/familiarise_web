@@ -4,6 +4,7 @@
  * generic fallback (which used to leave the sign-in page blank).
  */
 
+import { describe, expect, it } from "vitest";
 import {
   AUTH_ERROR_COPY,
   humanizeAuthError,
