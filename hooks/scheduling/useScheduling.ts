@@ -1177,6 +1177,7 @@ export function useEventSlotAllocation(
         );
 
         if (result.success) {
+          attemptKeyRef.current = null;
           // Saved times are this booking's now; keeping them selected would let
           // the refetch judge them as someone else's.
           setSelectedSlots([]);
@@ -1288,6 +1289,12 @@ export function useEventSlotAllocation(
           },
         );
 
+        // Only a known answer spends the key; with none, or a server fault, the
+        // save may have worked and the retry must replay it.
+        const status = response.httpStatus ?? 500;
+        if (response.success || (status >= 400 && status < 500)) {
+          attemptKeyRef.current = null;
+        }
         if (response.success) {
           // The server's picks paint as "This booking" once the event slots
           // refetch; they are not left selected, where a refetch would judge
@@ -1318,7 +1325,6 @@ export function useEventSlotAllocation(
             strategy: "server-auto",
           });
         } else {
-          attemptKeyRef.current = null;
           // #1206 — a shortage that could still place SOMETHING is a question
           // for the expert, not a dead end. The offer replaces the toast
           // on the first attempt only; answering it re-runs with allowPartial
@@ -1352,7 +1358,6 @@ export function useEventSlotAllocation(
           );
         }
       } catch (error) {
-        attemptKeyRef.current = null;
         const errorMessage =
           error instanceof Error ? error.message : "Auto allocation failed";
         setAllocationError(errorMessage);
