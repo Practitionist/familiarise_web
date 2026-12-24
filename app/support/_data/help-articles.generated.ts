@@ -718,8 +718,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     slug: "booking-requests",
     category: "experts",
     title: "How do I handle booking requests?",
-    excerpt:
-      "Approve, reject, or allocate slots — and what rejection triggers.",
+    excerpt: "Approve, reject, or set the times, and what rejection triggers.",
     updated: "September 2026",
     contactCategory: "expert",
     related: ["experts/availability-and-pricing", "booking/reschedule"],

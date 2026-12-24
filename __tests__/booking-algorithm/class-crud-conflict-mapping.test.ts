@@ -20,8 +20,11 @@ const mockTx = {
   classPlan: { create: vi.fn(), update: vi.fn() },
   class: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
   classContent: { deleteMany: vi.fn() },
-  appointment: { findMany: vi.fn().mockResolvedValue([]) },
-  payment: { count: vi.fn().mockResolvedValue(0) },
+  appointment: {
+    findMany: vi.fn().mockResolvedValue([]),
+    findUnique: vi.fn().mockResolvedValue({ id: "apt-1" }),
+  },
+  appointmentParticipant: { count: vi.fn().mockResolvedValue(0) },
   collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   appointmentOccurrence: {
     findFirst: vi.fn().mockResolvedValue(null),
@@ -127,7 +130,7 @@ function request(body: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockTx.payment.count.mockReset().mockResolvedValue(0);
+  mockTx.appointmentParticipant.count.mockReset().mockResolvedValue(0);
   mockTx.collaborator.findMany.mockReset().mockResolvedValue([]);
   mockTx.appointment.findMany.mockReset().mockResolvedValue([]);
   transaction.mockReset();
@@ -270,15 +273,15 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     });
   });
 
-  it("returns 400 when a paid class's scheduling period is moved", async () => {
-    // The payment count is now read INSIDE the transaction (#627).
-    mockTx.payment.count.mockResolvedValue(1);
+  it("returns 400 when a sold class's scheduling period is moved", async () => {
+    // Read inside the transaction, so a seat cannot land between.
+    mockTx.appointmentParticipant.count.mockResolvedValue(1);
 
     const response = await PATCH(request(patchBody));
 
     expect(response.status).toBe(400);
     const payload = await response.json();
-    expect(payload.error).toMatch(/reschedule workflow/i);
+    expect(payload.error).toMatch(/Use Move on the booking page/);
     // The move never reached the class row.
     expect(mockTx.class.update).not.toHaveBeenCalled();
   });

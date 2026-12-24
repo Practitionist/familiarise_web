@@ -321,7 +321,7 @@ async function onExitRightTripped(
 export const HOST_CANCELLED_SESSION_REASON = "HOST_CANCELLED_SESSION";
 
 const UNSOLD_CLASS_HAS_NO_SESSION_CANCEL =
-  "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead.";
+  "This class has no learners yet, so one session can't be cancelled on its own. Use Set times to change the class instead.";
 
 export async function cancelClassSession(
   hosted: HostedClass,

@@ -34,7 +34,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
   - One placeholder `Appointment` (`appointmentType = MENTORSHIP`, no occurrences, `cancellationPolicyId` set). One `AppointmentParticipant` for B2. `BookingStatusHistory` row `fromStatus = CREATED`.
   - R-04: one `Payment` `SUCCEEDED`, `isMockPayment = true`, `amount` = P plus tax as shown; `ExpertEarnings` `PENDING` with `holdUntil` ≈ capture + 168 h (mentorship hold).
 - UI (B2): Home or the booking shows "Paid · Hannah has until <capture + 48 h, in London time> to schedule cycle 1." (wording from `lib/dashboard/money-state.ts`).
-- UI (H1): Requests shows the plan with the action **Schedule cycle 1** and the same deadline in IST.
+- UI (H1): Requests shows the plan with the action **Set times** and the same deadline in IST.
 
 **Cross-check:** expert Home and Requests; learner Home, Appointments and Payments (the payment row with P); bell for H1 (new purchase) and B2 (receipt); R-07 outbox rows for the receipt and the expert's notice. Convert the 48 h deadline: B2's London time + 5:30 = H1's IST time.
 
@@ -237,7 +237,7 @@ Before the first case, read the org setup with SQL (no writes): `BillingAccount.
   - The wallet balance dropped by the plan price (WALLET), or an unbilled accrual exists (INVOICE), or the amount billed is 0 (LICENSE). Record which rail and the numbers.
 - UI (B4): the booking says it is paid by Wipro (record the exact words), and the same "has until … to schedule cycle 1" wait as SU-23.
 - UI (OS): the booking appears with metadata only (no notes, no session content), in the org's view.
-- UI (H1): Requests shows the plan like any other, with **Schedule cycle 1**.
+- UI (H1): Requests shows the plan like any other, with **Set times**.
 
 **Cross-check:** learner Payments shows no card charge; org money view shows the spend; staff (ST) booking view shows the org rail. Bell for OS if the org gets one (record).
 

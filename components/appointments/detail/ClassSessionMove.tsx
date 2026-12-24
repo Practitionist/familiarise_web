@@ -92,7 +92,7 @@ export function useClassSessionMoves({
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
   role: "expert" | "learner";
-  /** With no live learner seat the class is re-planned with Timings instead. */
+  /** With no live learner seat the class is planned again with Set times instead. */
   liveSeats: number;
   schedulingZone: string | null;
   onChanged: () => void;
