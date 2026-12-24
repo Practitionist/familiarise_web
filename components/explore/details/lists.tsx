@@ -51,7 +51,7 @@ export function NumberedList({
             aria-hidden="true"
             className={cn(
               DISPLAY,
-              "text-[clamp(2.125rem,4vw,3.5rem)] text-page-deep",
+              "text-[clamp(2.125rem,4vw,3.5rem)] leading-none text-page-deep",
             )}
           >
             {index + 1}

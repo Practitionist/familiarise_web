@@ -17,13 +17,15 @@ export function PhoneBar({
   note,
   label,
   href,
+  onAction,
 }: Readonly<{
   panelId: string;
   price: ReactNode;
   note?: string;
   label: string;
-  /** Without it the action shows as unavailable. */
+  /** Where the action goes, or what it does. With neither, it shows as unavailable. */
   href?: string;
+  onAction?: () => void;
 }>) {
   const [shown, setShown] = useState(false);
 
@@ -48,9 +50,13 @@ export function PhoneBar({
 
   if (!shown) return null;
 
-  const action = cn(PRIMARY, "min-h-12 whitespace-nowrap px-4");
+  const action = cn(PRIMARY, "min-h-12 max-w-[56%] flex-none px-4");
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t-[1.5px] border-page-line bg-white px-4 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_#0000001f] md:px-8 lg:hidden">
+    <div
+      role="region"
+      aria-label="Price and main action"
+      className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t-[1.5px] border-page-line bg-white px-4 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_#0000001f] md:px-8 lg:hidden"
+    >
       <p className="min-w-0">
         <b className="block whitespace-nowrap font-headline text-2xl font-extrabold leading-tight">
           {price}
@@ -62,7 +68,12 @@ export function PhoneBar({
           {label}
         </Link>
       ) : (
-        <button type="button" disabled className={action}>
+        <button
+          type="button"
+          onClick={onAction}
+          disabled={!onAction}
+          className={action}
+        >
           {label}
         </button>
       )}

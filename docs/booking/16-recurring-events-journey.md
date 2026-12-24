@@ -172,7 +172,7 @@ A plan sells a number of sessions and a date, so a plan edit cannot change what 
 
 ### Why a class listing has one registration card
 
-**Enforced by** the decision column of the class and webinar pages (`app/explore/programs/plans/components/DecisionColumn.tsx`).
+**Enforced by** the panel of the class and webinar pages (`components/explore/details/DetailsFrame.tsx`).
 
 The card sits under the title, beside the content on a wide screen and before it on a phone. A small second copy would need every state (sold out, waitlist, enrolled, closed) and offer two buttons for one decision.
 
