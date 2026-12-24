@@ -61,6 +61,7 @@ vi.mock("../../lib/observability/report", async () => ({
   reportSentryMessage: vi.fn(),
 }));
 
+import { reportSentryMessage } from "../../lib/observability/report";
 import prisma from "../../lib/prisma";
 import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayRefunds } from "../../lib/payments/discovery/refund-discovery";
@@ -255,6 +256,61 @@ describe("what reaches the refund webhook's handler", () => {
       since: NOW_S,
       window: null,
       cutRuns: 0,
+    });
+  });
+
+  describe("what Sentry hears", () => {
+    const sent = () =>
+      vi.mocked(reportSentryMessage).mock.calls.map(([, opts]) => opts?.op);
+    /** A remembered refund that has reached its 7-day limit still unexplained. */
+    const expiring = (over: Record<string, unknown> = {}) => {
+      const created = NOW_S - 7 * DAY_S - 60;
+      mockReadCheckpoint.mockResolvedValue(
+        JSON.stringify({
+          since: NOW_S - 900,
+          window: null,
+          cutRuns: 0,
+          deferred: [
+            { id: "rfnd_old", createdAt: created, triedAt: created, ...over },
+          ],
+        }),
+      );
+      mockList.mockResolvedValue([listed("rfnd_new")]);
+      mockHandleRefundCreated.mockResolvedValue(deferral());
+    };
+    const withKey = async (key: string) => {
+      vi.stubEnv("RAZORPAY_KEY_ID", key);
+      await discoverGatewayRefunds(never, NOW);
+      vi.unstubAllEnvs();
+    };
+
+    it("hears nothing of an unexplained refund with a test key, though each is recorded", async () => {
+      expiring();
+      await withKey("rzp_test_1");
+      expect(mockStanding.mock.calls.map(([args]) => args.key)).toEqual([
+        "reconcile-pending-refunds:discovery-unknown-payment",
+        "reconcile-pending-refunds:discovery-not-held",
+      ]);
+      expect(sent()).toEqual([]);
+    });
+
+    it("hears of both with a live key, the given-up ones as one issue", async () => {
+      expiring();
+      await withKey("rzp_live_1");
+      expect(sent()).toEqual([
+        "refund-discovery.unknown-payment",
+        "refund-discovery.not-held",
+      ]);
+      expect(vi.mocked(reportSentryMessage).mock.calls[1][1]).toMatchObject({
+        level: "error",
+        fingerprint: ["refund-discovery", "not-held"],
+      });
+    });
+
+    it("hears of a hand-over that kept failing whatever the key", async () => {
+      expiring({ failures: 2 });
+      await withKey("rzp_test_1");
+      expect(sent()).toEqual(["refund-discovery.not-held"]);
     });
   });
 
