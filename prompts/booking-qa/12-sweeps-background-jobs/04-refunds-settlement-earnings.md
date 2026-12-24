@@ -42,7 +42,7 @@
 
 **Steps:** NEEDS-OWNER-RUN `settle-cancelled-sessions`; run again.
 
-**Expect:** webinar/consultation seat: its full refundable balance; class seat: one unit; `seatsSettledAt` stamped; a void on a mentorship that's live waits for plan end (SW-28); a void on a cancelled/expired/rejected plan is stamped without money (its own refund paid it). Run 2: nothing new.
+**Expect:** webinar/consultation seat: its full refundable balance (a webinar its host confirmedly missed is due 3 days after the confirmation when no new date was set, and at the next run when the new date was missed too); class seat: one unit; `seatsSettledAt` stamped; a void on a mentorship that's live waits for plan end (SW-28); a void on a cancelled/expired/rejected plan is stamped without money (its own refund paid it). Run 2: nothing new.
 
 ## SW-28 — Plan end settles once, resumes where it stopped `[sweep]` `[local]`
 
