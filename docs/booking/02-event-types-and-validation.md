@@ -8,7 +8,7 @@ last-reviewed: 2026-12-24
 
 # Offerings: what an expert can sell
 
-What can an expert sell, and what must be true before it is sold? An expert writes a plan (the offer and its price). A webinar or class also has an event, one dated run of the plan. A sale is refused unless every gate below passes.
+What can an expert sell, and what must be true first? A plan is the offer and its price; a webinar or class also has an event, one dated run of it. Every gate below must pass.
 
 ## 1. The products
 
@@ -23,21 +23,23 @@ What can an expert sell, and what must be true before it is sold? An expert writ
 
 **Enforced by** `schemas/plans.ts` and `schemas/trial-length.ts`. Prices are in paise. 1:1 plans and short mentorship packs also have a price floor (`assertPlanPriceWithinBounds()`), and a trial's price a platform floor held in `PlatformPricingConfig`.
 
-A mentorship holds sessions a week times its weeks, and a month counts as four weeks (`planWeeksOf()`). A class holds sessions a week times months times four (`planTotalSessions()`). Terms are frozen at purchase, with no monthly cycle. How a plan or class runs after that is [plans and classes](./16-recurring-events-journey.md).
+A mentorship holds sessions a week times weeks, a month counting as four (`planWeeksOf()`); a class the same over its months (`planTotalSessions()`). Terms are frozen at purchase, with no monthly cycle ([plans and classes](./16-recurring-events-journey.md)).
 
-Every plan carries the same descriptive content: a one-line `subtitle`, `targetAudience` and `whatsIncluded` bullets, FAQs, a level from a fixed list, and for classes and mentorships a session outline. All four types have their own detail page.
+Every plan has a `subtitle`, `targetAudience` and `whatsIncluded` bullets, FAQs, a level and its own detail page; classes and mentorships add a session outline.
 
 ### Why offerings are described by structured content
 
 One free-text description could not say who a programme is for or what happens each week. **Enforced by** the plan schemas. Class and mentorship outlines stay two tables, since a syllabus module and a 1:1 appointment differ; one shared table was rejected. `sectionLabel` is free text, not a week number, and only adjacent items with the same label group. A modal for 1:1 detail was rejected, because it has no link to share.
 
-**Example.** Hannah labels two sessions "Week 1", so they render under one heading.
+**Example.** Two sessions labelled "Week 1" render under one heading.
 
-**Look again when** experts need a structure the label cannot express.
+Many thin consultation pages were accepted as a search risk.
+
+**Look again when** experts need a structure the label cannot express, or search quality suffers; mark plans without positioning text `noindex` then.
 
 ## 2. Sellable or refused
 
-Look for the first gate that says no. Each answers before any gateway order exists.
+The first refusing gate answers, before any gateway order.
 
 ```mermaid
 flowchart TD
@@ -70,11 +72,11 @@ A 1:1 then takes the time lock ([checkout](./10-checkout-payment-integration.md)
 | A class sells once every session number has been placed, and until its late-join cutoff                                                | `CLASS_NOT_SCHEDULED`, `ENROLMENT_CLOSED`             | `classEnrolmentFrom()`, `assertClassEnrolmentOpen()`     |
 | A mentorship's first week can hold a session, and the expert has room for another client                                               | `NOT_PLACEABLE`, `PLAN_CLIENTS_FULL`                  | `assertMentorshipDemandRoom()`, `assertPlanClientRoom()` |
 
-The gates run again under the lock or at commit.
+They run again under the lock or at commit.
 
 ## 3. Publishing
 
-Look for which way each arrow goes. A 1:1 plan can go back to draft; a published event cannot.
+A 1:1 plan can go back to draft; a published event cannot.
 
 ```mermaid
 stateDiagram-v2
@@ -104,28 +106,28 @@ stateDiagram-v2
 
 - **Unpublishing** a 1:1 plan stops new sales only. Booked sessions, approved unpaid requests and pay links carry on. A draft answers 404 to everyone but its owner, who previews it.
 - **Archiving** (`archivedAt`) also stops new sales only. An organisation's plan is archived from the organisation's catalog; the expert's own door answers 403 `PLAN_ORG_GOVERNED`.
-- **Delete** works only while nothing ever booked, paid for or took a seat on the offering, else 409 `OFFERING_IN_USE`. The check is inside the delete (`lib/offerings/delete-guard.ts`), because a delete would cascade to payments.
+- **Delete** works only while nothing ever booked, paid for or took a seat on the offering, else 409 `OFFERING_IN_USE`. The check is inside the delete (`lib/offerings/delete-guard.ts`), as a delete would cascade to payments.
 - **A published mentorship must fit the expert's hours.** A first publish, or a change of cadence, is refused with 422 `PLAN_NOT_FEASIBLE` when no week of published hours can hold it (`planPublishFeasibility()`). A draft saves with warnings.
 
 ### Why a 1:1 plan has a draft status
 
 **Decided** 27 September 2026 by the owner. **Enforced by** `OfferingPlanStatus` and `planSaleRefusal()`.
 
-"Save draft" used to publish, because there was no status column. It defaults to `PUBLISHED`, so existing rows stayed on sale. A screen-only "draft" with no stored state was rejected.
+"Save draft" used to publish for want of a status column. It defaults to `PUBLISHED`, so old rows stayed on sale. A screen-only draft was rejected.
 
 **Example.** Hannah drafts her ₹1,000.00 (100,000 paise) consultation. Priya cannot see or buy it, but a request Hannah approved last week can still be paid.
 
-**Look again when** an offering needs a state between draft and published, such as scheduling.
+**Look again when** an offering needs a third state, such as scheduled.
 
 ## 4. Classes and webinars with times
 
-The class editor asks for no date. A save opens the "Set times" page, and "Do this later" goes back to the list. A published class without times shows "Dates to be announced" and offers "Notify me when dates are set"; it cannot be bought until every session is placed, and the save that places the last one tells everyone still waiting, once. A webinar needs its time before it can be published ("Set a time for this webinar before you publish it"). The 1:1 editors warn when the expert has no open hours. An undated class sorts after dated batches, is left out of the sitemap, and keeps taking names even if the sold-out waitlist is off.
+The class editor asks for no date. A save opens "Set times", which offers "Do this later". A published class without times shows "Dates to be announced" and "Notify me when dates are set"; it sells once every session is placed, and that save tells those waiting, once. A webinar needs its time before it can be published ("Set a time for this webinar before you publish it"). The mentorship editor reads "Your open hours can fit about N sessions a week"; both 1:1 editors warn when there are none. An undated class sorts after dated batches, is left out of the sitemap, and keeps taking names even if the sold-out waitlist is off.
 
 ### Why a class is created without a calendar
 
 **Decided** 23 December 2026 by the owner. **Enforced by** `assertClassEnrolmentOpen()` and `ensureClassBooking()` (`lib/booking/editor-event-times.ts`).
 
-The editor asked for one first session and repeated it, and the host then picked dates again on Set times. Now a host publishes first and places sessions once. Older classes are not altered.
+The editor's one first session was repeated, then picked again on Set times. Now sessions are placed once. Older classes are not altered.
 
 **Example.** On Friday Hannah publishes an eight-session class and presses "Do this later". Grace opens it and asks to be told. On Sunday Hannah sets Mondays and Thursdays at 18:00 IST. Grace gets one bell and one email with a link to enrol.
 
@@ -145,11 +147,13 @@ A plan holds the default `maxParticipants`; an event may override it. The event'
 - **Raising** capacity above the current value and the seats taken reopens sales and tells the waitlist. **Lowering** it below the people already in it is refused with a 400, checked inside the update. Nobody is ever removed.
 - A save equal to the plan's default stores no override.
 
-A viewer's own seat is read on their own uncached request (`GET /api/participants/event-seats`). Plan pages have link previews without price or seats, drawn for an anonymous visitor, so a hidden plan gets a generic title and `noindex`. The sitemap lists public, verified plans with a session ahead (5,000 of each kind). There is no `Event` markup, which Google does not support for online-only events.
+A viewer's own seat is read uncached (`GET /api/participants/event-seats`). Link previews show no price or seats and are drawn for an anonymous visitor, so a hidden plan gets a generic title and `noindex`. The sitemap lists public, verified plans with a session ahead (5,000 of each kind). There is no `Event` markup, which Google does not support for online-only events.
 
 ## 6. An unverified expert
 
 Platform staff verify an expert's identity and credentials. Until then no consultation, plan, seat, trial, request or pay link can be sold. They may still write and publish plans, which are shown to them only, and their planner reads "Live once verified". An organisation's admin sees "Waiting for verification" on the Members page.
+
+A late payment on a 1:1 or plan that ended `EXPIRED` or `REJECTED` unconfirmed reads "This booking closed before your payment arrived", never "paid" (`capturedState()`).
 
 **Enforced by** `assertExpertVerified()` at pricing, the in-lock re-read, the trial and request doors and pay-link pricing; `assertUnpaidApprovalVerified()` before an unpaid request, free or priced, is approved; `assertExpertStandsInTx()`, which re-reads the standing under a share lock in the sale's own write; and `publicExpertProfileWhere` on every public list, plan page, organisation catalog, sitemap and waitlist.
 
@@ -163,7 +167,7 @@ Platform staff verify an expert's identity and credentials. Until then no consul
 
 ### What a reject ends
 
-`endUnverifiedExpertSales()` (`lib/booking/unverified-expert-notices.ts`) runs after the reject commits. It asks the gateway about every open order first. A live payment keeps its sale open for reconciliation, and a gateway that cannot answer closes nothing for that sale. It then ends every cleared sale in one Serializable transaction, stages each learner's notice with it, and reads each closed order once more so a capture that slipped in is refunded.
+`endUnverifiedExpertSales()` (`lib/booking/unverified-expert-notices.ts`) runs after the reject commits. It asks the gateway about every open order first, 4 at a time for at most 15 seconds; an unread order keeps its sale open and the step is recorded unfinished. A live payment keeps its sale open for reconciliation, and a gateway that cannot answer closes nothing for that sale. It then ends every cleared sale in one Serializable transaction, stages each learner's notice with it, and reads each closed order once more so a capture that slipped in is refunded.
 
 | State before the reject                                              | After                                             |
 | -------------------------------------------------------------------- | ------------------------------------------------- |
@@ -173,13 +177,13 @@ Platform staff verify an expert's identity and credentials. Until then no consul
 | Unpaid webinar or class seat                                         | Seat released; the event and paid seats stay      |
 | Anything paid, a free trial already scheduled, or an order unsettled | Unchanged; a paid request can still be placed     |
 
-Each ending gives back what checkout used (credits, code use, organisation engagement). The learner reads "<expert> isn't taking bookings right now, so your request was closed. No payment was taken.", or "If you were charged, the money is refunded automatically." when a gateway order existed. Neither says why. A free rebook owed after a platform incident is left alone. Cached pages are purged, and a shared webinar or class plan lasts at most 60 seconds. Explore topic and language counts still include every plan.
+Each ending gives back what checkout used (credits, code use, organisation engagement). The learner reads "<expert> isn't taking bookings right now, so your request was closed. No payment was taken.", or "If you were charged, the money is refunded automatically." when a gateway order existed. Neither says why, and the history reason is the neutral `EXPERT_UNAVAILABLE`, because learners read it. A free rebook after a platform incident is left alone. Cached pages are purged, and a shared webinar or class plan lasts at most 60 seconds. Explore topic and language counts still include every plan.
 
-**If it does not finish**, the action row already says the ending is owed, and the moderation enforcement retry sweep (`retryUnpaidSalesEnding`) runs it again, within its attempt and age budget. Anything left unsettled is reported once (`REJECT_SALES_UNSETTLED`); a capture on a closed order is picked up by the payment reconciler's 72-hour window.
+**If it does not finish**, the action row already says the ending is owed, and the moderation enforcement retry sweep (`retryUnpaidSalesEnding`) runs it again once the marker is 5 minutes old, within its attempt and age budget. Anything left unsettled is reported once (`REJECT_SALES_UNSETTLED`); a capture on a closed order is picked up by the payment reconciler's 72-hour window.
 
 ## 7. Extra sessions
 
-A host may add a free session to a sold class or mentorship. It is its own booking (`EXTRA_SESSION`), linked by `extraOf`, with no payment, refund or earning. Its doors are `lib/booking/extra-session-doors.ts`. See also [rescheduling](./07-rescheduling-flow.md) and [cancellation](./08-cancellation-flow.md).
+A host may add a free session after a sale. It is its own booking (`EXTRA_SESSION`), linked by `extraOf`, with no payment, refund or earning. Its doors are `lib/booking/extra-session-doors.ts`. See [rescheduling](./07-rescheduling-flow.md) and [cancellation](./08-cancellation-flow.md).
 
 | Rule              | What holds                                                                                                                                                                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -187,7 +191,7 @@ A host may add a free session to a sold class or mentorship. It is its own booki
 | How many          | One for every four sold sessions, rounded up. A cancel before the start gives the place back, never the number (`extraSessionUse()`)                                                                                                                               |
 | When              | On the half hour, at least 24 hours ahead, at most 14 days after the class's last sold session or the plan's end                                                                                                                                                   |
 | Length            | Half-hour steps, no longer than most sold sessions (`usualSessionMinutes()`)                                                                                                                                                                                       |
-| Moving one        | The old and new time must both be 24 hours ahead. The row, number and allowance stay, and there is no limit on how often                                                                                                                                           |
+| Moving one        | The old and new time must both be 24 hours ahead. The row, number and allowance stay, with no limit on how often. `movedAt` stays empty on purpose: that stamp opens a class seat's free leave                                                                     |
 | Whose time        | Inside every host's and co-host's published hours and free for all, with no override. A class learner's clash is counted, never blocking; a mentorship learner's refuses. It stays busy time after the parent completes, and it is outside the two-a-day class cap |
 | Who may join      | Whoever holds the seat on the class or mentorship when they join; when that place ends they leave the extra's room too. Each confirmed learner also holds a row that only marks them busy (`syncExtraSeats()`)                                                     |
 | Room and the rest | A class-shaped or 1:1 room, extended as its parent's sessions are; the live bell goes to class seats. Reminders, recordings, support, erasure and freezes follow the parent                                                                                        |
@@ -206,7 +210,7 @@ A host may add a free session to a sold class or mentorship. It is its own booki
 
 ## Deprecated & Superseded Approaches
 
-- A first session in the class editor, and a required first session on an organisation's class form. The create route still accepts a `startDate` from other callers.
+- A required first session in the class editor and organisation form. The route still accepts a `startDate` from other callers.
 - Draft editor times stored tentative and unchecked; such a draft is checked when published.
 - Trials as free, fixed 30-minute sessions that the expert approves.
 - Class totals counted from calendar weeks, and a mentorship cycle measured from the last held session.

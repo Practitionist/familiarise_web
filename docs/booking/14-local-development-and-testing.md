@@ -31,6 +31,8 @@ How do I run and test booking code locally?
 | The whole database tier on a disposable container               | `scripts/dev/db-tier-local.sh <log-file> [files]`                     |
 | Types and lint                                                  | `scripts/dev/heavy.sh --mem <MB> -- npx tsc --noEmit`, `npm run lint` |
 
+A seeded or test expert must be `VERIFIED` to take a booking.
+
 A mocked Prisma accepts any query, so it cannot show that a constraint refuses a row or that two writers race: write a database test ([Vitest](../testing/vitest.md)). The rules and their test files are in [the checklist](./15-checklist.md) and [rules after the sale](./rules-after-the-sale.md). Browser journeys are CI's ([Playwright](../testing/playwright.md)).
 
 ## 4. Call a sweep by hand

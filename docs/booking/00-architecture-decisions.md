@@ -122,7 +122,7 @@ Code comments and tests cite these ids, so they keep their numbers.
 
 ### ADR B2: Calendar weeks start on Sunday
 
-**Enforced by** `ScheduleCalculationService.countWeeks()` and `weekKey()`. Taking a month as four weeks was rejected, because a six-month plan spans about 26. Calendar weeks size a period that states no session count and bucket the browser's guards and the auto search. A mentorship's weekly limit is its own plan week, counted from the plan start. A class has no weekly limit, only two sessions a day (`utils/scheduling-engine/sessionCaps.ts`).
+**Enforced by** `ScheduleCalculationService.countWeeks()` and `weekKey()`. Taking a month as four weeks was rejected, because a six-month plan spans about 26. Calendar weeks size a period that states no session count and bucket the browser's guards and the auto search. A mentorship's weekly limit is its own plan week, counted from the plan start. A class has two sessions a day at most (`utils/scheduling-engine/sessionCaps.ts`). A hand pick and the validator give it no weekly limit; auto-scheduling also caps it at `sessionsPerWeek` per calendar week (`hasRoomOn`).
 
 ### ADR B3: Three layers of validation
 
@@ -142,7 +142,7 @@ A row stores the day and minutes the expert published, in the expert's IANA zone
 
 ### ADR B7: Redis locks remove contention, constraints back them up
 
-**Enforced by** `utils/appointmentlock.ts` and the constraints in `prisma/migrations/`. Relying on either alone was rejected. An allocation also takes an `Idempotency-Key`, stored once on `Appointment.allocationIdempotencyKey`, so a double submit replays the first batch. A later batch on the same appointment does not overwrite it, so a retry of that later batch is not replayed: a re-plan of a full event is refused, and an automatic top-up may place more.
+**Enforced by** `utils/appointmentlock.ts` and the constraints in `prisma/migrations/`. Relying on either alone was rejected. An allocation also takes an `Idempotency-Key`, stored once on `Appointment.allocationIdempotencyKey`, so a double submit replays that batch. A later batch stamps only an appointment with no key, so its retry is not replayed: a re-plan of a full event is refused, and an automatic top-up may place more. Stamping each later batch would not work, because the grid keeps its key after a success, so next week's click would replay, answer "saved" and place nothing. A re-plan that keeps nothing of the old plan clears the key, unless a payment points at the appointment.
 
 ### ADR B8: Jobs run on one ticker
 
@@ -164,11 +164,11 @@ Every direct writer locks `slot-booking:<expertProfileId>:<atom>`, one key per a
 
 ### ADR B12: The allocator takes the earliest time that fits
 
-There is no fragmentation or balancing term, and `sessionsPerWeek` is a ceiling, not a target. The reason is on [earliest-fit](./23-allocator-objective-earliest-fit.md).
+A consultation or webinar takes the earliest block. A mentorship or class gets a spaced pass first (a free day between sessions), a class then a one-a-day pass, before packing (`sweepPeriod`). There is no other fragmentation or balancing term, and `sessionsPerWeek` is a ceiling, not a target. The reason is on [earliest-fit](./23-allocator-objective-earliest-fit.md).
 
 ### ADR B13: Postgres decides, Redis hurries
 
-Locks are taken in one order (event, appointment, expert, learner, slot atoms) and fail closed when Redis is down. Redis is never the correctness guarantee. See [lock order and failure posture](./12-concurrency-and-locking.md#lock-order-and-failure-posture-adr-b13).
+Locks are taken in one order (event checkout, appointment, approval, one expert tier, learner, slot atoms) and fail closed when Redis is down. Redis is never the correctness guarantee. See [lock order and failure posture](./12-concurrency-and-locking.md#lock-order-and-failure-posture-adr-b13).
 
 ### ADR A9: The participant row is the roster
 
@@ -180,7 +180,7 @@ The status CAS already guards the field that moves money. A version column would
 
 ### ADR A12: The transition helpers write the history
 
-Each helper reads the status, moves it, and appends one `BookingStatusHistory` row in the same transaction. A database trigger was rejected, because the helper already knows the actor and reason, and the lifecycles use different status enums. A lost race can record a stale "from" status, never a wrong state. Restoring a moved booking and measuring an expert's response rate read this table, so a row cannot be edited, and is deleted only after three years (`prune-audit-logs`).
+Each helper reads the status, moves it, and appends one `BookingStatusHistory` row in the same transaction. A database trigger was rejected, because the helper already knows the actor and reason, and the lifecycles use different status enums. A lost race can record a stale "from" status, never a wrong state. A new booking's first row reads `CREATED`. `UNKNOWN` means the read before the write missed the row, and is reported. `appointmentId` is empty only when there is no live appointment to name, such as a legacy trial. Restoring a moved booking and measuring an expert's response rate read this table, so a row cannot be edited, and is deleted only after three years (`prune-audit-logs`).
 
 ### Why Postgres holds correctness and no broker or workflow engine runs
 

@@ -38,14 +38,14 @@ WHERE o."expertProfileId" = '<expert-profile-id>'
   AND o."startsAt" < '<window-end>' AND o."endsAt" > '<window-start>';
 ```
 
-| What you find                                      | Why it holds                                                               | What to do                                                                     |
-| -------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Tentative, its appointment has a `PENDING` payment | A checkout hold, 30 minutes for a 1:1 or plan, 15 minutes for a seat       | Wait. The buyer can release it with `DELETE /api/checkout/pending/[paymentId]` |
-| Tentative, every payment failed or expired         | A dead hold, already ignored by occupancy                                  | If the grid still paints it, reload. The sweep tidies the row                  |
-| Tentative, request `PENDING`                       | An unanswered request, held 48 hours for a 1:1 and 30 days for a plan      | Past that time it no longer counts, even before `expire-stale-requests` runs   |
-| Tentative, `RESCHEDULED`                           | A session being moved keeps its original time until the move ends          | Answer or withdraw the proposal                                                |
-| Confirmed, under a `DRAFT` webinar or class        | A draft holds its confirmed sessions                                       | Publish it, re-plan it or cancel the draft                                     |
-| Nothing for this expert                            | A co-host seat, or an expert's own booking as a client, also occupies them | Look at the appointments on the same window where the expert is a participant  |
+| What you find                                      | Why it holds                                                                                                                                                                       | What to do                                                                                  |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Tentative, its appointment has a `PENDING` payment | A checkout hold (30 minutes for a 1:1 or plan, 15 for a seat), or an approved unpaid pay link or paid trial: up to 24 hours, ending 15 minutes before the start (`payWindowEnd()`) | Wait. The buyer can release a checkout hold with `DELETE /api/checkout/pending/[paymentId]` |
+| Tentative, every payment failed or expired         | A dead hold, already ignored by occupancy                                                                                                                                          | If the grid still paints it, reload. The sweep tidies the row                               |
+| Tentative, request `PENDING`                       | An unanswered request, held 48 hours for a 1:1 and 30 days for a plan                                                                                                              | Past that time it no longer counts, even before `expire-stale-requests` runs                |
+| Tentative, `RESCHEDULED`                           | A session being moved keeps its original time until the move ends                                                                                                                  | Answer or withdraw the proposal                                                             |
+| Confirmed, under a `DRAFT` webinar or class        | A draft holds its confirmed sessions                                                                                                                                               | Publish it, re-plan it or cancel the draft                                                  |
+| Nothing for this expert                            | A co-host seat, or an expert's own booking as a client, also occupies them                                                                                                         | Look at the appointments on the same window where the expert is a participant               |
 
 **Do not** delete the row. A released hold is `CANCELLED` with `deletedAt` set, and a payment may point at its appointment.
 
@@ -72,35 +72,39 @@ A day or week limit that looks wrong near midnight is a time zone question: limi
 Confirm it with the payment row.
 
 ```sql
-SELECT p."id", p."paymentStatus", p."expiresAt", p."description", p."appointmentId"
+SELECT p."id", p."paymentStatus", p."expiresAt", p."appointmentId",
+       p."refundOwedKey", p."refundOwedPaise", p."description"
 FROM "Payment" p
 WHERE p."paymentIntent" = '<razorpay-order-id>';
 ```
 
-| Found                                           | Repaired by                                              |
-| ----------------------------------------------- | -------------------------------------------------------- |
-| `PENDING`, but Razorpay says paid               | `reconcile-payment-status`                               |
-| `SUCCEEDED`, occurrences still tentative        | `reconcile-orphaned-confirmations`                       |
-| `SUCCEEDED`, no `appointmentId`                 | `reconcile-orphaned-payments`, `alert-orphaned-payments` |
-| `SUCCEEDED` with a refund owed in `description` | `retry-auto-refunds`, or a person                        |
+| Found                                                                                                                               | Repaired by                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `PENDING`, but Razorpay says paid                                                                                                   | `reconcile-payment-status`                                                    |
+| `SUCCEEDED`, occurrences still tentative                                                                                            | `reconcile-orphaned-confirmations`                                            |
+| `SUCCEEDED`, no `appointmentId`                                                                                                     | `reconcile-orphaned-payments`. `alert-orphaned-payments` only raises an alert |
+| `SUCCEEDED`, a refund owed: `refundOwedKey` and `refundOwedPaise` set by a door, or a `description` starting "Auto-refund pending:" | `retry-auto-refunds`, or a person after 3 failed tries                        |
 
 `SUCCEEDED` means the money was captured, not that the booking was confirmed. The full runbooks are [money runbooks](../finance/70-operations/05-money-runbooks.md) and [webhook recovery](../finance/70-operations/04-webhook-recovery.md). If an approved request has no pay link (`PAYMENT_LINK_FAILED`), approve it again: it reuses the same intent ([approval payments](../finance/10-money-in/05-approval-payments.md)).
 
 ## 5. An allocation fails
 
-| Code                                                 | Check                                                                      |
-| ---------------------------------------------------- | -------------------------------------------------------------------------- |
-| `SLOT_SHORTAGE`                                      | Open hours are fewer than the sessions owed. Place what fits, or add hours |
-| `SEARCH_TIMEOUT`                                     | The search stopped at its budget. Retry, or pick by hand                   |
-| `ALREADY_ALLOCATED`                                  | Another tab or person placed it. Move it through reschedule                |
-| `RESCHEDULE_STATE_CHANGED`                           | The tentative rows changed under you. Reload                               |
-| `PROPOSAL_AWAITING_CLIENT`, `PROPOSE_TIMES_REQUIRED` | An open proposal waits for the client                                      |
-| `NEEDS_ACCEPTANCE`                                   | A released session inside 24 hours needs the other side to accept          |
-| `USE_RETIME`                                         | A sold webinar or class is moved, not re-planned                           |
-| `EXPERT_APPROVAL_REQUIRED`                           | The organisation allocates only after the expert approves                  |
-| `DISPUTE_ACTIVE`                                     | A payment dispute freezes the booking                                      |
-| `ILLEGAL_TRANSITION`                                 | The request was cancelled or expired meanwhile. Reload                     |
-| `IDEMPOTENCY_KEY_REUSE`                              | One key was sent with two different sets of times                          |
+| Code                       | Check                                                                      |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `SLOT_SHORTAGE`            | Open hours are fewer than the sessions owed. Place what fits, or add hours |
+| `SEARCH_TIMEOUT`           | The search stopped at its budget. Retry, or pick by hand                   |
+| `ALREADY_ALLOCATED`        | Another tab or person placed it. Move it through reschedule                |
+| `NO_AVAILABILITY`          | The expert has published no hours. Add weekly or custom hours              |
+| `COLLABORATOR_UNAVAILABLE` | 409. An accepted co-host is busy then. Pick another time                   |
+| `RESCHEDULE_STATE_CHANGED` | The tentative rows changed under you. Reload                               |
+| `PROPOSAL_AWAITING_CLIENT` | The expert's proposed times wait on the client. Wait, or withdraw them     |
+| `PROPOSE_TIMES_REQUIRED`   | The expert released a paid session without naming times. Propose new ones  |
+| `NEEDS_ACCEPTANCE`         | A released session inside 24 hours needs the other side to accept          |
+| `USE_RETIME`               | A sold webinar or class is moved, not re-planned                           |
+| `EXPERT_APPROVAL_REQUIRED` | The organisation allocates only after the expert approves                  |
+| `DISPUTE_ACTIVE`           | A payment dispute freezes the booking                                      |
+| `ILLEGAL_TRANSITION`       | The request was cancelled or expired meanwhile. Reload                     |
+| `IDEMPOTENCY_KEY_REUSE`    | One key was sent with two different sets of times                          |
 
 The paths are in [detailed design](./01-architecture.md). A run that exceeds the 22 s request budget writes nothing and says so.
 
