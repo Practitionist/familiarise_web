@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-11-05 by the owner. Ships in the pull request that adds this record, with a regression test and no runtime change.
 - **Date**: 2026-11-05
 - **Author**: Platform engineering
-- **Related**: [A group-event room admits a seat only on a fulfilled entitlement](2026-11-02-group-room-fulfilled-entitlement.md), the booking skill's doctrine "Nothing that a Payment points at is ever deleted" (`.claude/skills/booking/SKILL.md`), issue #2528 ("Class reallocation re-seats HELD (mid-checkout) learners as CONFIRMED with no payment")
+- **Related**: [joining and access](../stream/20-video/02-joining-and-access.md), the booking skill's doctrine "Nothing that a Payment points at is ever deleted" (`.claude/skills/booking/SKILL.md`), issue #2528 ("Class reallocation re-seats HELD (mid-checkout) learners as CONFIRMED with no payment")
 
 ## Context
 

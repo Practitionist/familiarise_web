@@ -63,7 +63,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 **Fix, in order.**
 
 1. **Wait for the healers**, unless the row is parked. `reconcile-orphaned-confirmations` re-runs slot confirmation after 15 minutes. `reconcile-orphaned-payments` takes payments 60 minutes to 7 days old: it links the booking when the buyer has exactly one tentative, unpaid one, refunds when there is none, and leaves two or more alone (step 6). It links a payment to a trial only when the trial's own learner paid the trial's agreed price; any other payment beside a waiting trial stays unlinked and is listed for an operator after 7 days (step 7).
-2. **A double booking.** Confirmation keeps the first confirmed booking and never force-confirms the second, which stays tentative and is counted in the job's `stillBlocked`. Find them, then the payment:
+2. **A double booking.** Confirmation keeps the first confirmed booking and refuses the second for good, at capture and when `reconcile-orphaned-confirmations` re-runs it: the refused hold is released and the payment is marked `Auto-refund pending:` until the money is back (`retry-auto-refunds`). A booking whose session had started, or whose request, trial, event or seat had ended, is refunded the same way. One already confirmed or journalled as a sale stays, counted in the job's `stillBlocked`. Find them, then the payment:
 
    ```sql
    SELECT e."createdAt", e."correlationId", p.id AS payment, p.description
@@ -73,7 +73,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
    ORDER BY e."createdAt" DESC LIMIT 25;
    ```
 
-   First check the booking is still unconfirmed, because a later run confirms it if the other booking has gone. A `description` starting `Auto-refund pending:` or `Auto-refunded:` is being or has been refunded. With neither, and no `Refund` on the payment, nothing is refunding it: use **Issue refund**.
+   A `description` starting `Auto-refund pending:` or `Auto-refunded:` is being or has been refunded. With neither, and no `Refund` on the payment, check the booking and any dispute; if the buyer is still owed, use **Issue refund**.
 
 3. **Capture never recorded** (the row is not `SUCCEEDED`): see [webhook recovery](04-webhook-recovery.md).
 4. **Recover the booking** with the recover door (no button). Use it when the payment is `SUCCEEDED` with no appointment, the healers cannot book it (a parked row whose metadata failed validation is the usual case), and the buyer still wants that booking. A refused recovery refunds the money, so ask the buyer first.
@@ -425,7 +425,7 @@ FROM "ProgramAssignment"
 WHERE status = 'ACTIVE' AND "rolledAt" IS NULL AND "periodEnd" < now() - interval '24 hours'
 ORDER BY "periodEnd" LIMIT 25;
 
--- C. Auto-renew contracts past their end (the job runs 03:20 to 19:20 UTC, so overnight rows wait)
+-- C. Auto-renew contracts past their end (the job runs 03:15 to 19:15 UTC, so overnight rows wait)
 SELECT id, "organizationId", "effectiveTo"
 FROM "Contract"
 WHERE status = 'ACTIVE' AND "autoRenew" AND "autoRenewedAt" IS NULL

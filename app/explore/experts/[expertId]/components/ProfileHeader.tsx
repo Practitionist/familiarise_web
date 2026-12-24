@@ -17,6 +17,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { User } from "@prisma/client";
 import type { ExpertDetailData } from "../types";
 import { NOT_ENOUGH_RATINGS, scoreCountsLabel } from "@/lib/reviews-display";
+import { webHref } from "@/schemas/url";
 
 interface ProfileHeaderProps {
   userDetails: Pick<
@@ -34,6 +35,11 @@ export function ProfileHeader({
 }: ProfileHeaderProps) {
   const score = expertDetails.publishedRating;
   const cover = expertDetails.coverImagePath;
+  // A stored value that is not a web link is not offered as one.
+  const linkedin = webHref(userDetails.linkedinUrl);
+  const twitter = webHref(expertDetails.twitterUrl);
+  const github = webHref(expertDetails.githubUrl);
+  const website = webHref(expertDetails.websiteUrl);
   return (
     <div className="bg-card rounded-2xl border border-border overflow-hidden">
       {cover && (
@@ -173,14 +179,11 @@ export function ProfileHeader({
           </div>
 
           {/* Social Links */}
-          {(userDetails.linkedinUrl ||
-            expertDetails.twitterUrl ||
-            expertDetails.githubUrl ||
-            expertDetails.websiteUrl) && (
+          {(linkedin || twitter || github || website) && (
             <div className="flex flex-wrap gap-3 mt-4">
-              {userDetails.linkedinUrl && (
+              {linkedin && (
                 <a
-                  href={userDetails.linkedinUrl}
+                  href={linkedin}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
@@ -189,9 +192,9 @@ export function ProfileHeader({
                   <span>LinkedIn</span>
                 </a>
               )}
-              {expertDetails.twitterUrl && (
+              {twitter && (
                 <a
-                  href={expertDetails.twitterUrl}
+                  href={twitter}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
@@ -200,9 +203,9 @@ export function ProfileHeader({
                   <span>Twitter</span>
                 </a>
               )}
-              {expertDetails.githubUrl && (
+              {github && (
                 <a
-                  href={expertDetails.githubUrl}
+                  href={github}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
@@ -211,9 +214,9 @@ export function ProfileHeader({
                   <span>GitHub</span>
                 </a>
               )}
-              {expertDetails.websiteUrl && (
+              {website && (
                 <a
-                  href={expertDetails.websiteUrl}
+                  href={website}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"

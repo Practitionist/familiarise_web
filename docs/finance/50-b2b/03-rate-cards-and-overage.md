@@ -74,14 +74,14 @@ The earnings rows cache the journal. `ExpertEarnings` and `OrganizationEarnings`
 
 ## Which organisation is the host
 
-A webinar or class owned by an organisation pays that organisation, if the expert is an `ACTIVE` `EXPERT` member there. **A consultation or mentorship owned by an organisation pays the expert's oldest host organisation instead**, because settlement looks up the owning organisation only for webinar and class plans. This is a fault in current behaviour. `Payment.hostOrganizationId` does prefer the plan's owner, so the two can name different organisations. Example: the seed puts Arjun Anderson on the IIT Madras panel before it creates his own coaching organisation, so a consultation listed under the coaching organisation would still credit `ORG_PAYABLE(iit-madras)`. A collaborator on an event is also settled through their oldest host.
+A plan an organisation owns (consultation, mentorship, webinar or class) pays that organisation, if the expert is an `ACTIVE` `EXPERT` member there, which is also what `Payment.hostOrganizationId` records. A personal plan pays the expert's oldest host organisation, as does an owned plan whose expert is not a member of its owner. Example: the seed puts Arjun Anderson on the IIT Madras panel before it creates his own coaching organisation, so a consultation listed under the coaching organisation credits `ORG_PAYABLE` of the coaching organisation, and his personal plans credit `ORG_PAYABLE(iit-madras)`. A collaborator on an event is settled through their oldest host.
 
 ## Overage: when a booking passes the cap
 
 A programme caps what it sponsors per cycle: `LICENSED_SEAT` by engagements (`coveredEngagementsPerCycle`), `CREDIT_POOL` by money (`creditBudgetPaise`). `OverageBehavior` decides what happens past it. `computeOverage` (`lib/payments/billing/overage.ts`) is a pure function shared by the recorder and the preview.
 
 1. **Covered and over-cap.** A credit pool covers the smaller of the price, the remaining budget and any price cap per engagement. A seat programme covers the booking while seats remain; past that, the over-cap engagements are priced at the booking's price per engagement, capped by `priceCapPerEngagementPaise`. The over-cap part is never more than the price, which at checkout includes GST.
-2. **Surcharge.** `basePaise` is the over-cap part. `surchargePaise = floor(basePaise x overageSurchargeBps / 10000)`. GST is added on the surcharge only, by the payer's country, because the base is a slice of a price whose GST the booking already posted. Whether that split suits a member's document is an [open accountant question](../60-tax/06-open-gst-questions-for-the-accountant.md).
+2. **Surcharge.** `basePaise` is the over-cap part. `surchargePaise = floor(basePaise x overageSurchargeBps / 10000)`. GST is added on the surcharge only, by the payer's country, because the base is a slice of a price that already includes it. A licensed booking posts no GST, so its `CHARGE_ORG` child books the GST inside the base instead. Whether that split suits a member's document is an [open accountant question](../60-tax/06-open-gst-questions-for-the-accountant.md).
 3. **Ceiling.** If the cycle's earlier over-cap total plus this one (base and surcharge, without tax) would pass `maxOveragePerCyclePaise`, the booking is refused with `PROGRAM_CAP_EXHAUSTED` (402) whatever the behaviour. Reversed and failed events do not count, and a seat re-assigned in the same period keeps its earlier total.
 4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout) and bells the member and operators. `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
 
@@ -131,7 +131,8 @@ Under `CHARGE_ORG`, a `WALLET` mentorship takes the surcharge from the wallet at
 
 ### Known faults
 
-- **`LICENSE` over-cap base includes GST.** The base is a slice of the GST-inclusive price. A `CHARGE_ORG` child credits the base and surcharge (₹11,500.00 above) to `PLATFORM_FEE` and invoices it untaxed, so the GST inside the base reaches neither `GST_PAYABLE` nor the tax lines. A `CHARGE_MEMBER` capture credits the base to `DISCOUNT`, with no GST on it either.
+- **A member's charge on a `LICENSE` booking books no GST on the base.** The base is a slice of the GST-inclusive price, and the capture credits it to `DISCOUNT`. A `CHARGE_ORG` child splits it: the example above credits `PLATFORM_FEE` 997,458 and `GST_PAYABLE` 179,542, of which 152,542 is the GST inside the base.
+- **A `LICENSE` mentorship's over-cap session carries no GST on its base.** The session is priced before GST and the licensed booking books none, so only the surcharge is taxed.
 - **A wallet booking entirely over the cap under `CHARGE_MEMBER` is refused.** The carve takes the whole `WALLET` leg before the booking journal is posted, so the journal has no `Dr WALLET` line and `assertWalletDebitJournaled` rolls back with `WALLET_DEBIT_UNJOURNALED`. A partly covered booking works. This was found by reading the code, not by running it.
 
 ### The `OverageEvent` states

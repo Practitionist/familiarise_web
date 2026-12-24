@@ -130,6 +130,18 @@ export const unreturnedCaptureWhere: Prisma.PaymentWhereInput = {
 export const DOUBLE_BOOKING_BLOCKED_NOTE =
   "double-booking blocked at confirmation";
 
+/** Why a confirmation refused a captured payment, as its marker states it. */
+export function refusedConfirmationNote(refusal: {
+  doubleBookingBlocked?: boolean;
+  seatReleased?: boolean;
+  sessionStarted?: boolean;
+}): string {
+  if (refusal.doubleBookingBlocked) return DOUBLE_BOOKING_BLOCKED_NOTE;
+  if (refusal.seatReleased) return "capture landed after the seat was released";
+  if (refusal.sessionStarted) return "capture landed after the session started";
+  return "capture landed after the booking was cancelled";
+}
+
 /** The pending marker for one refund reason. */
 export function autoRefundPendingDescription(reason: string): string {
   return `${AUTO_REFUND_PENDING_PREFIX} ${reason}. Booking NOT confirmed.`;

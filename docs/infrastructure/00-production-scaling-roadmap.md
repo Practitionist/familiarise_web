@@ -631,7 +631,7 @@ Razorpay checkout modal loads external JS. On 3G:
 
 ### Superseded recommendation: QStash (Upstash)
 
-> **Status.** This recommendation was not adopted. The decided queue is a hand-written Prisma `Job` table drained by the existing ticker, recorded in the [ticker ADR](../decisions/2026-10-31-ticker-scale-path-and-queue.md). The text below is kept as the original research.
+> **Status.** This recommendation was not adopted. The decided queue is a hand-written Prisma `Job` table drained by the existing ticker, recorded in [the ticker scale path](../jobs/06-background-job-runtime-options.md#7-target-design-planned). The text below is kept as the original research.
 
 QStash is a serverless message queue by Upstash — **fits our existing ecosystem** (we already use Upstash Redis).
 
@@ -651,7 +651,7 @@ Stripe → /api/webhooks/stripe → verify signature → respond 200 immediately
 
 **Pricing**: $1 per 100,000 messages. At 10K users with ~1,000 webhooks/month = effectively free.
 
-> **Evidence (2026-10-31).** Inngest and Trigger.dev were tested after this section was written. Neither shortens the database path: Inngest calls a route that still runs on the same host, and Trigger.dev runs code in a region 125 ms or more from the database. QStash on a real Netlify function also got a 504 on a 30 s handler and, with a deliberately non-idempotent probe, wrote three side effects from one message, which is the at-least-once delivery that every engine needs idempotent handlers for. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md). The decided queue is in the [ticker ADR](../decisions/2026-10-31-ticker-scale-path-and-queue.md).
+> **Evidence (2026-10-31).** Inngest and Trigger.dev were tested after this section was written. Neither shortens the database path: Inngest calls a route that still runs on the same host, and Trigger.dev runs code in a region 125 ms or more from the database. QStash on a real Netlify function also got a 504 on a 30 s handler and, with a deliberately non-idempotent probe, wrote three side effects from one message, which is the at-least-once delivery that every engine needs idempotent handlers for. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md). The decided queue is in [the ticker scale path](../jobs/06-background-job-runtime-options.md#7-target-design-planned).
 
 **Alternatives considered**:
 

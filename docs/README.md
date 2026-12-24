@@ -65,29 +65,35 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 Booking system, slot allocation, validation, and scheduling logic for all 5 event types.
 
 - [README.md](./booking/README.md) - System overview, source code map, recommended reading order
-- [01-architecture.md](./booking/01-architecture.md) - Services, data model, data flows, tentative lifecycle
-- [02-event-types-and-validation.md](./booking/02-event-types-and-validation.md) - 5 event types, rules, 3 validation layers
-- [03-interval-math-and-calculations.md](./booking/03-interval-math-and-calculations.md) - 30-min slots, week counting, consecutive validation
+- [00-architecture-decisions.md](./booking/00-architecture-decisions.md) - The parts of booking, the words, and the rules that always hold
+- [01-architecture.md](./booking/01-architecture.md) - What the code does when session times are picked and saved
+- [02-event-types-and-validation.md](./booking/02-event-types-and-validation.md) - What an expert can sell, and what must be true first
+- [03-interval-math-and-calculations.md](./booking/03-interval-math-and-calculations.md) - How published hours become bookable times
 - [04-api-reference.md](./booking/04-api-reference.md) - 8 endpoints, Zod schemas, error codes
-- [05-troubleshooting-and-changelog.md](./booking/05-troubleshooting-and-changelog.md) - Common errors, debugging, recent fixes
+- [05-troubleshooting-and-changelog.md](./booking/05-troubleshooting-and-changelog.md) - A booking looks wrong: what to check
 - [06-booking-lifecycle.md](./booking/06-booking-lifecycle.md) - End-to-end booking journey, per-event flows, status transitions
 - [07-rescheduling-flow.md](./booking/07-rescheduling-flow.md) - Reschedule API, slot lifecycle, known issues
 - [08-cancellation-flow.md](./booking/08-cancellation-flow.md) - Cancel API, cascading effects, refund triggers
-- [09-trials.md](./booking/09-trials.md) - Trial session system, status lifecycle, conversion
-- [10-checkout-payment-integration.md](./booking/10-checkout-payment-integration.md) - How bookings connect to payments
+- [09-trials.md](./booking/09-trials.md) - How a trial is booked, paid, moved and ended
+- [10-checkout-payment-integration.md](./booking/10-checkout-payment-integration.md) - What a purchase writes on the booking, and what releases it
+- [11-requests-and-approval.md](./booking/11-requests-and-approval.md) - How a request is made, answered, paid and expired
 - [12-concurrency-and-locking.md](./booking/12-concurrency-and-locking.md) - Distributed locks, Prisma transactions, race condition prevention
-- [13-cron-jobs-and-background-tasks.md](./booking/13-cron-jobs-and-background-tasks.md) - 6+ background jobs for lifecycle management
-- [14-local-development-and-testing.md](./booking/14-local-development-and-testing.md) - Dev setup, mock payments, test scenarios, debugging
-- [research/README.md](./booking/research/README.md) - The 2026-11-03 V2A booking review (with appendices A to D) and V2B retention review, as dated research snapshots
+- [13-cron-jobs-and-background-tasks.md](./booking/13-cron-jobs-and-background-tasks.md) - What each scheduled clean-up changes
+- [14-local-development-and-testing.md](./booking/14-local-development-and-testing.md) - How to run and test booking code
+- [15-checklist.md](./booking/15-checklist.md) - Each booking rule, what enforces it, and its test
+- [16-recurring-events-journey.md](./booking/16-recurring-events-journey.md) - How a plan or class runs from purchase to the last session
+- [19-dst-and-timezone-posture.md](./booking/19-dst-and-timezone-posture.md) - How a local clock time becomes an exact moment
+- [21-schema-reference.md](./booking/21-schema-reference.md) - The booking tables
+- [22-explore-booking-dialog.md](./booking/22-explore-booking-dialog.md) - What a buyer sees when choosing a time
+- [23-allocator-objective-earliest-fit.md](./booking/23-allocator-objective-earliest-fit.md) - Why scheduling takes the earliest free time
+- [25-rules-after-the-sale.md](./booking/25-rules-after-the-sale.md) - Which rules hold after the sale
 - [2026-11-03-booking-v2-direction.md](./decisions/2026-11-03-booking-v2-direction.md) - Booking v2 direction: the correctness fixes and multi-week Phase 0, fixed plan weeks plus Regular time, retention phase 1 and the attendance policy
-- [2026-11-04-booking-v2-train-b.md](./decisions/2026-11-04-booking-v2-train-b.md) - Booking v2 train B: Regular time, the rolling 4-week horizon, the plan-end choice, frozen plan terms, and earnings that wait for owed refunds
 - [2026-11-07-attendee-comms.md](./decisions/2026-11-07-attendee-comms.md) - Attendee comms: calendar links instead of attachments, a 15-minute reminder window, reminders to paid seats only, "host is live" after the host's call join, and event-lock contention kept a 409
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
 - [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
 - [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
 - [2026-12-22-a-host-can-move-one-session-of-a-sold-class.md](./decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md) - One session of a sold class moves in place with 24 hours' notice, once, and a learner may take that session's share back
 - [2026-12-23-how-often-a-host-may-move-an-event.md](./decisions/2026-12-23-how-often-a-host-may-move-an-event.md) - A sold webinar or class series moves at most twice, then its host cancels. The host's own published hours warn and never block a move; a co-host's still do.
-- [2026-12-23-a-class-is-created-without-a-calendar.md](./decisions/2026-12-23-a-class-is-created-without-a-calendar.md) - The class editor has no calendar; a class can be published with dates to be announced, waited on, and bought once every session has a time
 - [2026-12-23-free-extra-sessions.md](./decisions/2026-12-23-free-extra-sessions.md) - A host may add free extra sessions to a sold class or mentorship: a booking kind of their own linked to the sold one, one per four sold sessions, with no money, strike or make-up
 - [2026-12-22-a-session-taken-back-is-not-charged-again.md](./decisions/2026-12-22-a-session-taken-back-is-not-charged-again.md) - A class session whose share a learner already got back is never charged to them again when the seat ends, on every door
 - [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
@@ -95,7 +101,6 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-12-23-a-missed-webinar-or-trial-counts-once.md](./decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md) - An expert's confirmed absence from a webinar or trial is one strike, and a free trial they missed ends cancelled so the learner can book again.
 - [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
 - [2026-12-12-held-event-refund-pays-at-most-approved.md](./decisions/2026-12-12-held-event-refund-pays-at-most-approved.md) - A whole class or webinar refund is priced by the run's own seat plan and never pays more than was approved: a larger plan at run time is refused before any seat is stamped, and a smaller one is paid with one alert per run
-- [2026-11-21-unverified-experts-cannot-be-booked.md](./decisions/2026-11-21-unverified-experts-cannot-be-booked.md) - An expert who is not verified cannot be booked: every booking door and pay-link refuses them, their plans are shown to them only, a moderation reject stops new sales and honours paid bookings, and an organisation's invited experts are verified first
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 - [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the expert no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
 - [2026-11-24-session-outcome-notices.md](./decisions/2026-11-24-session-outcome-notices.md) - Accepted (built): both sides of a proposed host-absent, cut-short or learner-absent verdict get one bell and email naming what was recorded, the 48-hour window close in their zone, what silence does and a link to report; no reminder; refund copy gives the exact date or says "after a 48-hour window from our record, or sooner if you confirm"; one short notice when ops change the verdict
@@ -130,11 +135,6 @@ The subsystem documentation for the newsletter, announcements, the appointment w
 
 Calendar display, synchronization, and UI components.
 
-- [display-analysis.md](./calendar/display-analysis.md) - Calendar display analysis
-- [synchronization-refactor.md](./calendar/synchronization-refactor.md) - Calendar sync refactoring
-- [responsive-appointments-system.md](./calendar/responsive-appointments-system.md) - Responsive design
-- [visual-changes-summary.md](./calendar/visual-changes-summary.md) - Visual changes overview
-
 ---
 
 ### Finance
@@ -157,7 +157,6 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [2026-12-18-single-review-score.md](./decisions/2026-12-18-single-review-score.md) - One published score per expert and per webinar or class plan, from distinct paying reviewers with one equal vote each, shown from five reviewers; a plan below five shows the instructor's score labelled; two-track scoring retired
 - [2026-12-15-one-admin-decides.md](./decisions/2026-12-15-one-admin-decides.md) - One admin decides every money door's action, with step-up, the typed confirm and the ops log: no second-admin proposals, an admin may execute their own recommendation, and an appeal of an operator's own decision is decided by logged self-review; the multi-admin model is deferred; the payout maker-checker and the fee-schedule self-approval wait still count active admins
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
-- [2026-12-22-recording-consent-opt-in.md](./decisions/2026-12-22-recording-consent-opt-in.md) - Nobody is recorded without their own yes to the current notice: a 1:1 waits for every learner, and any session for everyone in the room who can be heard, never for a silent viewer or an absent co-host; a withdrawal discards a 1:1 recording and takes one person out of a group one.
 
 ---
 
@@ -191,25 +190,29 @@ How a modelled outcome travels from a route or a server action to a toast withou
 
 Stream.io integration for messaging and video calls. This is the implemented messaging system.
 
-- [01-architecture.md](./stream/01-architecture.md) - Stream architecture
+- [00-overview/01-architecture.md](./stream/00-overview/01-architecture.md) - The parts, who owns which fact, and the rules that always hold
+- [00-overview/02-routes.md](./stream/00-overview/02-routes.md) - Every chat, video and recording route, with who may call it
+- [10-chat/01-channels-and-membership.md](./stream/10-chat/01-channels-and-membership.md) - Which chats exist, who is in them, and who may open one
+- [10-chat/02-channel-lifecycle.md](./stream/10-chat/02-channel-lifecycle.md) - How a change reaches a chat, and when it freezes or is deleted
+- [10-chat/03-access-revocation.md](./stream/10-chat/03-access-revocation.md) - How chat and call access is taken away
+- [10-chat/04-messages.md](./stream/10-chat/04-messages.md) - What a person sees and does in Messages
+- [20-video/01-rooms-and-calls.md](./stream/20-video/01-rooms-and-calls.md) - How a room is made, and what each role may do
+- [20-video/02-joining-and-access.md](./stream/20-video/02-joining-and-access.md) - Who may join, when, and what refuses them
+- [20-video/03-ending-reopening-and-attendance.md](./stream/20-video/03-ending-reopening-and-attendance.md) - How a room ends, reopens or is extended, and who counts as present
+- [20-video/04-in-the-room.md](./stream/20-video/04-in-the-room.md) - What happens inside the room
+- [30-recordings/01-consent-and-control.md](./stream/30-recordings/01-consent-and-control.md) - Who must agree, and who starts and stops a recording
+- [30-recordings/02-storage-and-retention.md](./stream/30-recordings/02-storage-and-retention.md) - Where a recording is kept, how it gets there, and for how long
+- [30-recordings/03-who-may-watch.md](./stream/30-recordings/03-who-may-watch.md) - Who may play, download, rename or delete one
+- [30-recordings/04-library-and-details-page.md](./stream/30-recordings/04-library-and-details-page.md) - The recording screens and what they read
+- [30-recordings/05-uploaded-recordings.md](./stream/30-recordings/05-uploaded-recordings.md) - How a host uploads a recording after the session
+- [30-recordings/06-transfer-worker-runbook.md](./stream/30-recordings/06-transfer-worker-runbook.md) - What to do when a copy is late or refused
+- [40-platform/01-clients-and-tokens.md](./stream/40-platform/01-clients-and-tokens.md) - How the browser connects, and how tokens work
+- [40-platform/02-users-at-stream.md](./stream/40-platform/02-users-at-stream.md) - What Stream knows about a person
+- [40-platform/03-webhooks-and-jobs.md](./stream/40-platform/03-webhooks-and-jobs.md) - Which webhooks and jobs exist, and what each writes
+- [40-platform/04-troubleshooting.md](./stream/40-platform/04-troubleshooting.md) - A symptom, its cause and the check
+- [40-platform/05-costs-and-limits.md](./stream/40-platform/05-costs-and-limits.md) - What is billed, and which limits apply
 - [02-setup-configuration.md](./stream/02-setup-configuration.md) - Setup and configuration
-- [03-provider-authentication.md](./stream/03-provider-authentication.md) - Provider authentication
-- [04-chat-implementation.md](./stream/04-chat-implementation.md) - Chat implementation
-- [05-video-implementation.md](./stream/05-video-implementation.md) - Video implementation
-- [06-channel-management.md](./stream/06-channel-management.md) - Channel management
-- [07-user-management.md](./stream/07-user-management.md) - User management
-- [08-token-management.md](./stream/08-token-management.md) - Token management
-- [09-background-sync.md](./stream/09-background-sync.md) - Background sync
-- [10-api-endpoints.md](./stream/10-api-endpoints.md) - API endpoints
-- [11-hooks-utilities.md](./stream/11-hooks-utilities.md) - Hooks and utilities
-- [12-error-handling.md](./stream/12-error-handling.md) - Error handling
-- [13-recording-webhooks.md](./stream/13-recording-webhooks.md) - Recording webhooks
-- [19-recordings-lifecycle-and-access.md](./stream/19-recordings-lifecycle-and-access.md) - Recording lifecycle, retention and shared-run access
-- [20-uploaded-recordings.md](./stream/20-uploaded-recordings.md) - Host upload of a recording, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing
-- [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
-- [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
-- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds, and `stream-sync` leaves an erased person's Stream user to their open erasure; the chat reconciler now keeps the freeze ([lifecycle](./stream/17-channel-lifecycle.md))
 
 ---
 
@@ -369,10 +372,6 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [infrastructure/08-jobs-runtime-and-cold-start-review.md](./infrastructure/08-jobs-runtime-and-cold-start-review.md) - The 2026-11-13 review of the job runtime, the app and database layout and cold starts (research, not a decision)
 - [infrastructure/09-platform-operations-audit-2026-11.md](./infrastructure/09-platform-operations-audit-2026-11.md) - The November 2026 operations audit (HLD, job LLD, failure modes, findings and the P0 to P3 plan) with each finding's resolution status
 - [infrastructure/10-subsystem-obligations-sweep-2026-11.md](./infrastructure/10-subsystem-obligations-sweep-2026-11.md) - Every deferred obligation in the 28 subsystems, its enforcer and the gaps, with the sweep's resolution status
-- [2026-12-08-no-message-broker.md](./decisions/2026-12-08-no-message-broker.md) - No Kafka, RabbitMQ, BullMQ, SQS or QStash: the outbox tables and the single ticker do the broker's job, with the triggers that would reopen it
-- [2026-12-08-outbox-status-unification.md](./decisions/2026-12-08-outbox-status-unification.md) - Accepted rename D2, implemented in #3332 on the cutover baseline: one `OutboxStatus` for the six outbox tables, the old-to-new map per table, the sidecar and code changes, the red-first test and the owner decisions
-- [2026-10-31-job-runtime-experiments.md](./decisions/2026-10-31-job-runtime-experiments.md) - Evidence and the launch runtime decision (ticker plus Background Functions, then a choice between Vercel `bom1` and a Mumbai VM)
-- [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
 - [2026-12-07-readiness-redis-fallback-fleet-switch.md](./decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md) - `/api/health/live` for liveness, `/api/health` answers 503 when Postgres is down, jobs read the Postgres window when Redis is down, the edge closes only money and booking writes, and the audited fleet-switch control
 - [2026-10-31-ci-on-github-hosted-with-cuts.md](./decisions/2026-10-31-ci-on-github-hosted-with-cuts.md) - Superseded by [CI in parallel jobs](./decisions/2026-12-22-ci-parallel-on-free-public-runners.md): the earlier cuts to one CI job and the spend cap, from the time the repository was private
@@ -383,18 +382,16 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 
 How scheduled jobs run, what they record, how a failure is traced, and how the platform is taken into DEGRADED or OFFLINE maintenance and back. The job pages are numbered 01 to 10; the maintenance runbooks are numbered 00 to 09.
 
-- [jobs/README.md](./jobs/README.md) - The index of the job pages: runtime model, reading order and how to regenerate the inventory
+- [jobs/README.md](./jobs/README.md) - The index of the job pages, the reading order and how to regenerate the inventory
 - [jobs/01-cron-jobs-reference.md](./jobs/01-cron-jobs-reference.md) - The generated roster of every registered job, its schedule, bounds and lease policy
-- [jobs/02-cron-and-reconciliation-reference.md](./jobs/02-cron-and-reconciliation-reference.md) - Dispatch and status contracts, sidecars, ledger checkpoints and host concerns
-- [jobs/03-job-machinery-catalog.md](./jobs/03-job-machinery-catalog.md) - How every scheduled job runs, what each run records and reports, the observability gaps, and the operations dashboard spec
-- [jobs/04-worker-recovery.md](./jobs/04-worker-recovery.md) - Export attempt ownership, expiry refunds and retained-order recovery
-- [jobs/05-readiness-and-operating-gates.md](./jobs/05-readiness-and-operating-gates.md) - The evidence required before a job capability counts as ready
-- [jobs/06-background-job-runtime-options.md](./jobs/06-background-job-runtime-options.md) - Comparison matrix, request-flow and state diagrams, worked example, official sources and the owner's Q&A for Netlify, Inngest, QStash, Upstash Workflow, Trigger.dev, pg-boss, DBOS and Vercel `bom1`
-- [jobs/07-job-runtime-layer-matrix.md](./jobs/07-job-runtime-layer-matrix.md) - The eight layers of the jobs subsystem, the five compatibility rules and the eleven coherent stacks, with an HLD and a decision flowchart
-- [jobs/08-job-machinery-and-portability.md](./jobs/08-job-machinery-and-portability.md) - Job machinery line counts, what a host move removes, the Netlify-specific surface and portability as ports and adapters
-- [jobs/09-target-architecture-and-roadmap.md](./jobs/09-target-architecture-and-roadmap.md) - Executive summary, the greenfield target design (a proposal), the path from today and the Netlify billing status
-- [jobs/10-monitoring-and-tracing-failures.md](./jobs/10-monitoring-and-tracing-failures.md) - The four monitoring layers, the one-user-or-a-group flowchart, how each failure mode is handled and the filed gaps
-- [jobs/experiments/2026-10-31-job-runtime/README.md](./jobs/experiments/2026-10-31-job-runtime/README.md) - Index of the raw experiment reports, the method, the honesty labels, the dashboards to browse and the cleanup log
+- [jobs/02-cron-and-reconciliation-reference.md](./jobs/02-cron-and-reconciliation-reference.md) - From a tick to a job: which targets are due, what can refuse one, what each answer means, and how to add a job
+- [jobs/03-job-machinery-catalog.md](./jobs/03-job-machinery-catalog.md) - What a run records, the lease that stops two runs, configuration skips and manual runs
+- [jobs/04-worker-recovery.md](./jobs/04-worker-recovery.md) - How unfinished work is found again, with one recovery row for each job
+- [jobs/05-outboxes-and-owed-work.md](./jobs/05-outboxes-and-owed-work.md) - Why Postgres rows are the queue, the outbox statuses, retries, erasure steps and owed refunds
+- [jobs/06-background-job-runtime-options.md](./jobs/06-background-job-runtime-options.md) - Why jobs run on the ticker at launch, how the other runtimes rank, and the planned target design
+- [jobs/07-job-runtime-measurements.md](./jobs/07-job-runtime-measurements.md) - What was measured on each runtime on 31 October 2026, and how to repeat a probe
+- [jobs/08-monitoring-and-tracing-failures.md](./jobs/08-monitoring-and-tracing-failures.md) - From a signal to the cause of a failed job, what counts as ready, and how to pause or resume the fleet
+- [jobs/housekeeping-bounds.md](./jobs/housekeeping-bounds.md) - What the retention and alerting jobs delete or send, and their limits
 - [maintenance/README.md](./maintenance/README.md) - The index of the maintenance-window runbooks and the DEGRADED and OFFLINE policy
 - [maintenance/09-secret-rotation-runbook.md](./maintenance/09-secret-rotation-runbook.md) - Secret inventory, the pre-launch rotation plan and ordered rotation procedures for the database password, API keys, `CRON_SECRET` and the seeded operators
 - [2026-12-08-maintenance-phase-convergence.md](./decisions/2026-12-08-maintenance-phase-convergence.md) - Every instance enforces a published maintenance phase within one 15-second period: the cache layers measured, the worked timelines, the Postgres-decides job reader that rewrites a stale Redis mirror, and the options not chosen

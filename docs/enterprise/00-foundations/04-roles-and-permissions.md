@@ -194,7 +194,7 @@ A `MAINTAINER` manages `MANAGER`, `SUPPORT` and `MEMBER` rows. Anything that tou
 - A role edit and a status edit run Serializable with a retry, so two owners demoting each other cannot both succeed.
 - Invitations are narrowed with `MemberRoleSchema` (`lib/labels/org-labels.ts`). The invitation table is the application's own and stores role and persona.
 
-The creation wizard offers `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER` and `MEMBER` (which joins as a learner). `SUPPORT` and the `EXPERT` persona are offered from the dashboard's Members page.
+The creation wizard offers `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER` and `MEMBER` (which joins as a learner, or as an expert where the organisation sponsors nothing). `SUPPORT`, and the `EXPERT` persona on a sponsor, are offered from the dashboard's Members page.
 
 ### One person, both sides
 
@@ -234,7 +234,7 @@ Records fall into three classes, and each has its own rule.
 
 ### Payout approval needs a second person
 
-An organisation payout batch is paid only after someone with `payouts.approve` approves it, and the person who created it cannot while another active holder exists (`403 PAYOUT_SECOND_APPROVER_REQUIRED`). A sole approver types the organisation's slug as `confirmSelfApproval`, and the audit row records `selfApproved`. Above ₹50,000.00 (5,000,000 paise), or within seven days of a payout account change, a Familiarise admin must also co-approve, and the batch stays `PENDING` until then. The states and the co-approval rule are in [organisation payouts](../../finance/40-payouts/05-org-payouts-and-clawbacks.md#approval).
+An organisation payout batch is paid only after someone with `payouts.approve` approves it, and the person who created it cannot while another active holder exists (`403 PAYOUT_SECOND_APPROVER_REQUIRED`). A sole approver types the organisation's slug as `confirmSelfApproval`, and the audit row records `selfApproved`. Above ₹50,000.00 (5,000,000 paise), or within seven days of a payout account change, a Familiarise admin must also co-approve, and the batch stays `PENDING` until then. The states and the co-approval rule are in [organisation payouts](../../finance/40-payouts/05-org-payouts-and-clawbacks.md#approval-and-states).
 
 **Example.** Daniel Anderson is LearnPro's only approver. On 15 January 2027 at 11:00 IST he creates a batch of ₹6,400.00 (640,000 paise) and approves it by typing `learnpro-academy`.
 

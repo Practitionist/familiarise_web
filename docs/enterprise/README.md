@@ -53,33 +53,31 @@ Platform sign-in (passwords, two-factor, sessions, staff accounts) is in [`docs/
 
 ## Compliance, data and integrations
 
-| Page                                                                                             | It covers                                         |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| [01 Compliance map](40-compliance-and-data/01-compliance-dpdp-gst-tds-msme.md)                   | Where GST, TDS, MSME and DPDP touch organisations |
-| [02 Deletion policy](40-compliance-and-data/02-deletion-policy.md)                               | Erasure, retention and what is never deleted      |
-| [03 Data export](40-compliance-and-data/03-data-export.md)                                       | Organisation data export jobs                     |
-| [04 Outbound webhooks](40-compliance-and-data/04-outbound-webhooks.md)                           | Endpoints, delivery and signing                   |
-| [05 Workspace preferences](40-compliance-and-data/05-workspace-preferences.md)                   | An operator's preferences across organisations    |
-| [06 Cross-cutting integrations](40-compliance-and-data/06-cross-cutting-integrations.md)         | How far each subsystem is wired to organisations  |
-| [07 RBI payment aggregator posture](40-compliance-and-data/07-rbi-payment-aggregator-posture.md) | How the funds flow is classified                  |
+| Page                                                                                     | It covers                                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| [01 Compliance map](40-compliance-and-data/01-compliance-dpdp-gst-tds-msme.md)           | Where GST, TDS, MSME and DPDP touch organisations |
+| [02 Deletion policy](40-compliance-and-data/02-deletion-policy.md)                       | Erasure, retention and what is never deleted      |
+| [03 Data export](40-compliance-and-data/03-data-export.md)                               | Organisation data export jobs                     |
+| [04 Outbound webhooks](40-compliance-and-data/04-outbound-webhooks.md)                   | Endpoints, delivery and signing                   |
+| [05 Workspace preferences](40-compliance-and-data/05-workspace-preferences.md)           | An operator's preferences across organisations    |
+| [06 Cross-cutting integrations](40-compliance-and-data/06-cross-cutting-integrations.md) | How far each subsystem is wired to organisations  |
 
 ## Operations
 
 Money runbooks and the live-payout go-live steps are in [`docs/finance/70-operations/`](../finance/70-operations/07-go-live-checklist.md).
 
-| Page                                                                      | It covers                                            |
-| ------------------------------------------------------------------------- | ---------------------------------------------------- |
-| [01 API reference](50-operations/01-api-reference.md)                     | Organisation routes, their roles and audit actions   |
-| [02 Runbooks](50-operations/02-runbooks.md)                               | Incident response outside money, and scheduled tasks |
-| [03 Monitoring](50-operations/03-monitoring.md)                           | Logs, alerts and dashboards                          |
-| [04 System events](50-operations/04-system-events.md)                     | Operational events and audit actions                 |
-| [05 Live-payout go-live](50-operations/05-live-payout-go-live-runbook.md) | Superseded by the finance go-live checklist          |
-| [06 Chaos test runbook](50-operations/06-chaos-test-runbook.md)           | Concurrency and failure drills                       |
-| [07 Required secrets](50-operations/07-required-secrets.md)               | The GitHub Actions secrets manifest                  |
-| [08 Capacity ladder](50-operations/08-capacity-ladder.md)                 | What breaks first as load grows                      |
-| [09 Load gate runbook](50-operations/09-load-gate-runbook.md)             | The k6 load gate                                     |
-| [10 Novu console conditions](50-operations/10-novu-console-conditions.md) | Superseded: opt-outs are enforced on the server      |
-| [11 Load test plan](50-operations/11-load-test-plan.md)                   | The staged load test, not yet run                    |
+| Page                                                                    | It covers                                            |
+| ----------------------------------------------------------------------- | ---------------------------------------------------- |
+| [01 API reference](50-operations/01-api-reference.md)                   | Organisation routes, their roles and audit actions   |
+| [02 Runbooks](50-operations/02-runbooks.md)                             | Incident response outside money, and scheduled tasks |
+| [03 Monitoring](50-operations/03-monitoring.md)                         | Logs, alerts and dashboards                          |
+| [04 System events](50-operations/04-system-events.md)                   | Operational events and audit actions                 |
+| [05 Organisation audit log](50-operations/05-organisation-audit-log.md) | What is recorded, who reads it, and for how long     |
+| [06 Chaos test runbook](50-operations/06-chaos-test-runbook.md)         | Concurrency and failure drills                       |
+| [07 Required secrets](50-operations/07-required-secrets.md)             | The GitHub Actions secrets manifest                  |
+| [08 Capacity ladder](50-operations/08-capacity-ladder.md)               | What breaks first as load grows                      |
+| [09 Load gate runbook](50-operations/09-load-gate-runbook.md)           | The k6 load gate                                     |
+| [10 Load test plan](50-operations/10-load-test-plan.md)                 | The staged load test, not yet run                    |
 
 ## Scenarios and decisions
 

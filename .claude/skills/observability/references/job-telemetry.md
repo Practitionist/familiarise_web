@@ -94,7 +94,7 @@ Export processing has a 50-minute budget and stale-request processing 60.
 Retained-order invoice recovery runs every four hours, at most five candidates
 per slot, with an 8.5-hour budget. These are execution-freshness
 policies, not per-obligation recovery or queue-drain guarantees. See
-[readiness and operating gates](../../../../docs/jobs/05-readiness-and-operating-gates.md)
+[readiness and operating gates](../../../../docs/jobs/08-monitoring-and-tracing-failures.md#5-what-counts-as-ready)
 before making an infrastructure readiness claim.
 
 Configure the external monitor with CRON_SECRET in a protected Authorization
@@ -118,7 +118,7 @@ a failed activation does not establish accepted check-ins or alert delivery.
 
 ## Retention
 
-Both retention jobs are ticker targets in the 20:00 to 23:30 UTC band, 500 rows per slice: `prune-system-job-executions` (every 30 minutes, offset 25; 14-day retention for no-op runs and 180 days for every other finished run, stranded `RUNNING` rows closed after 6 hours without a heartbeat, messaging cleanup) and `prune-system-events` (hourly, offset 10; 400-day `SystemEvent` cutoff in `lib/observability/system-event-retention.ts`, which carries the caller deadline through lease admission). The daily Actions steps and `jobs/cleanup/prune-system-*.ts` wrappers are deleted. See [compliance and event-retention workers](../../../../docs/jobs/compliance-retention-workers.md) for operator recovery.
+Both retention jobs are ticker targets in the 20:00 to 23:30 UTC band, 500 rows per slice: `prune-system-job-executions` (every 30 minutes, offset 25; 14-day retention for no-op runs and 180 days for every other finished run, stranded `RUNNING` rows closed after 6 hours without a heartbeat, messaging cleanup) and `prune-system-events` (hourly, offset 10; 400-day `SystemEvent` cutoff in `lib/observability/system-event-retention.ts`, which carries the caller deadline through lease admission). The daily Actions steps and `jobs/cleanup/prune-system-*.ts` wrappers are deleted. See [compliance and event-retention workers](../../../../docs/jobs/housekeeping-bounds.md) for operator recovery.
 
 ## Manual runs
 

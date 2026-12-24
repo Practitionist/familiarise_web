@@ -2,12 +2,15 @@ import prisma from "@/lib/prisma";
 import { deleteSubscriber } from "@/lib/novu/subscriber";
 import { providerDomains } from "@/lib/sso/domains";
 import { assertIdpClaims, decodeIdTokenClaims } from "@/lib/sso/idp-claims";
-import { isSsoProviderId } from "@/lib/sso/account-domain";
+import {
+  assertSsoOrganizationActive,
+  isSsoProviderId,
+} from "@/lib/sso/account-domain";
 
 const UNFINISHED_USER_WINDOW_MS = 5 * 60 * 1000;
 
 /**
- * IdP claim checks on the id_token BetterAuth is about to store. Called from
+ * The org-status gate and the IdP claim checks on the id_token BetterAuth is about to store. Called from
  * `account.create.before` and `account.update.before`, which run inside the
  * OAuth user step before any session exists, so a refusal leaves the stored
  * link untouched and the sso plugin redirects to its error URL with the code.
@@ -18,10 +21,11 @@ export async function assertSsoAccountClaims(account: {
 }): Promise<void> {
   const provider = await prisma.ssoProvider.findUnique({
     where: { providerId: account.providerId },
-    select: { domain: true },
+    select: { domain: true, organization: { select: { status: true } } },
   });
   // An unknown provider is refused by the domain check that runs first.
   if (!provider) return;
+  assertSsoOrganizationActive(provider.organization?.status);
   assertIdpClaims(
     decodeIdTokenClaims(account.idToken ?? undefined),
     providerDomains(provider.domain),

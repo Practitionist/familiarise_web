@@ -117,7 +117,7 @@ roughly this order.
 
 These are only required once `ENABLE_LIVE_PAYOUTS` is turned on. Until then their
 absence is correct, because no money leaves the gateway. See
-[the live-payout go-live runbook](./05-live-payout-go-live-runbook.md).
+[the go-live checklist](../../finance/70-operations/07-go-live-checklist.md).
 
 | Secret                       | Consumers                                                                                                       | What is broken without it                                                                                                                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
