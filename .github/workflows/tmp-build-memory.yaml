@@ -10,29 +10,14 @@ on:
     branches: [claude/build-memory-measure]
 
 jobs:
-  measure:
-    name: ${{ matrix.name }}
+  guard:
+    name: guard-${{ matrix.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 8
       matrix:
-        include:
-          - { name: pr-preview-8g-1, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-prod-maps-1, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-lean-prod-8g-1, context: production, heap: 6144, limit: 8G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-preview-8g-2, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-prod-maps-2, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-lean-prod-8g-2, context: production, heap: 6144, limit: 8G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-preview-8g-3, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-prod-maps-3, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-lean-prod-8g-3, context: production, heap: 6144, limit: 8G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0" }
-          - { name: pr-prod-maps-8g, context: production, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
-          - { name: x-prod-nomangle, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", args: "-- --no-mangling" }
-          - { name: x-prod-nominify-purge, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMinify: false,/" }
-          - { name: base-preview-2, context: deploy-preview, heap: 6144, limit: 14G, extra: "", patch: "s/(SKIP_SOURCE_MAPS ? { turbopackSourceMaps: false } : {})/(false ? {} : {})/" }
-          - { name: base-preview-3, context: deploy-preview, heap: 6144, limit: 14G, extra: "", patch: "s/(SKIP_SOURCE_MAPS ? { turbopackSourceMaps: false } : {})/(false ? {} : {})/" }
+        run: [1, 2]
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -61,106 +46,15 @@ jobs:
           node_modules/.bin/prisma migrate deploy
           docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
 
-      - name: Measure the build
-        env:
-          NAME: ${{ matrix.name }}
-          CTX: ${{ matrix.context }}
-          HEAP: ${{ matrix.heap }}
-          LIMIT: ${{ matrix.limit || '8G' }}
-          PREFIX: ${{ matrix.prefix }}
-          EXTRA: ${{ matrix.extra }}
-          PATCH: ${{ matrix.patch }}
-          ARGS: ${{ matrix.args }}
-          ANALYSE: ${{ matrix.analyse }}
+      - name: Build
         run: |
-          echo "127.0.0.1 sentry.io us.sentry.io o1.ingest.sentry.io" | sudo tee -a /etc/hosts > /dev/null
-          [ -z "$PATCH" ] || sed -i "$PATCH" next.config.mjs
-          nproc; free -m; cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
-          cat > /tmp/inner.sh <<'EOF'
-          cg="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
-          echo "$cg" > /tmp/cg
-          echo "cpus=$(nproc)"
-          env NETLIFY=true CONTEXT="$CTX" NODE_OPTIONS="--max-old-space-size=$HEAP" $EXTRA \
-            $PREFIX npm run build $ARGS 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date +%s)" "$line"; done | tee /tmp/build.log
-          echo "${PIPESTATUS[0]}" > /tmp/rc
-          cat "$cg/memory.peak" > /tmp/peak
-          cat "$cg/memory.events" > /tmp/events
-          EOF
-          sampler() {
-            : > /tmp/samples
-            while sleep 1; do
-              cg="$(cat /tmp/cg 2>/dev/null)" || continue
-              [ -r "$cg/memory.stat" ] || continue
-              held=$(awk '$1=="anon"||$1=="shmem"||$1=="kernel"{s+=$2} END{printf "%d", s/1048576}' "$cg/memory.stat")
-              pids=$(cat "$cg/cgroup.procs" 2>/dev/null | tr '\n' ',' | sed 's/,$//')
-              rss=0
-              [ -z "$pids" ] || rss=$(ps -o rss= -p "$pids" | awk '{s+=$1} END{printf "%d", s/1024}')
-              maps=$(find .next -name '*.map' 2>/dev/null | wc -l)
-              echo "$(date +%s) $held $rss $maps" >> /tmp/samples
-              if [ "$held" -gt "$(cat /tmp/max 2>/dev/null || echo 0)" ]; then
-                echo "$held" > /tmp/max
-                ps -o rss=,comm=,args= -p "$pids" 2>/dev/null | sort -rn | head -8 | cut -c1-160 > /tmp/top
-              fi
-            done
-          }
-          sampler & spid=$!
-          start=$(date +%s)
-          cg=/sys/fs/cgroup/bm
-          sudo mkdir -p "$cg"
-          echo "$LIMIT" | sudo tee "$cg/memory.max" > /dev/null
-          echo 0 | sudo tee "$cg/memory.swap.max" > /dev/null
-          bash -c 'echo "$$" | sudo tee /sys/fs/cgroup/bm/cgroup.procs > /dev/null && exec bash /tmp/inner.sh' || true
-          secs=$(( $(date +%s) - start ))
-          kill "$spid"
-          rc=$(cat /tmp/rc 2>/dev/null || echo "none")
-          oom=$(awk '$1=="oom_kill"{print $2}' /tmp/events 2>/dev/null)
-          read -r at held < <(awk '$2>m{m=$2;t=$1} END{print t, m}' /tmp/samples)
-          rss=$(awk '$3>m{m=$3} END{print m}' /tmp/samples)
-          maps=$(awk '$4>m{m=$4} END{print m+0}' /tmp/samples)
-          phase=$(awk -v t="$at" '$1<=t && /Creating an optimized|Running next.config.js|runAfterProductionCompile|After Production Compile|Compiled successfully|Collecting page data|Generating static pages|Finalizing page|Collecting build traces|prisma generate|cron:coverage/ {l=$0} END{print l}' /tmp/build.log | cut -c12-90)
-          result=pass; [ "$rc" = 0 ] || result=fail
-          gib() { awk -v m="$1" 'BEGIN{printf "%.2f", m/1024}'; }
-          line="$NAME result=$result rc=$rc oom_kill=${oom:-?} held=$(gib "$held")GiB rss_sum=$(gib "$rss")GiB cgroup_peak=$(gib $(( $(cat /tmp/peak 2>/dev/null || echo 0) / 1048576 )))GiB secs=$secs maps=$maps phase=[$phase]"
-          echo "::notice title=$NAME::$line"
-          echo "::notice title=$NAME top::$(awk '{printf "%s%%0A", $0}' /tmp/top)"
-          echo "::notice title=$NAME times::$(grep -E 'Compiled successfully|After Production Compile|Generating static pages \([0-9]+/[0-9]+\)$|✓ Generating|Sentry|sentry|Killed|SIGKILL|heap' /tmp/build.log | cut -c1-200 | awk -v s="$start" '{t=$1-s; $1=""; printf "%ds%s%%0A", t, $0}' | head -c 3000)"
-          echo "$line" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$rc" = 0 ]; then
-            nft=$(find .next -name '*.nft.json' -print0 | xargs -0 node -e '
-              const fs=require("fs");let n=0,t=0,top=[],seen=new Map();
-              for(const f of process.argv.slice(1)){const l=JSON.parse(fs.readFileSync(f)).files||[];n++;t+=l.length;top.push([l.length,f]);
-                for(const x of l){const k=x.replace(/^(\.\.\/)+/,"").split("/").slice(0,2).join("/");seen.set(k,(seen.get(k)||0)+1)}}
-              top.sort((a,b)=>b[0]-a[0]);
-              console.log("traces="+n+" entries="+t+" distinct-roots="+seen.size);
-              for(const [c,f] of top.slice(0,4))console.log(c+" "+f);
-              for(const [k,c] of [...seen].sort((a,b)=>b[1]-a[1]).slice(0,25))console.log(c+" "+k);' | awk '{printf "%s%%0A", $0}')
-            echo "::notice title=$NAME nft::$nft"
-            if [ -n "$ANALYSE" ]; then
-              cat > /tmp/an.js <<'EOF'
-          const fs=require("fs"),path=require("path");
-          for(const side of ["server","static"]){
-            const by=new Map(),files=new Map();let total=0,mapBytes=0;
-            const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);
-              if(e.isDirectory())walk(p);else if(p.endsWith(".map"))one(p)}};
-            const one=p=>{const t=fs.readFileSync(p,"utf8");mapBytes+=t.length;const m=JSON.parse(t);
-              for(const s of m.sections?m.sections.map(x=>x.map):[m])(s.sources||[]).forEach((src,i)=>{
-                const len=((s.sourcesContent||[])[i]||"").length;total+=len;
-                const i2=src.lastIndexOf("node_modules/");let k;
-                if(i2>=0){const a=src.slice(i2+13).split("/");k="npm "+(a[0].startsWith("@")?a[0]+"/"+a[1]:a[0])}
-                else k="app "+src.replace(/^.*\[project\]\//,"").split("/").slice(0,2).join("/");
-                by.set(k,(by.get(k)||0)+len);const f=files.get(src)||[0,len];f[0]++;files.set(src,f)})};
-            walk(".next/"+side);
-            console.log(side+": mapsMB="+(mapBytes/1e6|0)+" sourceMB="+(total/1e6|0)+" distinct="+files.size);
-            for(const [k,v] of [...by].sort((a,b)=>b[1]-a[1]).slice(0,30))console.log((v/1e6).toFixed(1)+" "+k);
-            console.log("-- most repeated");
-            for(const [k,[c,l]] of [...files].sort((a,b)=>b[1][0]*b[1][1]-a[1][0]*a[1][1]).slice(0,12))console.log(c+"x "+(l/1e3|0)+"k "+k.slice(-90));
-          }
-          EOF
-              node /tmp/an.js > /tmp/an.txt
-              echo "::notice title=$NAME server-maps::$(sed -n '1,/^static:/p' /tmp/an.txt | awk '{printf "%s%%0A", $0}')"
-              echo "::notice title=$NAME static-maps::$(sed -n '/^static:/,$p' /tmp/an.txt | awk '{printf "%s%%0A", $0}')"
-            fi
-            echo "::notice title=$NAME size::$(du -sm .next .next/server .next/static | awk '{printf "%s=%sMB ", $2, $1}')"
-          fi
-          tail -40 /tmp/build.log
-          cat /tmp/samples
+          nproc && free -m
+          rc=0
+          /usr/bin/time -f %M -o /tmp/build-peak npm run build || rc=$?
+          mb=$(($(tail -n 1 /tmp/build-peak) / 1024))
+          echo "Build peak memory (largest process): ${mb} MiB" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=peak::rc=$rc peak=${mb}MiB"
+          exit "$rc"
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+          CI_LEAN_BUILD: "true"
