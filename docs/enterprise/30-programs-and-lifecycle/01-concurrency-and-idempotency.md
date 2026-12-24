@@ -1,231 +1,116 @@
 ---
-title: Concurrency & idempotency
+title: Concurrency and idempotency
+type: reference
 band: 30-programs-and-lifecycle
-audience: sde3
+audience: engineers changing an organisation write or a billing job
 status: live
-last-reviewed: 2026-06-05
+last-reviewed: 2026-12-24
 ---
 
-# Concurrency & idempotency
+# Concurrency and idempotency
 
-This document covers the atomic patterns that keep enterprise mutations correct under concurrency, and the idempotency keys that let every side-effect survive a duplicate call. It merges the former concurrency-and-locking and idempotency-keys documents into one reference.
+What stops two requests, or two job runs, doing one organisation write twice. Each guard is a conditional update (compare-and-set: the update matches only while the row is as expected), a unique constraint, or a transaction that Postgres aborts when it conflicts with another. The Redis lock at checkout is only a first gate ([booking concurrency](../../booking/12-concurrency-and-locking.md)).
 
-The layer leans on Prisma transactions plus a few conditional `updateMany` compare-and-set writes for its hottest mutations. These are point mutations on rows whose identity is already known, so a Redis lock would add latency for no safety gain, and the enterprise write paths therefore take none. Two clarifications, because an earlier revision of this page overstated both (corrected in #1132): the CAS writes go through the Prisma ORM rather than `$executeRaw`, and Redis locks _are_ used elsewhere in the codebase — every cron wraps in `withCronLock`, and the booking checkout takes slot, learner and event locks. ADR 13 describes those as its Layer 4. Money idempotency is anchored by `LedgerTransaction.idempotencyKey @unique` together with a handful of other unique constraints.
+## The last covered booking
 
-## How this band fits together
-
-This is the first document in the programs-and-lifecycle band, so it is worth seeing how the pieces it touches connect before diving into the locking detail. A `Contract` is the negotiated relationship an org signs; each `Program` hangs off one contract; each member draws against a per-cycle `ProgramAssignment`; every covered booking writes a `BookingUtilization` row (with a `UsageLedgerEntry` twin); and a booking that crosses the cap writes an `OverageEvent`. The nightly lifecycle crons advance, renew, and expire these rows. The diagram below is the map for the rest of the band.
-
-```mermaid
-flowchart TD
-  C["Contract<br/>negotiated terms, auto-renew"] --> P["Program<br/>commercial primitive"]
-  P --> A["ProgramAssignment<br/>per-member, per-cycle entitlement"]
-  A --> BU["BookingUtilization<br/>one row per covered Payment"]
-  BU --> UL["UsageLedgerEntry<br/>append-only twin"]
-  A --> OE["OverageEvent<br/>over-cap charge, chargeStatus machine"]
-  P --> RC["RateCard<br/>bps split snapshot"]
-  ADV["advance-program-cycles cron"] -.rolls/closes.-> A
-  REN["auto-renew-contracts cron"] -.renews.-> C
-  EXP["expire-contracts cron"] -.expires.-> C
-  TMO["timeout-member-overages cron"] -.times out.-> OE
-```
-
-The detail of each box lives in its own document: [programs](02-programs.md) owns the assignment and overage accounting, [contract lifecycle](07-contract-lifecycle.md) owns the contract state machine, and [cycle engine & rollover](08-cycle-engine-and-rollover.md) owns the assignment lifecycle and the rollover crons.
-
----
-
-# Part 1 — Concurrency & locking
-
-## Wallet debit (conditional UPDATE)
-
-The wallet debit lives in `lib/api/organizations/wallet.ts#walletDebit` and is the canonical conditional-UPDATE lock:
-
-```sql
-UPDATE "BillingAccount"
-SET "walletBalancePaise" = "walletBalancePaise" - :amountPaise
-WHERE "id" = :billingAccountId
-  AND "walletBalancePaise" IS NOT NULL
-  AND "walletBalancePaise" >= :amountPaise
-```
-
-The `>= :amountPaise` predicate **is** the lock: Postgres takes a row-level write lock for the UPDATE, so two concurrent debits can't both satisfy it. Zero rows updated → `WalletInsufficientFundsError`. This moves only the **cache** ([money model §4](../../finance/20-ledger/01-double-entry-model.md)); the authoritative `Dr WALLET` leg posts later inside the `booking:<paymentId>` transaction, where the full split is known. Both run in the same Prisma transaction as the rest of checkout, so any downstream failure rolls back the decrement.
-
-## Program-assignment claim (upsert on composite unique)
-
-The claim helper is `lib/api/organizations/program-helpers.ts#claimProgramAssignment`, and the `@@unique([programId, orgMembershipId, periodStart])` constraint is the lock. Two concurrent claims for the same member and period converge on a single row via an upsert with `ON CONFLICT DO NOTHING` semantics.
-
-## Booking utilization (counter + usage ledger in lock-step)
-
-`recordBookingUtilization` runs as one transaction. It first claims cap headroom with a guarded conditional UPDATE (`updateMany WHERE engagementsUsed <= cap - :n`, so the cap check and the increment can't race), then create `BookingUtilization` + its `UsageLedgerEntry` twin (`consumedPaise` is the CREDIT_POOL twin, metered against `creditBudgetPaise`). When the guarded update matches zero rows the booking is over-cap: either checkout refuses (`BLOCK` → `ProgramAssignmentLimitError`) or the overage path bills it (`wasOverage = true`, persists an `OverageEvent`). The reconciler's `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` is the backstop ([ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md)).
-
-**The race, drawn.** Picture the last covered seat on a Wipro learner's BLOCK assignment (`coveredEngagementsPerCycle - engagementsUsed == 1`) and two browser tabs hitting _Book_ in the same millisecond. Both transactions read the same stable config and the same `engagementsUsed`; the correctness hinges entirely on the conditional UPDATE, because Postgres takes a row-level write lock the instant the first `updateMany` touches the row. The second transaction blocks on that lock, and when it unblocks it re-evaluates `WHERE engagementsUsed <= cap - 1` against the _already-incremented_ value — which no longer matches — so it gets `count === 0` and throws. There is no read-then-write window to lose:
+Rachel Anderson's IIT Madras seat has ₹4,000.00 (400,000 paise) of its ₹10,000.00 monthly pool left, and the pool blocks at the cap. Two tabs each book a different ₹4,000.00 session. Look for which statement decides.
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  participant L1 as Learner tab A
-  participant L2 as Learner tab B
-  participant PG as Postgres (ProgramAssignment row)
-  Note over L1,L2: cap=12, engagementsUsed=11 → exactly 1 seat left
-  L1->>PG: BEGIN tx, then UPDATE … WHERE engagementsUsed <= 12-1
-  L2->>PG: BEGIN tx, then UPDATE … WHERE engagementsUsed <= 12-1
-  PG-->>L1: row-lock acquired → 1 row updated (used 11→12)
-  Note over L2,PG: blocks on L1's write lock
-  L1->>PG: COMMIT (BookingUtilization + UsageLedgerEntry written)
-  PG-->>L1: 200 — booked, covered
-  PG-->>L2: lock released, re-checks WHERE → 0 rows match
-  L2->>L2: count===0 → throw ProgramAssignmentLimitError
-  L2-->>L2: 402 (BLOCK) — "at cap"
-  Note over L1,L2: never two winners — the predicate IS the mutex
+  accTitle: Two bookings race for the last of an allowance
+  accDescr: Both transactions try one guarded update. The first wins the row. The second is aborted by Serializable isolation, retries, matches no row and is refused.
+  participant A as Tab A
+  participant B as Tab B
+  participant P as Postgres
+  A->>P: add 400000 if consumed is at most 600000
+  B->>P: the same guarded update
+  P-->>A: 1 row, commits
+  P-->>B: serialization failure
+  B->>P: retry the whole transaction
+  P-->>B: 0 rows
+  Note over B: 402 PROGRAM_SESSION_CAP_REACHED
 ```
 
-Swap `BLOCK` for `CHARGE_ORG` (Wipro's actual seed config) and tab B doesn't 402 — it takes the unconditional `update` branch, reads the post-increment value, sees `engagementsUsedAfter (13) > cap (12)`, flags `wasOverage` and persists an `OverageEvent` instead. Same lock, different verdict: the routing happens _after_ the lock decides who crossed the cap, never before.
+The guard is in `recordBookingUtilization` (`lib/api/organizations/program-helpers.ts`). Checkout runs Serializable, so the loser is aborted and `withSerializableRetry` runs it again. A Read Committed writer would instead check the condition again once it got the row lock. Either way one booking wins. Under a charging behaviour the increment is unconditional, and the booking that reads a total past the cap is the one billed as overage ([programmes](02-programs.md)).
 
-## Rate-card bump (two-step in one transaction)
+## Write guards
 
-`bumpRateCard` closes the current card (`effectiveTo = at`) and inserts a new one (`effectiveFrom = at`) inside a single transaction. A degenerate same-instant race can overlap the two rows, but `findEffective` orders by `effectiveFrom DESC` so the winner's row wins every lookup, and the money impact is nil because earnings already carry their bps snapshots (see [booking → earnings](../../finance/50-b2b/03-rate-cards-and-overage.md)).
+| Write                                                     | Guard                                                                                                                                                                                                                                                 | Enforcer                                                                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Wallet debit                                              | Decrement only while the balance covers it, else 402 `WALLET_INSUFFICIENT_FUNDS`. The `booking:<paymentId>` journal must post in the same transaction                                                                                                 | `walletDebit`, `billing_account_wallet_nonnegative`, `assertWalletDebitJournaled`          |
+| Wallet top-up                                             | One row per `clientIdempotencyKey`. A repeat returns the first order at its stored amount, and a key that is finished or another organisation's is 409. Confirmation claims the row `PENDING` to `CONFIRMED` and refuses a capture for another amount | unique column, the top-ups route, `confirmTopUp`                                           |
+| Wallet adjustment                                         | Key `walletadj:<billingAccountId>:<key>`. The same key with another amount is refused                                                                                                                                                                 | `adjustWallet`                                                                             |
+| Seat claim                                                | One row per programme, member and start date, so a duplicate inserts nothing and bills no second seat. Active periods cannot overlap. A cancelled seat from the same start date is revived                                                            | `claimProgramAssignment`, the unique constraint, `program_assignment_no_active_overlap`    |
+| Usage meter                                               | The guarded update above. One utilisation row per payment, and appointments already counted are skipped. The usage ledger is append-only. The reconciler reports a meter that drifted from its ledger                                                 | `recordBookingUtilization`, `BookingUtilization.paymentId`, `usage_ledger_entry_immutable` |
+| Overage row                                               | One per utilisation and batch                                                                                                                                                                                                                         | unique `(bookingUtilizationId, batchKey)`                                                  |
+| Invoice payment                                           | One gateway order and one payment per organisation invoice                                                                                                                                                                                            | unique `providerPaymentOrderId` and `providerPaymentId`                                    |
+| Funding leg                                               | One per payment and source                                                                                                                                                                                                                            | unique `(paymentId, source)`                                                               |
+| Invoice credit limit                                      | Exposure is read again inside the Serializable booking transaction                                                                                                                                                                                    | `assertWithinInvoiceCreditLimit`                                                           |
+| Purchase-order draw                                       | Decrement only while the order is `ACTIVE`, unexpired and still covers the invoice total                                                                                                                                                              | `drawPurchaseOrder`, `purchase_order_amounts_coherent`                                     |
+| Rate-card change                                          | Closes the open card and inserts the next in one transaction. Only one card per scope can be open                                                                                                                                                     | `bumpRateCard`, `rate_card_one_open_window`                                                |
+| Domain claim                                              | One claim per organisation and domain, and one verified claim per domain across organisations                                                                                                                                                         | unique constraint, `org_domain_claims_verified_domain_key`                                 |
+| Invitation                                                | One pending invitation per organisation and e-mail. Accepting claims it while it is pending and unexpired                                                                                                                                             | `invitations_org_email_pending_key`, the accept route                                      |
+| Contract                                                  | One `ACTIVE` contract per billing account, and one predecessor per successor                                                                                                                                                                          | `contract_one_active_per_billing_account_idx`, unique `supersededByContractId`             |
+| Status moves                                              | The allowed source statuses are in the update's `WHERE`. A stale request answers 409 `ILLEGAL_TRANSITION`                                                                                                                                             | `lib/enterprise/transitions.ts`                                                            |
+| Member edit and removal, org delete and capability switch | Serializable, so the last-owner count and the open-money checks cannot be raced                                                                                                                                                                       | [organisation lifecycle](../00-foundations/05-organization-lifecycle.md)                   |
+| Audit row                                                 | Written in the business transaction, so a failed operation leaves none, and a failed audit write rolls the operation back. Never updated. Deleted only after two years or by the named purge switch                                                   | `org_audit_log_append_only`                                                                |
 
-## PO balance (atomic compare-and-swap)
+## Billing and contract jobs
 
-The purchase-order balance decrements via `updateMany WHERE status='ACTIVE' AND remainingAmountPaise >= amount` in one statement, so two POSTs racing for the last ₹1 cannot both win (see [invoicing §6](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
+Each job takes a **lease** in `SystemJobExecution`: at most one `RUNNING` row per job (`SystemJobExecution_running_jobName_key`), renewed while the job runs and capped at 90 seconds, so a dead run is taken over. Money jobs refuse to run without it (`failMode: "closed"`). The wallet alert runs unlocked if the lease table is unavailable. No job takes a Redis lock (`withCronLock`).
 
-## Domain-claim uniqueness
+The lease only prevents overlap. A job must still survive a replay, so each claims its row before acting on it. Contract renewal and expiry, cycle advance, dunning, accrual rollup, member-overage timeout and subscription invoicing each make the claim and its effects in one Serializable transaction.
 
-`OrgDomainClaim.domain` is globally `@unique`, so concurrent claims from two orgs resolve to a `P2002`, and the loser maps that error to a 409.
+| Job                               | Claim                                                                                    | Backstop                                                             |
+| --------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `advance-program-cycles`          | `ACTIVE` and `rolledAt` null, to `ROLLED` or `CLOSED`                                    | unique `rolledToAssignmentId` and the seat's unique key, then a skip |
+| `auto-renew-contracts`            | `ACTIVE` and `autoRenewedAt` null ([contract lifecycle](07-contract-lifecycle.md))       | unique `supersededByContractId`                                      |
+| `expire-contracts`                | still due, to `EXPIRED`                                                                  | the claim alone                                                      |
+| `dunning`                         | stage by stage: `markedOverdueAt` null, then the reminder stamp as read, then suspension | a run that lost the race matches nothing                             |
+| `generate-subscription-invoices`  | `nextInvoiceAt` due and the terms unchanged since the read                               | invoice numbers are unique per organisation                          |
+| `settle-invoice-accruals`         | unbilled payments are read and stamped together                                          | the loser reads an empty set                                         |
+| `timeout-member-overages`         | `PENDING` and `chargeTimedOutAt` null, to `FAILED`                                       | a paid or already failed row no longer matches                       |
+| `sweep-abandoned-overage-charges` | a never-started `PENDING` member charge, through the overage transition guard            | a paid charge no longer matches                                      |
+| `wallet-low-balance`              | `autoTopUpLastFiredAt` as read, one alert a day                                          | none, because it only notifies                                       |
 
-## `OrgAuditLog` writes
+Schedules are in [scheduled money jobs](../../finance/70-operations/01-scheduled-jobs.md).
 
-Audit writes are append-only — a single `.create()` runs inside the business transaction, so a failed operation leaves no phantom audit row, and an audit-write failure rolls back the operation it was documenting.
+## Keys kept elsewhere
 
-## What the layer avoids
+- **Journal keys** such as `topup:` and `booking:` are listed in [postings](../../finance/20-ledger/04-postings.md#1-the-journal-vocabulary). Posting a key twice writes nothing, and the same key with other content is a conflict ([double-entry model](../../finance/20-ledger/01-double-entry-model.md#3-how-a-posting-behaves)).
+- **Gateway webhooks** are deduplicated on `WebhookEvent.eventId` ([capture and webhooks](../../finance/10-money-in/02-capture-confirmation-and-webhooks.md)).
+- **E-mail** sends carry a per-row `Idempotency-Key` ([e-mail](../../email/README.md)).
 
-The layer deliberately sidesteps three heavier mechanisms. It avoids Redis locks _on these row-scoped mutations_ because they do not need slot-discovery locking — the cron and booking layers do take them. It avoids Postgres advisory locks because they are out of scope for this transactional surface. And it avoids serializable isolation on the hot paths, relying instead on conditional UPDATEs, unique constraints, and immutable ledger rows rather than raising the isolation level (the nightly lifecycle crons are the exception — each runs its per-row claim inside a `Serializable` transaction, covered below).
+A key comes from server-side facts where it can, never from the clock or a random value chosen per attempt. Two come from outside: a top-up key from the client and an adjustment key from the operator. A reused one cannot stand for different money, because the guards above compare what it was first used for. A write key travels in the request body, not the URL path, which a cache may treat as the identity. Test a new money path by replaying it: the identical request again writes nothing.
 
----
+### Why the database decides, not a lock
 
-# Part 2 — Idempotency keys
+**Enforced by** the constraints and conditional updates above.
 
-The governing rule is that every side-effect entry point derives its idempotency key from immutable request content. It never accepts a client-supplied key (which is a replay-attack vector) and never uses `Date.now()` or a random value (which would defeat deduplication entirely).
+A lock can expire under a slow operation. A predicate in the update, or a constraint, holds for every writer.
 
-## The money journal — `LedgerTransaction.idempotencyKey`
+| Considered                                  | Why not                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------- |
+| A Redis lock around each organisation write | It adds a vendor call and a failure mode, and the row still needs a guard |
+| Read the row, then update it                | Two requests both pass the read                                           |
+| Merge duplicates afterwards                 | Balances are sums, so a duplicate posting has already counted twice       |
 
-Every cash event posts through `postLedgerTxn`, which is idempotent on a structured, unique key. A repeat call is a no-op that returns `{ created: false }`; a racing duplicate hits the `@unique` `P2002`, aborts its transaction, and the retry lands on the fast path (see [ledger & postings §2](../../finance/20-ledger/04-postings.md)). The keys each money flow derives are listed below.
+**Example.** The race above: with no guard, Rachel's seat would end at ₹14,000.00 against a ₹10,000.00 pool.
 
-| Flow            | Key                              |
-| --------------- | -------------------------------- |
-| top-up          | `topup:<providerOrderId>`        |
-| booking         | `booking:<paymentId>`            |
-| invoice paid    | `invoicepaid:<invoiceId>`        |
-| top-up refund   | `topup-refund:<gatewayRefundId>` |
-| booking refund  | `refund:<refundId>`              |
-| expert payout   | `payout:<payoutId>`              |
-| host-org payout | `orgpayout:<payoutId>`           |
+**Look again when** a write has to hold a rule across a vendor call, which no database constraint can cover.
 
-## Webhooks
+## Where in code
 
-Inbound webhooks dedupe on the vendor's own event id, falling back to a deterministic body hash when one isn't supplied, as the table records.
+| What                 | Where                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Wallet, seats, meter | `lib/api/organizations/wallet.ts`, `lib/api/organizations/program-helpers.ts`, `lib/api/organizations/seat-count.ts`                |
+| PO draw, rate card   | `lib/payments/billing/purchase-order-draw.ts`, `lib/api/organizations/rate-card.ts`                                                 |
+| Transitions, retry   | `lib/enterprise/transitions.ts`, `lib/db/serializable-retry.ts`                                                                     |
+| Job lease and claims | `lib/cron/with-cron-lock.ts`, `jobs/billing/`, `jobs/contracts/`, `scripts/cleanup/sweep-abandoned-overage-charges.ts`              |
+| Constraints          | `prisma/migrations/0_baseline_05_payment_guards/migration.sql`, `prisma/migrations/0_baseline_08_organisation_guards/migration.sql` |
 
-| Source            | Key                 | Storage                       |
-| ----------------- | ------------------- | ----------------------------- |
-| Razorpay / Stripe | `event.id` (vendor) | `WebhookEvent.id` (permanent) |
-| fallback          | `sha256(raw_body)`  | `WebhookEvent.id`             |
+## Deprecated & Superseded Approaches
 
-Using a deterministic body-hash fallback rather than `Date.now()` plus a random value is what makes replays truly idempotent.
-
-## Payment orders & top-ups
-
-Payment-order and top-up flows key off the provider order id that the server itself minted, and each has a unique constraint that catches a duplicate POST, as summarised below.
-
-| Operation                    | Key                                      | Collision handling                                                              |
-| ---------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
-| Wallet top-up                | `providerOrderId` (mint on create-order) | `P2002` on `WalletTopUp.providerOrderId` unique → POST returns the existing row |
-| Invoice payment              | `razorpay_order_id`                      | `P2002` on `OrganizationInvoice.providerPaymentOrderId`                         |
-| One-time / day-pass checkout | `razorpay_order_id`                      | same                                                                            |
-
-The server never accepts a client-supplied key — it reuses the `razorpay_order_id` it minted. Top-up confirmation is doubly idempotent: the `WalletTopUp` claim is `updateMany WHERE status='PENDING'` (exactly one delivery wins) **and** the `topup:` ledger key dedupes the posting ([wallet & top-ups](../../finance/50-b2b/02-wallet-and-top-ups.md)).
-
-## Invoices
-
-The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceAt <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
-
-## Cron claim gates (#777/#779 lifecycle crons)
-
-The nightly lifecycle crons run on GitHub Actions (`.github/workflows/*.yml`, calling into `jobs/**`) and can double-fire, either through an overlapping replica or a same-day re-run. Each one gates on a timestamp-or-status column that it stamps inside a `Serializable` `$transaction` via a conditional `updateMany`, so the claim itself is the distributed lock: when `count === 0` another replica has already won and the run skips cleanly. A second unique constraint backstops the rare case of a run slipping past the claim. The crons and their gates are tabulated below.
-
-| Cron (`jobs/…`)                               | Claim gate (`updateMany WHERE …`)                                                                                                                        | Backstop unique                                                                                                  |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `billing/advance-program-cycles` (ROLL/CLOSE) | `status='ACTIVE' AND rolledAt IS NULL` → set `status`, `rolledAt`                                                                                        | successor mint: `rolledToAssignmentId @unique` + `@@unique([programId, orgMembershipId, periodStart])` → `P2002` |
-| `contracts/auto-renew-contracts`              | `status='ACTIVE' AND autoRenewedAt IS NULL` → set `autoRenewedAt`                                                                                        | `Contract.supersededByContractId @unique` → `P2002`                                                              |
-| `contracts/expire-contracts`                  | `status='ACTIVE'` → set `status='EXPIRED'`                                                                                                               | (idempotent on status alone)                                                                                     |
-| `billing/timeout-member-overages`             | `chargeStatus='PENDING' AND chargeTimedOutAt IS NULL` → set `chargeStatus='FAILED'`, `chargeTimedOutAt`                                                  | (PENDING→FAILED is the only legal target; a paid/swept row no longer matches)                                    |
-| `billing/wallet-low-balance` (auto-top-up)    | rate-limited per account by `autoTopUpLastFiredAt`                                                                                                       | none today (notify-only cron); gateway recurring-charge idempotency is **(planned)** with auto-debit             |
-| `billing/dunning` stage 1                     | `status='ISSUED' AND markedOverdueAt IS NULL` → set `status='OVERDUE'`, `markedOverdueAt`                                                                | (idempotent on status + stamp)                                                                                   |
-| `billing/dunning` stage 2                     | `status='OVERDUE' AND lastDunningReminderAt = <value-read> AND dunningReminderCount < 3` → set `lastDunningReminderAt`, `increment dunningReminderCount` | the read-then-match on `lastDunningReminderAt` is the optimistic-lock (concurrent reminder loses)                |
-
-The successor-mint chain (`rolledToAssignmentId @unique` + the zeroed-counter `ACTIVE` row) is the rollover idempotency anchor; `autoRenewedAt` is the contract-renewal anchor; `chargeTimedOutAt` is the member-overage-timeout anchor; `markedOverdueAt` / `lastDunningReminderAt` are the dunning anchors. None of these crons writes a `PAUSED` assignment (🟡 designed-not-active). Full state-machine detail: [cycle engine](08-cycle-engine-and-rollover.md), [contract lifecycle](07-contract-lifecycle.md).
-
-**Why "the claim _is_ the lock" survives a double-fire.** GitHub Actions can re-run a workflow, and an overlapping replica can pick the same `ProgramAssignment` whose `periodEnd` just passed. Both `advance-program-cycles` instances see the row in their `findMany` candidate set; the safety lives in the per-row `Serializable` `$transaction` that _claims_ the row with `updateMany WHERE status='ACTIVE' AND rolledAt IS NULL`. Exactly one claim flips `ACTIVE → ROLLED`; the other gets `count === 0` and returns `skipped` without minting anything. The `rolledToAssignmentId @unique` + successor `@@unique([programId, orgMembershipId, periodStart])` are the belt-and-braces below that — if two runs ever slipped past the claim (they can't, but constraints don't trust prose), the second `create` trips `P2002`, which is caught and skipped:
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant C1 as cron run #1
-  participant C2 as cron run #2 (re-fire / replica)
-  participant PG as Postgres (assignment + successor)
-  Note over C1,C2: both findMany the same ended ACTIVE row
-  C1->>PG: tx1: UPDATE … SET status=ROLLED,rolledAt=now WHERE status='ACTIVE' AND rolledAt IS NULL
-  C2->>PG: tx2: same claim UPDATE
-  PG-->>C1: 1 row claimed
-  Note over C2,PG: serialized behind tx1's write
-  PG-->>C2: 0 rows (status already ROLLED) → return {skipped}
-  C1->>PG: INSERT successor (counters zeroed), link rolledToAssignmentId
-  C1->>PG: COMMIT → {rolled}
-  Note over C1,C2: one successor, one history edge; #2 is a clean no-op
-```
-
-This is the same shape every lifecycle cron in the table above uses (`autoRenewedAt`, `markedOverdueAt`, `chargeTimedOutAt` …) — a timestamp-or-status column that the claim stamps, doubling as the distributed lock, with a unique constraint as the last line of defence.
-
-## Payment legs
-
-`PaymentLeg.sourceRef` carries the per-source key: a `CARD` leg uses the gateway payment id, a `REFERRAL_CREDIT` leg uses `referralCreditUsageId`, and an `INVOICE_ACCRUAL` or `LICENSE` leg uses `programAssignmentId`. The `@@unique([paymentId, source])` constraint blocks any duplicate-source leg (see [payment legs](../../finance/20-ledger/03-payment-legs.md)).
-
-## Emails (Resend)
-
-Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByAt` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
-
----
-
-## Anti-patterns
-
-- ❌ **Client-supplied idempotency keys for money** — a chosen collision forces a replayed success. Derive from immutable content.
-- ❌ **`Date.now() + Math.random()` fallback** — replays aren't deduped; explicitly removed from webhook handlers.
-- ❌ **Keys in the URL path** — caches/CDN may dedupe on path; keep keys in the body.
-- ❌ **"Merge the duplicate later"** — a duplicate ledger posting double-counts a balance (balances are sums). Reject at write time with the `@unique` `P2002`; never reconcile two rows after the fact.
-
-## Testing idempotency
-
-Every money-touching path has a replay test: run the happy path, retry the identical request, assert **zero** additional mutations.
-
-```ts
-it("is idempotent on replay", async () => {
-  const before = await prisma.ledgerTransaction.count();
-  await handler(req);
-  const afterFirst = await prisma.ledgerTransaction.count();
-  await handler(req); // same req, same signature
-  const afterSecond = await prisma.ledgerTransaction.count();
-  expect(afterFirst - before).toBe(1);
-  expect(afterSecond - afterFirst).toBe(0); // no new posting
-});
-```
-
----
-
-### Related docs
-
-- [Wallet & top-ups](../../finance/50-b2b/02-wallet-and-top-ups.md) — the debit/credit + top-up idempotency specifics.
-- [Ledger & postings](../../finance/20-ledger/04-postings.md) — `postLedgerTxn` idempotency.
-- [Programs](02-programs.md) — the assignment-claim flow.
-- [Booking → earnings](../../finance/50-b2b/03-rate-cards-and-overage.md) — rate-card bump semantics.
-- [Ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md) — the drift checks that backstop these guards.
-- [Cycle engine & rollover](08-cycle-engine-and-rollover.md) — the successor-mint + roll/close claim gates.
-- [Contract lifecycle](07-contract-lifecycle.md) — the auto-renew / expire claim gates.
+- **Redis locks for jobs, and GitHub Actions schedules.** A Postgres lease and the Netlify ticker replaced them.
+- **"No Serializable transactions and no advisory locks on hot paths".** Checkout is Serializable and takes advisory locks on the times it holds.
+- **`event.id` in `WebhookEvent.id` as the webhook key, Stripe, and `providerOrderId` for top-ups.** The key is `WebhookEvent.eventId`, the gateway is Razorpay and the column is `gatewayOrderId`.
