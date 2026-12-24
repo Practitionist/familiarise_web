@@ -49,6 +49,7 @@ The Backlog tab lists unprocessed rows older than an hour, with a **Requeue** bu
 SELECT id, provider, "eventType", "deferCount", "claimedAt", "receivedAt", error
 FROM "WebhookEvent"
 WHERE "isProcessed" = false AND "receivedAt" < now() - interval '6 minutes'
+  AND ("claimedAt" IS NULL OR "claimedAt" < now() - interval '6 minutes')
   AND provider IN ('RAZORPAY', 'STREAM')
   AND (error IS NULL
        OR (error NOT LIKE 'permanent:%' AND error NOT LIKE 'gave up:%'))
@@ -81,7 +82,7 @@ A handler defers, instead of failing, when the row it needs is not there yet. A 
 
 ## Step 3: fix
 
-**Run the sweep now.** It is safe to repeat. From the console's All jobs tab a hand run asks for a fresh sign-in and the word REFUND, because it can find a capture that has to go back. With the secret:
+**Run the sweep now** with **Run now** on the All jobs tab. It is safe to repeat. It asks for a fresh sign-in and the word REFUND, because it can find a capture that has to go back. The request with the secret skips both and writes no ops-log row:
 
 ```bash
 curl -sS -X POST -H "Authorization: Bearer $CRON_SECRET" \
@@ -90,7 +91,7 @@ curl -sS -X POST -H "Authorization: Bearer $CRON_SECRET" \
 
 A good answer is 200 with your row counted in `recovered`. A 207 means rows in `stillFailing`: read `errors`. A 409 means a run holds the lease, so wait. A 503 with a `phase` is maintenance.
 
-**Confirm a lost capture.** Run `reconcile-payment-status` the same way. It asks Razorpay about `PENDING` payments and confirms real captures through `handlePaymentSuccess`; a capture that can no longer be honoured is refunded ([the cases](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-that-arrive-at-the-wrong-moment)). Read three lists in its answer:
+**Confirm a lost capture.** Run `reconcile-payment-status` the same way. It asks Razorpay about `PENDING` payments and confirms real captures through `handlePaymentSuccess`; a late capture is honoured only if the 1:1 slot is still free and not started, the seat still fits, and the sale or enrolment is still open, and is refunded otherwise ([the cases](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-that-arrive-at-the-wrong-moment)). A 207 from this job is not a failure: it means rows were confirmed or need a look. A 500 means `errors`. Read three lists in its answer:
 
 | List                    | Meaning                                                                                    | Your action                               |
 | ----------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------- |

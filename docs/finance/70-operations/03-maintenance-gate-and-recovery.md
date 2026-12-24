@@ -82,7 +82,7 @@ The "this wasn't me" button in the payout-account change email posts to `/api/ex
 
 1. In DEGRADED or when the phase is unreadable, pause an expert with `POST /api/admin/payout-controls/experts/[expertProfileId]/pause`. For an organisation, use Stop (`POST /api/admin/payout-controls/stop`), which stops every payout on both rails.
 2. In OFFLINE both brakes are refused. Note the report and act the moment the window ends, before the next `process-payouts` run at the top of the hour.
-3. After the window, ask the payee to press the button again, then lift your pause or Stop.
+3. After the window, ask the payee to press the button again. Once it has answered, lift the pause (`POST /api/admin/payout-controls/experts/[expertProfileId]/resume`) or the Stop (`POST /api/admin/payout-controls/resume`). Both need a fresh sign-in and a reason, and both are refused during DEGRADED.
 
 A changed account also waits 48 hours before it can be paid ([why](../40-payouts/04-razorpayx.md#why-every-change-of-payout-details-waits-48-hours)).
 

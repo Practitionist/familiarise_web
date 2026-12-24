@@ -14,11 +14,12 @@ Use this page when `reconcile-ledgers` answers 207, Sentry or a `SystemEvent` re
 
 ## Step 1: confirm what fired
 
-Read the newest report. `RUNNING` means unfinished and is not a verdict. `FAILED` keeps its checkpoint for the next scheduled run; an admin run starts it afresh. Only `COMPLETED` is a clean or discrepant answer. Open the ledger check on the All jobs tab of System health, call `GET /api/admin/reconcile-ledgers?onlyDirty=true`, or:
+Read the newest report. `RUNNING` means unfinished and is not a verdict. `FAILED` keeps its checkpoint for the next scheduled run; an admin run starts it afresh. Only `COMPLETED` is a clean or discrepant answer. Take the newest report of all, not the newest unbalanced one: a later clean run may have replaced it. Read its `scope` too, because a clean run for one organisation says nothing about the others. Open the ledger check on the All jobs tab of System health, call `GET /api/admin/reconcile-ledgers?limit=5` (leave out `onlyDirty=true`, which hides clean runs), or:
 
 ```sql
 SELECT id, "runAt", scope, "isBalanced",
        summary->>'status' AS status,
+       summary->>'nextStep' AS next_step,
        summary->>'unbaselinedCount' AS unbaselined,
        summary->>'baselinedCount' AS baselined,
        summary->'baselineProblems' AS baseline_problems,
@@ -56,24 +57,30 @@ If `details.unit` is set, the `*Paise` fields hold counts, not money.
 ## Step 3: correct
 
 1. Stop the writer diverging first. If a code path caused it, the correction waits for the fix, or the next run finds it again.
-2. Post a new balanced `LedgerTransaction` under one fixed idempotency key tied to the finding. After a timeout, look the key up before posting again.
-3. A correction is an owner-applied SQL change, reviewed and run once, not application code.
+2. Run the job that finishes the writer's work before you post anything by hand, then audit again:
+   - `reconcile-refunds` when a `SUCCEEDED` refund has no `cascadedAt`: it applies the earnings reversal and posts the refund journal.
+   - `sync-payment-earnings` when a paid booking has no earnings at all: it writes the earnings and the booking journal together.
+
+   Neither adds a journal to a row whose business side is already complete, and no job does that for a payout, a wallet or a counter. Post by hand only for those.
+
+3. Post a new balanced `LedgerTransaction` under one fixed idempotency key tied to the finding. After a timeout, look the key up before posting again.
+4. A correction is an owner-applied SQL change, reviewed and run once, not application code. Never close a finding automatically: it closes when a new audit no longer raises it.
 
 **Stop and ask** before posting anything if you cannot say which side is wrong, or the amount involves money that may have left.
 
 ### Wallet balance drift
 
-`WALLET_BALANCE_DRIFT` means `BillingAccount.walletBalancePaise` differs from the organisation's `WALLET` ledger account. The auditor freezes that wallet's discretionary spend (`freezeDriftedWallets`) even if the finding is baselined. The freeze is a `WALLET_FREEZE` event keyed `wallet-freeze:<billingAccountId>`, and an unreadable log blocks spend. It blocks checkout only, never a top-up credit or the recovery of a lost chargeback.
+`WALLET_BALANCE_DRIFT` means `BillingAccount.walletBalancePaise` differs from the organisation's `WALLET` ledger account. The auditor freezes that wallet's discretionary spend (`freezeDriftedWallets`) even if the finding is baselined, and Sentry gets a fatal report for a newly drifting wallet. A completed audit with unexcused findings reports again. The freeze is a `WALLET_FREEZE` event keyed `wallet-freeze:<billingAccountId>`, and an unreadable log blocks spend. It blocks checkout only, never a top-up credit or the recovery of a lost chargeback.
 
 1. Find the writer that moved one side without the other. Replaying a webhook does not help.
 2. Post the correcting journal for the wrong side. The wallet adjustment door cannot close this gap, because it moves the cache and the journal together.
-3. Unfreeze. The next audit that finds the two equal lifts a freeze the auditor wrote. A freeze an operator set stays. To lift it sooner, call `POST /api/admin/billing-accounts/[billingAccountId]/unfreeze` (surface `payments.manage`, step-up, reason). It re-reads the drift and answers 409 `WALLET_STILL_DRIFTED` while they differ, or `NOT_FROZEN`.
+3. Unfreeze. The next audit that finds the two equal lifts a freeze the auditor wrote. A freeze an operator set, or an older one with no `source` tag, is never lifted automatically. To lift it sooner, call `POST /api/admin/billing-accounts/[billingAccountId]/unfreeze` (surface `payments.manage`, step-up, reason). It re-reads the drift and answers 409 `WALLET_STILL_DRIFTED` while they differ, or `NOT_FROZEN`.
 
 **Example.** Wipro Limited's wallet cache was credited ₹2,850.18 (285,018 paise) twice by two member-overage carves, with no ledger line. The cache is right and the journal is short 570,036 paise (₹5,700.36). Both bookings have since been fully refunded, so the matching amount sits on `PLATFORM_FEE`, not `DISCOUNT`. The one correction is `Dr PLATFORM_FEE / Cr WALLET` for 570,036 paise under its own key, then the unfreeze door. Today's writer cannot drift this way: it posts `Dr DISCOUNT / Cr WALLET` itself, under `overage-carve-credit:<overageEventId>`, or, before the booking journal posts, that journal carries a smaller `WALLET` leg.
 
 ## Step 4: verify
 
-Audit again. From the console use **Continue check** or **Run check now**, or call `POST /api/admin/reconcile-ledgers` with `{ organizationId, reason }` (step-up, production only). An organisation-scoped run skips the platform-wide checks, so confirm those with a full run. Each call does one bounded slice: repeat until the report is `COMPLETED` with `ok = true`. A 409 means a run holds the lease. The scheduled job reuses a report completed the same UTC day, so only an admin run re-checks today. If the finding is still there, you corrected the wrong side or the writer still diverges. These doors are refused while maintenance is `DEGRADED` or `OFFLINE`.
+Audit again. From the console use **Continue check** or **Run check now**, or call `POST /api/admin/reconcile-ledgers` with `{ organizationId, reason }` (step-up, production only). An organisation-scoped run skips the platform-wide checks, so confirm those with a full run. Each call does one bounded slice: repeat until the report is `COMPLETED` with `ok = true`. `POST /api/cleanup/reconcile-ledgers` also resumes an unfinished audit. A 409 means a run holds the lease. The scheduled job reuses a report completed the same UTC day, so only an admin run re-checks today. If the finding is still there, you corrected the wrong side or the writer still diverges. These doors are refused while maintenance is `DEGRADED` or `OFFLINE`.
 
 ## Updating the baseline
 

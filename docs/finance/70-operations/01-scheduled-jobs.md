@@ -120,9 +120,9 @@ A missed `msme-payment-alerts` slot is not retried that day, and a hand run send
 
 ## Running a job by hand
 
-Use the console first. The All jobs tab of System health offers "Run check now" for four checks, and `POST /api/admin/system-jobs/run` runs any registered job by slug. Both write an ops-log row and record you as the run's trigger, and both refuse money jobs in maintenance. A job that can pay, refund or cancel also asks for a fresh sign-in and a typed word ([admin money doors](02-admin-money-doors.md#jobs-run-by-hand)). That second door answers 202 for `process-payouts` and `create-payout-batch` and runs them after the reply.
+Run a real money job through the console. In the All jobs tab of System health, press **Run now** on the job's row, or **Run check now** on one of the four money checks. Both write an ops-log row and record you as the run's trigger, both refuse money jobs in maintenance, and a job that can pay, refund or cancel asks for a fresh sign-in and a typed word ([admin money doors](02-admin-money-doors.md#jobs-run-by-hand)). **Run now** posts to `POST /api/admin/system-jobs/run`, which answers 202 for `process-payouts` and `create-payout-batch` and runs them after the reply.
 
-With the secret, the same job is one request:
+A request with `CRON_SECRET` reaches the same job but skips the typed word, the fresh sign-in and the ops-log row. Keep it for when the console cannot be used:
 
 ```bash
 curl -sS -X POST -H "Authorization: Bearer $CRON_SECRET" \
@@ -139,7 +139,7 @@ curl -sS -X POST -H "Authorization: Bearer $CRON_SECRET" \
 | 500    | Failed                                                                                |
 | 503    | Held by maintenance (the body has a `phase`), or the lease or phase could not be read |
 
-A deploy preview or branch deploy refuses every job. A local `next dev` runs them against whatever database `.env` names, usually `familiarise-dev`, so check which rows match first, or use an isolated database.
+A deploy preview or branch deploy refuses every job. A local `next dev` runs them against whatever database `.env` names, usually `familiarise-dev`, so check which rows match first, or use an isolated database. A capture that `reconcile-payment-status` cannot confirm is reported once, by payment id.
 
 ## Did a job run?
 
