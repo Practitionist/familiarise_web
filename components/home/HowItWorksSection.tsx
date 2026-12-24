@@ -2,13 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { WRAP } from "@/components/marketing/Section";
 import { cn } from "@/utils/tailwind";
 
 import { HOW_IT_WORKS } from "./data";
 import { BUTTON, FOCUS, Illustration, PAD, SectionHead } from "./ui";
+import { useNearestStep } from "./useNearestStep";
 
 const LIBRARY = [
   {
@@ -153,36 +154,8 @@ const PICTURES: ReactNode[] = [
 
 export function HowItWorksSection() {
   const [active, setActive] = useState(0);
-  const steps = useRef<(HTMLLIElement | null)[]>([]);
-
   // The step nearest the middle of the screen is the one the picture shows.
-  useEffect(() => {
-    let frame = 0;
-    const pick = () => {
-      frame = 0;
-      const middle = window.innerHeight / 2;
-      let best = 0;
-      let distance = Infinity;
-      steps.current.forEach((step, i) => {
-        if (!step) return;
-        const box = step.getBoundingClientRect();
-        const away = Math.abs((box.top + box.bottom) / 2 - middle);
-        if (away < distance) {
-          distance = away;
-          best = i;
-        }
-      });
-      setActive(best);
-    };
-    const onScroll = () => {
-      frame ||= window.requestAnimationFrame(pick);
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.cancelAnimationFrame(frame);
-    };
-  }, []);
+  const steps = useNearestStep<HTMLLIElement>(setActive);
 
   return (
     <section
