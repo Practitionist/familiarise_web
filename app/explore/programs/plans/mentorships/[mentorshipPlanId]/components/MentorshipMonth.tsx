@@ -37,7 +37,7 @@ export function MentorshipMonth({
   const [week, setWeek] = useState(0);
   const sessionDays = SESSION_DAYS[Math.min(7, sessionsPerWeek)];
   const [day, setDay] = useState(sessionDays?.[0] ?? 0);
-  if (!sessionDays || !(totalSessions > 0)) return null;
+  if (!sessionDays || totalSessions <= 0) return null;
 
   const shownWeeks = Math.min(4, Math.max(1, weeks));
   const chatDay = DAYS.findIndex(

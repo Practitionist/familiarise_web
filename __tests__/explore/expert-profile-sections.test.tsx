@@ -206,7 +206,7 @@ it("shows a full profile in order, with three separate history sections", () => 
     "Sessions",
     "Programs by this expert",
     "Digital products",
-    "Reviews (0)",
+    "Reviews",
   ]);
   expect(screen.getByRole("link", { name: "Show credential" })).toHaveAttribute(
     "href",
@@ -226,18 +226,22 @@ it("leaves out what a partial profile does not hold", () => {
     "Plans",
     "Book a session",
     "Sessions",
-    "Reviews (0)",
+    "Reviews",
   ]);
   expect(screen.queryByRole("blockquote")).toBeNull();
 });
 
 it("still offers the panel and the empty reviews on an almost empty profile", () => {
   renderProfile(bare);
-  expect(headings()).toEqual(["Book a session", "Reviews (0)"]);
+  expect(headings()).toEqual(["Book a session", "Reviews"]);
   expect(screen.queryByRole("navigation")).toBeNull();
-  expect(screen.getByText("No one-to-one sessions to book right now.")).toBeInTheDocument();
+  expect(
+    screen.getByText("No one-to-one sessions to book right now."),
+  ).toBeInTheDocument();
   expect(screen.getByText("Not enough ratings yet")).toBeInTheDocument();
-  expect(screen.getByText("No reviews yet")).toBeInTheDocument();
+  expect(
+    screen.getByText("Been to a session? Say how it went."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("img", { name: "Verified" })).not.toBeNull();
 });
 

@@ -47,7 +47,7 @@ const clock = (minutes: number) =>
 export function CallHour({ hours }: Readonly<{ hours: number }>) {
   const total = Math.round(hours * 60);
   const [picked, setPicked] = useState(1);
-  if (!(total >= 10)) return null;
+  if (total < 10) return null;
   const parts = partsOf(total);
   const part = parts[picked];
   return (

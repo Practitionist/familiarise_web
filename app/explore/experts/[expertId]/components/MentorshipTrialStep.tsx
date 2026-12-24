@@ -244,6 +244,8 @@ export function MentorshipTrialStep({
     );
   }
 
+  const submitLabel = isPaidTrial ? "Continue to payment" : "Book trial";
+
   return (
     <>
       <div className="space-y-5 p-4 sm:p-6">
@@ -322,10 +324,8 @@ export function MentorshipTrialStep({
                 />
                 Booking...
               </>
-            ) : isPaidTrial ? (
-              "Continue to payment"
             ) : (
-              "Book trial"
+              submitLabel
             )}
           </button>
         )}

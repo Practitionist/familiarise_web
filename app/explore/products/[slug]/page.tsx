@@ -227,8 +227,10 @@ function barFor(
   };
 }
 
-const signInHref = (slug: string) =>
-  `/auth/signin?callbackUrl=${encodeURIComponent(`/explore/products/${slug}`)}`;
+const signInHref = (slug: string) => {
+  const back = encodeURIComponent(`/explore/products/${slug}`);
+  return `/auth/signin?callbackUrl=${back}`;
+};
 
 const initials = (name: string) =>
   name

@@ -73,7 +73,10 @@ export function ReviewsSection({
   return (
     <ClosingBand id="reviews" labelledBy="reviews-heading">
       <h2 id="reviews-heading" className={HEADING}>
-        Reviews <span className={SILVER}>({reviewCount})</span>
+        Reviews
+        {reviewCount > 0 && (
+          <span className={SILVER}>{` (${reviewCount})`}</span>
+        )}
       </h2>
       {/* One line for the list, worded to the review rule: only people who
           booked and attended a session can post one. */}
@@ -118,7 +121,7 @@ export function ReviewsSection({
                   FOCUS_LIGHT,
                 )}
               >
-                How ratings work
+                <span>How ratings work</span>
                 <span aria-hidden="true" className="text-2xl">
                   <span className="group-open/rating:hidden">+</span>
                   <span className="hidden group-open/rating:inline">−</span>
@@ -157,7 +160,7 @@ export function ReviewsSection({
             withheld === 0 && (
               <div>
                 <p className="font-headline text-3xl font-extrabold">
-                  No reviews yet
+                  Been to a session? Say how it went.
                 </p>
                 <p className="mt-2.5 max-w-[34em] text-fluid-lg text-zinc-300">
                   {emptyHint(source)}
