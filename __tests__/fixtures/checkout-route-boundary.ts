@@ -3,56 +3,64 @@
  * real checkout core; import it before the route. Sentry captures reach `captureException`.
  */
 
-export const captureException = jest.fn();
+import { vi } from "vitest";
+const captureException = vi.hoisted(() => vi.fn());
+export { captureException };
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "buyer" } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "buyer" } },
+    };
+  }),
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
+  createCircuitBreaker: undefined,
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
-jest.mock("../../lib/payments/checkout/org-funding", () => ({
-  resolveOrgFunding: jest.fn(async (validatedData: unknown) => ({
-    validatedData,
-    organizationId: null,
-    organizationName: null,
-    programAssignmentId: null,
-    fundingProgramId: null,
-    callerMembershipId: null,
-    referralCreditsDropped: false,
-    billingAccountId: null,
-    fundingSource: null,
-    creditEffectiveLimit: null,
-  })),
-  readInvoiceExposurePaise: jest.fn(),
-  assertWithinInvoiceCreditLimit: jest.fn(),
+vi.mock("../../lib/payments/checkout/org-funding", () => ({
+  resolveOrgFunding: vi.fn(async function (validatedData: unknown) {
+    return {
+      validatedData,
+      organizationId: null,
+      organizationName: null,
+      programAssignmentId: null,
+      fundingProgramId: null,
+      callerMembershipId: null,
+      referralCreditsDropped: false,
+      billingAccountId: null,
+      fundingSource: null,
+      creditEffectiveLimit: null,
+    };
+  }),
+  readInvoiceExposurePaise: vi.fn(),
+  assertWithinInvoiceCreditLimit: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  checkoutLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn(async () => null),
+  checkoutLimiter: { limit: vi.fn() },
 }));
-jest.mock("../../lib/payments/operations/checkout-replay", () => ({
-  replayByIdempotencyKey: jest.fn(async () => null),
+vi.mock("../../lib/payments/operations/checkout-replay", () => ({
+  replayByIdempotencyKey: vi.fn(async () => null),
   checkoutRequestFingerprint: () => "fp",
 }));
-jest.mock("../../schemas/checkout", () => ({
+vi.mock("../../schemas/checkout", () => ({
   checkoutSchema: { parse: (body: Record<string, unknown>) => ({ ...body }) },
-  consumerBuyerStateSchema: { parse: jest.fn() },
+  consumerBuyerStateSchema: { parse: vi.fn() },
 }));
-jest.mock("../../lib/payments/core/saved-card-customer", () => ({
-  savedCardCustomerId: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/core/saved-card-customer", () => ({
+  savedCardCustomerId: vi.fn(async () => undefined),
 }));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
   startSpan: (_opts: unknown, fn: () => unknown) => fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
-  metrics: { count: jest.fn() },
+  getCurrentScope: () => ({ setTag: vi.fn() }),
+  metrics: { count: vi.fn() },
+  logger: undefined,
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));

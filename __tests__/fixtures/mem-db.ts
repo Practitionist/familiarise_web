@@ -6,6 +6,7 @@
  * cannot make a guarded write look safe.
  */
 
+import { vi } from "vitest";
 export type Row = Record<string, unknown>;
 export type Where = Record<string, unknown>;
 
@@ -169,24 +170,24 @@ export function memTable(
     );
   return {
     rows,
-    findMany: jest.fn(async (args: { where?: Where; select?: Row } = {}) =>
+    findMany: vi.fn(async (args: { where?: Where; select?: Row } = {}) =>
       rows
         .filter((r) => matchesWhere(r, args.where))
         .map((r) => pick(r, args.select)),
     ),
-    findFirst: jest.fn(async (args: { where?: Where; select?: Row } = {}) => {
+    findFirst: vi.fn(async (args: { where?: Where; select?: Row } = {}) => {
       const hit = rows.find((r) => matchesWhere(r, args.where));
       return hit ? pick(hit, args.select) : null;
     }),
-    findUnique: jest.fn(async (args: { where: Where; select?: Row }) => {
+    findUnique: vi.fn(async (args: { where: Where; select?: Row }) => {
       const hit = rows.find((r) => matchesWhere(r, args.where));
       return hit ? pick(hit, args.select) : null;
     }),
-    count: jest.fn(
+    count: vi.fn(
       async (args: { where?: Where } = {}) =>
         rows.filter((r) => matchesWhere(r, args.where)).length,
     ),
-    updateMany: jest.fn(async (args: { where?: Where; data: Row }) => {
+    updateMany: vi.fn(async (args: { where?: Where; data: Row }) => {
       let count = 0;
       for (const r of rows) {
         if (!matchesWhere(r, args.where)) continue;
@@ -195,18 +196,18 @@ export function memTable(
       }
       return { count };
     }),
-    update: jest.fn(async (args: { where: Where; data: Row }) => {
+    update: vi.fn(async (args: { where: Where; data: Row }) => {
       const hit = rows.find((r) => matchesWhere(r, args.where));
       if (!hit) throw new Error("Record to update not found");
       applyData(hit, args.data);
       return { ...hit };
     }),
-    create: jest.fn(async (args: { data: Row }) => {
+    create: vi.fn(async (args: { data: Row }) => {
       const row: Row = { id: `${idPrefix}-${rows.length + 1}`, ...args.data };
       rows.push(row);
       return { ...row };
     }),
-    createMany: jest.fn(
+    createMany: vi.fn(
       async (args: { data: Row[]; skipDuplicates?: boolean }) => {
         let count = 0;
         for (const d of args.data) {
@@ -220,7 +221,7 @@ export function memTable(
         return { count };
       },
     ),
-    createManyAndReturn: jest.fn(
+    createManyAndReturn: vi.fn(
       async (args: { data: Row[]; skipDuplicates?: boolean; select?: Row }) => {
         const inserted: Row[] = [];
         for (const d of args.data) {
@@ -235,7 +236,7 @@ export function memTable(
         return inserted;
       },
     ),
-    updateManyAndReturn: jest.fn(
+    updateManyAndReturn: vi.fn(
       async (args: { where?: Where; data: Row; select?: Row }) => {
         const moved: Row[] = [];
         for (const r of rows) {

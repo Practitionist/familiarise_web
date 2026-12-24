@@ -1,0 +1,301 @@
+/**
+ * AE-2 (#784) — the co-host guard runs in EVERY allocation mode.
+ *
+ * `assertCollaboratorsAvailable` used to be called from exactly one place (the
+ * webinar crud-with-plan PATCH), so a class scheduled through the allocator
+ * could be committed onto a time an ACCEPTED co-host was already busy for.
+ * Co-hosts are not slot participants, so neither occurrence_no_confirmed_overlap nor
+ * the owner-scoped validators can see the clash.
+ */
+
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+import "../fixtures/no-open-dispute";
+import "../fixtures/host-time-locks-free";
+import "./setup";
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
+
+import prisma from "@/lib/prisma";
+import { allocate } from "@/lib/booking/allocation";
+import { groupAllocationTx, weeklyRow } from "../fixtures/group-allocation-tx";
+import { ScheduleType, DayOfWeek } from "@prisma/client";
+
+/** Monday 2025-01-06, the first Monday after the frozen clock. */
+const MON_0900 = "2025-01-06T09:00:00.000Z";
+const MON_0930 = "2025-01-06T09:30:00.000Z";
+
+function makeConsultantProfile() {
+  return {
+    user: { id: "consultant-user-1", timezone: "UTC" },
+    scheduleType: ScheduleType.WEEKLY,
+    availabilityWindowsWeekly: [weeklyRow(DayOfWeek.MONDAY, 9, 11)],
+    availabilityWindowsCustom: [],
+  };
+}
+
+function makeClassEvent(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "class-1",
+    classPlanId: "class-plan-1",
+    classPlan: {
+      id: "class-plan-1",
+      expertProfileId: "consultant-profile-1",
+      durationInMonths: 1,
+      sessionsPerWeek: 1,
+      sessionDurationInHours: 1,
+      expertProfile: makeConsultantProfile(),
+      classContents: [],
+    },
+    schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
+    schedulingPeriodEndsAt: new Date("2025-01-10T00:00:00Z"),
+    appointments: [],
+    ...overrides,
+  };
+}
+
+function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "webinar-1",
+    webinarPlanId: "webinar-plan-1",
+    webinarPlan: {
+      id: "webinar-plan-1",
+      expertProfileId: "consultant-profile-1",
+      durationInHours: 1,
+      expertProfile: makeConsultantProfile(),
+    },
+    ...overrides,
+  };
+}
+
+/** One ACCEPTED co-host who publishes the host's own hours and is free. */
+function openCoHost(mockTx: ReturnType<typeof groupAllocationTx>) {
+  mockTx.collaborator.findMany.mockResolvedValue([
+    {
+      expertProfileId: "co-host-profile-1",
+      expertProfile: { user: { id: "co-host-user-1", name: "Priya" } },
+    },
+  ]);
+  const hours = {
+    expertProfile: {
+      ...mockTx.expertProfile,
+      findUnique: vi.fn(async function () {
+        return {
+          scheduleType: ScheduleType.WEEKLY,
+          deletedAt: null,
+        };
+      }),
+    },
+    availabilityWindowWeekly: {
+      findMany: vi.fn(async () => [weeklyRow(DayOfWeek.MONDAY, 9, 11)]),
+    },
+  };
+  Object.assign(mockTx, hours);
+  Object.assign(prisma, hours);
+}
+
+/** The same co-host, booked at the times under test after the search looked. */
+function busyCoHost(mockTx: ReturnType<typeof groupAllocationTx>) {
+  openCoHost(mockTx);
+  mockTx.appointmentOccurrence.findFirst.mockResolvedValue({
+    id: "busy-slot-1",
+  });
+}
+
+let mockTx: ReturnType<typeof groupAllocationTx>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
+
+  mockTx = groupAllocationTx();
+  (prisma.$transaction as Mock).mockImplementation(
+    async (callback: (tx: unknown) => unknown) => callback(mockTx),
+  );
+
+  const base = prisma as unknown as Record<string, Record<string, Mock>>;
+  base.appointment = mockTx.appointment;
+  // The slot batch's read and the transaction's reads see one team.
+  base.collaborator = mockTx.collaborator;
+  // Nothing is booked when the search looks.
+  base.appointmentOccurrence.findMany = vi.fn(async () => []);
+  base.class.findUnique = mockTx.class.findUnique;
+  base.webinar.findUnique = mockTx.webinar.findUnique;
+  mockTx.class.findUnique.mockResolvedValue(makeClassEvent());
+  mockTx.webinar.findUnique.mockResolvedValue(makeWebinarEvent());
+  base.rescheduleRequest.findFirst.mockResolvedValue(null);
+
+  mockValidateFn.mockReset();
+  mockValidateFn.mockResolvedValue({ isValid: true, errors: [], warnings: [] });
+  mockRevalidateConflictsFn.mockReset();
+  mockRevalidateConflictsFn.mockResolvedValue({
+    isValid: true,
+    errors: [],
+    warnings: [],
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("AE-2 (#784) — a busy co-host blocks a class in every mode", () => {
+  it("rejects AUTO allocation with a typed 409", async () => {
+    busyCoHost(mockTx);
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.httpStatus).toBe(409);
+    expect(result.errorCode).toBe("COLLABORATOR_UNAVAILABLE");
+    expect(result.error).toContain("Priya");
+    // The guard fires BEFORE any appointment is written.
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects MANUAL allocation with a typed 409", async () => {
+    busyCoHost(mockTx);
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "manual",
+      slots: [MON_0900, MON_0930],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.httpStatus).toBe(409);
+    expect(result.errorCode).toBe("COLLABORATOR_UNAVAILABLE");
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
+  });
+
+  // A group event never reaches the requested path, so no co-host can be confirmed there.
+  it("refuses the REQUESTED path for a group event before any time is confirmed", async () => {
+    busyCoHost(mockTx);
+    mockTx.appointment.findMany.mockResolvedValue([
+      {
+        id: "apt-req-1",
+        occurrences: [
+          {
+            id: "s1",
+            startsAt: new Date(MON_0900),
+            endsAt: new Date(MON_0930),
+            isTentative: true,
+            completionStatus: "SCHEDULED",
+          },
+        ],
+      },
+    ]);
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "requested",
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("Pick the times instead");
+    expect(result.errorCode).toBe("INVALID_MODE");
+    // Nothing was confirmed, so no co-host could be double-booked either way.
+    expect(mockTx.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("merges the session's 30-minute atoms into ONE overlap window", async () => {
+    // Free co-host: the fast-path probe runs and finds nothing.
+    openCoHost(mockTx);
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "manual",
+      slots: [MON_0900, MON_0930],
+    });
+
+    expect(result.success).toBe(true);
+    const where = mockTx.appointmentOccurrence.findFirst.mock.calls[0][0]
+      .where as {
+      OR: { startsAt: { lt: Date }; endsAt: { gt: Date } }[];
+      isTentative?: boolean;
+    };
+    // Two contiguous atoms collapse to a single 09:00-10:00 range.
+    expect(where.OR).toHaveLength(1);
+    expect(where.OR[0].startsAt.lt.toISOString()).toBe(
+      "2025-01-06T10:00:00.000Z",
+    );
+    expect(where.OR[0].endsAt.gt.toISOString()).toBe(MON_0900);
+    // #1319 — occupancy, not the tentative flag, decides what blocks a co-host.
+    expect(where.isTentative).toBeUndefined();
+  });
+});
+
+describe("AE-2 — the webinar path is unchanged", () => {
+  it("allocates a webinar with no co-hosts without probing for clashes", async () => {
+    const result = await allocate({
+      eventType: "webinar",
+      eventId: "webinar-1",
+      mode: "auto",
+    });
+
+    expect(result.success).toBe(true);
+    // The slot batch, the re-read behind the plan lock and the guard each read
+    // the team; with nobody on it the guard short-circuits before any probe.
+    expect(mockTx.collaborator.findMany).toHaveBeenCalledTimes(3);
+    expect(mockTx.appointmentOccurrence.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("still blocks a webinar whose co-host is busy", async () => {
+    busyCoHost(mockTx);
+
+    const result = await allocate({
+      eventType: "webinar",
+      eventId: "webinar-1",
+      mode: "auto",
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.httpStatus).toBe(409);
+    expect(result.errorCode).toBe("COLLABORATOR_UNAVAILABLE");
+  });
+});
+
+describe("AE-2 — non-collaborative event types skip the guard", () => {
+  it("never reads collaborators for a consultation", async () => {
+    (
+      prisma as unknown as Record<string, Record<string, Mock>>
+    ).consultation.findUnique = mockTx.consultation.findUnique;
+    mockTx.consultation.findUnique.mockResolvedValue({
+      id: "consult-1",
+      consultationPlan: {
+        expertProfileId: "consultant-profile-1",
+        durationInHours: 1,
+        expertProfile: makeConsultantProfile(),
+      },
+      requestedBy: { user: { id: "consultee-1" } },
+      appointment: null,
+    });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "auto",
+    });
+
+    expect(result.success).toBe(true);
+    expect(mockTx.collaborator.findMany).not.toHaveBeenCalled();
+  });
+});

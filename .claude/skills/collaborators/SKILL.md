@@ -59,8 +59,8 @@ Stream work: `lib/stream/collaborator-access.ts` (`teamCallRole`, `driveCollabor
 
 ```bash
 export PATH="$HOME/.nvm/versions/node/v22.23.3/bin:$PATH"   # only where node is not on PATH
-node_modules/.bin/jest __tests__/collaborators __tests__/payments/collaborator-split-as-of.test.ts \
-  __tests__/payments/multi-party-split.test.ts --coverage=false
+node_modules/.bin/vitest run __tests__/collaborators __tests__/payments/collaborator-split-as-of.test.ts \
+  __tests__/payments/multi-party-split.test.ts
 scripts/dev/db-tier-local.sh /tmp/collab-db.log __tests__/db/collaborators
 rg -n "role: \"COLLABORATOR\"" lib app --glob '!**/*.test.*'    # expect one hit: the take-over in recordParticipants, which turns an old staff row into the buyer's learner seat
 rg -n "respondedAt" lib/collaborators lib/api/collaborations app/api/collaborations components/collaborators   # expect one hit: the omit in queries.ts

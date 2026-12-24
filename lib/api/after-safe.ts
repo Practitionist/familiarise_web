@@ -1,7 +1,7 @@
 /**
  * `after()` that survives being reached outside a request scope.
  *
- * Next's `after()` throws when no request context is active — jest, scripts
+ * Next's `after()` throws when no request context is active — tests, scripts
  * (`scripts/payments/reconcile-orphaned-confirmations.ts` drives the webhook
  * handlers directly), and any lib path a cron twin reaches. Inside a route
  * or server action it schedules the task for the platform's `waitUntil`

@@ -4,21 +4,32 @@
  * rendering) before the webhook handlers load. The reads are answered through
  * `gatewayReads` in `./harness-edges`.
  */
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+import { vi } from "vitest";
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("./harness-edges").razorpayCoreMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).razorpayCoreMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay-disputes", () =>
-  jest.requireActual("./harness-edges").razorpayDisputesMock(),
+vi.mock("../../../lib/payments/core/razorpay-disputes", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).razorpayDisputesMock(),
 );
 
 import { randomUUID } from "node:crypto";

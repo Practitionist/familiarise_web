@@ -1,7 +1,7 @@
 /**
  * The "When you get paid" section of the consultant Earnings page: every
  * earning, grouped by booking and part, with the state it is in and the day it
- * goes out. Pure, with no database read, so the client and a jest pin both run
+ * goes out. Pure, with no database read, so the client and a unit pin both run
  * it; `lib/data/consultant-earnings-schedule.ts` reads its input.
  */
 

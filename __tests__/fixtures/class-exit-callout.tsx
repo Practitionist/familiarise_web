@@ -3,6 +3,7 @@
  * confirm on class `c-1` (appointment `appt-c`), sending through the real
  * `sendSeatLeave` with the given toast.
  */
+import { expect, type Mock } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ const EXIT_PRESENTATION = {
 } as unknown as BookingPresentation;
 
 /** Renders the callout with its exit confirm and opens the confirm. */
-export function openClassExit(toast: jest.Mock): void {
+export function openClassExit(toast: Mock): void {
   const queryClient = new QueryClient();
   render(
     <QueryClientProvider client={queryClient}>

@@ -1,17 +1,16 @@
 ---
 name: parallel-lanes
-description: How several machines work through one clean-up programme (Vitest, Playwright, docs revamp) without sharing work — lanes, the branch lock, taking over a dead machine's lane, the board in the tracking issue, the main agent's loop, and what a run may never do.
+description: How several machines work through one clean-up programme (Playwright, docs revamp) without sharing work — lanes, the branch lock, taking over a dead machine's lane, the board in the tracking issue, the main agent's loop, and what a run may never do.
 ---
 
 # Parallel lanes
 
 A **programme** is a long clean-up split into **lanes**. A lane is one pull request of work with its own files, listed in the `lanes.json` of the programme's skill. Any number of machines can run one programme at once. The `issue` in that file is the tracking issue.
 
-| Programme    | Skill                             |
-| ------------ | --------------------------------- |
-| `vitest`     | `.claude/skills/vitest-migration` |
-| `playwright` | `.claude/skills/playwright`       |
-| `docs`       | `.claude/skills/docs-revamp`      |
+| Programme    | Skill                        |
+| ------------ | ---------------------------- |
+| `playwright` | `.claude/skills/playwright`  |
+| `docs`       | `.claude/skills/docs-revamp` |
 
 ## The lock
 

@@ -1,4 +1,5 @@
 /** A tagged-template `$executeRaw` call as its SQL (placeholders as `?`) and bound values. */
+import { expect, type Mock } from "vitest";
 export function rawCall(call: unknown[]): { sql: string; values: unknown[] } {
   const [strings, ...values] = call as [readonly string[], ...unknown[]];
   return { sql: strings.join("?"), values };
@@ -12,7 +13,7 @@ export const priorLockTimeout = async (..._a: unknown[]) => [{ prior: "0" }];
  * prior lock timeout (`priorLockTimeout`'s "0") put back.
  */
 export function expectCaptureLockFirst(
-  executeRaw: jest.Mock,
+  executeRaw: Mock,
   orderId: string,
 ): void {
   expect(executeRaw.mock.calls.length).toBeGreaterThanOrEqual(3);

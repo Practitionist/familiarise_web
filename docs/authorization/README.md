@@ -94,7 +94,7 @@ fails a `readOnly` gate outside a GET handler. Every org-route
 `consentArtifact` read names a `dataFiduciary` (this org's `org:<id>` or the
 platform's); another org's fiduciary rows would reveal a member's other
 memberships (`__tests__/enterprise/consent-fiduciary-scope.test.ts`). There is no rank comparator and no owner-only wrapper; an
-owner-only route names an OWNER-only key. A jest pin
+owner-only route names an OWNER-only key. A unit pin
 (`__tests__/enterprise/org-route-matrix-pin.test.ts`) fails any org route with
 no matrix key or a rank check.
 
