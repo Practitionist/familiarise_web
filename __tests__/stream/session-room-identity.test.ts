@@ -502,7 +502,7 @@ describe("the call describes the session it belongs to", () => {
       { user_id: "user-expert", role: "host" },
       { user_id: "user-learner", role: "call_member" },
     ]);
-    expect(custom().expertUserId).toBe("user-expert");
+    expect(custom().consultantUserId).toBe("user-expert");
     expect(custom().learnerUserId).toBe("user-learner");
   });
 
