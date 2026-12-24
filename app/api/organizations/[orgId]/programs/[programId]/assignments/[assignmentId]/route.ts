@@ -14,8 +14,10 @@ import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { ProgramAssignmentOverlapError } from "@/lib/api/organizations/program-helpers";
 import { adjustActiveSeatCount } from "@/lib/api/organizations/seat-count";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
 import {
@@ -281,16 +283,24 @@ async function editAssignmentPeriod(
   // ROLLED / CLOSED / CANCELLED assignment, silently re-arming the
   // sponsored-spend entitlement that checkout resolves by window alone.
   // Claim only live rows via CAS, mirroring the cancel path above.
-  const claimedPeriod = await tx.programAssignment.updateMany({
-    where: {
-      id: assignmentId,
-      status: { in: ["ACTIVE", "PAUSED"] },
-    },
-    data: {
-      periodStart: nextStart,
-      periodEnd: nextEnd,
-    },
-  });
+  const claimedPeriod = await tx.programAssignment
+    .updateMany({
+      where: {
+        id: assignmentId,
+        status: { in: ["ACTIVE", "PAUSED"] },
+      },
+      data: {
+        periodStart: nextStart,
+        periodEnd: nextEnd,
+      },
+    })
+    .catch((error: unknown) => {
+      if (!isExclusionViolation(error)) throw error;
+      throw Object.assign(
+        new ProgramAssignmentOverlapError(programId, current.orgMembershipId),
+        { code: "ASSIGNMENT_OVERLAP" },
+      );
+    });
   if (claimedPeriod.count === 0) {
     throw Object.assign(
       new Error(
@@ -480,7 +490,16 @@ export async function DELETE(
           { httpStatus: 409 },
         );
       }
-      await tx.programAssignment.delete({ where: { id: assignmentId } });
+      // The status read above decides whether a billed seat is freed, so it must still hold.
+      const deleted = await tx.programAssignment.deleteMany({
+        where: { id: assignmentId, status: current.status },
+      });
+      if (deleted.count === 0) {
+        throw Object.assign(
+          new Error("This assignment was just changed or removed"),
+          { httpStatus: 404 },
+        );
+      }
       // For ACTIVE LICENSED_SEAT assignments the seat is freed; PAUSED or
       // already-terminated rows do not hold an active seat.
       let staged: { bells: StagedTrigger[]; emails: StagedEmail[] } = {

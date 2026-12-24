@@ -101,9 +101,42 @@ describe("PATCH one seat", () => {
     expect((await extend({ periodEnd: daysFromNow(90) })).status).toBe(409);
     expect(await seatRow(seatId)).toEqual(cancelled);
   });
+
+  it("refuses a period that runs into the member's next seat, changing nothing", async () => {
+    const { org, programId, seatId, learner } = await seedTwoSeats();
+    await seedSeat(programId, learner.membershipId, {
+      periodStart: daysFromNow(30),
+      periodEnd: daysFromNow(60),
+    });
+    const before = await seatRow(seatId);
+
+    const res = await PATCH(
+      jsonRequest("PATCH", { periodEnd: daysFromNow(45) }),
+      route(org, programId, seatId),
+    );
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "ASSIGNMENT_OVERLAP" });
+    expect(await seatRow(seatId)).toEqual(before);
+    expect(await auditActions(org.orgId)).toEqual([]);
+  });
 });
 
 describe("DELETE one seat", () => {
+  it("frees one billed seat when two deletes race", async () => {
+    const { org, programId, seatId, subscriptionId } = await seedTwoSeats();
+    const remove = () =>
+      DELETE(jsonRequest("DELETE"), route(org, programId, seatId));
+
+    const answers = await Promise.all([remove(), remove()]);
+
+    expect(answers.map((r) => r.status).sort()).toEqual([204, 404]);
+    expect(await billedSeats(subscriptionId)).toBe(1);
+    expect(await auditActions(org.orgId)).toEqual([
+      AUDIT_ACTIONS.PROGRAM.PROGRAM_UNASSIGNED,
+    ]);
+  });
+
   it("removes an unused seat and frees its billed seat once, even after a cancel", async () => {
     const { org, programId, seatId, subscriptionId } = await seedTwoSeats();
     const remove = () =>
