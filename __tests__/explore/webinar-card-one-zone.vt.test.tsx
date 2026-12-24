@@ -33,27 +33,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const card = (pricePaise: number) => (
+  <ClientWebinarRegistration
+    webinarPlanId="plan-1"
+    webinarId="web-1"
+    pricePaise={pricePaise}
+    nextSessionDate={new Date("2026-12-11T10:00:00Z")}
+    sessionStatus="Upcoming"
+    isRegistered={false}
+    isWaiting={false}
+    viewerUserId="u-1"
+    waitlistEnabled={false}
+    seatsTaken={1}
+    maxParticipants={10}
+    refundWindowHours={24}
+  />
+);
+
 it("prints the session and its free-cancellation deadline in the viewer's profile zone, both labelled", () => {
-  render(
-    <ClientWebinarRegistration
-      webinarPlanId="plan-1"
-      webinarId="web-1"
-      pricePaise={50_000}
-      nextSessionDate={new Date("2026-12-11T10:00:00Z")}
-      sessionStatus="Upcoming"
-      isRegistered={false}
-      isWaiting={false}
-      viewerUserId="u-1"
-      waitlistEnabled={false}
-      seatsTaken={1}
-      maxParticipants={10}
-      refundWindowHours={24}
-    />,
-  );
+  render(card(50_000));
   expect(
     screen.getByText("Next session: December 11, 2026 at 2:00 AM PST"),
   ).toBeTruthy();
   expect(
     screen.getByText("Free cancellation until Thu 10 Dec, 2:00 AM PST."),
   ).toBeTruthy();
+});
+
+it("asks for no payment on a free webinar", () => {
+  render(card(0));
+  expect(screen.getByRole("link", { name: "Register Now" })).toBeTruthy();
 });

@@ -20,6 +20,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 import prisma from "@/lib/prisma";
 import { isId } from "@/schemas/common/id";
 import {
@@ -60,6 +61,7 @@ export async function GET(req: NextRequest) {
       status: true,
       expiresAt: true,
       role: true,
+      persona: true,
       organization: {
         select: {
           name: true,
@@ -83,7 +85,7 @@ export async function GET(req: NextRequest) {
     {
       orgName: invitation.organization.name,
       orgLogo: invitation.organization.brandingProfile?.logo ?? null,
-      role: invitation.role,
+      role: memberRoleLabel(invitation.role, invitation.persona),
       expiresAt: invitation.expiresAt.toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } },
