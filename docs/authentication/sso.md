@@ -120,7 +120,10 @@ sequenceDiagram
    when its domain is not covered by the approved provider, or when the org no
    longer holds a verified claim for it. `account.create.before` also refuses a
    second `Account` with the same `providerId` for one user
-   (`SSO_ACCOUNT_ALREADY_LINKED`).
+   (`SSO_ACCOUNT_ALREADY_LINKED`). A provider of a
+   suspended or deactivated organisation is refused
+   (`SSO_ORGANIZATION_INACTIVE`) there and again in `account.update.before`, so
+   a returning login mints no session either.
 3. **Verified users.** `user.create.before` on `/sso/*` returns
    `emailVerified: true`. The approved provider and the covered domain are the
    trust basis. This lets BetterAuth link the account on a later login.

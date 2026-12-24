@@ -32,7 +32,7 @@ Each step needs the one before it. The organisation routes are under `/api/organ
 
 The provider row shows the redirect URI, `${BETTER_AUTH_URL}/api/auth/sso/callback/<providerId>`.
 
-**Set the identity provider up so that it vouches for the email,** or the sign-in is refused. In Entra, add the `xms_edov` optional claim to the ID token. Google accounts must be Workspace accounts, so that the token names a covered domain in `hd`. Every issuer other than Entra must send `email_verified: true`. The [claim checks](../../authentication/sso.md#2-sign-in-claim-checks-and-jit-membership) list each refusal. A suspended or deactivated organisation refuses a new identity (`SSO_ORGANIZATION_INACTIVE`).
+**Set the identity provider up so that it vouches for the email,** or the sign-in is refused. In Entra, add the `xms_edov` optional claim to the ID token. Google accounts must be Workspace accounts, so that the token names a covered domain in `hd`. Every issuer other than Entra must send `email_verified: true`. The [claim checks](../../authentication/sso.md#2-sign-in-claim-checks-and-jit-membership) list each refusal. While the organisation is suspended or deactivated, its provider signs nobody in, new identity or returning (`SSO_ORGANIZATION_INACTIVE`). Members still reach their own account with a password (or **Forgot password**) or Google.
 
 An identity that passes is marked verified, so it links to an existing verified account with the same email. A person holds one identity per provider (`SSO_ACCOUNT_ALREADY_LINKED`).
 
