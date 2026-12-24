@@ -21,9 +21,9 @@ vi.mock("@tanstack/react-query", () => ({
         ? currentDetail
         : queryKey[0] === "reviewable-session"
           ? currentReviewable
-          : // Not read yet, so the page shows no extra sessions.
+          : // Not read yet unless a test sets it, so the page shows no extra sessions.
             queryKey[0] === "extra-sessions"
-            ? undefined
+            ? currentExtras
             : [],
     isLoading: false,
     isError: false,
@@ -76,6 +76,8 @@ const DAY = 24 * 60 * 60 * 1000;
 let currentDetail: TAppointmentDetail;
 let currentReviewable: unknown[] = vi.hoisted(() => []);
 let viewerId = vi.hoisted(() => "u-ethan");
+/** What the read of the free extra sessions answers. */
+let currentExtras: Record<string, unknown> | undefined;
 
 const user = (id: string, name: string) => ({ id, name, image: null });
 
@@ -346,6 +348,37 @@ describe("learner · CONFIRMED mentorship, one of four allocated (#1766)", () =>
     expect(html).not.toContain("0 of 1");
     expect(html.split("1 of 4 sessions scheduled")).toHaveLength(2);
     expect(html).not.toContain("Program progress");
+  });
+});
+
+describe("the free extra sessions of a mentorship", () => {
+  it.each([
+    ["the expert of an approved plan", true, "u-ethan", "expert", "APPROVED"],
+    [
+      "the expert of one still requested",
+      false,
+      "u-ethan",
+      "expert",
+      "PENDING",
+    ],
+    ["its learner", false, "u-rachel", "learner", "APPROVED"],
+  ] as const)("%s: may add one is %s", (_who, mayAdd, viewer, role, status) => {
+    viewerId = viewer;
+    currentDetail = { ...confirmedOneOfFour() };
+    const { appointment } = currentDetail as {
+      appointment: { mentorship: object };
+    };
+    appointment.mentorship = { ...appointment.mentorship, status };
+    currentExtras = {
+      allowed: 1,
+      used: 0,
+      longestMinutes: 60,
+      lastSoldEndsAt: new Date(NOW).toISOString(),
+      extras: [],
+    };
+    const html = render(role);
+    currentExtras = undefined;
+    expect(html.includes("Add an extra session")).toBe(mayAdd);
   });
 });
 

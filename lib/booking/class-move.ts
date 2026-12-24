@@ -410,7 +410,7 @@ async function assertTimesOpen(
 }
 
 /** The attendees who already hold another booking at one of the new times. */
-async function clashingAttendees(
+export async function clashingAttendees(
   db: Parameters<typeof attendeeClashes>[0],
   appointmentId: string,
   seatUserIds: string[],
