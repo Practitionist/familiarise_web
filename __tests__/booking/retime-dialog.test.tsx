@@ -105,6 +105,26 @@ describe("RetimeDialog", () => {
     expect(pickerProps.at(-1)).toMatchObject({ purpose: "retime" });
   });
 
+  it("sets a missed webinar's one new date inside its window, whatever moves are left", () => {
+    mockMovesLeft = 0;
+    const newDate = {
+      offerBy: new Date("2099-12-08T06:15:00.000Z"),
+      latestStart: new Date("2099-12-19T06:15:00.000Z"),
+    };
+    render(
+      <RetimeDialog {...props} webinarId="w-1" newDate={newDate} isOpen />,
+    );
+    expect(screen.getByText(/Tue 8 Dec, 12:00 PM/)).toBeInTheDocument();
+    expect(screen.queryByText(/already moved twice/)).toBeNull();
+    expect(pickerProps.at(-1)).toMatchObject({
+      latestStart: newDate.latestStart,
+      event: { webinarId: "w-1", moving: false },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "pick a time" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set the new date" }));
+    expect(props.onConfirm).toHaveBeenCalledWith("2099-12-10T06:00:00.000Z");
+  });
+
   it("forgets the pick when closed", () => {
     const { rerender } = render(<RetimeDialog {...props} isOpen />);
     fireEvent.click(screen.getByRole("button", { name: "pick a time" }));

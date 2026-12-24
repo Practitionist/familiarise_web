@@ -29,8 +29,8 @@ import {
   liveParticipant,
   releaseParticipant,
 } from "@/lib/booking/participants";
-import { cancelClassExtraSession } from "@/lib/booking/class-extra-session";
-import { readHostedClass } from "@/lib/booking/class-sessions";
+import { cancelExtraSession } from "@/lib/booking/extra-session-doors";
+import { readExtraParent } from "@/lib/booking/extra-session-parent";
 import {
   hasExtrasAhead,
   reasonWithExtras,
@@ -135,7 +135,7 @@ type WorkItem =
   | { kind: "consultation" | "mentorship"; id: string }
   | { kind: "webinar-event" | "class-event"; id: string }
   | { kind: "webinar-attendance" | "class-attendance"; id: string }
-  | { kind: "extra-session"; id: string; classAppointmentId: string };
+  | { kind: "extra-session"; id: string; parentAppointmentId: string };
 
 type FutureSlotFilter = {
   completionStatus: "SCHEDULED";
@@ -254,41 +254,45 @@ async function collectLearnerWork(
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
-  const [consultations, mentorships, attendedSlots] = await Promise.all([
-    prisma.consultation.findMany({
-      where: {
-        requestedById: learnerProfileId,
-        status: { in: [...CANCELLABLE_FROM] },
-        appointment: { occurrences: { some: futureSlot } },
-      },
-      select: { id: true },
-    }),
-    prisma.mentorship.findMany({
-      where: {
-        requestedById: learnerProfileId,
-        status: { in: [...CANCELLABLE_FROM] },
-      },
-      select: { id: true },
-    }),
-    prisma.appointmentOccurrence.findMany({
-      where: {
-        ...unendedSlot(futureSlot.startsAt.gt),
-        appointment: {
-          OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
-          participants: {
-            some: { ...liveParticipant(targetUserId), role: "LEARNER" },
+  const [consultations, mentorships, attendedSlots, extras] = await Promise.all(
+    [
+      prisma.consultation.findMany({
+        where: {
+          requestedById: learnerProfileId,
+          status: { in: [...CANCELLABLE_FROM] },
+          appointment: { occurrences: { some: futureSlot } },
+        },
+        select: { id: true },
+      }),
+      prisma.mentorship.findMany({
+        where: {
+          requestedById: learnerProfileId,
+          status: { in: [...CANCELLABLE_FROM] },
+        },
+        select: { id: true },
+      }),
+      prisma.appointmentOccurrence.findMany({
+        where: {
+          ...unendedSlot(futureSlot.startsAt.gt),
+          appointment: {
+            OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
+            participants: {
+              some: { ...liveParticipant(targetUserId), role: "LEARNER" },
+            },
           },
         },
-      },
-      select: {
-        appointment: { select: { webinarId: true, classId: true } },
-      },
-    }),
-  ]);
+        select: {
+          appointment: { select: { webinarId: true, classId: true } },
+        },
+      }),
+      collectExtras(futureSlot, endedPlan({ requestedById: learnerProfileId })),
+    ],
+  );
 
   const work: WorkItem[] = [
     ...consultations.map((c) => ({ kind: "consultation" as const, id: c.id })),
     ...mentorships.map((s) => ({ kind: "mentorship" as const, id: s.id })),
+    ...extras,
   ];
   const webinarIds = new Set<string>();
   const classIds = new Set<string>();
@@ -350,18 +354,17 @@ async function collectExpertWork(
         select: { id: true },
       }),
       // Extras of a class whose sold sessions are over; one still running takes its extras with it above.
-      prisma.appointment.findMany({
-        where: {
-          occurrences: { some: { ...futureSlot, deletedAt: null } },
-          extraOf: {
+      collectExtras(futureSlot, {
+        OR: [
+          {
             class: { classPlan: { expertProfileId } },
             NOT: {
               class: { status: { in: EVENT_ALLOWED_FROM.CANCELLED } },
               occurrences: { some: futureSlot },
             },
           },
-        },
-        select: { id: true, extraOfAppointmentId: true },
+          endedPlan({ mentorshipPlan: { expertProfileId } }),
+        ],
       }),
     ]);
   return [
@@ -369,12 +372,33 @@ async function collectExpertWork(
     ...mentorships.map((s) => ({ kind: "mentorship" as const, id: s.id })),
     ...webinars.map((w) => ({ kind: "webinar-event" as const, id: w.id })),
     ...classes.map((c) => ({ kind: "class-event" as const, id: c.id })),
-    ...extras.flatMap(({ id, extraOfAppointmentId: classAppointmentId }) =>
-      classAppointmentId
-        ? [{ kind: "extra-session" as const, id, classAppointmentId }]
-        : [],
-    ),
+    ...extras,
   ];
+}
+
+/** A plan that is over; cancelling a live one takes its extras with it. */
+const endedPlan = (plan: Prisma.MentorshipWhereInput) =>
+  ({
+    mentorship: { ...plan, status: { notIn: [...CANCELLABLE_FROM] } },
+  }) satisfies Prisma.AppointmentWhereInput;
+
+/** The extra sessions still ahead of the sold bookings that match. */
+async function collectExtras(
+  futureSlot: FutureSlotFilter,
+  extraOf: Prisma.AppointmentWhereInput,
+): Promise<WorkItem[]> {
+  const extras = await prisma.appointment.findMany({
+    where: {
+      occurrences: { some: { ...futureSlot, deletedAt: null } },
+      extraOf,
+    },
+    select: { id: true, extraOfAppointmentId: true },
+  });
+  return extras.flatMap(({ id, extraOfAppointmentId: parentAppointmentId }) =>
+    parentAppointmentId
+      ? [{ kind: "extra-session" as const, id, parentAppointmentId }]
+      : [],
+  );
 }
 
 // Dispatch a single work item; every failure is recorded and swallowed so the
@@ -415,10 +439,10 @@ async function runWorkItem(
         });
         break;
       case "extra-session": {
-        const hosted = await readHostedClass(item.classAppointmentId);
-        if (!hosted.found) break;
-        await cancelClassExtraSession({
-          hosted,
+        const parent = await readExtraParent(item.parentAppointmentId);
+        if (!parent) break;
+        await cancelExtraSession({
+          parent,
           extraId: item.id,
           actorUserId: initiatedByUserId,
           byStaff: true,
@@ -784,6 +808,7 @@ function moderationRefundOwed(
 async function notifyExclusiveCancellation(
   kind: "consultation" | "mentorship",
   engagement: NormalizedEngagement,
+  hadExtras: boolean,
 ): Promise<void> {
   const userIds = [
     engagement.expertUser?.id,
@@ -806,7 +831,7 @@ async function notifyExclusiveCancellation(
       // #536 — never show the customer a placeholder as the session's name.
       planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
       dashboardUrl: notificationHref(engagementOrgId, "appointments"),
-      reason: "MODERATION",
+      reason: reasonWithExtras("MODERATION", hadExtras),
       cancelledBy: "system",
     },
     { required: { kind: "CANCELLED_BY_STAFF", recipients: userIds } },
@@ -821,7 +846,7 @@ async function notifyExclusiveCancellation(
         // Required only for the learner; the expert's copy follows their switch, unlike the bell.
         attendeeUserIds: [engagement.learnerUser?.id],
         cancelledBy: "Familiarise",
-        reason: "Account moderation",
+        reason: reasonWithExtras("Account moderation", hadExtras),
         dashboardUrl: appointmentItemHref(engagementAppointmentId),
       },
       EMAIL_BUDGET_MS.JOB,
@@ -840,11 +865,16 @@ async function cancelExclusiveEngagement(
 ) {
   const engagement = await loadExclusiveEngagement(kind, engagementId);
   if (!engagement) return;
+  const appointmentId = engagement.appointments[0]?.id ?? null;
+  const hadExtras =
+    kind === "mentorship" &&
+    !!appointmentId &&
+    (await hasExtrasAhead(prisma, appointmentId));
 
   const cancelled = await casCancelExclusiveEngagement(
     kind,
     engagementId,
-    engagement.appointments[0]?.id ?? null,
+    appointmentId,
     ctx,
   );
   if (!cancelled) return; // nothing to cancel, so no refund
@@ -869,7 +899,7 @@ async function cancelExclusiveEngagement(
     }
   }
 
-  await notifyExclusiveCancellation(kind, engagement);
+  await notifyExclusiveCancellation(kind, engagement, hadExtras);
 }
 
 /**

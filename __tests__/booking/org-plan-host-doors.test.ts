@@ -46,6 +46,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     webinar: { findUnique: async () => ({ webinarPlan: plan }) },
     class: { findUnique: async () => ({ classPlan: plan }) },
+    mentorship: { findUnique: async () => ({ mentorshipPlan: plan }) },
     orgMembership: {
       count: (...a: unknown[]) => activeExpertCount(...a),
       findUnique: (...a: unknown[]) => membershipOf(...a),
@@ -91,9 +92,17 @@ vi.mock("../../lib/booking/seat-leave", () => ({
 vi.mock("../../lib/booking/class-session-move", () => ({
   moveClassSessions: (...a: unknown[]) => hosted(...a),
 }));
-vi.mock("../../lib/booking/class-extra-session", () => ({
-  addClassExtraSession: (...a: unknown[]) => hosted(...a),
-  cancelClassExtraSession: (...a: unknown[]) => hosted(...a),
+vi.mock("../../lib/booking/extra-session-doors", () => ({
+  addExtraSession: (...a: unknown[]) => hosted(...a),
+  cancelExtraSession: (...a: unknown[]) => hosted(...a),
+}));
+let extraKind: "class" | "mentorship" = "class";
+vi.mock("../../lib/booking/extra-session-parent", () => ({
+  readExtraParent: async (appointmentId: string) => ({
+    kind: extraKind,
+    appointmentId,
+    eventId: "event-1",
+  }),
 }));
 vi.mock("../../lib/booking/class-retime", () => ({
   retimeClassSeries: (...a: unknown[]) => hosted(...a),
@@ -171,6 +180,14 @@ const DOORS = [
     refusal: { status: 403, code: undefined },
   },
   {
+    door: "mentorship extra session",
+    call: () => {
+      extraKind = "mentorship";
+      return addExtra(post({ startsAt: START, minutes: 60 }), context);
+    },
+    refusal: { status: 403, code: undefined },
+  },
+  {
     door: "class session cancel",
     call: () => cancelSession(post({}), context),
     refusal: { status: 403, code: "FORBIDDEN" },
@@ -197,6 +214,7 @@ const NAMED_EXPERT = {
 
 beforeEach(() => {
   plan = ORG_PLAN;
+  extraKind = "class";
   caller = NAMED_EXPERT;
   activeExpertCount.mockResolvedValue(0);
   membershipOf.mockResolvedValue(null);

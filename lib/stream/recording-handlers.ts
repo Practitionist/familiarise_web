@@ -4,6 +4,7 @@
  */
 
 import type { z } from "zod";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   type Prisma,
@@ -46,66 +47,25 @@ import type {
 
 export { parseSlotIdFromCallId };
 
+const namedPlan = {
+  include: { expertProfile: { select: { user: { select: { name: true } } } } },
+} as const;
+
+const NAMED_SOLD_PLANS = {
+  mentorship: { include: { mentorshipPlan: namedPlan } },
+  class: { include: { classPlan: namedPlan } },
+} as const;
+
 const RECORDING_READY_INCLUDE = {
   occurrence: {
     include: {
       appointment: {
         include: {
-          consultation: {
-            include: {
-              consultationPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          trial: {
-            include: {
-              mentorshipPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          webinar: {
-            include: {
-              webinarPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          class: {
-            include: {
-              classPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
+          ...NAMED_SOLD_PLANS,
+          consultation: { include: { consultationPlan: namedPlan } },
+          trial: { include: { mentorshipPlan: namedPlan } },
+          webinar: { include: { webinarPlan: namedPlan } },
+          extraOf: { include: NAMED_SOLD_PLANS },
         },
       },
     },
@@ -119,6 +79,14 @@ const RECORDING_FAILED_INCLUDE = {
         include: {
           webinar: { select: { id: true } },
           class: { select: { id: true } },
+          mentorship: { select: { id: true } },
+          extraOf: {
+            select: {
+              id: true,
+              class: { select: { id: true } },
+              mentorship: { select: { id: true } },
+            },
+          },
         },
       },
     },
@@ -781,7 +749,7 @@ export async function handleRecordingReady(
       ? Math.max(0, Math.round(rawDurationMs / (1000 * 60)))
       : 0;
 
-    const appointment = meeting.occurrence.appointment;
+    const appointment = withParentPlan(meeting.occurrence.appointment);
 
     const discard = await recordingDiscardReason(
       meeting.id,
@@ -991,19 +959,17 @@ export async function handleRecordingFailed(
         },
       }));
 
-    const appointment = meeting.occurrence.appointment;
-    const userIds = appointment
-      ? await getEventAttendeeIds(appointment, meeting.occurrence.ordinal)
-      : [];
-
-    if (appointment) {
-      await notifyRecordingFailedChunked(
-        userIds,
-        streamCallId,
-        failedRow.id,
-        appointment,
-      );
-    }
+    const appointment = withParentPlan(meeting.occurrence.appointment);
+    const userIds = await getEventAttendeeIds(
+      appointment,
+      meeting.occurrence.ordinal,
+    );
+    await notifyRecordingFailedChunked(
+      userIds,
+      streamCallId,
+      failedRow.id,
+      appointment,
+    );
 
     streamLogger.info("Meeting session updated - recording failed", {
       sessionId: meeting.id,

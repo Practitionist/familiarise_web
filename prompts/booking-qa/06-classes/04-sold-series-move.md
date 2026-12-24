@@ -220,6 +220,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 3. Open the picker for session 4 and turn on **Show times outside my hours** and pick a time outside H2's hours, then look for a time H3 has not published, the time of session 5, and a day that already holds two sessions.
 4. Send the first POST again by hand, once with the same `Idempotency-Key` and once without. Then POST two sessions of which one is outside H3's hours.
 5. As ST and as H3, POST the same body.
+6. As H2, choose **Move this session** on session 5, pick a time, then **Move another session too** and add session 6. Save.
 
 **Expect:**
 
@@ -230,6 +231,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - Step 3: the first can be picked and reads "This time is outside your published hours. You can still use it." The second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
 - Step 4: both repeats answer 200 with the first answer and send nothing. The pair answers 409 `COHOST_OUTSIDE_HOURS` and moves neither.
 - Step 5: 403.
+- Step 6: the list offers only sessions that may move. The box shows both old and new times, and the button reads **Move 2 sessions**. Both move together, and each learner gets one bell and one email naming both.
 
 **Probe further:** on a class nobody has bought there is no such action, and the POST answers 409 `USE_TIMINGS`.
 
@@ -257,7 +259,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-50d — The host adds and cancels a free extra session
 
-**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/class-extra-session.ts`.
+**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`.
 
 **Setup:** a published class of eight one-hour sessions with B1 (paid) and B3 (free) seated; H3 an accepted co-host.
 
@@ -269,7 +271,8 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 4. As H2, add a second extra, then try a third. Cancel **Extra 1** and add another.
 5. Fifteen minutes before an extra, join as H2 and B1. After its start, look for its **Cancel**.
 6. As B1, leave the class, then open the extra's room link again. As B2, buy a seat, then look at the section.
-7. As H2, cancel the whole class while an extra is ahead.
+7. As H2, turn on recording for the class, run an extra and press Record. Say no as someone on stage, then yes. When the file is ready, open the class as H2, B3 and B2 (who joined after it ran), and the Library as B3. Switch "late joiners get past recordings" off and on for B2.
+8. As H2, cancel the whole class while an extra is ahead.
 
 **Expect:**
 
@@ -280,6 +283,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - Step 4: the third is greyed ("You've used all 2"). The cancel sends B1 and B3 a bell and an email saying the class itself goes ahead. The new one is **Extra 3**.
 - Step 5: both enter the same room. A started extra has no **Cancel**.
 - Step 6: B1 can't enter. B2 sees the extra.
-- Step 7: the extra is cancelled with the class, and the class's cancel notice says so. Refunds count the sold sessions only. A strike, a make-up or money for an extra is a **BUG** (P1).
+- Step 7: Record is refused while the setting is off or someone who can be heard has not said yes. H2 and B3 see **Recording** beside the extra and a card "Extra N" under the class's name in the Library; its page goes back to the class. B2 sees it only while the setting is on. Extra 1 never appears as Session 1 of this or another batch.
+- Step 8: the extra is cancelled with the class, and the class's cancel notice says so. Refunds count the sold sessions only. A strike, a make-up or money for an extra is a **BUG** (P1).
 
 **Probe further:** complete a class, add an extra inside 14 days of its last session, then ban H2 as an admin: the extra is cancelled and B1 is told. Banning H3 instead leaves it.
