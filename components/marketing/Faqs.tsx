@@ -19,7 +19,7 @@ export function Faqs({
     })),
   };
   return (
-    <Section title={title} intro={intro}>
+    <Section title={title} intro={intro} split>
       <script
         type="application/ld+json"
         // Escaping `<` stops an answer from closing the script block.
@@ -27,12 +27,9 @@ export function Faqs({
           __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
         }}
       />
-      <div className="space-y-3">
+      <div className="border-t border-border">
         {items.map((faq) => (
-          <details
-            key={faq.question}
-            className="group rounded-2xl border border-border bg-card px-5"
-          >
+          <details key={faq.question} className="group border-b border-border">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-fluid-lg font-semibold text-foreground [&::-webkit-details-marker]:hidden">
               {faq.question}
               <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180" />

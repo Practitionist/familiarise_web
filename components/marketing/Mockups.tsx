@@ -22,7 +22,7 @@ function Frame({
     <div
       aria-hidden
       className={cn(
-        "rounded-3xl border border-zinc-200 bg-white p-5 text-zinc-900 shadow-2xl",
+        "rounded-lg border-2 border-zinc-950 bg-white p-5 text-zinc-900",
         className,
       )}
     >
@@ -35,8 +35,8 @@ export function BookingMockup({ session }: Readonly<{ session: string }>) {
   return (
     <Frame>
       <div className="flex items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-100">
-          <User className="h-6 w-6 text-indigo-600" />
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-lime-300">
+          <User className="h-6 w-6 text-zinc-950" />
         </span>
         <div>
           <p className="font-bold">{session}</p>
@@ -50,9 +50,9 @@ export function BookingMockup({ session }: Readonly<{ session: string }>) {
           <span
             key={day}
             className={cn(
-              "rounded-xl border py-3",
+              "rounded-md border py-3",
               i === 1
-                ? "border-indigo-600 bg-indigo-600 text-white"
+                ? "border-zinc-950 bg-zinc-950 text-white"
                 : "border-zinc-200",
             )}
           >
@@ -66,14 +66,14 @@ export function BookingMockup({ session }: Readonly<{ session: string }>) {
             key={time}
             className={cn(
               "flex-1 rounded-full border py-2 text-center",
-              i === 2 ? "border-indigo-600 font-semibold" : "border-zinc-200",
+              i === 2 ? "border-zinc-950 font-semibold" : "border-zinc-200",
             )}
           >
             {time}
           </span>
         ))}
       </div>
-      <p className="mt-5 rounded-xl bg-lime-300 py-3 text-center font-bold">
+      <p className="mt-5 rounded-md bg-coral py-3 text-center font-bold">
         Confirm and pay
       </p>
       <p className="mt-3 text-center text-fluid-xs text-zinc-500">
@@ -115,14 +115,14 @@ export function NotesMockup() {
   return (
     <Frame>
       <p className="flex items-center gap-2 font-bold">
-        <FileText className="h-5 w-5 text-indigo-600" />
+        <FileText className="h-5 w-5 text-zinc-950" />
         resume.pdf
       </p>
       <div className="mt-4 space-y-2">
         {["w-full", "w-5/6", "w-2/3"].map((width) => (
           <div key={width} className={cn("h-3 rounded bg-zinc-100", width)} />
         ))}
-        <p className="rounded-xl bg-amber-100 p-3 text-fluid-sm">
+        <p className="rounded-md bg-lime-200 p-3 text-fluid-sm">
           Note: lead with the project, not the coursework.
         </p>
         {["w-full", "w-3/4"].map((width) => (

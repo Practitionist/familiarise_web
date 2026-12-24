@@ -60,6 +60,7 @@ const config: Config = {
         "2xl": "calc(var(--radius) + 8px)",
       },
       colors: {
+        coral: "#ff6b4a",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {

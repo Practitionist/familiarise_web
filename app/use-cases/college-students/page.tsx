@@ -1,31 +1,14 @@
 import type { Metadata } from "next";
-import {
-  Briefcase,
-  CalendarClock,
-  ChartColumn,
-  Code,
-  FileText,
-  GraduationCap,
-  MessageSquare,
-  Network,
-  Package,
-  Presentation,
-  RefreshCcw,
-  ShieldCheck,
-  Star,
-  Users,
-  Video,
-} from "lucide-react";
 import { Suspense } from "react";
 
 import { RecruitBand, SearchClosing } from "@/components/marketing/Bands";
 import {
   CompareTable,
-  FeatureGrid,
-  Numbered,
+  Entries,
+  LinkRows,
+  PhotoBeside,
   Quotes,
   Showcase,
-  Tiles,
   Timeline,
 } from "@/components/marketing/Blocks";
 import { ExpertGrid } from "@/components/marketing/ExpertGrid";
@@ -40,7 +23,7 @@ import { Section } from "@/components/marketing/Section";
 import { StickyCta } from "@/components/marketing/StickyCta";
 import type { Quote } from "@/components/marketing/types";
 
-import { COPY } from "./data";
+import { COMPARISON, FAQS, HERO, NEEDS, SEASON, SITUATIONS } from "./data";
 
 export const revalidate = 3600;
 
@@ -50,123 +33,24 @@ export const metadata: Metadata = {
     "Placement season, off-campus hunting, and the job-vs-GATE-vs-CAT-vs-GRE fork — talk 1:1 with people who have already run them. Rupee pricing on the profile, full refund 24 hours ahead.",
 };
 
-const search = (term: string) =>
-  `/explore/experts?search=${encodeURIComponent(term)}`;
-
-const TOPICS = [
-  {
-    label: "Interview prep",
-    href: search("Interview Prep"),
-    icon: MessageSquare,
-  },
-  { label: "DSA", href: search("DSA"), icon: Code },
-  { label: "System design", href: search("System Design"), icon: Network },
-  { label: "Data science", href: search("Data Science"), icon: ChartColumn },
-  { label: "Technology", href: search("Technology"), icon: Video },
-  { label: "Business", href: search("Business"), icon: Briefcase },
-  { label: "Creative arts", href: search("Creative Arts"), icon: Presentation },
-  { label: "Education", href: search("Education"), icon: GraduationCap },
-];
-
-const FORMATS = [
-  {
-    title: "1:1 sessions",
-    description: "One person, one call, one question you need settled.",
-    href: "/explore/experts",
-    icon: Video,
-  },
-  {
-    title: "Mentorship",
-    description: "The same expert with you over weeks or months.",
-    href: "/use-cases/mentorship",
-    icon: CalendarClock,
-  },
-  {
-    title: "Classes",
-    description: "A structured course, taken with a group.",
-    href: "/explore/programs?tab=class",
-    icon: Users,
-  },
-  {
-    title: "Webinars",
-    description: "A live talk you can join for a single topic.",
-    href: "/explore/programs?tab=webinar",
-    icon: Presentation,
-  },
-  {
-    title: "Digital products",
-    description: "Guides and material an expert has already written.",
-    href: "/explore/products",
-    icon: Package,
-  },
-];
-
 const HOW = [
   {
     title: "Pick a person and a slot",
     description:
-      "Price, session length and reviews are on the profile before you book.",
-    points: [
-      "Search by company, skill or topic",
-      "Pay in rupees by UPI, card or net banking",
-      "No cohort fee and no income-share agreement",
-    ],
+      "Their price, session length and reviews are on the profile. Choose a time and pay in rupees.",
     visual: <BookingMockup session="Resume review" />,
   },
   {
-    title: "Send your work ahead",
+    title: "Send your resume first",
     description:
-      "Attach your resume or portfolio so the call is spent talking, not reading.",
-    points: [
-      "Documents attach to the booking",
-      "Experts can return them with review notes",
-    ],
+      "Attach it to the booking so the call is spent on what to change, and get it back with notes.",
     visual: <NotesMockup />,
   },
   {
-    title: "Meet inside Familiarise",
-    description: "Join the video call from your booking. No separate app.",
-    points: [
-      "Video call and chat in one place",
-      "Leave a review once the session is done",
-    ],
+    title: "Join the call from your booking",
+    description:
+      "Video and chat run inside Familiarise. When the session is done you can leave a review.",
     visual: <CallMockup />,
-  },
-];
-
-const PROMISES = [
-  {
-    title: "Full refund 24 hours ahead",
-    description:
-      "The terms are recorded against your booking when you pay. If your expert cancels, you are refunded in full.",
-    icon: RefreshCcw,
-  },
-  {
-    title: "Reschedule when a drive clashes",
-    description:
-      "Move a session yourself with more than 24 hours to go. Each side can move it twice.",
-    icon: CalendarClock,
-  },
-  {
-    title: "Reviewed documents",
-    description:
-      "Experts submit identity and credential documents, and our staff check them before a profile is marked Verified.",
-    icon: ShieldCheck,
-  },
-  {
-    title: "Reviews from real bookings",
-    description: "Only someone who completed a session can leave one.",
-    icon: Star,
-  },
-  {
-    title: "Chat on the platform",
-    description: "Keep the conversation next to the booking it belongs to.",
-    icon: MessageSquare,
-  },
-  {
-    title: "Notes on your work",
-    description: "Get your resume back with comments you can act on.",
-    icon: FileText,
   },
 ];
 
@@ -174,24 +58,21 @@ const PROMISES = [
 const QUOTES: Quote[] = [];
 
 export default function CollegeStudentsPage() {
-  const { hero, pains, spine, sessions, comparison, faqs, closing } = COPY;
   return (
     <div className="w-full pb-24 md:pb-0">
       <SearchHero
-        eyebrow={hero.eyebrow}
-        titleLead={hero.titleLead}
-        titleAccent={hero.titleAccent}
-        subtitle={hero.subtitle}
+        eyebrow={HERO.eyebrow}
+        title={HERO.title}
+        subtitle={HERO.subtitle}
         searchLabel="Company, skill or topic"
-        popular={TOPICS.slice(0, 3)}
-        assurances={hero.assurances}
+        note={HERO.note}
         visual={<BookingMockup session="Mock interview" />}
       />
-      <Section title="What do you need this month?">
-        <Tiles items={TOPICS} />
+      <Section title="What do you want help with?" tone="lime">
+        <LinkRows items={NEEDS} />
       </Section>
-      <Section title={pains.title} intro={pains.intro} tone="amber">
-        <Numbered items={pains.items} />
+      <Section title={SITUATIONS.title} intro={SITUATIONS.intro} split>
+        <Entries items={SITUATIONS.items} />
       </Section>
       <Suspense fallback={null}>
         <ExpertGrid
@@ -199,50 +80,60 @@ export default function CollegeStudentsPage() {
           intro="Open a profile to see the price, session length and reviews."
         />
       </Suspense>
-      <Section title={sessions.title} intro={sessions.intro} tone="indigo">
-        <Numbered items={sessions.items} />
-      </Section>
       <Section title="From search to session">
         <Showcase items={HOW} />
       </Section>
-      <Section title={spine.title} intro={spine.intro} tone="lime">
-        <Timeline items={spine.items} />
-        <p className="mt-6 text-fluid-sm text-muted-foreground">
-          {spine.footnote}
-        </p>
+      <Section title={SEASON.title} intro={SEASON.intro} tone="ink">
+        <Timeline items={SEASON.items} />
       </Section>
-      <Section title="More than one kind of help">
-        <FeatureGrid items={FORMATS} />
+      <Section title={COMPARISON.title}>
+        <CompareTable columns={COMPARISON.columns} rows={COMPARISON.rows} />
       </Section>
-      <Section title={comparison.title} intro={comparison.intro} tone="indigo">
-        <CompareTable
-          columns={[...comparison.alternatives, comparison.ourLabel]}
-          rows={comparison.rows.map((row) => ({
-            criterion: row.criterion,
-            values: [...row.alternatives, row.ours],
-          }))}
-        />
-        <p className="mt-6 text-fluid-sm text-muted-foreground">
-          {comparison.footnote}
-        </p>
-      </Section>
-      <Section title="What you can count on">
-        <FeatureGrid items={PROMISES} />
-        <Quotes items={QUOTES} />
+      <Section title="After your first call">
+        <PhotoBeside
+          src="/images/fields/technology.webp"
+          alt="A desk with a keyboard, tablet and notebook seen from above"
+        >
+          <LinkRows
+            items={[
+              {
+                title: "Book again",
+                description: "Another mock round before the drive.",
+                href: "/explore/experts",
+              },
+              {
+                title: "Get a mentor",
+                description: "The same expert over weeks or months.",
+                href: "/use-cases/mentorship",
+              },
+              {
+                title: "Join a class",
+                description: "A structured course with a group.",
+                href: "/explore/programs?tab=class",
+              },
+              {
+                title: "Attend a webinar",
+                description: "One topic, live.",
+                href: "/explore/programs?tab=webinar",
+              },
+            ]}
+          />
+          <Quotes items={QUOTES} />
+        </PhotoBeside>
       </Section>
       <RecruitBand
         title="Already placed? Teach the batch behind you."
-        description="Set your own price and hours, and help students with the season you just finished."
+        description="Set your own price and hours, and help students through the season you just finished."
         cta={{ label: "Become an expert", href: "/become-an-expert" }}
       />
-      <Faqs title={faqs.title} intro={faqs.intro} items={faqs.items} />
+      <Faqs title={FAQS.title} items={FAQS.items} />
       <SearchClosing
-        title={closing.title}
-        description={closing.description}
+        title="Book one session and see if it helps."
+        description="Search for the company you are preparing for, or the round that worries you."
         searchLabel="Company, skill or topic"
-        reassurance={closing.reassurance}
+        reassurance={HERO.note}
       />
-      <StickyCta cta={hero.primaryCta} />
+      <StickyCta cta={HERO.cta} />
     </div>
   );
 }
