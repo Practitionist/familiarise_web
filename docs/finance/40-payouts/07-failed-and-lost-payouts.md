@@ -98,7 +98,7 @@ A payout is failed only if the request never left, or RazorpayX rejected it defi
 | The request left and failed with a timeout, 5xx or unreadable success | Stays `PROCESSING`, noted as outcome unknown; a job asks RazorpayX by reference           |
 | The request never left, or a definitive 4xx                           | `FAILED` by conditional update, earnings back to `READY`, debt recovery re-opened         |
 
-A request that was stopped or paused just before it left is not "lost": the payout goes back to `APPROVED` (or a retry hands its attempt back), with nothing sent.
+A request that was stopped or paused just before it left is not "lost", because nothing was sent. An expert first send goes back to `APPROVED`, an organisation first send stays `PROCESSING` for the stuck-payout job, and a retry hands its attempt back.
 
 ```mermaid
 sequenceDiagram
@@ -142,9 +142,9 @@ A job never fails a payout that may have been sent; it parks it instead. Look fo
 ```mermaid
 flowchart TB
   accTitle: Send again in place or park
-  accDescr: A stuck payout RazorpayX holds nothing for is re-armed or failed if it was never staged, parked if it was sent too often or too long ago or its account or earnings changed, held while a gate is on, and otherwise sent again.
+  accDescr: A stuck payout RazorpayX holds nothing for is re-armed or failed if it is an expert payout never staged, parked if it was sent too often or too long ago or its account or earnings changed, held while a gate is on, and otherwise sent again.
   N["RazorpayX holds nothing<br/>under the reference"]
-  T{"Staged or<br/>dated?"}
+  T{"Expert payout<br/>never staged?"}
   Re["Back to APPROVED,<br/>or FAILED at the third miss"]
   C{"Three sends, six days,<br/>account or cover lost?"}
   P["Park for a person"]
@@ -152,8 +152,8 @@ flowchart TB
   H["Wait for the next run"]
   S["Send again in place"]
   N --> T
-  T -->|"no"| Re
-  T -->|"yes"| C
+  T -->|"yes"| Re
+  T -->|"no"| C
   C -->|"yes"| P
   C -->|"no"| G
   G -->|"yes"| H
@@ -170,7 +170,7 @@ flowchart TB
 | The RazorpayX debit account is not the one it was first sent under, or none was recorded                            | `DEBIT_ACCOUNT_CHANGED`, `DEBIT_ACCOUNT_UNVERIFIED` |
 | RazorpayX does not know the gateway id the row carries                                                              | `UNKNOWN_GATEWAY_ID`                                |
 
-A payout that was claimed but never staged was never sent, so a job may act on it: it goes back to `APPROVED` (by a compare-and-set that requires it still unstaged, clearing its cap admission), and on the third "no record" it is failed with its earnings released and the expert told.
+An expert payout that was claimed but never staged was never sent, so a job may act on it: it goes back to `APPROVED` (by a compare-and-set that requires it still unstaged, clearing its cap admission), and on the third "no record" it is failed with its earnings released and the expert told. An organisation payout is never moved back: the job sends it in place, as its first send if it has no date yet.
 
 ### The debit account each payout records
 
@@ -234,6 +234,18 @@ A "no record" can be wrong: the list can miss a payout, or the debit account can
 **Example.** A ₹4,000.00 payout's reply is lost. RazorpayX accepted it, but the list does not show it. Releasing the earnings would pay ₹4,000.00 a second time next Tuesday.
 
 **Look again when** RazorpayX states how long it keeps an idempotency key, or offers a query that proves no payout exists.
+
+## What a run reports
+
+Each key is one report per run, naming the payouts it touched.
+
+| Report key                                                                       | Meaning                                                                                     |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `payout.held-by-member-overage` (also `-by-dispute`, `-by-refund`)               | An expert payout was not claimed: that money is still owed                                  |
+| `org-payout.held-at-send`                                                        | Claimed but not sent: money became owed, or a stop, hold or account change refused the send |
+| `org-payout.shortfall-before-send`                                               | Failed unsent: the earnings no longer cover it                                              |
+| `org-payout.account-refused`                                                     | Failed unsent: the payout account check refused                                             |
+| `org-payout.status-read-held` (stuck and status jobs: `payout.status-read-held`) | A status read proved nothing, and the payout is held                                        |
 
 ## Rules and their enforcers
 
