@@ -34,6 +34,7 @@ export function ClassSeriesRetimeButton({
   expertProfileId,
   schedulingTimezone,
   sessionsPerWeek,
+  ownHoursOnly,
   onMoved,
 }: Readonly<{
   appointmentId: string;
@@ -42,6 +43,8 @@ export function ClassSeriesRetimeButton({
   /** The class's own zone: its weekly pattern is wall-clock time there. */
   schedulingTimezone: string;
   sessionsPerWeek: number;
+  /** Set when someone other than the host moves it. */
+  ownHoursOnly?: boolean;
   onMoved: () => void;
 }>) {
   const [open, setOpen] = useState(false);
@@ -78,7 +81,8 @@ export function ClassSeriesRetimeButton({
               Pick a new weekly pattern. Every session at least 24 hours away
               moves to it; anything sooner keeps its time. Learners are told,
               keep their seats, and anyone who can&apos;t make the new times can
-              leave with a full refund.
+              leave with a full refund. To move only some, use Move this session
+              beside one of them and add the others there.
             </DialogDescription>
           </DialogHeader>
           {movable.isPending && (
@@ -117,6 +121,7 @@ export function ClassSeriesRetimeButton({
               totalSessions={movable.data.count}
               sessionsPerWeek={sessionsPerWeek}
               hasSessions
+              ownHoursOnly={ownHoursOnly}
               onSaved={() => {
                 setOpen(false);
                 onMoved();
