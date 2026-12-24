@@ -1,7 +1,11 @@
-import Image from "next/image";
 import Link from "next/link";
-import { FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ProductCover } from "@/components/explore/ProductCover";
+import {
+  NoProductsYet,
+  PANEL_BUTTON,
+  PANEL_LINK,
+  ProductsPanel,
+} from "@/components/explore/ProductsPanel";
 import { listPublicDigitalProducts } from "@/lib/data/digital-products-public";
 import { sellerLabel } from "@/lib/digital-products/seller";
 import {
@@ -12,6 +16,19 @@ import { DIGITAL_PRODUCT_CATEGORY_LABEL } from "@/lib/digital-products/constants
 import { ProductCardPrice } from "@/components/digital-products/StruckPrice";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { RatingBadge } from "@/components/digital-products/reviews/StarRating";
+
+const FOCUS =
+  "focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-page-deep";
+const PAGER = `inline-flex min-h-12 items-center rounded-xl border-2 px-5 font-bold ${FOCUS}`;
+
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join("");
+}
 
 export async function ProductsGrid({
   query,
@@ -34,134 +51,183 @@ export async function ProductsGrid({
 
   if (products.length === 0 && page > 1 && total > 0) {
     return (
-      <div className="py-24 text-center text-muted-foreground">
-        <p className="text-lg font-medium">That page has no products</p>
-        <Button asChild variant="outline" className="mt-4">
-          <Link href={`${basePath}${productsQueryString(query, { page: 1 })}`}>
-            Back to the first page
-          </Link>
-        </Button>
-      </div>
+      <ProductsPanel
+        title="That page has no products"
+        text="The list ends before this page."
+      >
+        <Link
+          href={`${basePath}${productsQueryString(query, { page: 1 })}`}
+          className={PANEL_BUTTON}
+        >
+          Back to the first page
+        </Link>
+      </ProductsPanel>
     );
   }
 
-  if (products.length === 0) {
+  if (products.length === 0 && filtered) {
+    const active = [
+      query.q && `“${query.q}”`,
+      query.category && DIGITAL_PRODUCT_CATEGORY_LABEL[query.category],
+      query.price && (query.price === "free" ? "Free" : "Paid"),
+    ].filter(Boolean);
     return (
-      <div className="py-24 text-center text-muted-foreground">
-        <FileText className="mx-auto mb-4 h-12 w-12 opacity-40" aria-hidden />
-        <p className="text-lg font-medium">
-          {filtered
-            ? "No products match your search"
-            : "No digital products yet"}
-        </p>
-        <p className="mt-1 text-sm">
-          {filtered
-            ? "Try a different word, or clear the filters."
-            : "Experts' e-books, templates and packs appear here once published."}
-        </p>
-      </div>
+      <ProductsPanel
+        title="No products match your search"
+        text={`You’re filtering by ${active.join(", ")}.`}
+      >
+        <Link href={basePath} className={PANEL_BUTTON}>
+          Clear filters
+        </Link>
+      </ProductsPanel>
     );
   }
+
+  if (products.length === 0 && domainId) {
+    return (
+      <ProductsPanel
+        title="No digital products in this field yet"
+        text="Other fields have some, and an expert in this one can help you directly."
+      >
+        <Link href="/explore/products" className={PANEL_BUTTON}>
+          See all products
+        </Link>
+        <Link href="/explore/experts" className={PANEL_LINK}>
+          Find an expert
+        </Link>
+      </ProductsPanel>
+    );
+  }
+
+  if (products.length === 0) return <NoProductsYet />;
 
   const firstShown = (page - 1) * perPage + 1;
   const lastShown = firstShown + products.length - 1;
+  const pages = Math.ceil(total / perPage);
   const hasPrevious = page > 1;
   const hasNext = lastShown < total;
 
   return (
-    <div className="space-y-6">
-      <p className="text-sm text-muted-foreground" aria-live="polite">
+    <div>
+      <h2
+        className="my-4 font-headline text-[1.75rem] font-extrabold tracking-[-0.03em]"
+        aria-live="polite"
+      >
         Showing {firstShown}–{lastShown} of {total}
-      </p>
-      <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {products.map((product) => (
-          <li key={product.id}>
-            <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
-              <div className="relative flex aspect-video items-center justify-center bg-muted">
-                {product.coverImagePath ? (
-                  <Image
-                    src={product.coverImagePath}
-                    alt=""
-                    fill
-                    sizes="(min-width: 1280px) 300px, (min-width: 640px) 33vw, 100vw"
-                    className="object-cover"
-                  />
-                ) : (
-                  <FileText
-                    className="h-10 w-10 text-muted-foreground/40"
-                    aria-hidden
-                  />
-                )}
-              </div>
-              <div className="flex flex-1 flex-col gap-2 p-4">
-                {/* The card clips what overflows it, so a long price wraps under the category and the rating has its own line. */}
-                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                    {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]}
-                  </span>
-                  <span className="font-semibold text-primary">
-                    <ProductCardPrice
-                      pricePaise={product.pricePaise}
-                      struckPricePaise={product.struckPricePaise}
-                      struckUntil={product.struckUntil}
-                      gstRegistered={gstRegistered}
-                    />
-                  </span>
-                </div>
-                <div>
-                  <RatingBadge rating={product.rating} />
-                </div>
-                <h3 className="line-clamp-2 text-sm font-medium transition-colors group-hover:text-primary">
+      </h2>
+      {/* Fixed column counts, so a few covers stay cover-sized and sit left. */}
+      <ul className="grid grid-cols-2 gap-x-3.5 gap-y-8 md:grid-cols-3 md:gap-x-6 md:gap-y-10 lg:grid-cols-4 xl:grid-cols-5 [@media(min-width:1800px)]:grid-cols-6 [@media(min-width:2400px)]:grid-cols-8">
+        {products.map((product) => {
+          const seller = sellerLabel(product.creator);
+          return (
+            <li key={product.id} className="min-w-0 max-w-[22rem]">
+              <article className="group relative flex h-full flex-col gap-2 text-sm md:text-[0.9375rem]">
+                <ProductCover
+                  title={product.title}
+                  category={product.category}
+                  seller={seller}
+                  imagePath={product.coverImagePath}
+                />
+                <p className="text-sm text-zinc-600">
+                  {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]} ·{" "}
+                  {product.fileCount}{" "}
+                  {product.fileCount === 1 ? "file" : "files"}
+                </p>
+                <h3 className="text-[0.9375rem] font-bold leading-snug md:text-lg">
                   <Link
                     href={`/explore/products/${product.slug}`}
-                    className="after:absolute after:inset-0"
+                    className="after:absolute after:inset-0 group-hover:underline"
                   >
                     {product.title}
                   </Link>
                 </h3>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="flex flex-wrap items-baseline gap-x-2.5 whitespace-nowrap font-headline text-2xl font-extrabold md:text-3xl [&>s]:font-sans [&>s]:text-sm">
+                  <ProductCardPrice
+                    pricePaise={product.pricePaise}
+                    struckPricePaise={product.struckPricePaise}
+                    struckUntil={product.struckUntil}
+                    gstRegistered={gstRegistered}
+                  />
+                </p>
+                <p>
+                  <RatingBadge rating={product.rating} />
+                </p>
+                <p className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-9 w-9 flex-none place-items-center rounded-full bg-page-deep text-xs font-bold text-white md:grid"
+                  >
+                    {initials(seller)}
+                  </span>
                   {product.creator.href ? (
                     <Link
                       href={product.creator.href}
-                      className="relative z-10 underline-offset-4 hover:text-foreground hover:underline"
+                      className={`relative z-10 inline-flex min-h-11 min-w-0 items-center font-bold underline-offset-4 hover:underline ${FOCUS}`}
                     >
-                      {sellerLabel(product.creator)}
+                      <span className="truncate">{seller}</span>
                     </Link>
                   ) : (
-                    sellerLabel(product.creator)
-                  )}{" "}
-                  · {product.fileCount}{" "}
-                  {product.fileCount === 1 ? "file" : "files"}
+                    <span className="truncate font-bold">{seller}</span>
+                  )}
                 </p>
-              </div>
-            </article>
-          </li>
-        ))}
+                {product.subtitle && (
+                  <details className="group/more relative z-10">
+                    <summary
+                      className={`flex min-h-11 cursor-pointer list-none items-center gap-2.5 font-bold [&::-webkit-details-marker]:hidden ${FOCUS}`}
+                    >
+                      What’s inside
+                      <span aria-hidden="true" className="text-xl">
+                        <span className="group-open/more:hidden">+</span>
+                        <span className="hidden group-open/more:inline">−</span>
+                      </span>
+                    </summary>
+                    <p className="pb-2">{product.subtitle}</p>
+                  </details>
+                )}
+              </article>
+            </li>
+          );
+        })}
       </ul>
       {(hasPrevious || hasNext) && (
         <nav
           aria-label="Pagination"
-          className="flex items-center justify-center gap-3"
+          className="flex flex-wrap items-center justify-center gap-4 pt-11"
         >
-          {hasPrevious && (
-            <Button asChild variant="outline">
-              <Link
-                href={`${basePath}${productsQueryString(query, { page: page - 1 })}`}
-                rel="prev"
-              >
-                Previous
-              </Link>
-            </Button>
+          {hasPrevious ? (
+            <Link
+              href={`${basePath}${productsQueryString(query, { page: page - 1 })}`}
+              rel="prev"
+              className={`${PAGER} border-page-deep`}
+            >
+              Previous
+            </Link>
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`${PAGER} border-zinc-300 bg-zinc-200 text-zinc-600`}
+            >
+              Previous
+            </span>
           )}
-          {hasNext && (
-            <Button asChild variant="outline">
-              <Link
-                href={`${basePath}${productsQueryString(query, { page: page + 1 })}`}
-                rel="next"
-              >
-                Next
-              </Link>
-            </Button>
+          <span>
+            Page {page} of {pages}
+          </span>
+          {hasNext ? (
+            <Link
+              href={`${basePath}${productsQueryString(query, { page: page + 1 })}`}
+              rel="next"
+              className={`${PAGER} border-page-deep`}
+            >
+              Next
+            </Link>
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`${PAGER} border-zinc-300 bg-zinc-200 text-zinc-600`}
+            >
+              Next
+            </span>
           )}
         </nav>
       )}

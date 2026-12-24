@@ -2,20 +2,18 @@
 
 import { PlanLevel } from "@prisma/client";
 import { useCallback, useMemo } from "react";
-import { motion } from "framer-motion";
-import {
-  GraduationCap,
-  Video,
-  Users,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+
+import { Shell } from "@/components/marketing/Shell";
+import { WRAP } from "@/components/marketing/Section";
 import { useSession } from "@/lib/auth-client";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
 import {
   buildProgramHeroStats,
   type ProgramStatKey,
 } from "@/lib/data/public-stats";
+import type { UpcomingProgram } from "@/lib/data/upcoming-programs";
+import { countsWorthShowing, showsShelves } from "@/lib/explore/shelves";
+import { cn } from "@/utils/tailwind";
 import {
   useCuratedPrograms,
   useInfiniteScroll,
@@ -25,12 +23,14 @@ import {
   useTopicsWithCount,
 } from "./hooks";
 import ProgramTabs from "./components/ProgramTabs";
-import SectionHeader from "./components/SectionHeader";
 import AdvancedFilters from "./components/AdvancedFilters";
+import ComingUp from "./components/ComingUp";
 import FilterChips from "./components/FilterChips";
 import StaticTopRows from "./components/StaticTopRows";
 import ProgramResults from "./components/ProgramResults";
 import ResultsToolbar from "./components/ResultsToolbar";
+import { NoPrograms } from "./components/WarmPanel";
+import { SECTION_SPACE, SHELF_HEADING } from "./components/styles";
 
 interface ProgramStats {
   publishedClassCount: number;
@@ -43,24 +43,26 @@ interface ProgramsInteractiveContentProps {
   initialNewest: Program[];
   initialTopics: TopicWithCount[];
   initialStats: ProgramStats | null;
-  /** #664 — viewer's ACTIVE org memberships as { orgId: orgName }. */
+  /** The viewer's ACTIVE organisation memberships as { orgId: orgName }. */
   viewerOrgs?: Record<string, string>;
   /** Every level in the catalog, read server-side — not just loaded rows. */
   availableLevels?: PlanLevel[];
   /** Every language a listed plan is taught in, read server-side. */
   availableLanguages?: string[];
+  /** Classes and webinars that have not started, soonest first. */
+  upcoming?: UpcomingProgram[];
 }
 
-// #1490 — there is no FALLBACK_STATS any more. It rendered "500+ Classes
-// Available", "200+ Live Webinars" and "25K+ Students Enrolled" whenever the
-// stats read returned null, and the data path kept the "25K+" regardless, so
-// that one was fabricated even when the others were real. A figure now either
-// comes from the database or is not shown.
-const PROGRAM_STAT_ICONS: Record<ProgramStatKey, LucideIcon> = {
-  classes: GraduationCap,
-  webinars: Video,
-  learners: Users,
+const PALETTE = { deep: "#14264f", soft: "#fff0b8", line: "#e2c65a" };
+
+const STAT_LABELS: Record<ProgramStatKey, string> = {
+  classes: "classes",
+  webinars: "webinars",
+  learners: "learners enrolled",
 };
+
+/** Fewer topics than this make a small catalogue look emptier, not fuller. */
+const TOPICS_FROM = 4;
 
 export default function ProgramsInteractiveContent({
   initialTrending,
@@ -70,6 +72,7 @@ export default function ProgramsInteractiveContent({
   viewerOrgs = {},
   availableLevels = [],
   availableLanguages = [],
+  upcoming = [],
 }: ProgramsInteractiveContentProps) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
@@ -89,24 +92,20 @@ export default function ProgramsInteractiveContent({
     clearAll: clearAllFilters,
   } = useProgramsFilters();
 
-  // Stats: server-fetched or absent. `null` means the read failed, and a hero
-  // with no numbers is the honest rendering of "we could not count them".
-  // No client useEffect — the RSC paid that cost.
+  // `null` means the count failed, and no number is the honest rendering of that.
   const stats = useMemo(
-    () => (initialStats ? buildProgramHeroStats(initialStats) : []),
+    () =>
+      initialStats
+        ? countsWorthShowing(buildProgramHeroStats(initialStats))
+        : [],
     [initialStats],
   );
 
   // Data hooks. Curated and topics are pre-warmed via initialData for the
   // default `programType === "all"` query keys; tab switches still trigger
   // normal client fetches via the existing query-key plumbing.
-  const { programs, isLoading, isRefreshing, hasMore, loadMore } = usePrograms(
-    programType,
-    {
-      userId,
-      filters,
-    },
-  );
+  const { programs, error, isLoading, isRefreshing, hasMore, loadMore } =
+    usePrograms(programType, { userId, filters });
 
   const { programs: trendingPrograms, isLoading: trendingLoading } =
     useCuratedPrograms(
@@ -171,127 +170,149 @@ export default function ProgramsInteractiveContent({
     [filters.topicIds, updateFilters],
   );
 
-  // `programs` is already fully filtered by the API — search and level used to
-  // be re-applied here over the loaded page only, which silently dropped
-  // matches that lived on later pages.
-  const filteredAndSortedPrograms = programs;
+  const handleSeeAll = useCallback(
+    (sort: "trending" | "newest") => {
+      clearAllFilters();
+      updateFilters({ sort });
+      document
+        .getElementById("all-programs")
+        ?.scrollIntoView({ behavior: "smooth" });
+    },
+    [clearAllFilters, updateFilters],
+  );
 
-  const uniqueLevels = availableLevels;
+  const tabUpcoming = useMemo(
+    () =>
+      upcoming.filter((p) => programType === "all" || p.type === programType),
+    [upcoming, programType],
+  );
+  // The list is soonest first, so the first run of a plan wins.
+  const nextRuns = useMemo(() => {
+    const byPlan = new Map<string, UpcomingProgram>();
+    for (const run of upcoming) {
+      if (!byPlan.has(run.href)) byPlan.set(run.href, run);
+    }
+    return byPlan;
+  }, [upcoming]);
+
+  const total = initialStats
+    ? initialStats.publishedClassCount + initialStats.publishedWebinarCount
+    : null;
+  const tabTotal = initialStats
+    ? {
+        all: total,
+        class: initialStats.publishedClassCount,
+        webinar: initialStats.publishedWebinarCount,
+      }[programType]
+    : null;
+  const bigCatalogue = total === null || showsShelves(total);
+
+  const filtered =
+    Boolean(
+      filters.topicIds?.length ||
+      filters.language ||
+      filters.domainId ||
+      filters.search ||
+      filters.level,
+    ) ||
+    filters.minPrice !== undefined ||
+    filters.maxPrice !== undefined;
+  const nothingToFilter =
+    !filtered &&
+    programs.length === 0 &&
+    (tabTotal === 0 || (!isLoading && !isRefreshing && !error));
+
+  const kind = {
+    all: "classes or webinars",
+    class: "classes",
+    webinar: "webinars",
+  }[programType];
 
   return (
-    <main className="min-h-screen bg-background">
-      {/* Hero Section */}
-      <section className="relative pt-32 pb-20 bg-zinc-950 overflow-hidden">
-        <div className="absolute inset-0">
-          <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-zinc-800/30 rounded-full blur-[120px] animate-blob" />
-          <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-zinc-700/20 rounded-full blur-[100px] animate-blob animation-delay-2000" />
-        </div>
-        <div className="absolute inset-0 grid-pattern opacity-20" />
-
-        <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 relative z-10">
-          <motion.div
-            className="max-w-4xl mx-auto text-center"
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-zinc-800/50 backdrop-blur-sm border border-zinc-700/50 rounded-full mb-8">
-              <Sparkles className="w-4 h-4 text-white" />
-              <span className="text-sm font-medium text-zinc-300">
-                Learn from the Best
-              </span>
-            </div>
-
-            <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-6">
-              Classes & <span className="silver-text">Webinars</span>
+    <Shell
+      palette={PALETTE}
+      cta={
+        total === 0
+          ? { label: "Find an expert", href: "/explore/experts" }
+          : { label: "See all programs", href: "#all-programs" }
+      }
+    >
+      <header className={cn(WRAP, "pb-2 pt-8")}>
+        <div className="grid items-end gap-x-14 gap-y-6 md:grid-cols-[minmax(0,1fr)_auto]">
+          <div>
+            <h1 className="text-balance font-headline text-[clamp(2.375rem,4.2vw,5.5rem)] font-extrabold leading-none tracking-[-0.045em]">
+              Classes and webinars
             </h1>
-
-            <p className="text-lg md:text-xl text-zinc-400 mb-12 max-w-2xl mx-auto">
-              Expand your knowledge with expert-led classes and live webinars.
-              Learn at your own pace or join interactive sessions.
+            <p className="mt-2 max-w-[36em] text-fluid-lg">
+              Live sessions with a teacher. Pick a date, or look through
+              everything.
             </p>
-
-            {stats.length > 0 ? (
-              <div className="flex flex-wrap justify-center gap-8 md:gap-16">
-                {stats.map((stat, index) => {
-                  const Icon = PROGRAM_STAT_ICONS[stat.key];
-                  return (
-                    <motion.div
-                      key={stat.key}
-                      className="text-center"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.5, delay: 0.2 + index * 0.1 }}
-                    >
-                      <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-zinc-800/50 border border-zinc-700/50 flex items-center justify-center">
-                        <Icon className="w-6 h-6 text-white" />
-                      </div>
-                      <div className="text-2xl md:text-3xl font-bold text-white">
-                        {stat.display}
-                      </div>
-                      <div className="text-sm text-zinc-500">{stat.label}</div>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-sm text-zinc-500">
-                Check back for new classes and webinars.
-              </p>
-            )}
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Content Section */}
-      <section className="py-10 md:py-16">
-        <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12">
-          {/* Tabs */}
-          <div className="mb-10">
-            <ProgramTabs
-              activeTab={programType}
-              onTabChange={handleTabChange}
-            />
           </div>
+          {stats.length > 0 && (
+            <ul className="flex flex-wrap gap-x-[clamp(1.5rem,4vw,6rem)] gap-y-3">
+              {stats.map((stat) => (
+                <li key={stat.key}>
+                  <span className="block font-headline text-[clamp(1.875rem,3.4vw,3.125rem)] font-extrabold leading-none tracking-[-0.04em]">
+                    {stat.display}
+                  </span>
+                  <span className="text-sm text-zinc-600">
+                    {STAT_LABELS[stat.key]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="mt-5">
+          <ProgramTabs activeTab={programType} onTabChange={handleTabChange} />
+        </div>
+      </header>
 
-          <StaticTopRows
-            trendingPrograms={trendingPrograms}
-            newPrograms={newPrograms}
-            topics={topicsWithCount}
-            trendingLoading={trendingLoading}
-            newLoading={newLoading}
-            topicsLoading={topicsLoading}
-            onTopicSelect={handleTopicSelect}
-          />
+      <ComingUp programs={tabUpcoming} />
 
-          {/* All Programs Section */}
-          <div id="all-programs">
-            <SectionHeader title="All Programs" />
+      <StaticTopRows
+        trendingPrograms={trendingPrograms}
+        newPrograms={newPrograms}
+        topics={topicsWithCount}
+        trendingLoading={trendingLoading}
+        newLoading={newLoading}
+        topicsLoading={topicsLoading}
+        showShelves={bigCatalogue}
+        showTopics={bigCatalogue || topicsWithCount.length >= TOPICS_FROM}
+        viewerOrgs={viewerOrgs}
+        onTopicSelect={handleTopicSelect}
+        onSeeAll={handleSeeAll}
+      />
 
-            {/* Advanced Filters */}
-            <motion.div
-              className="mb-8"
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-            >
-              <AdvancedFilters
-                filters={filters}
-                onFiltersChange={updateFilters}
-                localSearch={localSearchValue}
-                onLocalSearchChange={onLocalSearchChange}
-                selectedLevel={selectedLevel}
-                onLevelChange={setSelectedLevel}
-                uniqueLevels={uniqueLevels}
-                languages={availableLanguages}
-                topics={topicsWithCount}
-              />
-            </motion.div>
-
-            {/* Active Filter Chips */}
+      <section
+        id="all-programs"
+        aria-labelledby="all-programs-heading"
+        className={cn(
+          WRAP,
+          SECTION_SPACE,
+          "scroll-mt-[var(--header-height,5rem)]",
+        )}
+      >
+        <h2 id="all-programs-heading" className={cn(SHELF_HEADING, "mb-5")}>
+          All programs
+        </h2>
+        {nothingToFilter ? (
+          <NoPrograms kind={kind} />
+        ) : (
+          <>
+            <AdvancedFilters
+              filters={filters}
+              onFiltersChange={updateFilters}
+              localSearch={localSearchValue}
+              onLocalSearchChange={onLocalSearchChange}
+              selectedLevel={selectedLevel}
+              onLevelChange={setSelectedLevel}
+              uniqueLevels={availableLevels}
+              languages={availableLanguages}
+              topics={topicsWithCount}
+            />
             {chips.length > 0 && (
-              <div className="mb-6">
+              <div className="my-3">
                 <FilterChips
                   filters={chips}
                   onRemove={removeChip}
@@ -299,9 +320,8 @@ export default function ProgramsInteractiveContent({
                 />
               </div>
             )}
-
             <ResultsToolbar
-              count={filteredAndSortedPrograms.length}
+              count={programs.length}
               hasMore={hasMore}
               isLoading={isLoading}
               sort={filters.sort}
@@ -309,18 +329,21 @@ export default function ProgramsInteractiveContent({
               viewMode={viewMode}
               onViewModeChange={setViewMode}
             />
-
             <ProgramResults
-              programs={filteredAndSortedPrograms}
+              programs={programs}
               isLoading={isLoading}
               isRefreshing={isRefreshing}
+              failed={Boolean(error)}
               viewMode={viewMode}
               sentinelRef={sentinelRef}
               viewerOrgs={viewerOrgs}
+              upcoming={nextRuns}
+              activeFilters={chips.map((chip) => chip.value)}
+              onClearFilters={clearAllChips}
             />
-          </div>
-        </div>
+          </>
+        )}
       </section>
-    </main>
+    </Shell>
   );
 }

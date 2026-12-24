@@ -88,7 +88,7 @@ describe("ProductsGrid struck price", () => {
       ]),
     );
     render(await ProductsGrid({ query: QUERY }));
-    const row = screen.getByText("Template").parentElement;
+    const row = screen.getByText("₹2,49,999").parentElement;
     expect(row).toHaveTextContent("₹2,49,999");
     expect(row).toHaveTextContent("₹1,49,999");
     expect(row).toHaveClass("flex-wrap");

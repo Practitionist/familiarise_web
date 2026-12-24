@@ -10,6 +10,7 @@ import {
 } from "@/lib/data/fail-open";
 import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
+import { getUpcomingPrograms } from "@/lib/data/upcoming-programs";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { getOptionalSession } from "@/lib/auth-server";
@@ -69,6 +70,7 @@ export default async function ExplorePrograms() {
     viewerOrgs,
     levels,
     languages,
+    upcoming,
   ] = await Promise.all([
     getCuratedPrograms("all", "trending", 8).catch(
       emptyOnTransientDbError("trending programs", { perRequest: true }),
@@ -100,6 +102,9 @@ export default async function ExplorePrograms() {
     getCachedProgramLanguages().catch(
       emptyOnTransientDbError("program languages", { perRequest: true }),
     ),
+    getUpcomingPrograms(24).catch(
+      emptyOnTransientDbError("upcoming programs", { perRequest: true }),
+    ),
   ]);
 
   return (
@@ -111,6 +116,7 @@ export default async function ExplorePrograms() {
       viewerOrgs={viewerOrgs}
       availableLevels={levels}
       availableLanguages={languages}
+      upcoming={upcoming}
     />
   );
 }
