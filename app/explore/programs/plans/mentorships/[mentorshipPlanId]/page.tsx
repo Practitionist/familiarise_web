@@ -1,4 +1,3 @@
-import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getOptionalSession } from "@/lib/auth-server";
@@ -75,13 +74,10 @@ export default async function MentorshipDetailsPage({
   ]);
 
   return (
-    <>
-      <PlanBreadcrumb plan={plan} />
-      <MentorshipDetails
-        plan={plan}
-        fullyBooked={fullyBooked}
-        trialOffer={trialOffer}
-      />
-    </>
+    <MentorshipDetails
+      plan={plan}
+      fullyBooked={fullyBooked}
+      trialOffer={trialOffer}
+    />
   );
 }

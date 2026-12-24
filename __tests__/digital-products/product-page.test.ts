@@ -20,6 +20,7 @@ const mockLookup = vi.hoisted(() => vi.fn());
 const mockQuote = vi.hoisted(() => vi.fn());
 const mockEntitlement = vi.hoisted(() => vi.fn());
 
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -80,7 +81,7 @@ vi.mock("../../components/digital-products/ReportProductButton", () => ({
   ReportProductButton: () => null,
 }));
 
-import type { ReactElement, ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import DigitalProductPage, {
   generateMetadata,
 } from "../../app/explore/products/[slug]/page";
@@ -90,7 +91,7 @@ function propsOf(
   node: ReactNode,
   name: string,
 ): Record<string, unknown> | null {
-  if (!node || typeof node !== "object") return null;
+  if (!isValidElement(node) && !Array.isArray(node)) return null;
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = propsOf(child as ReactNode, name);
@@ -102,7 +103,12 @@ function propsOf(
   if (typeof el.type === "function" && el.type.name === name) {
     return el.props as Record<string, unknown>;
   }
-  return propsOf(el.props?.children, name);
+  // The frame takes its opening and panel as props, not as children.
+  for (const value of Object.values(el.props ?? {})) {
+    const found = propsOf(value as ReactNode, name);
+    if (found) return found;
+  }
+  return null;
 }
 
 const archived = {

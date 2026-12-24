@@ -48,11 +48,13 @@ export function ProductCover({
   category,
   seller,
   imagePath,
+  sizes = "(min-width: 1280px) 20vw, (min-width: 768px) 33vw, 50vw",
 }: Readonly<{
   title: string;
   category: DigitalProductCategory;
   seller: string;
   imagePath: string | null;
+  sizes?: string;
 }>) {
   const shape =
     "relative aspect-[4/5] w-full overflow-hidden rounded-[6px_18px_18px_6px] shadow-[inset_8px_0_0_#00000026,0_16px_30px_-18px_#0007] transition-transform duration-200 motion-safe:group-hover:-translate-y-1.5";
@@ -63,7 +65,7 @@ export function ProductCover({
           src={imagePath}
           alt=""
           fill
-          sizes="(min-width: 1280px) 20vw, (min-width: 768px) 33vw, 50vw"
+          sizes={sizes}
           className="object-cover"
         />
       </div>

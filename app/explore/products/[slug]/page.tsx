@@ -2,14 +2,16 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, FileText, PlayCircle } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 import prisma from "@/lib/prisma";
 import { getOptionalSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
+import { fileTypeLabel } from "@/lib/documents/file-policy";
 import {
   getDigitalProductForViewer,
   getPublicDigitalProductBySlug,
+  type PublicProduct,
   type PublicProductFile,
 } from "@/lib/data/digital-products-public";
 import {
@@ -33,7 +35,29 @@ import {
   contentsLine,
   groupFilesBySection,
 } from "@/lib/digital-products/sections";
-import { FileSectionHeading } from "@/components/digital-products/FileSectionHeading";
+import { ClosingBand } from "@/components/explore/details/ClosingBand";
+import {
+  DetailsFrame,
+  DetailsPanel,
+} from "@/components/explore/details/DetailsFrame";
+import { DetailsSection } from "@/components/explore/details/DetailsSection";
+import { Facts } from "@/components/explore/details/lists";
+import { PhoneBar } from "@/components/explore/details/PhoneBar";
+import {
+  DISPLAY,
+  SILVER,
+  SUBTITLE,
+  TEXT_LINK,
+} from "@/components/explore/details/styles";
+import { ProductCover } from "@/components/explore/ProductCover";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
+import {
+  BuyerRatingForm,
+  BuyerReviewProvider,
+} from "@/components/digital-products/reviews/BuyerFilesWithReview";
+import { formatCurrencyAmount } from "@/utils/formatting";
+import { cn } from "@/utils/tailwind";
 import {
   countSellerProductSales,
   readProductReview,
@@ -42,6 +66,7 @@ import {
 import { readOwnReviewState } from "@/lib/digital-products/reviews";
 import {
   pinnedReviewParamSchema,
+  ratingSummaryText,
   sellerSalesText,
   withPinnedReview,
 } from "@/lib/digital-products/review-display";
@@ -82,31 +107,136 @@ const contentsEntry = (file: PublicProductFile) => ({
   durationSeconds: file.durationSeconds,
 });
 
-/** One row of "What you get". */
-function ProductFileItem({ file }: Readonly<{ file: PublicProductFile }>) {
+const HEAD = "pb-1 pr-3 text-sm font-semibold text-zinc-600";
+const CELL = "block md:table-cell md:py-3.5 md:pr-3 md:align-middle";
+
+/** "What you get": a table on a wide screen, one block per file on a phone. */
+function FileTable({
+  files,
+  label,
+}: Readonly<{ files: readonly PublicProductFile[]; label: string }>) {
+  const timed = files.some((file) => formatRunningTime(file.durationSeconds));
   return (
-    <li className="flex items-center gap-3 p-3">
-      {isDigitalProductVideo(file.mimeType) ? (
-        <PlayCircle
-          className="h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden
-        />
-      ) : (
-        <FileText
-          className="h-4 w-4 shrink-0 text-muted-foreground"
-          aria-hidden
-        />
-      )}
-      <span className="min-w-0 flex-1 break-words" title={file.originalName}>
-        {file.originalName}
-      </span>
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {formatRunningTime(file.durationSeconds) ??
-          formatFileSize(file.sizeBytes)}
-      </span>
-    </li>
+    <table
+      aria-label={label}
+      className="block w-full border-b-[1.5px] border-page-line text-left md:table md:border-collapse"
+    >
+      <thead className="sr-only md:not-sr-only md:table-header-group">
+        <tr>
+          <th scope="col" className={HEAD}>
+            File
+          </th>
+          <th scope="col" className={cn(HEAD, "md:w-36")}>
+            Type
+          </th>
+          <th scope="col" className={cn(HEAD, "md:w-24")}>
+            Size
+          </th>
+          {timed && (
+            <th scope="col" className={cn(HEAD, "md:w-24")}>
+              Length
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody className="block md:table-row-group">
+        {files.map((file) => (
+          <tr
+            key={file.id}
+            className="flex flex-wrap items-baseline gap-x-4 border-t-[1.5px] border-page-line py-3 md:table-row md:py-0"
+          >
+            <td className={cn(CELL, "w-full break-all md:w-auto")}>
+              <b>{file.originalName}</b>
+              {isDigitalProductVideo(file.mimeType) && (
+                <span className="block text-sm text-zinc-600">
+                  Plays in the app
+                </span>
+              )}
+            </td>
+            <td className={cn(CELL, "text-sm md:whitespace-nowrap")}>
+              {fileTypeLabel(file)}
+            </td>
+            <td className={cn(CELL, "whitespace-nowrap text-sm")}>
+              {formatFileSize(file.sizeBytes)}
+            </td>
+            {timed && (
+              <td className={cn(CELL, "whitespace-nowrap text-sm")}>
+                {formatRunningTime(file.durationSeconds)}
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
+
+function productFacts(product: PublicProduct) {
+  const running = formatRunningTime(
+    product.files.reduce((sum, file) => sum + (file.durationSeconds ?? 0), 0),
+  );
+  const count = product.files.length;
+  const facts = [
+    {
+      label: "Category",
+      value: DIGITAL_PRODUCT_CATEGORY_LABEL[product.category],
+    },
+  ];
+  if (count > 0) {
+    facts.push({
+      label: "Files",
+      value: `${count} ${count === 1 ? "file" : "files"}`,
+    });
+  }
+  if (running) facts.push({ label: "Video", value: running });
+  if (product.publishedAt) {
+    facts.push({
+      label: "Published",
+      value: new Date(product.publishedAt).toLocaleDateString("en-IN", {
+        dateStyle: "medium",
+        timeZone: "Asia/Kolkata",
+      }),
+    });
+  }
+  return facts;
+}
+
+/** The phone bar's one action for this viewer; none for a seller. */
+function barFor(
+  viewer: ProductViewer,
+  slug: string,
+  total: number | null,
+): { price: string; label: string; href: string } | null {
+  if (viewer.kind === "owner") return null;
+  if (viewer.kind === "owned") {
+    return { price: "You own this", label: "Your files", href: "#buy" };
+  }
+  const price = total === null ? "Free" : formatCurrencyAmount(total, "INR");
+  const signedOut = viewer.kind === "signed-out";
+  if (total === null) {
+    return {
+      price,
+      label: signedOut ? "Sign in to get it free" : "Get for free",
+      href: signedOut ? signInHref(slug) : "#buy",
+    };
+  }
+  return {
+    price,
+    label: signedOut ? "Sign in to buy" : `Buy for ${price}`,
+    href: signedOut ? signInHref(slug) : "#buy",
+  };
+}
+
+const signInHref = (slug: string) =>
+  `/auth/signin?callbackUrl=${encodeURIComponent(`/explore/products/${slug}`)}`;
+
+const initials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join("");
 
 export async function generateMetadata({
   params,
@@ -242,151 +372,248 @@ export default async function DigitalProductPage({
         ];
   const libraryHref = viewer.kind === "owned" ? viewer.libraryHref : null;
 
-  // DOM order is the mobile order: header, purchase panel, then the long description.
-  return (
-    <div className="container mx-auto grid max-w-5xl gap-x-8 gap-y-6 px-4 py-6 sm:py-10 lg:grid-cols-[1.6fr_1fr]">
-      <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground lg:col-span-2">
-        <PublicBreadcrumb items={breadcrumb} />
-        {libraryHref && (
-          <Link
-            href={libraryHref}
-            className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-            Back to library
-          </Link>
-        )}
-      </div>
+  const groups = groupFilesBySection(product.sections, product.files).filter(
+    (group) => group.files.length > 0,
+  );
+  // A holder sees their files in the panel, with Play and Download.
+  const listsFiles = viewer.kind !== "owned" && groups.length > 0;
+  const about = Boolean(descriptionPlainText(product.description).trim());
+  const paid = product.pricePaise > 0;
+  const bar = barFor(viewer, product.slug, quote?.totalPaise ?? null);
+  const hasVideo = product.files.some((file) =>
+    isDigitalProductVideo(file.mimeType),
+  );
+  const menu = [
+    about && { id: "about", label: "About" },
+    listsFiles && { id: "get", label: "What you get" },
+    paid && { id: "refunds", label: "Refunds" },
+    { id: "maker", label: "Who made it" },
+    { id: "reviews", label: "Reviews" },
+  ].filter((item) => item !== false);
 
-      <div className="min-w-0 space-y-6 lg:col-start-1">
-        <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-muted">
-          {product.coverImagePath ? (
-            <Image
-              src={product.coverImagePath}
-              alt={product.title}
-              fill
-              sizes="(min-width: 1024px) 600px, 100vw"
-              className="object-cover"
-            />
-          ) : (
-            <FileText
-              className="h-16 w-16 text-muted-foreground/40"
-              aria-hidden
-            />
-          )}
-        </div>
-
-        <div className="space-y-3">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]} ·{" "}
-            {contentsLine(product.files.map(contentsEntry))}
-          </span>
-          <h1 className="break-words text-2xl font-bold tracking-tight">
-            {product.title}
-          </h1>
-          {product.subtitle && (
-            <p className="text-muted-foreground">{product.subtitle}</p>
-          )}
-          <p className="text-sm text-muted-foreground">
-            By{" "}
-            {seller.href ? (
-              <Link
-                href={seller.href}
-                className="font-medium text-foreground underline-offset-4 hover:underline"
+  const content = (
+    <>
+      <DetailsFrame
+        menu={menu}
+        menuLabel="Sections of this product"
+        before={
+          <div className="pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 [&_a]:py-3">
+              <PublicBreadcrumb items={breadcrumb} />
+              {libraryHref && (
+                <Link href={libraryHref} className={cn(TEXT_LINK, "shrink-0")}>
+                  <ArrowLeft className="h-4 w-4" aria-hidden />
+                  Back to library
+                </Link>
+              )}
+            </div>
+            <div className="mt-4 grid gap-8 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] xl:items-start">
+              <div className="mx-auto w-full max-w-sm xl:max-w-none">
+                <ProductCover
+                  title={product.title}
+                  category={product.category}
+                  seller={sellerName}
+                  imagePath={product.coverImagePath}
+                  sizes="(min-width: 1280px) 34vw, 24rem"
+                />
+              </div>
+              <div className="min-w-0 break-words">
+                <h1
+                  className={cn(
+                    DISPLAY,
+                    "text-balance text-[clamp(2.25rem,3.4vw,4.5rem)] leading-[1.02]",
+                  )}
+                >
+                  {product.title}
+                </h1>
+                {product.subtitle && (
+                  <p className="mt-4 max-w-[26em] text-fluid-lg">
+                    {product.subtitle}
+                  </p>
+                )}
+                <p className="mt-5">
+                  By{" "}
+                  {seller.href ? (
+                    <Link href={seller.href} className={TEXT_LINK}>
+                      {sellerName}
+                    </Link>
+                  ) : (
+                    <b>{sellerName}</b>
+                  )}
+                </p>
+                {(seller.headline || sellerSales > 0) && (
+                  <p className="text-zinc-600">
+                    {[seller.headline, sellerSalesText(sellerSales)]
+                      .filter(Boolean)
+                      .join("")
+                      .replace(/^ · /, "")}
+                  </p>
+                )}
+                {reviews.rating && (
+                  <a href="#reviews" className={TEXT_LINK}>
+                    ★ {ratingSummaryText(reviews.rating, reviews.reviewCount)}
+                  </a>
+                )}
+                <Facts
+                  facts={productFacts(product)}
+                  className="mt-5 md:grid-cols-2"
+                />
+              </div>
+            </div>
+          </div>
+        }
+        panel={
+          <DetailsPanel id="buy" label="Get this product">
+            {notice && (
+              <p
+                role="status"
+                className="mb-4 border-b-[1.5px] border-page-line pb-3 font-semibold"
               >
-                {sellerName}
-              </Link>
-            ) : (
-              <span className="font-medium text-foreground">{sellerName}</span>
+                {notice}
+              </p>
             )}
-            {seller.headline ? ` · ${seller.headline}` : ""}
-            {sellerSalesText(sellerSales)}
-          </p>
-        </div>
-      </div>
-
-      <aside className="h-fit min-w-0 space-y-4 rounded-xl border bg-card p-4 sm:p-6 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-2">
-        {notice && (
-          <p
-            role="status"
-            className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
-          >
-            {notice}
-          </p>
-        )}
-        <ProductPurchasePanel
-          productId={product.id}
-          slug={product.slug}
-          title={product.title}
-          quote={quote}
-          viewer={viewer}
-          earlierTotalPaise={earlierQuote?.totalPaise ?? null}
-          review={ownReview}
-          earlierUntil={earlierQuote ? product.struckUntil : null}
-        />
-        {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
-          <Link
-            href={`${seller.href}#sessions`}
-            className="block rounded-lg border p-3 text-sm transition-colors hover:bg-muted"
-          >
-            <span className="font-medium">
-              Book a session with {seller.name ?? "this expert"}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              Talk it through 1:1 or see their other services.
-            </span>
-          </Link>
-        )}
-        {user?.id && viewer.kind !== "owner" && (
-          <ReportProductButton productId={product.id} />
-        )}
-      </aside>
-
-      <div className="min-w-0 space-y-6 lg:col-start-1">
-        <ProductDescription markdown={product.description} />
-
-        {/* A buyer who holds it sees these files, with downloads, in the panel. */}
-        {viewer.kind !== "owned" && (
-          <section className="space-y-2">
-            <h2 className="text-sm font-semibold">What you get</h2>
-            {groupFilesBySection(product.sections, product.files).map(
-              (group) => {
-                const list = (
-                  <ul
-                    key={group.sectionId ?? "unsectioned"}
-                    className="divide-y rounded-lg border text-sm"
-                  >
-                    {group.files.map((file) => (
-                      <ProductFileItem key={file.id} file={file} />
-                    ))}
-                  </ul>
-                );
-                return group.title === null ? (
-                  list
-                ) : (
-                  <div
-                    key={group.sectionId ?? "unsectioned"}
-                    className="space-y-1.5"
-                  >
-                    <FileSectionHeading
-                      title={group.title}
-                      entries={group.files.map(contentsEntry)}
-                    />
-                    {list}
-                  </div>
-                );
-              },
+            <ProductPurchasePanel
+              productId={product.id}
+              slug={product.slug}
+              title={product.title}
+              quote={quote}
+              viewer={viewer}
+              earlierTotalPaise={earlierQuote?.totalPaise ?? null}
+              earlierUntil={earlierQuote ? product.struckUntil : null}
+            />
+            {viewer.kind !== "owner" &&
+              seller.kind === "expert" &&
+              seller.href && (
+                <div className="mt-4 border-t-[1.5px] border-page-line pt-2">
+                  <Link href={`${seller.href}#sessions`} className={TEXT_LINK}>
+                    Book a session with {seller.name ?? "this expert"}
+                  </Link>
+                  <p className="text-sm">
+                    Talk it through 1:1 or see their other services.
+                  </p>
+                </div>
+              )}
+            {user?.id && viewer.kind !== "owner" && (
+              <div className="mt-2 [&_button]:min-h-11 [&_button]:px-0 [&_button]:text-zinc-700">
+                <ReportProductButton productId={product.id} />
+              </div>
             )}
-          </section>
+          </DetailsPanel>
+        }
+      >
+        {about && (
+          <DetailsSection id="about" title="About this product">
+            <ProductDescription markdown={product.description} />
+          </DetailsSection>
         )}
 
+        {listsFiles && (
+          <DetailsSection id="get" title="What you get">
+            <div className="space-y-9">
+              {groups.map((group) => (
+                <div key={group.sectionId ?? "unsectioned"}>
+                  {group.title !== null && (
+                    <h3 className={cn(SUBTITLE, "break-words")}>
+                      {group.title}
+                    </h3>
+                  )}
+                  <p className="mb-3 text-zinc-600">
+                    {contentsLine(group.files.map(contentsEntry))}
+                  </p>
+                  <FileTable
+                    files={group.files}
+                    label={group.title ?? "Files"}
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="mt-4 text-sm text-zinc-600">
+              {hasVideo && "Videos play in the app. "}If the maker replaces a
+              file, buyers get the new one.
+            </p>
+          </DetailsSection>
+        )}
+
+        {paid && (
+          <div
+            className={cn(
+              "mt-[clamp(3rem,5vw,5.25rem)] rounded-[30px] bg-black px-6 pb-8 text-white md:px-10",
+              "[&>section]:pt-8",
+            )}
+          >
+            <DetailsSection id="refunds" title="Refunds">
+              <p className="text-balance font-headline text-[clamp(1.875rem,3.4vw,4rem)] font-extrabold leading-[1.06] tracking-[-0.04em]">
+                <span className={SILVER}>
+                  Full refund until you first download or play a file.
+                </span>{" "}
+                Just ask our support team.
+              </p>
+            </DetailsSection>
+          </div>
+        )}
+
+        <DetailsSection id="maker" title="Who made it">
+          <div className="flex flex-col gap-5 border-y-[1.5px] border-page-line py-6 md:flex-row">
+            <div className="relative flex h-24 w-24 flex-none items-center justify-center overflow-hidden rounded-full bg-page-deep font-headline text-3xl font-extrabold text-white">
+              {seller.image ? (
+                <Image
+                  src={seller.image}
+                  alt={sellerName}
+                  fill
+                  sizes="96px"
+                  className="object-cover"
+                />
+              ) : (
+                <span aria-hidden="true">{initials(sellerName)}</span>
+              )}
+            </div>
+            <div className="min-w-0 break-words">
+              <h3 className={SUBTITLE}>{sellerName}</h3>
+              {seller.headline && (
+                <p className="font-semibold">{seller.headline}</p>
+              )}
+              {sellerSales > 0 && (
+                <p className="text-zinc-600">
+                  {sellerSalesText(sellerSales).replace(/^ · /, "")}
+                </p>
+              )}
+              {seller.href && (
+                <Link href={seller.href} className={TEXT_LINK}>
+                  {seller.kind === "expert"
+                    ? "View the full profile"
+                    : "View the organisation"}
+                </Link>
+              )}
+            </div>
+          </div>
+        </DetailsSection>
+      </DetailsFrame>
+
+      <ClosingBand id="reviews" labelledBy="product-reviews">
         <ProductReviews
           productId={product.id}
           view={reviews}
           sellerName={sellerName}
           managesProduct={viewer.kind === "owner"}
-        />
-      </div>
-    </div>
+        >
+          {viewer.kind === "owned" && (
+            <BuyerRatingForm productId={product.id} />
+          )}
+        </ProductReviews>
+      </ClosingBand>
+    </>
+  );
+
+  return (
+    <Shell palette={PALETTES.butter}>
+      {viewer.kind === "owned" ? (
+        <BuyerReviewProvider productId={product.id} review={ownReview}>
+          {content}
+        </BuyerReviewProvider>
+      ) : (
+        content
+      )}
+      {bar && <PhoneBar panelId="buy" {...bar} />}
+    </Shell>
   );
 }
