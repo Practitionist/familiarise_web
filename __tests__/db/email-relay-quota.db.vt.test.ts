@@ -1754,9 +1754,12 @@ describe("a refusal while another writer holds an unrelated queued row", () => {
     "keeps the stop and the refused message's outcome, and moves the rows it can: %s",
     async (path) => {
       const domain = `contended-${randomUUID()}.test`;
+      // Not due yet, and before the reset even in the last minutes of the day.
+      const dueMinutesAgo =
+        -Math.min(5 * MINUTE, (RESET.getTime() - NOW.getTime()) / 2) / MINUTE;
       const ids = await seed(domain, [
-        { ...orgBooking(), name: "contended", dueMinutesAgo: -5 },
-        { ...orgBooking(), name: "free", dueMinutesAgo: -5 },
+        { ...orgBooking(), name: "contended", dueMinutesAgo },
+        { ...orgBooking(), name: "free", dueMinutesAgo },
       ]);
       const release = await holding(ids.contended);
       const message = {
