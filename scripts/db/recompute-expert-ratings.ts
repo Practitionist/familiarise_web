@@ -1,5 +1,5 @@
 /**
- * recompute every expert's rating aggregates.
+ * Recompute every expert's rating aggregates.
  *
  * Not a backfill migration: it calls the same `recomputeExpertRating` every
  * review mutation calls, is idempotent, touches no DDL, and nothing in the schema

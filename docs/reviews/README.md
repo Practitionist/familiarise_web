@@ -42,7 +42,7 @@ The table below lists the files the reviews subsystem is built from.
 | `app/api/staff/moderation/reviews/[reviewId]/route.ts`              | The ADMIN-only soft delete                                                                                         |
 | `app/api/report/route.ts`                                           | `POST` a moderation report, including the `REVIEW` type                                                            |
 | `lib/reviews-recompute.ts`                                          | `recomputeAllExpertRatings`, the full recompute; shared by the script and the seed                                 |
-| `scripts/db/recompute-consultant-ratings.ts`                        | `npm run db:recompute-ratings`, the command over it                                                                |
+| `scripts/db/recompute-expert-ratings.ts`                            | `npm run db:recompute-ratings`, the command over it                                                                |
 | `prisma/seedFiles/7b-create-expert-reviews.ts`                      | Seeds reviews per track and per-call feedback, then runs the recompute                                             |
 | `components/reviews/ProfileReviewComposer.tsx`                      | The composer, a client island on the expert's profile                                                              |
 | `components/reviews/ReviewComposer.tsx`                             | The form the island wraps; always `POST`s, edit or not                                                             |
