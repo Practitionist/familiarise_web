@@ -38,7 +38,8 @@ export const FAQS: Faq[] = [
   },
   {
     question: "What if it’s full?",
-    answer: "If the host has opened a waitlist, you can join it.",
+    answer:
+      "Where the host has turned on a waitlist, we’ll tell you if a place opens.",
   },
   {
     question: "I’d like to go deeper afterwards.",
