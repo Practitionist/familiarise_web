@@ -2,12 +2,11 @@
  * Import first in a released-seat guard suite: it registers the mocks for the
  * edges its doors reach (the signed-in host and back-office admin, the money
  * budget, the gateway, notices and Stream) and the pause points of
- * `harness-gates.vt.ts`, which do nothing until a test arms one.
+ * `harness-gates.ts`, which do nothing until a test arms one.
  */
 
-import { vi } from "vitest";
-
 /** What the gateway answers the next refunds it is asked for, or the refusal code it throws; a processed refund once the queue is empty. */
+import { vi } from "vitest";
 const mockRefundAnswers: (
   { status: "FAILED" | "PENDING"; refundId: string } | { refusal: string }
 )[] = vi.hoisted(() => []);

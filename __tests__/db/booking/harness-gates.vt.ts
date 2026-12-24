@@ -1,7 +1,7 @@
 /**
  * Pause points for the database tier: a transaction waits at a named point on
  * its own connection until a second connection, held by the test, lets it go.
- * Kept free of app imports, so a `vi.mock` factory can load it.
+ * Kept free of app imports, so a jest.mock factory can load it.
  */
 import { vi } from "vitest";
 import { Client } from "pg";
