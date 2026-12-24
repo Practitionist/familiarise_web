@@ -40,7 +40,7 @@ Jobs keep no separate retry queue: the table that holds the work is the queue ([
 
 `readJobCheckpoint()` takes the newest `COMPLETED` or `FAILED` run row of that job that has a `checkpoint` key. Rows without the key are skipped however many there are, so configuration skips or a run that threw early do not reset the position. A JSON `null` means the walk reached the end and starts again. Held and skipped rows are `CANCELLED` and ignored. The walk restarts only when no row with the key is left, for example after old rows are pruned.
 
-No refund, payout or invoice row records which run touched it. To trace one, use the run rows' `result.failures`, `SystemEvent` rows and [the trace queries](10-monitoring-and-tracing-failures.md#3-read-the-evidence). The stored summary keeps ids and counts, not what a gateway answered on each try.
+No refund, payout or invoice row records which run touched it. To trace one, use the run rows' `result.failures`, `SystemEvent` rows and [the trace queries](08-monitoring-and-tracing-failures.md#3-read-the-evidence). The stored summary keeps ids and counts, not what a gateway answered on each try.
 
 ### Polling rotation and bounds
 
@@ -261,7 +261,7 @@ See [background sync](../stream/09-background-sync.md), [the recording worker](.
 
 ### Exports, retention and watching
 
-Retention windows are in [retention and alerting jobs](housekeeping-bounds.md), and alerts in [monitoring](10-monitoring-and-tracing-failures.md).
+Retention windows are in [retention and alerting jobs](housekeeping-bounds.md), and alerts in [monitoring](08-monitoring-and-tracing-failures.md).
 
 | Job                                 | Finds it by                                                | Ends or asks a person                                                                        |
 | ----------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |

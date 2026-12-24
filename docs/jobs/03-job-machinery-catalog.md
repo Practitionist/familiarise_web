@@ -192,7 +192,7 @@ One limit remains. The `reconcile-ledgers` report save has no database fence, so
 
 ## 4. Configuration skips
 
-A job that cannot run because a setting is absent returns a `skipped` string ending " not configured" (`ConfigSkip`, `lib/cron/config-skip.ts`). The route stores it as `SKIPPED`, so it never counts as a success. It only logs, and never reaches Sentry. The health probe counts it as proof that the job was reached, and can page on it ([monitoring](10-monitoring-and-tracing-failures.md)).
+A job that cannot run because a setting is absent returns a `skipped` string ending " not configured" (`ConfigSkip`, `lib/cron/config-skip.ts`). The route stores it as `SKIPPED`, so it never counts as a success. It only logs, and never reaches Sentry. The health probe counts it as proof that the job was reached, and can page on it ([monitoring](08-monitoring-and-tracing-failures.md)).
 
 | Job                                                                                | Skips when                                                               |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -236,8 +236,6 @@ A job reports failures once for each run, never once for each row, because one b
 | The row records `ADMIN`, the admin and the audit entry                               | The run context opened by the door                     |
 
 The audit entry's status follows the outcome the run row recorded (`X-Run-Outcome`): `COMPLETED` and `ATTENTION` become `SUCCEEDED`, a background dispatch is `ACCEPTED`, and the rest keep their names. A background job is dispatched only on production (`BACKGROUND_DISPATCH_PRODUCTION_ONLY` elsewhere) and is told which admin started it. An admin who starts `create-payout-batch` becomes the creator of the payouts it mints, which matters for [maker and checker](../finance/40-payouts/05-org-payouts-and-clawbacks.md). A scheduled run carries no person and mints as `SYSTEM_CRON`.
-
-<a id="27-admin-run-requests-dispatch-now-the-ticker-as-backstop"></a>
 
 ### Why a long admin run is a stored request
 

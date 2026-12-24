@@ -9,7 +9,7 @@ last-reviewed: 2026-12-08
 
 # Go-live alerting runbook
 
-This is the checklist for turning the job fleet and everything that watches it back on at launch. It is step 1 of the [go-live sequence](../../.claude/skills/go-live/SKILL.md) and the alerting half of step 8. It does not repeat the vendor setup: the Better Stack monitors, heartbeats and alert definitions are created in [the Better Stack setup guide](../maintenance/00-betterstack-setup.md), and the pause itself is recorded in [the pause decision](../jobs/10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch). This page gives the order, the evidence to require before each step, and the two owner decisions of 7 December 2026 that change what pages.
+This is the checklist for turning the job fleet and everything that watches it back on at launch. It is step 1 of the [go-live sequence](../../.claude/skills/go-live/SKILL.md) and the alerting half of step 8. It does not repeat the vendor setup: the Better Stack monitors, heartbeats and alert definitions are created in [the Better Stack setup guide](../maintenance/00-betterstack-setup.md), and the pause itself is recorded in [the pause decision](../jobs/08-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch). This page gives the order, the evidence to require before each step, and the two owner decisions of 7 December 2026 that change what pages.
 
 Never run a step here yourself: they change live vendor settings. Prepare, explain and verify; the owner acts.
 
