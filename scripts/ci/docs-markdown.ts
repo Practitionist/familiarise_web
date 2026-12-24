@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { gitBin } from "./git-bin";
+
 export type Block = { lang: string; line: number; body: string };
 export type Page = {
   prose: { line: number; text: string }[];
@@ -10,7 +12,7 @@ export type Page = {
 };
 
 export const git = (root: string, ...args: string[]): string =>
-  execFileSync("git", args, {
+  execFileSync(gitBin(), args, {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -33,13 +35,16 @@ export function splitPage(text: string): Page {
   text.split("\n").forEach((raw, i) => {
     const mark = /^\s*(`{3,}(?=[^`]*$)|~{3,})\s*(\S*)/.exec(raw);
     if (!open) {
-      if (!mark) return void page.prose.push({ line: i + 1, text: raw });
+      if (!mark) {
+        page.prose.push({ line: i + 1, text: raw });
+        return;
+      }
       open = {
         fence: mark[1],
         block: { lang: mark[2], line: i + 1, body: "" },
       };
       page.blocks.push(open.block);
-    } else if (mark && mark[2] === "" && mark[1].startsWith(open.fence)) {
+    } else if (mark?.[2] === "" && mark[1].startsWith(open.fence)) {
       open = null;
     } else {
       open.block.body += `${raw}\n`;
@@ -52,7 +57,7 @@ export function splitPage(text: string): Page {
 export const countWords = (page: Page): number =>
   page.prose.reduce(
     (sum, l) =>
-      sum + (l.text.match(/\S*[\p{L}\p{N}]\S*/gu) ?? ([] as string[])).length,
+      sum + l.text.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t)).length,
     0,
   );
 

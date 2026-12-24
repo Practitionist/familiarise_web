@@ -69,49 +69,65 @@ function resolveLink(dir: string, target: string): string {
   return joined.replace(/\/$/, "");
 }
 
+type Hit = Pick<Finding, "rule" | "target">;
+
+/** Cited repository paths on one line that do not exist. */
+function missingPaths(
+  text: string,
+  roots: Set<string>,
+  exists: (p: string) => boolean,
+): Hit[] {
+  return [...text.matchAll(BACKTICK_PATH)]
+    .map((m) =>
+      m[1]
+        .replace(/^@\//, "")
+        .replace(/:\d+(-\d+)?$/, "")
+        .replace(/#.*$/, ""),
+    )
+    .filter((t) => roots.has(t.split("/")[0]) && !PLACEHOLDER.test(t))
+    .filter((t) => {
+      const bare = t.replace(/\/$/, "");
+      return !MODULE_SUFFIXES.some((suffix) => exists(bare + suffix));
+    })
+    .map((target) => ({ rule: "missing-path", target }));
+}
+
+/** Relative links on one line that do not resolve. */
+function brokenLinks(
+  text: string,
+  dir: string,
+  exists: (p: string) => boolean,
+): Hit[] {
+  return [...text.matchAll(MD_LINK)]
+    .map((m) => m[1])
+    .filter((t) => !/^(https?:|mailto:|#)/.test(t) && !PLACEHOLDER.test(t))
+    .filter((t) => {
+      const bare = safeDecode(t.replace(/[#?].*$/, ""));
+      if (bare === "") return false;
+      return bare === null || !exists(resolveLink(dir, bare));
+    })
+    .map((target) => ({ rule: "broken-link", target }));
+}
+
+function lineNumbers(file: string, text: string): Hit[] {
+  const ref = file.startsWith("docs/start-here/") ? LINE_REF.exec(text) : null;
+  return ref ? [{ rule: "line-number", target: ref[0] }] : [];
+}
+
 function checkPage(
   file: string,
   page: Page,
   roots: Set<string>,
   exists: (p: string) => boolean,
 ): Finding[] {
-  const findings: Finding[] = [];
   const dir = path.posix.dirname(file);
-
-  for (const { line, text } of page.prose) {
-    const add = (rule: Finding["rule"], target: string) =>
-      findings.push({ file, line, rule, target });
-
-    for (const m of text.matchAll(BACKTICK_PATH)) {
-      const token = m[1]
-        .replace(/^@\//, "")
-        .replace(/:\d+(-\d+)?$/, "")
-        .replace(/#.*$/, "");
-      if (!roots.has(token.split("/")[0]) || PLACEHOLDER.test(token)) continue;
-      const bare = token.replace(/\/$/, "");
-      if (!MODULE_SUFFIXES.some((suffix) => exists(bare + suffix))) {
-        add("missing-path", token);
-      }
-    }
-
-    for (const m of text.matchAll(MD_LINK)) {
-      const target = m[1];
-      if (/^(https?:|mailto:|#)/.test(target) || PLACEHOLDER.test(target)) {
-        continue;
-      }
-      const bare = safeDecode(target.replace(/[#?].*$/, ""));
-      if (bare === "") continue;
-      if (bare === null || !exists(resolveLink(dir, bare))) {
-        add("broken-link", target);
-      }
-    }
-
-    if (file.startsWith("docs/start-here/")) {
-      const ref = LINE_REF.exec(text);
-      if (ref) add("line-number", ref[0]);
-    }
-  }
-  return findings;
+  return page.prose.flatMap(({ line, text }) =>
+    [
+      ...missingPaths(text, roots, exists),
+      ...brokenLinks(text, dir, exists),
+      ...lineNumbers(file, text),
+    ].map((hit) => ({ file, line, ...hit })),
+  );
 }
 
 function scan(root: string) {
@@ -157,6 +173,105 @@ function serialise(baseline: Baseline): string {
   )}\n`;
 }
 
+type Result = {
+  /** New or grown: needs --allow-new to record. */
+  fresh: string[];
+  /** Findings no baseline can hold. */
+  fixed: string[];
+  /** Entries to remove. */
+  stale: string[];
+  notices: string[];
+  next: Baseline;
+};
+type Accept = (value: number, old: number | undefined) => number;
+
+const staleEntry = (message: string) =>
+  report("error", "docs stale-baseline", message, BASELINE);
+
+function compareFindings(
+  findings: Finding[],
+  baseline: Baseline,
+  accept: Accept,
+  out: Result,
+): void {
+  const byKey = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (f.rule === "line-number") {
+      const message = `${MESSAGES[f.rule]}: ${f.target}`;
+      out.fixed.push(
+        report("error", `docs ${f.rule}`, message, f.file, f.line),
+      );
+      continue;
+    }
+    const key = `${f.file} | ${f.rule} | ${f.target}`;
+    byKey.set(key, [...(byKey.get(key) ?? []), f]);
+  }
+  for (const [key, found] of byKey) {
+    const old = baseline.findings[key];
+    const kept = accept(found.length, old);
+    if (kept > 0) out.next.findings[key] = kept;
+    if (found.length <= (old ?? 0)) continue;
+    for (const f of found) {
+      const message = `${MESSAGES[f.rule]}: ${f.target} (${found.length} here, ${old ?? 0} in the baseline)`;
+      out.fresh.push(
+        report("error", `docs ${f.rule}`, message, f.file, f.line),
+      );
+    }
+  }
+  for (const [key, old] of Object.entries(baseline.findings)) {
+    const now = byKey.get(key)?.length ?? 0;
+    if (now >= old) continue;
+    out.stale.push(
+      staleEntry(`the baseline lists "${key}" ${old} time(s), now ${now}`),
+    );
+  }
+}
+
+function compareLength(
+  page: string,
+  count: number,
+  old: number | undefined,
+  out: Result,
+): void {
+  if (count > (old ?? WORD_LIMIT)) {
+    const allowed = old
+      ? `the baseline records ${old}`
+      : `the limit is ${WORD_LIMIT}`;
+    const message = `${count} words; ${allowed}. Split or trim the page.`;
+    out.fresh.push(report("error", "docs page-length", message, page));
+  } else if (old && count < old) {
+    const message = `${count} words, down from ${old}; ${UPDATE} records it`;
+    out.notices.push(report("notice", "docs page-length", message, page));
+  }
+}
+
+function comparePages(
+  words: Map<string, number>,
+  baseline: Baseline,
+  accept: Accept,
+  out: Result,
+): void {
+  for (const [page, reason] of Object.entries(baseline.exceptions)) {
+    if ((words.get(page) ?? 0) > WORD_LIMIT) out.next.exceptions[page] = reason;
+    else out.stale.push(staleEntry(`${page} no longer needs its exception`));
+  }
+  for (const [page, count] of words) {
+    if (count <= WORD_LIMIT || page in baseline.exceptions) continue;
+    const old = baseline.pages[page];
+    const kept = accept(count, old);
+    if (kept > 0) out.next.pages[page] = kept;
+    compareLength(page, count, old, out);
+  }
+  for (const page of Object.keys(baseline.pages)) {
+    if (page in out.next.pages) continue;
+    out.stale.push(
+      staleEntry(
+        `${page} is gone, excepted or within ${WORD_LIMIT} words, so it leaves the baseline`,
+      ),
+    );
+  }
+}
+
 export function checkDrift(
   root: string,
   options: { update?: boolean; allowNew?: boolean } = {},
@@ -166,68 +281,18 @@ export function checkDrift(
     ? baselineSchema.parse(JSON.parse(fs.readFileSync(file, "utf8")))
     : { exceptions: {}, findings: {}, pages: {} };
   const { findings, words } = scan(root);
-
-  const fresh: string[] = []; // new or grown: needs --allow-new to record
-  const fixed: string[] = []; // lines for the findings no baseline can hold
-  const stale: string[] = []; // entries to remove
-  const notices: string[] = [];
-  const next: Baseline = { exceptions: {}, findings: {}, pages: {} };
-  const accept = (value: number, old: number | undefined) =>
+  const accept: Accept = (value, old) =>
     options.allowNew ? value : Math.min(value, old ?? 0);
-
-  const byKey = new Map<string, Finding[]>();
-  for (const f of findings) {
-    if (f.rule === "line-number") {
-      const message = `${MESSAGES[f.rule]}: ${f.target}`;
-      fixed.push(report("error", `docs ${f.rule}`, message, f.file, f.line));
-      continue;
-    }
-    const key = `${f.file} | ${f.rule} | ${f.target}`;
-    byKey.set(key, [...(byKey.get(key) ?? []), f]);
-  }
-  for (const [key, found] of byKey) {
-    const old = baseline.findings[key];
-    if (found.length > (old ?? 0)) {
-      for (const f of found) {
-        const message = `${MESSAGES[f.rule]}: ${f.target} (${found.length} here, ${old ?? 0} in the baseline)`;
-        fresh.push(report("error", `docs ${f.rule}`, message, f.file, f.line));
-      }
-    }
-    const kept = accept(found.length, old);
-    if (kept > 0) next.findings[key] = kept;
-  }
-  for (const [key, old] of Object.entries(baseline.findings)) {
-    const now = byKey.get(key)?.length ?? 0;
-    if (now >= old) continue;
-    const message = `the baseline lists "${key}" ${old} time(s), now ${now}`;
-    stale.push(report("error", "docs stale-baseline", message, BASELINE));
-  }
-
-  for (const [page, reason] of Object.entries(baseline.exceptions)) {
-    if ((words.get(page) ?? 0) > WORD_LIMIT) next.exceptions[page] = reason;
-    else {
-      const message = `${page} no longer needs its exception`;
-      stale.push(report("error", "docs stale-baseline", message, BASELINE));
-    }
-  }
-  for (const [page, count] of words) {
-    if (count <= WORD_LIMIT || page in baseline.exceptions) continue;
-    const old = baseline.pages[page];
-    const kept = accept(count, old);
-    if (kept > 0) next.pages[page] = kept;
-    if (count > (old ?? WORD_LIMIT)) {
-      const message = `${count} words; ${old ? `the baseline records ${old}` : `the limit is ${WORD_LIMIT}`}. Split or trim the page.`;
-      fresh.push(report("error", "docs page-length", message, page));
-    } else if (count < old) {
-      const message = `${count} words, down from ${old}; ${UPDATE} records it`;
-      notices.push(report("notice", "docs page-length", message, page));
-    }
-  }
-  for (const page of Object.keys(baseline.pages)) {
-    if (page in next.pages) continue;
-    const message = `${page} is gone, excepted or within ${WORD_LIMIT} words, so it leaves the baseline`;
-    stale.push(report("error", "docs stale-baseline", message, BASELINE));
-  }
+  const out: Result = {
+    fresh: [],
+    fixed: [],
+    stale: [],
+    notices: [],
+    next: { exceptions: {}, findings: {}, pages: {} },
+  };
+  compareFindings(findings, baseline, accept, out);
+  comparePages(words, baseline, accept, out);
+  const { fresh, fixed, stale, notices, next } = out;
 
   const summary = `check-docs-drift: ${words.size} pages, ${findings.length} findings, ${[...words.values()].filter((n) => n > WORD_LIMIT).length} over ${WORD_LIMIT} words`;
 
