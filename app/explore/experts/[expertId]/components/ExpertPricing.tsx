@@ -2,20 +2,25 @@
 
 import type { ExpertDetailData } from "../types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ConsultationPricingToggle from "./ConsultationPricingToggle";
 import MentorshipPricingToggle from "./MentorshipPricingToggle";
 import Link from "next/link";
-import { useEffect, useState, type MutableRefObject } from "react";
+import type { MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
+import { cn } from "@/utils/tailwind";
 import {
   EXPERT_PAUSED_HINT,
   bookingModeBadge,
 } from "@/lib/booking/booking-mode";
 import { TEXT_LINK } from "@/components/explore/details/styles";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
-import type { ServiceTab } from "@/lib/explore/plan-selection";
+import {
+  serviceTabSchema,
+  type ServiceTab,
+} from "@/lib/explore/plan-selection";
 
 type ConsultationRow = ExpertDetailData["consultationPlans"][number];
 type MentorshipRow = ExpertDetailData["mentorshipPlans"][number];
@@ -43,27 +48,6 @@ const mentorshipOption = (plan: MentorshipRow): PricingOption => ({
   sessionDurationInHours: plan.sessionDurationInHours,
 });
 
-/** The way to the other plans, while they are off the screen. */
-function OtherPlansLink({ count }: Readonly<{ count: number }>) {
-  const [plansInView, setPlansInView] = useState(false);
-  useEffect(() => {
-    const plans = document.getElementById("plans");
-    if (!plans) return;
-    const observer = new IntersectionObserver((entries) => {
-      const last = entries.at(-1);
-      if (last) setPlansInView(last.isIntersecting);
-    });
-    observer.observe(plans);
-    return () => observer.disconnect();
-  }, []);
-  if (count < 2 || plansInView) return null;
-  return (
-    <a href="#plans" className={TEXT_LINK}>
-      See all {count} plans
-    </a>
-  );
-}
-
 interface ExpertPricingProps {
   expertDetails: ExpertDetailData;
   handleConsultationBooking: (
@@ -82,11 +66,13 @@ interface ExpertPricingProps {
   onDurationChange?: (durationInHours: number) => void;
   /** The earliest bookable time for the selected duration, already formatted in the viewer's zone. */
   nextAvailableLabel?: string | null;
-  /** The page's one selection, made in the Plans section. */
+  /** The page's one selection: chosen here, followed by the Plans section. */
   activeServiceTab: ServiceTab;
+  onServiceTabChange: (tab: ServiceTab) => void;
   selectedConsultationPlanId: string;
   onSelectConsultationPlanId: (planId: string) => void;
   selectedMentorshipPlanId: string;
+  onSelectMentorshipPlanId: (planId: string) => void;
 }
 
 export function ExpertPricing({
@@ -101,9 +87,11 @@ export function ExpertPricing({
   onDurationChange,
   nextAvailableLabel,
   activeServiceTab,
+  onServiceTabChange,
   selectedConsultationPlanId,
   onSelectConsultationPlanId,
   selectedMentorshipPlanId,
+  onSelectMentorshipPlanId,
 }: Readonly<ExpertPricingProps>) {
   const consultationOptions =
     expertDetails.consultationPlans.map(consultationOption);
@@ -155,7 +143,61 @@ export function ExpertPricing({
         </div>
       )}
       <div className="mt-3.5">
-        {tab === "consultation" && hasConsultations ? (
+        {hasConsultations && hasMentorships ? (
+          <Tabs
+            value={activeServiceTab}
+            onValueChange={(value) => {
+              const tab = serviceTabSchema.safeParse(value);
+              if (tab.success) onServiceTabChange(tab.data);
+            }}
+            className="w-full"
+          >
+            <TabsList className="relative mb-3.5 grid h-auto w-full grid-cols-2 rounded-full bg-white p-1">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-full bg-page-deep transition-transform duration-500 ease-[cubic-bezier(.3,1.45,.5,1)] motion-reduce:transition-none",
+                  activeServiceTab === "mentorship" && "translate-x-full",
+                )}
+              />
+              {(["consultation", "mentorship"] as const).map((value) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="relative min-h-11 rounded-full text-[0.9375rem] font-bold text-zinc-950 focus-visible:ring-page-deep data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
+                >
+                  {value === "consultation" ? "One-time" : "Mentorship"}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            <TabsContent value="consultation">
+              <ConsultationPricingToggle
+                consultationOptions={consultationOptions}
+                selectedPlanId={selectedConsultationPlanId}
+                onSelectPlanId={onSelectConsultationPlanId}
+                expertDetails={expertDetails}
+                handleConsultationBooking={handleConsultationBooking}
+                displayZone={displayZone}
+                learnerUserId={learnerUserId}
+                bypassRef={bypassRef}
+                onRefreshSlots={onRefreshSlots}
+                onDurationChange={onDurationChange}
+              />
+            </TabsContent>
+            <TabsContent value="mentorship">
+              <MentorshipPricingToggle
+                mentorshipOptions={mentorshipOptions}
+                selectedPlanId={selectedMentorshipPlanId}
+                onSelectPlanId={onSelectMentorshipPlanId}
+                expertDetails={expertDetails}
+                handleMentorshipBooking={handleMentorshipBooking}
+                timezone={displayZone.zone}
+                autoOpenTrial={autoOpenTrial}
+              />
+            </TabsContent>
+          </Tabs>
+        ) : hasConsultations ? (
           <ConsultationPricingToggle
             consultationOptions={consultationOptions}
             selectedPlanId={selectedConsultationPlanId}
@@ -172,6 +214,7 @@ export function ExpertPricing({
           <MentorshipPricingToggle
             mentorshipOptions={mentorshipOptions}
             selectedPlanId={selectedMentorshipPlanId}
+            onSelectPlanId={onSelectMentorshipPlanId}
             expertDetails={expertDetails}
             handleMentorshipBooking={handleMentorshipBooking}
             timezone={displayZone.zone}
@@ -183,10 +226,6 @@ export function ExpertPricing({
           </p>
         )}
       </div>
-
-      <OtherPlansLink
-        count={consultationOptions.length + mentorshipOptions.length}
-      />
     </>
   );
 }

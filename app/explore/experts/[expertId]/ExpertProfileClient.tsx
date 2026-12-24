@@ -27,7 +27,7 @@ import {
   BOOKING_CARD_ID,
 } from "./components/BookingBottomBar";
 import { bookingBlockFor } from "./components/booking-access";
-import { PlanRows } from "./components/PlanRows";
+import { ChosenPlan } from "./components/ChosenPlan";
 import { AvailabilitySection } from "./components/AvailabilitySection";
 import { HowBookingWorks } from "./components/HowBookingWorks";
 import { weeklyHours } from "@/lib/explore/weekly-hours";
@@ -111,6 +111,13 @@ export function ExpertProfileClient({
     },
     [writeSelection],
   );
+  const changeServiceTab = (tab: ServiceTab) =>
+    writeSelection(
+      tab,
+      tab === "consultation"
+        ? selection.consultationPlanId
+        : selection.mentorshipPlanId,
+    );
   const hasOneOnOnePlans =
     expertDetails.consultationPlans.length > 0 ||
     expertDetails.mentorshipPlans.length > 0;
@@ -290,11 +297,6 @@ export function ExpertProfileClient({
     expertDetails.isAcceptingRequests === false ||
     (Boolean(selectedMentorship) && expertDetails.planClientsFull === true);
 
-  const choosePlan = (tab: ServiceTab, planId: string) => {
-    if (tab === "consultation") selectConsultationPlan(planId);
-    else selectMentorshipPlan(planId);
-  };
-
   // Only a weekly schedule repeats, and a paused expert has no hours to offer.
   const week =
     hasOneOnOnePlans &&
@@ -343,11 +345,11 @@ export function ExpertProfileClient({
               certifications={userDetails.certifications}
               achievements={expertDetails.achievements}
             />
-            <PlanRows
+            <ChosenPlan
               consultationPlans={expertDetails.consultationPlans}
               mentorshipPlans={expertDetails.mentorshipPlans}
-              chosenPlanId={selectedPlan?.id ?? ""}
-              onChoose={choosePlan}
+              kind={selection.tab}
+              planId={selectedPlan?.id ?? ""}
             />
           </>
         }
@@ -365,9 +367,11 @@ export function ExpertProfileClient({
               onDurationChange={setSelectedDuration}
               nextAvailableLabel={nextAvailableLabel}
               activeServiceTab={selection.tab}
+              onServiceTabChange={changeServiceTab}
               selectedConsultationPlanId={selection.consultationPlanId}
               onSelectConsultationPlanId={selectConsultationPlan}
               selectedMentorshipPlanId={selection.mentorshipPlanId}
+              onSelectMentorshipPlanId={selectMentorshipPlan}
             />
           </DetailsPanel>
         }

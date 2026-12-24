@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PlanPicker } from "./PlanPicker";
 import * as Sentry from "@sentry/nextjs";
 import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
@@ -43,7 +44,7 @@ import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import { formatDayLabel } from "@/lib/time/display";
 import { canonicalZone } from "@/lib/time/viewer-zone";
-import { consultationKeyFacts, hoursLong } from "@/lib/explore/plan-facts";
+import { consultationKeyFacts, hoursShort } from "@/lib/explore/plan-facts";
 import { cn } from "@/utils/tailwind";
 import {
   consumePurchaseIntent,
@@ -361,6 +362,14 @@ export default function ConsultationPricingToggle({
   const paused = expertDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
+  const choosePlan = (planId: string) => {
+    onSelectPlanId(planId);
+    setPlanPick(null);
+    setHeld(NO_HELD);
+    setSent(null);
+    setStep(DATE_STEP);
+  };
+
   const closeDialog = () => {
     // The visitor is done with the linked time: a reload must not reopen it.
     const query = new URLSearchParams(window.location.search);
@@ -626,6 +635,7 @@ export default function ConsultationPricingToggle({
   };
 
   const handleBookNowClick = (planId: string) => {
+    if (planId !== activeConsultationOption) choosePlan(planId);
     setStep(DATE_STEP);
     setDialogPlanId(planId);
   };
@@ -638,13 +648,18 @@ export default function ConsultationPricingToggle({
     );
   }
 
-  const chosenPlan = (
-    <p className="border-t-[1.5px] border-page-line pt-3.5">
-      <b className="block break-words text-lg leading-snug">
-        {activePlanOption?.title}
-      </b>
-      <span className="text-zinc-600">{hoursLong(selectedDuration)}</span>
-    </p>
+  const picker = (
+    <PlanPicker
+      label="Consultation plan"
+      choices={consultationOptions.map((option) => ({
+        id: option.id,
+        name: option.title,
+        length: hoursShort(option.durationInHours ?? 1),
+        pricePaise: option.pricePaise,
+      }))}
+      value={activeConsultationOption}
+      onChange={choosePlan}
+    />
   );
 
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
@@ -652,7 +667,7 @@ export default function ConsultationPricingToggle({
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full">
-        {chosenPlan}
+        {picker}
         <div className="mt-3.5 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
           <h3 className="text-lg font-bold">{copy.title}</h3>
           <p>{copy.body}</p>
@@ -663,7 +678,7 @@ export default function ConsultationPricingToggle({
 
   return (
     <div className="w-full">
-      {chosenPlan}
+      {picker}
 
       <div>
         {consultationOptions.map((option) => {

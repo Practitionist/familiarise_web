@@ -1,21 +1,19 @@
 /**
  * The expert profile with a full, a partial and an almost empty profile: a
  * section and its menu entry show only when there is something in them, the
- * three history sections stay separate, choosing a plan row selects it, and
- * the section menu marks the section being read.
+ * history sections stay separate, and the section menu marks the section being read.
  */
 
 import { beforeAll, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
-const mockReplace = vi.hoisted(() => vi.fn());
 vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/explore/experts/cp-1",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("@/lib/navigation/history", () => ({ replaceUrl: mockReplace }));
+vi.mock("@/lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
@@ -289,17 +287,6 @@ it("still offers the panel and the empty reviews on an almost empty profile", ()
     screen.getByText("Been to a session? Say how it went."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("img", { name: "Verified" })).not.toBeNull();
-});
-
-it("choosing a plan row selects its plan", () => {
-  const review = { ...consultation, id: "c2", title: "Resume review" };
-  renderProfile({ ...full, consultationPlans: [consultation, review] });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Choose Resume review", hidden: true }),
-  );
-  expect(mockReplace).toHaveBeenLastCalledWith(
-    "/explore/experts/cp-1?tab=consultation&plan=c2",
-  );
 });
 
 it("marks the section being read, and the first one until it is reached", async () => {

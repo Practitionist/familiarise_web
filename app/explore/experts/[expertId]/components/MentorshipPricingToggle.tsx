@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PlanPicker } from "./PlanPicker";
 import { mentorshipKeyFacts } from "@/lib/explore/plan-facts";
 import { useSession } from "@/lib/auth-client";
 import {
@@ -85,6 +86,7 @@ interface MentorshipPricingToggleProps {
   mentorshipOptions: PricingOption[];
   /** The plan the page has selected; an id not in `mentorshipOptions` reads as the first. */
   selectedPlanId: string;
+  onSelectPlanId: (planId: string) => void;
   expertDetails: ExpertDetailsForMentorship;
   handleMentorshipBooking: (
     option: PricingOption,
@@ -211,6 +213,7 @@ function MentorshipReviewStep({
 export default function MentorshipPricingToggle({
   mentorshipOptions,
   selectedPlanId,
+  onSelectPlanId,
   handleMentorshipBooking,
   timezone,
   expertDetails,
@@ -385,15 +388,18 @@ export default function MentorshipPricingToggle({
     );
   }
 
-  const chosenPlan = (
-    <p className="border-t-[1.5px] border-page-line pt-3.5">
-      <b className="block break-words text-lg leading-snug">
-        {selectedOption?.title}
-      </b>
-      <span className="text-zinc-600">
-        {selectedOption && planDurationText(selectedOption)}
-      </span>
-    </p>
+  const picker = (
+    <PlanPicker
+      label="Mentorship plan"
+      choices={mentorshipOptions.map((option) => ({
+        id: option.id,
+        name: option.title,
+        length: planDurationText(option),
+        pricePaise: option.pricePaise,
+      }))}
+      value={activeMentorshipOption}
+      onChange={onSelectPlanId}
+    />
   );
 
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
@@ -401,7 +407,7 @@ export default function MentorshipPricingToggle({
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full">
-        {chosenPlan}
+        {picker}
         <div className="mt-3.5 rounded-r-xl border-l-4 border-page-deep bg-white px-3.5 py-3">
           <h3 className="text-lg font-bold">{copy.title}</h3>
           <p>{copy.body}</p>
@@ -418,7 +424,7 @@ export default function MentorshipPricingToggle({
 
   return (
     <div className="w-full">
-      {chosenPlan}
+      {picker}
 
       <div>
         {mentorshipOptions.map((option) => {

@@ -119,14 +119,8 @@ function Dialog({
   mode = "INSTANT",
   deferSelection = false,
   zone = "UTC",
-  chosen = "plan-a",
-}: Readonly<{
-  mode?: BookingMode;
-  deferSelection?: boolean;
-  zone?: string;
-  chosen?: string;
-}>) {
-  const [selectedPlanId, setSelected] = React.useState(chosen);
+}: Readonly<{ mode?: BookingMode; deferSelection?: boolean; zone?: string }>) {
+  const [selectedPlanId, setSelected] = React.useState("plan-a");
   // The page's selection lives in the URL, which Next applies in a later render.
   const setSelectedPlanId = React.useCallback(
     (planId: string) =>
@@ -214,7 +208,7 @@ it("clears a pick a poll shows taken and disables the button", () => {
   ).toHaveAttribute("aria-expanded", "true");
 });
 
-it("books the chosen plan, and reads a held time as taken", async () => {
+it("books the second card's plan, and reads a held time as taken", async () => {
   fetchMock.mockResolvedValue({
     ok: false,
     status: 409,
@@ -225,7 +219,7 @@ it("books the chosen plan, and reads a held time as taken", async () => {
     json: async () => ({ error: "Taken", code: "SLOT_TAKEN" }),
     text: async () => JSON.stringify({ error: "Taken", code: "SLOT_TAKEN" }),
   });
-  render(<Dialog mode="REQUEST" chosen="plan-b" />);
+  render(<Dialog mode="REQUEST" />);
   bookNow(1);
   expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
   fireEvent.click(time(/^11:00 am to 11:30 am, free/));
@@ -257,7 +251,7 @@ it("a sent request is confirmed inside the dialog and the times are read again",
     headers: { get: () => "application/json" },
     json: async () => ({ id: "c-1" }),
   });
-  render(<Dialog mode="REQUEST" chosen="plan-b" />);
+  render(<Dialog mode="REQUEST" />);
   bookNow(1);
   fireEvent.click(time(/^11:00 am to 11:30 am, free/));
   fireEvent.click(continueToReview());
@@ -589,9 +583,11 @@ it("a waitlist link keeps its time when the page applies the plan a render later
   );
 });
 
-it("a viewer who may not book sees the chosen plan, and is offered no booking", () => {
+it("a viewer who may not book still switches plans, and is offered no booking", () => {
   mockSession = { user: { id: "staff-1", role: "ADMIN" } };
   render(<Dialog />);
   expect(screen.getByText("Personal account required")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Book now" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: /^B/ }));
+  expect(screen.getByRole("radio", { name: /^B/ })).toBeChecked();
 });

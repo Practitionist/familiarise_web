@@ -14,26 +14,9 @@ export function expertProfileScreen(page: Page) {
       .nth(1);
   const trialDialog = (expertName: string) =>
     page.getByRole("dialog", { name: `Book a trial with ${expertName}` });
-  /** Opens the plan's row when it is closed, and chooses it unless it is the chosen one. */
-  async function choosePlan(planTitle: string) {
-    const title = page.getByRole("heading", {
-      level: 3,
-      name: planTitle,
-      exact: true,
-    });
-    const row = page
-      .getByRole("region", { name: "Plans" })
-      .locator("details")
-      .filter({ has: title });
-    if ((await row.getAttribute("open")) === null) {
-      await row.getByRole("heading", { level: 3 }).click();
-    }
-    await row.getByRole("button", { name: /^(Choose|Chosen) / }).click();
-    await row.getByRole("button", { name: /^Chosen / }).waitFor();
-  }
   /** Opens the plan's date and time dialog on next month. */
   async function openNextMonth(planTitle: string) {
-    await choosePlan(planTitle);
+    await card.getByRole("radio", { name: planTitle }).click();
     await card
       .getByRole("button", { name: /^(Book now|Request to book)$/ })
       .click();
