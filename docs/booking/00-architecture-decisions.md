@@ -130,7 +130,7 @@ Zod checks the shape, `ScheduleValidationService` checks the business rules and 
 
 ### ADR B4: A weekly row is the expert's local day
 
-A row stores the day and minutes the expert published, in the expert's IANA zone, and every date is projected from those columns by `utils/schedule/weekly-projection.ts`. Storing the UTC day was rejected: it loses what the expert meant as soon as the offset changes. See [time zones](./19-dst-and-timezone-posture.md).
+A row stores the day and minutes the expert published, in the expert's IANA zone, and every date is projected from those columns by `utils/schedule/weekly-projection.ts`. Storing the UTC day was rejected: it loses what the expert meant as soon as the offset changes. The stored offset column comes from the profile zone, defaulting to IST, and a caller's value that contradicts it is answered 400 (`UTC_OFFSET_CONFLICT`). See [time zones](./19-dst-and-timezone-posture.md).
 
 ### ADR B5: A sweep releases unpaid tentative holds
 
@@ -180,7 +180,7 @@ The status CAS already guards the field that moves money. A version column would
 
 ### ADR A12: The transition helpers write the history
 
-Each helper reads the status, moves it, and appends one `BookingStatusHistory` row in the same transaction. A database trigger was rejected, because the helper already knows the actor and reason, and the lifecycles use different status enums. A lost race can record a stale "from" status, never a wrong state. Rows are deleted only after three years (`prune-audit-logs`).
+Each helper reads the status, moves it, and appends one `BookingStatusHistory` row in the same transaction. A database trigger was rejected, because the helper already knows the actor and reason, and the lifecycles use different status enums. A lost race can record a stale "from" status, never a wrong state. Restoring a moved booking and measuring an expert's response rate read this table, so a row cannot be edited, and is deleted only after three years (`prune-audit-logs`).
 
 ### Why Postgres holds correctness and no broker or workflow engine runs
 

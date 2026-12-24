@@ -20,6 +20,8 @@ Test names are files under `__tests__/`. A repair of "refused" means the door wr
 4. A check of published hours reads the union of the expert's rows, and a check of occupancy reads the one shared definition.
 5. Every new list names its organisation scope (`lib/api/scope/parse.ts`).
 6. The database you verified against was built from `prisma/migrations/`, so it has the constraints and triggers.
+7. A write route checks the session with `requireApiAuth()` and the caller's ownership, host actions refuse a learner, event mutations are rate limited, list reads are paginated and reads of personal data are scoped. An organisation sees that a session happened, never its content ([what organisations see](../enterprise/20-iam-and-security/05-what-organisations-see.md)).
+8. A new job is one function registered in `lib/cron/cleanup-registry.ts`, safe to repeat, writing only its own scope. Its route refuses during maintenance, and a money job is also listed in `FINANCIAL_JOB_NAMES`.
 
 ## 2. Who may book, ask and place
 

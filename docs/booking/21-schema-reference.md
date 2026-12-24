@@ -105,7 +105,7 @@ A request belongs to one appointment. `openForAppointmentId` is unique and clear
 
 ## 8. `Meeting`, `MeetingPresence` and `RecordingConsent`
 
-These belong to video, and [the video docs](../stream/README.md) explain them. For booking: a session has at most one `Meeting` (unique `appointmentOccurrenceId`), its call id is `occurrence-<occurrenceId>`, and a host's extension is at most one 900-second step (`extendedSeconds`, `extensionsUsed`) that never moves the booked `endsAt`. `attendanceSettledAt` is set once, when Stream's settled stays are written as `MeetingPresence` rows (one per device stay); a reader trusts those rows only when it is set. `RecordingConsent` holds one standing decision per person per meeting.
+These belong to video, and [the video docs](../stream/README.md) explain them. For booking: a session has at most one `Meeting` (unique `appointmentOccurrenceId`), its call id is `occurrence-<occurrenceId>`, and a host's extension is at most one 900-second step (`extendedSeconds`, `extensionsUsed`) that never moves the booked `endsAt`. `attendanceSettledAt` is set once, when Stream's settled stays are written as `MeetingPresence` rows (one per device stay); a reader trusts those rows only when it is set. Settling also needs Stream's statistics to list `lastStreamSessionId`, a non-deliberate end older than `lastJoinedAt` never stamps, and a session accepted without Stream's ready notice (`attendanceCorroboratedSessionIds`) makes a negative verdict's evidence weak. `RecordingConsent` holds one standing decision per person per meeting.
 
 ## 9. `Trial`
 
