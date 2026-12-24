@@ -24,7 +24,7 @@ The mobile app meets the web platform in two places, and a rename can reach eith
 - **No alias, no redirect.** An old key is not accepted next to the new one, and the platform is pre-launch, so no live traffic needed protecting. A client that still sends or reads the old key gets a missing key, not a translation. One narrow exception exists for stored data and is named in section 5.5.
 - **The column or stored value usually stays, until the cutover baseline.** On `dev` each renamed field keeps its database column through `@map("<old column>")`, each renamed model keeps its table through `@@map("<old name>")`, and each renamed enum value keeps its stored value through `@map("<old value>")`. A schema-to-schema `prisma migrate diff` between `dev` and each pull request printed an empty migration, so no pull request in the train touched the database. The decision records are `docs/decisions/2026-12-07-money-fields-paise-suffix.md` and `docs/decisions/2026-12-08-domain-vocabulary-rename.md`.
 - **Vendor payloads keep the vendor's names.** The Razorpay `amount` request and response fields, webhook parsing, Novu payload keys and email props did not change.
-- **URLs and route parameters did not change.** `/api/bookings/subscriptions`, `/dashboard/consultee/...` and `[consulteeId]` wait for a sweep after the cutover to versioned migrations.
+- **URLs and route parameters wait for the post-cutover sweep.** The learner URLs have moved (section 5.2, Part 5); `/api/bookings/subscriptions` has not.
 - **Nothing in the train is on `prod` yet.** The newest commit on `prod` is the 2026-12-01 release, and every pull request below merged into `dev` on 2026-12-06 or later.
 
 ### 1.3 Columns
@@ -262,7 +262,40 @@ The enum value `CONSULTEE` is now `LEARNER` in five enums, each keeping the stor
 | #3314 | 2026-12-08 | Appointment feedback and review JSON: `raterRole`                                                                                                                           | `"CONSULTEE"`       | `"LEARNER"`       | res | `AppointmentFeedbackRole`, whose other value is `PROVIDER`.                                     |
 | #3314 | 2026-12-08 | Onboarding submit body, learner branch                                                                                                                                      | `role: "CONSULTEE"` | `role: "LEARNER"` | req | See section 3.                                                                                  |
 
-Still old on purpose, because they are identifiers and not role values: the error code `CONSULTEE_BOOKING_BUSY` (`utils/appointmentlock.ts`), the constants `CONSULTEE_JOIN_WINDOW_MS` and `MAX_CONSULTEE_RESCHEDULES`, and every `/dashboard/consultee/...` URL and `[consulteeId]` route parameter. A mobile client that matches on the error code must keep matching `CONSULTEE_BOOKING_BUSY`.
+Still old on purpose, because they are identifiers and not role values: the error code `CONSULTEE_BOOKING_BUSY` (`utils/appointmentlock.ts`), the constants `CONSULTEE_JOIN_WINDOW_MS` and `MAX_CONSULTEE_RESCHEDULES`, and every `/dashboard/consultee/...` URL and `[consulteeId]` route parameter. The post-cutover sweep (Part 5 below) renames all of these, so a client matches `LEARNER_BOOKING_BUSY` from then on.
+
+#### Part 5: the post-cutover sweep (this PR)
+
+Code, files, URLs, route parameters and the remaining JSON keys say learner. Stored strings that carry the old word (audit kinds, event ids, the lock key `consultee-booking:`, the storage folder `consultee-<id>`) are unchanged and belong to a later pull request.
+
+##### URLs
+
+None of the old URLs redirects, and none is accepted as an alias. Old links in sent emails and stored notifications answer 404.
+
+| PR      | Merged  | Route or reader                                 | Old                                                                                              | New                                             | Dir | Notes                                                                      |
+| ------- | ------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------- | --- | -------------------------------------------------------------------------- |
+| this PR | pending | Pages                                           | `/dashboard/consultee`                                                                           | `/dashboard/learner`                            | res | Every page under it moves too, and every `dashboardUrl` that points there. |
+| this PR | pending | Route parameter of the dashboard pages and APIs | `[consulteeId]`                                                                                  | `[learnerId]`                                   | req | The value is still the learner profile id.                                 |
+| this PR | pending | Dashboard reads                                 | `/api/dashboard/consultee/[consulteeId]/{events,payments,pending-payments,documents,recordings}` | `/api/dashboard/learner/[learnerId]/...`        | req | Same suffixes.                                                             |
+| this PR | pending | Profile read                                    | `GET /api/profiles/consultee`                                                                    | `GET /api/profiles/learner`                     | req |                                                                            |
+| this PR | pending | Learner profiles                                | `/api/user/consultees`, `/api/user/consultees/[id]`                                              | `/api/user/learners`, `/api/user/learners/[id]` | req |                                                                            |
+| this PR | pending | Chat member search                              | `GET /api/stream/search-consultees`                                                              | `GET /api/stream/search-learners`               | req |                                                                            |
+
+##### Keys, parameters, values and codes
+
+| PR      | Merged  | Route or reader                                                                | Old                               | New                           | Dir | Notes                                                                                    |
+| ------- | ------- | ------------------------------------------------------------------------------ | --------------------------------- | ----------------------------- | --- | ---------------------------------------------------------------------------------------- |
+| this PR | pending | `GET /api/stream/search-learners`                                              | `consultees`                      | `learners`                    | res |                                                                                          |
+| this PR | pending | `POST /api/stream/recordings/sync`                                             | `consulteeCursor`                 | `learnerCursor`               | req | The body schema is strict, so the old key is refused.                                    |
+| this PR | pending | `POST /api/stream/recordings/sync`                                             | `consulteeCursor`                 | `learnerCursor`               | res |                                                                                          |
+| this PR | pending | `GET /api/scheduling/availability-with-allocation/[consultantId]`              | `consulteeUserId`                 | `learnerUserId`               | qry | The old parameter is ignored.                                                            |
+| this PR | pending | `GET /api/dashboard/admin/approval-payments`                                   | `consulteeName`, `consulteeEmail` | `learnerName`, `learnerEmail` | res |                                                                                          |
+| this PR | pending | `GET /api/staff/appointments`, each item                                       | `consultee`                       | `learner`                     | res |                                                                                          |
+| this PR | pending | `GET /api/bookings/inbox`, a trial request                                     | `trial.consulteeUserId`           | `trial.learnerUserId`         | res |                                                                                          |
+| this PR | pending | `GET /api/stream/debug`                                                        | `isConsultee`                     | `isLearner`                   | res |                                                                                          |
+| this PR | pending | `POST /api/admin/users/[userId]/view-dashboard`                                | `facet: "consultee"`              | `facet: "learner"`            | req | The old value fails validation.                                                          |
+| this PR | pending | Checkout, incident rebook, request-for-approval and trial booking error bodies | `CONSULTEE_BOOKING_BUSY`          | `LEARNER_BOOKING_BUSY`        | res | A client that matches the code must match the new one.                                   |
+| this PR | pending | Novu workflow payloads and the in-app templates                                | `consulteeName`                   | `learnerName`                 | res | A `NotificationOutbox` row staged before the deploy still carries the old key as stored. |
 
 ### 5.3 Word 3: the mentorship
 

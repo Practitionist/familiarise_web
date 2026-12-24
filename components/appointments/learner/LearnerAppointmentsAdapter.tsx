@@ -81,7 +81,7 @@ const OPENABLE_EVENT_SET = new Set<string>(OPENABLE_EVENT_STATUSES);
  *
  * ## Why two lookups?
  *
- * `map-consultee` sets `raw.source` to the webinar/class/trial row (has `.id`).
+ * `map-learner` sets `raw.source` to the webinar/class/trial row (has `.id`).
  * `map-detail` sets `raw.source` to `{ appointment }` — no event id.
  * The same adapter mounts on list AND detail, so gating on `source.id` alone
  * hid Leave / Cancel trial on `/appointments/[appointmentId]` after #1005.
@@ -595,7 +595,7 @@ export function useLearnerAppointmentsAdapter(options?: {
 
   const invalidateBookings = () => {
     // The detail hub renders the trial/event just acted on — refresh it even
-    // when no learnerId resolved (org mounts). #1163
+    // when no learnerId resolved (org mounts).
     if (activeVm?.appointmentId) {
       void queryClient.invalidateQueries({
         queryKey: ["appointment-detail", activeVm.appointmentId],
@@ -603,7 +603,7 @@ export function useLearnerAppointmentsAdapter(options?: {
     }
     if (!learnerId) return;
     void queryClient.invalidateQueries({
-      queryKey: ["consultee-events", learnerId],
+      queryKey: ["learner-events", learnerId],
     });
     void queryClient.invalidateQueries({
       queryKey: ["pending-payments", learnerId],
@@ -730,7 +730,7 @@ export function useLearnerAppointmentsAdapter(options?: {
             `/dashboard/learner/${learnerId}/appointments?tab=cancelled`,
           );
           void queryClient.invalidateQueries({
-            queryKey: ["consultee-events", learnerId],
+            queryKey: ["learner-events", learnerId],
           });
         }
         if (activeVm.appointmentId) {

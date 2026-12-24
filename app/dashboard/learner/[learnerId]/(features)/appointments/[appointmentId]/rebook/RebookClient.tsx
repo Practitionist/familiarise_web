@@ -72,7 +72,7 @@ export function RebookClient({
           [
             INCIDENT_REMEDIES_QUERY_KEY,
             ["appointment-detail"],
-            ["consultee-events"],
+            ["learner-events"],
           ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
         );
         goBack();

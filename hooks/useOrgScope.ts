@@ -101,7 +101,7 @@ export function useOrgScope(options?: UseOrgScopeOptions): UseOrgScopeResult {
   // during SSR, so without this both values are empty there and the scope
   // always resolved to `personal` — while the server pages computed `all` for
   // org members / admins / staff. The scope segment is part of the query key
-  // (["consultee-events", id, scopeKey]), so every such user got a guaranteed
+  // (["learner-events", id, scopeKey]), so every such user got a guaranteed
   // hydration miss and then a second key flip once the session landed. The
   // appointments pages document this and work around it by prefetching only
   // "personal", which is why org members get no hydration on their busiest tab.

@@ -248,7 +248,7 @@ export function createLearnerQueries(
   return {
     // All events (appointments, mentorships, classes, webinars)
     events: {
-      queryKey: ["consultee-events", learnerId, scopeKey] as const,
+      queryKey: ["learner-events", learnerId, scopeKey] as const,
       queryFn: () => learnerFetchers.events(learnerId, orgScope),
       // Slot freshness without realtime: a slot relinquished/rebooked elsewhere
       // shows up when this view regains focus (reconnect refetch is global).
@@ -266,7 +266,7 @@ export function createLearnerQueries(
     // Keep this paired with `events`: if you change one's queryKey shape,
     // change both (the server seed pins the key base).
     eventsHome: {
-      queryKey: ["consultee-events", learnerId, scopeKey] as const,
+      queryKey: ["learner-events", learnerId, scopeKey] as const,
       queryFn: () => learnerFetchers.events(learnerId, orgScope),
       staleTime: 60_000,
       gcTime: GC_TIME,
@@ -276,7 +276,7 @@ export function createLearnerQueries(
 
     // Learner profile
     profile: {
-      queryKey: ["consultee-profile", learnerId] as const,
+      queryKey: ["learner-profile", learnerId] as const,
       queryFn: () => learnerFetchers.profile(learnerId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,
@@ -285,7 +285,7 @@ export function createLearnerQueries(
 
     // Settings (uses same endpoint as profile, typed with education/work includes)
     settings: {
-      queryKey: ["consultee-settings", learnerId] as const,
+      queryKey: ["learner-settings", learnerId] as const,
       queryFn: () => learnerFetchers.profileWithBackground(learnerId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,

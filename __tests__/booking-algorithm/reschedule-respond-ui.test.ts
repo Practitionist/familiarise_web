@@ -68,7 +68,7 @@ describe("#1163 — the proposal card answers through the lifecycle endpoints", 
 
   it("invalidates the detail and events caches and relays the server message", () => {
     expect(proposalCard).toContain('["appointment-detail", appointmentId]');
-    expect(proposalCard).toContain('["consultee-events"]');
+    expect(proposalCard).toContain('["learner-events"]');
     expect(proposalCard).toContain("description: data.message");
   });
 

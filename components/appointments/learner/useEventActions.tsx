@@ -203,7 +203,7 @@ export function useEventActions({
     // segment would silently match nothing — bail instead.
     if (!learnerId) return;
     void queryClient.invalidateQueries({
-      queryKey: ["consultee-events", learnerId],
+      queryKey: ["learner-events", learnerId],
     });
     void queryClient.invalidateQueries({
       queryKey: ["pending-payments", learnerId],

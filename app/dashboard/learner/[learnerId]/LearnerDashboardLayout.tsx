@@ -73,7 +73,7 @@ function LearnerLayoutInner({ children, params }: Readonly<PageProps>) {
       chipRole={PERSONAL_SIDE_LABEL.learner}
       identityFallbackName={PERSONAL_SIDE_LABEL.learner}
       pageLabels={LEARNER_PAGE_LABELS}
-      profileQueryKey={["consultee-profile", learnerId]}
+      profileQueryKey={["learner-profile", learnerId]}
       fetchProfile={() => fetchLearnerDetails(learnerId)}
       profileGatesOnUser={false}
       profileDisplayName={(profile) => profile?.user?.name}

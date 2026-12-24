@@ -131,7 +131,7 @@ export function useRescheduleAnswer(
         queryKey: ["appointment-detail", appointmentId],
       });
       // Prefix match — refreshes the events list for every learnerId/scope.
-      void queryClient.invalidateQueries({ queryKey: ["consultee-events"] });
+      void queryClient.invalidateQueries({ queryKey: ["learner-events"] });
     },
     onError: (error: Error) => {
       setConfirmDecline(false);

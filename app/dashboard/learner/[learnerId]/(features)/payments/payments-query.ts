@@ -15,7 +15,7 @@ export function learnerPaymentsKey(
   range: string | null,
 ) {
   return [
-    "consultee-payments",
+    "learner-payments",
     learnerId,
     "personal",
     page,

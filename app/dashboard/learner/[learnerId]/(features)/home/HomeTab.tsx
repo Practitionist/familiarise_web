@@ -622,7 +622,7 @@ export default function HomeTab({
       ),
   });
   const { data: summary } = useQuery({
-    queryKey: ["consultee-payments", learnerId, "summary"],
+    queryKey: ["learner-payments", learnerId, "summary"],
     staleTime: 2 * 60_000,
     queryFn: () =>
       fetchJson<LearnerMoneySummary>(

@@ -26,7 +26,7 @@ function workspaceUrl(
     appointmentId: booking.id,
     organizationId: booking.organizationId,
     personal: {
-      kind: recipient === "learner" ? "learner" : "consultant",
+      kind: recipient === "expert" ? "consultant" : recipient,
       profileId: person.profileId,
     },
     threadRootId,

@@ -350,7 +350,7 @@ export function PendingPaymentsWidget({
             queryKey: ["pending-payments", learnerId],
           }),
           queryClient.invalidateQueries({
-            queryKey: ["consultee-events", learnerId],
+            queryKey: ["learner-events", learnerId],
           }),
         ]);
       } catch {

@@ -28,7 +28,7 @@ export default async function AppointmentsPage({
 
   // #890 — SSR prefetch the default (personal) scope so the client
   // useQuery hydrates without a fetch waterfall. Key base MUST match
-  // createLearnerQueries(...).events: ["consultee-events", id, scope].
+  // createLearnerQueries(...).events: ["learner-events", id, scope].
   // The route's default (no ?orgScope=) is `personal`, so the scope
   // segment is the literal "personal" and the read runs with that scope.
   // Org members default to the "all" scope (role-dependent, client-only),
@@ -37,7 +37,7 @@ export default async function AppointmentsPage({
   // than crashing the route.
   await Promise.allSettled([
     queryClient.prefetchQuery({
-      queryKey: ["consultee-events", learnerId, "personal"],
+      queryKey: ["learner-events", learnerId, "personal"],
       queryFn: () => readLearnerEvents(learnerId, { kind: "personal" }),
     }),
   ]);
