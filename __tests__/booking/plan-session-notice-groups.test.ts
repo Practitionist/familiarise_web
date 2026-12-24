@@ -6,7 +6,6 @@
 import { expect, it, vi } from "vitest";
 
 const zones = vi.hoisted(() => new Map<string, string>());
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("@/lib/novu/stage-bell", () => ({
   stageBell: vi.fn(async () => null),
 }));
