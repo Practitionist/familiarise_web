@@ -196,7 +196,9 @@ describe("a ban of someone Stream does not hold", () => {
       );
     };
     await expect(ban(HOUR / 2)).rejects.toThrow("does not exist");
-    await expect(ban(HOUR + 60_000)).resolves.toBeUndefined();
+    // The action row is dated before its ban commits, so just past the hour is too soon.
+    await expect(ban(HOUR + 60_000)).rejects.toThrow("does not exist");
+    await expect(ban(HOUR + 6 * 60_000)).resolves.toBeUndefined();
   });
 
   it("still fails and reports when Stream itself is down", async () => {

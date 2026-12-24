@@ -1,5 +1,8 @@
 import { STREAM_TOKEN_TTL_SECONDS } from "@/lib/stream/token-ttl";
 
+/** The cut is dated before its transaction commits; a token can be minted in between. */
+const COMMIT_MARGIN_MS = 5 * 60_000;
+
 /** Stream answered that it has no live account under this id. */
 export function isMissingStreamAccount(message: string): boolean {
   return /\buser \S+ (?:was deleted|does not exist)|target ID not found/.test(
@@ -22,6 +25,6 @@ export function hasNoTokenToRevoke(
   }
   return (
     /\bwas deleted\b/.test(error.message) ||
-    now - cut.getTime() > STREAM_TOKEN_TTL_SECONDS * 1000
+    now - cut.getTime() > STREAM_TOKEN_TTL_SECONDS * 1000 + COMMIT_MARGIN_MS
   );
 }
