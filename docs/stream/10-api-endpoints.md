@@ -129,7 +129,7 @@ All meeting lifecycle routes live under `/api/meetings/[meetingId]/*`, validate 
 
 ### POST /api/meetings/[meetingId]/join
 
-Admits an entitled participant to an existing Stream call and upserts the caller on Stream first. Accepted presenter collaborators (`CO_HOST` / `CO_INSTRUCTOR`) on a webinar or class receive `co_presenter`; all other participants receive `call_member`. Returns structured denial descriptors (`code: "TOO_EARLY" | "SESSION_ENDED" | "CONSENT_REQUIRED"`, `startsAt`, `endsAt`, `canReopen`) on HTTP `401` / `403` / `404` for `<MeetingLobbyGateCard />`, or HTTP `409` with `code: "ROOM_NOT_PROVISIONED"` when Postgres holds a `Meeting` row whose backing Stream call has not yet been minted.
+Admits an entitled participant to an existing Stream call and upserts the caller on Stream first. Accepted presenter collaborators (`CO_HOST` / `CO_INSTRUCTOR`) on a webinar or class receive `co_presenter`; the plan owner and occurrence host receive `host`; a 1:1 learner and speaking crew receive `call_member`; webinar and class learners and support crew receive `viewer`. Returns structured denial descriptors (`code: "TOO_EARLY" | "SESSION_ENDED" | "CONSENT_REQUIRED"`, `startsAt`, `endsAt`, `canReopen`) on HTTP `401` / `403` / `404` for `<MeetingLobbyGateCard />`, or HTTP `409` with `code: "ROOM_NOT_PROVISIONED"` when Postgres holds a `Meeting` row whose backing Stream call has not yet been minted.
 
 **Location:** `/app/api/meetings/[meetingId]/join/route.ts`
 
@@ -242,6 +242,14 @@ Grants the host one free `+15 minutes` (`900s`) room extension per `Meeting` whe
 - `hasConflictingNextBooking: true` when another session overlaps the extension.
 
 **Response (Service Unavailable - 503):** `code: "EXTEND_SYNC_PENDING"` when Stream could not take the mirror. The extension is saved in Postgres and a retry converges. An open circuit answers a plain `503`.
+
+### GET & POST /api/meetings/[meetingId]/stage
+
+Who may publish in a webinar or class room beyond the people who run it. `POST` takes `{ targetUserId, action: "grant" | "revoke", permissions? }` (`stageRequestSchema` in `lib/meetings/stage-qa.ts`): a grant gives `send-audio` and `send-video` unless it lists others, and a revoke with no list takes every publish right. The target must hold a live seat (for an extra session, on its class) or be on the plan's team, and a revoke against the plan owner, the occurrence host or an accepted presenter answers 403 `target_is_host`. Where the plan may be recorded, a grant to a person who has not allowed recording answers 409 with `reason: "target_not_ready"`, which does not tell the host why ([recording consent](./13-recording-webhooks.md#recording-consent-routes)). The person is on the stage list before the grant is sent, and a list that cannot be written refuses the grant. `GET` returns `{ userIds }`, the people a host brought on stage. After a change the route sends the custom event `familiarise.stage.changed` with the `targetUserId`; every open People tab reads the list again and every host's request list drops that person.
+
+**Location:** `/app/api/meetings/[meetingId]/stage/route.ts`
+
+**Authentication:** Required (the plan owner, the occurrence host or an accepted presenter, for both methods)
 
 ### GET & POST /api/meetings/[meetingId]/qa
 

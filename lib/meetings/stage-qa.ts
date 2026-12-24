@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { STREAM_PUBLISH_PERMISSIONS } from "@/lib/stream/video-contracts";
+
 export const MAX_STAGE_QUESTION_LENGTH = 280;
 export const MAX_STAGE_CHAT_LENGTH = 1000;
 export const MAX_STAGE_ANSWER_LENGTH = 500;
@@ -22,10 +24,26 @@ export const STAGE_QA_EVENT_TYPES = {
   BANNER_UNPINNED: "familiarise.qa.unpin",
   CHAT_MESSAGE_SENT: "familiarise.chat.message",
   CHAT_MESSAGE_UPDATED: "familiarise.chat.message_updated",
+  STAGE_CHANGED: "familiarise.stage.changed",
 } as const;
 
 export type StageQaEventType =
   (typeof STAGE_QA_EVENT_TYPES)[keyof typeof STAGE_QA_EVENT_TYPES];
+
+/** What a host sends to bring someone on stage or take them off; a revoke with no list takes every publish right. */
+export const stageRequestSchema = z.object({
+  targetUserId: z.string().trim().min(1, "targetUserId is required"),
+  action: z.enum(["grant", "revoke"]),
+  permissions: z.array(z.enum(STREAM_PUBLISH_PERMISSIONS)).min(1).optional(),
+});
+
+export const stageHoldersSchema = z.object({ userIds: z.array(z.string()) });
+
+/** The room event that says a host answered this person's request, or took them off the stage. */
+export const stageChangedEventSchema = z.object({
+  type: z.literal(STAGE_QA_EVENT_TYPES.STAGE_CHANGED),
+  targetUserId: z.string().min(1),
+});
 
 /** Retain room Q&A and live chat state in Redis for 24 hours across reloads and late joins. */
 export const STAGE_QUESTION_TTL_SECONDS = 60 * 60 * 24;

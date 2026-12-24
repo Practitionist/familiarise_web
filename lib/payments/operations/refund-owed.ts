@@ -1,6 +1,4 @@
 import {
-  EarningStatus,
-  EarningsHoldReason,
   PaymentStatus,
   Prisma,
   type RefundPurpose,
@@ -25,25 +23,22 @@ import {
   owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import {
-  EarningsHoldRaceError,
-  HOLDABLE_EARNING_STATUSES,
-  placeEarningsHolds,
-} from "@/lib/payments/payouts/earnings-holds";
-import { namesKnownObligation } from "./refund-purpose";
+import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
+import { namesKnownObligation, paysOnlyItsKey } from "./refund-purpose";
 import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
   cancelOpenPayoutsForPayment,
   cancelOpenPayoutsForPayments,
 } from "@/lib/payments/payouts/cancel-open-payouts";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import {
+  namesSameObligation,
   SESSION_ALREADY_REFUNDED_MESSAGE,
   sessionKeyAlreadyReturned,
   sessionKeyOccurrence,
+  sessionNamedBy,
 } from "@/lib/booking/session-number-refunds";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -432,6 +427,8 @@ async function endEmptyDrive(
 
 /** What a refund rail does with the payment's owed-refund marker inside its refund transaction. */
 export type OwedMarkerInput = {
+  /** The refund's own key; one that names an obligation pays that one alone. */
+  dedupeKey?: string;
   /** An operator's refund: it settles the payment's owed refund by hand, unless it is goodwill. */
   settlesOwedByHand?: boolean;
   /** What a person said a money refund on a plan is for; stored on the refund. Goodwill settles nothing owed. */
@@ -440,6 +437,8 @@ export type OwedMarkerInput = {
   sentBefore?: readonly string[];
   /** The held top-up (its event key) an operator's refund pays after any owed refund it settles first. */
   paysTopUp?: string;
+  /** The class session an operator's refund pays a part of (the session's own refund key), leaving the rest owed. */
+  paysSession?: string;
   /** A marker drive: it refunds only while this marker still holds the payment as read. */
   owedMarker?: { key: string; amountPaise: number | null };
 };
@@ -448,18 +447,56 @@ export type OwedMarkerInput = {
 export const settlesOwed = (input: OwedMarkerInput): boolean =>
   input.settlesOwedByHand === true && input.purpose !== "GOODWILL";
 
-/** The marker side of a refund's own transaction; what a hand refund settled, if anything. */
+/**
+ * Whether the marker owes something other than what the refund's own key names, so the refund leaves it owed. A
+ * plan's or a consultation's close owes its undelivered sessions together, so a refund of one of them settles that
+ * part; a class seat's release counted a session refunded on its own apart.
+ */
+async function owesAnother(
+  tx: Pick<Tx, "payment" | "appointmentOccurrence">,
+  paymentId: string,
+  dedupeKey: string | undefined,
+): Promise<boolean> {
+  if (!dedupeKey || !paysOnlyItsKey(dedupeKey)) return false;
+  const row = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: {
+      refundOwedKey: true,
+      appointment: { select: { classId: true } },
+    },
+  });
+  const owedKey = row?.refundOwedKey;
+  if (!owedKey) return false;
+  if (
+    !row.appointment?.classId &&
+    sessionNamedBy(dedupeKey, paymentId) &&
+    !sessionNamedBy(owedKey, paymentId)
+  ) {
+    return false;
+  }
+  return !(await namesSameObligation(tx, paymentId, dedupeKey, owedKey));
+}
+
+/**
+ * The marker side of a refund's own transaction; what a hand refund settled, if anything. A refund whose key names
+ * an obligation settles only that one's marker; the credits rail's whole restoration pays every one.
+ */
 export async function claimOwedMarker(
-  tx: Pick<Tx, "payment" | "refund" | "dispute">,
+  tx: Pick<Tx, "payment" | "refund" | "dispute" | "appointmentOccurrence">,
   paymentId: string,
   input: OwedMarkerInput,
   cover: HandRefundCover,
 ): Promise<HandSettledOwed | null> {
   if (input.owedMarker)
     await assertOwedMarkerHeld(tx, paymentId, input.owedMarker);
-  return settlesOwed(input)
-    ? settleOwedByHand(tx, paymentId, cover, input.sentBefore)
-    : null;
+  if (
+    !settlesOwed(input) ||
+    (cover.kind !== "whole" &&
+      (await owesAnother(tx, paymentId, input.dedupeKey)))
+  ) {
+    return null;
+  }
+  return settleOwedByHand(tx, paymentId, cover, input.sentBefore);
 }
 
 /**
@@ -735,6 +772,7 @@ export async function stampRefundOwed(
       await sessionKeyAlreadyReturned(tx, {
         paymentId: marker.paymentId,
         key: marker.key,
+        stampPaise: marker.amountPaise ?? undefined,
       })
     ) {
       throw new RefundValidationError(
@@ -857,62 +895,6 @@ export function handTopUpCopy(owedPaise: number, held: boolean): string {
     : `Another refund is still owed on this payment; refund ${remaining} by hand.`;
 }
 
-/** The earnings a hand top-up hold freezes: unpaid, or already held by another owner. */
-const TOP_UP_HOLDABLE: EarningStatus[] = [
-  ...HOLDABLE_EARNING_STATUSES,
-  EarningStatus.HELD,
-];
-
-/**
- * Freezes the payment's unpaid earnings under an OPERATOR hold keyed on the
- * door's event, so they wait for the hand top-up; a replay finds its own hold.
- * A row that keeps moving refuses with a retryable 409 and rolls the door back:
- * no earning is ever left HELD without an active hold.
- */
-async function holdForHandTopUp(
-  tx: Tx,
-  paymentId: string,
-  sourceRef: string,
-  owedPaise: number,
-): Promise<void> {
-  const where = { paymentId, status: { in: TOP_UP_HOLDABLE } };
-  const consultant = await tx.expertEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const org = await tx.organizationEarnings.findMany({
-    where,
-    select: { id: true },
-  });
-  const hold = {
-    reason: EarningsHoldReason.OPERATOR,
-    sourceRef,
-    note: handTopUpCopy(owedPaise, true),
-  };
-  try {
-    await placeEarningsHolds(
-      tx,
-      "consultant",
-      consultant.map((r) => r.id),
-      hold,
-    );
-    await placeEarningsHolds(
-      tx,
-      "org",
-      org.map((r) => r.id),
-      hold,
-    );
-  } catch (err) {
-    if (err instanceof EarningsHoldRaceError) {
-      throw new BookingRuleError(
-        "PAYMENT_BUSY",
-        "Another update is in progress on this payment — try again.",
-      );
-    }
-    throw err;
-  }
-}
-
 /**
  * What the losing door still adds on top of the holding marker: its own amount
  * (a full-balance door: everything left), capped at the balance the holding
@@ -982,7 +964,13 @@ async function reportHeld(
       strict: true,
     });
   }
-  await holdForHandTopUp(tx, marker.paymentId, correlationId, owedPaise);
+  await holdPaymentEarnings(tx, [
+    {
+      paymentId: marker.paymentId,
+      sourceRef: correlationId,
+      note: handTopUpCopy(owedPaise, true),
+    },
+  ]);
   return held;
 }
 

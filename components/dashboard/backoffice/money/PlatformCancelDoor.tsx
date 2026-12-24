@@ -24,7 +24,7 @@ import {
   supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
-import { DoorDialog } from "./DoorDialog";
+import { DoorDialog, type Door } from "./DoorDialog";
 
 /** The staff refund caps refuse with these codes; the copy names who can finish the cancel. */
 export const PLATFORM_CANCEL_REFUSAL_COPY: Readonly<Record<string, string>> = {
@@ -73,23 +73,26 @@ function RefundLine({
   );
 }
 
-/**
- * The platform cancel door for a whole booking: the refund it will send, a
- * reason, the typed CANCEL and step-up. The door has no per-session scope.
- */
-export function PlatformCancelDoor({
-  appointmentId,
-  open,
-  invalidate,
-  onClose,
-}: Readonly<{
+type PricedQuote = Exclude<CancelRefundPreview, { paid: false }>;
+
+interface CancelDoorProps {
   appointmentId: string;
   open: boolean;
   invalidate: readonly (readonly unknown[])[];
   onClose: () => void;
-}>) {
-  const id = encodeURIComponent(appointmentId);
-  const previewUrl = cancelPreviewUrl(id);
+}
+
+/** A door that cancels a whole booking: it shows the refund the cancel will send and confirms only once that is known. */
+function QuotedCancelDoor({
+  appointmentId,
+  open,
+  invalidate,
+  onClose,
+  doorFor,
+}: Readonly<
+  CancelDoorProps & { doorFor: (quote: PricedQuote | undefined) => Door }
+>) {
+  const previewUrl = cancelPreviewUrl(encodeURIComponent(appointmentId));
   const preview = useQuery<CancelRefundPreview>({
     queryKey: cancelPreviewQueryKey(previewUrl),
     queryFn: async () => {
@@ -114,8 +117,27 @@ export function PlatformCancelDoor({
     preview.data && preview.data.paid !== false ? preview.data : undefined;
   return (
     <DoorDialog
-      door={{
-        url: `/api/staff/appointments/${id}/cancel`,
+      door={doorFor(quote)}
+      canConfirm={preview.isSuccess}
+      refusalCopy={PLATFORM_CANCEL_REFUSAL_COPY}
+      invalidate={[...invalidate, cancelPreviewQueryKey(previewUrl)]}
+      onClose={onClose}
+    >
+      <RefundLine preview={preview} />
+    </DoorDialog>
+  );
+}
+
+/**
+ * The platform cancel door for a whole booking: the refund it will send, a
+ * reason, the typed CANCEL and step-up. The door has no per-session scope.
+ */
+export function PlatformCancelDoor(props: Readonly<CancelDoorProps>) {
+  return (
+    <QuotedCancelDoor
+      {...props}
+      doorFor={(quote) => ({
+        url: `/api/staff/appointments/${encodeURIComponent(props.appointmentId)}/cancel`,
         title: "Cancel this booking",
         description:
           "Cancels the whole booking for everyone on it, not one session, and both parties are notified.",
@@ -129,13 +151,29 @@ export function PlatformCancelDoor({
           expectedRefundPaise: 0,
           ...shownQuoteBody(quote),
         },
-      }}
-      canConfirm={preview.isSuccess}
-      refusalCopy={PLATFORM_CANCEL_REFUSAL_COPY}
-      invalidate={[...invalidate, cancelPreviewQueryKey(previewUrl)]}
-      onClose={onClose}
-    >
-      <RefundLine preview={preview} />
-    </DoorDialog>
+      })}
+    />
+  );
+}
+
+/** The admin's cancel of a whole class series, with the paid seats and the total it refunds. */
+export function SeriesCancelDoor({
+  classId,
+  ...props
+}: Readonly<CancelDoorProps & { classId: string }>) {
+  return (
+    <QuotedCancelDoor
+      {...props}
+      doorFor={() => ({
+        url: `/api/admin/class-series/${encodeURIComponent(classId)}/cancel-series`,
+        title: "Cancel the whole series",
+        description: "Every seat is refunded for the sessions not delivered.",
+        confirm: "Cancel series",
+        success: () => "Series cancelled",
+        typed: TYPED_CONFIRM_WORDS.cancel,
+        warning:
+          "Every remaining session is cancelled for every attendee, and each seat's refund is sent. A cancel cannot be undone.",
+      })}
+    />
   );
 }

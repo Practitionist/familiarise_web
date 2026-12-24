@@ -391,16 +391,21 @@ describe("reconcilePendingRefunds placeholder matching", () => {
     );
   });
 
-  test("a young unmatched placeholder stays PENDING within the grace window", async () => {
+  test("a young unmatched placeholder whose capture these keys cannot read stays PENDING, unreported", async () => {
     refundTable.findMany
       .mockResolvedValueOnce([placeholderRow({ ageHours: 2 })])
       .mockResolvedValueOnce([]);
     mockList.mockResolvedValueOnce([]);
+    mockFetchPayment.mockResolvedValue(
+      capturedPayment({ status: "authorized" }),
+    );
 
     const result = await reconcilePendingRefunds();
 
     expect(result.failedCount).toBe(0);
     expect(result.skippedCount).toBeGreaterThanOrEqual(1);
+    expect(result.unknownAtGateway).toBe(0);
+    expect(result.errors).toEqual([]);
     expect(refundTable.update).not.toHaveBeenCalled();
   });
 

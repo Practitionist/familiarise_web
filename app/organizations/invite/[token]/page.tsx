@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSession } from "@/lib/auth-client";
-import { MEMBER_ROLE_LABEL, MemberRoleSchema } from "@/lib/labels/org-labels";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import {
   AUTH_ERROR_COPY,
@@ -134,16 +133,13 @@ function inviteAcceptanceCopy(
 
 type PreviewState =
   | { phase: "loading" }
-  | { phase: "valid"; orgName: string; orgLogo: string | null; role: string }
+  | {
+      phase: "valid";
+      orgName: string;
+      orgLogo: string | null;
+      invitedAs: string;
+    }
   | { phase: "invalid"; message: string };
-
-// The preview API returns `role` as a free-form string (Invitation.role).
-// Narrow it to a OrgRole before label lookup;
-// fall back to the raw value when the string doesn't match the enum.
-function roleLabel(role: string): string {
-  const parsed = MemberRoleSchema.safeParse(role);
-  return parsed.success ? MEMBER_ROLE_LABEL[parsed.data] : role;
-}
 
 /**
  * Public invitation acceptance page.
@@ -197,7 +193,7 @@ export default function InviteAcceptPage({
             phase: "valid",
             orgName: body.orgName,
             orgLogo: body.orgLogo,
-            role: body.role,
+            invitedAs: body.invitedAs,
           });
         }
       })
@@ -365,9 +361,10 @@ export default function InviteAcceptPage({
           </CardTitle>
           {preview.phase === "valid" && (
             <CardDescription>
-              You&apos;ve been invited as a{" "}
+              You&apos;ve been invited as{" "}
+              {/^[aeiou]/i.test(preview.invitedAs) ? "an" : "a"}{" "}
               <span className="font-medium text-zinc-700">
-                {roleLabel(preview.role)}
+                {preview.invitedAs}
               </span>
             </CardDescription>
           )}

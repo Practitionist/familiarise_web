@@ -59,6 +59,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     type: "MENTORSHIP",
     classId: null,
     mentorshipId: "sub-1",
+    cancellable: true,
     sessions: [
       session("past-1", 1, -2 * DAY, "COMPLETED"),
       session("next-2", 2, 3 * DAY),

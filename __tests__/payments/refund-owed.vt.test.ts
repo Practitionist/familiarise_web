@@ -7,7 +7,15 @@
 // The fake keeps payments and refunds in memory so the drive, the whole-event
 // bite and the sweep all read the same state.
 
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  type Mock,
+  vi,
+} from "vitest";
 type Row = {
   id: string;
   amountPaise: number;
@@ -244,7 +252,10 @@ const mockDb = await vi.hoisted(async () => {
         return { count: 0 };
       }),
     },
-    referralCreditUsage: { findMany: vi.fn(async () => []) },
+    referralCreditUsage: {
+      findMany: vi.fn(async () => []),
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: null } })),
+    },
     // Every seated payment still holds a live seat.
     appointmentParticipant: {
       findMany: vi.fn(async () =>
@@ -253,6 +264,8 @@ const mockDb = await vi.hoisted(async () => {
     },
     // No top-up was recorded behind another door's refund; the row-failure findings land here.
     systemEvent: memTable(mockFindings, "event"),
+    // The payment row lock.
+    $queryRaw: vi.fn(async () => []),
     // The batched stamp: one statement whose values are [ids, keys, owed, reasons].
     $executeRaw: vi.fn(async (sql: { values?: unknown[] }) => {
       // The row-failure claim's advisory lock is a bare template, with no values list.
@@ -1372,6 +1385,8 @@ describe("retry-auto-refunds: the owed cohort", () => {
     expect(pages()).toBe(0);
 
     // An hour on, the breaker has closed; the row no longer fails, and its pending page goes.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60 * 60 * 1000 });
+    onTestFinished(() => void vi.useRealTimers());
     resetSentryBudgetState();
     const later = await retryAutoRefunds();
     expect(later.newFailures).toBe(1);
@@ -1736,5 +1751,28 @@ describe("an owed refund on a payment whose dispute closed with no figure: 800,0
       waitsForDispute: true,
     });
     expect(mockRows.get("d1")!.refundOwedKey).toBe("event-cancel:web1:pay:d1");
+  });
+});
+
+it("a plan's close owes ₹3,000 for its undelivered sessions, and one of them is refunded under its own key: ₹2,000 stays owed", async () => {
+  const row = seat("plan1", 600_000);
+  Object.assign(row, {
+    refundOwedKey: "cancel:plan1",
+    refundOwedPaise: 300_000,
+    refundOwedReason: "plan cancelled",
+    appointment: { mentorship: { status: "CANCELLED" } },
+  });
+
+  const settled = await claimOwedMarker(
+    mockDb as never,
+    "plan1",
+    { settlesOwedByHand: true, dedupeKey: "occ:s2:pay:plan1" },
+    { kind: "amount", handPaise: 100_000, refundableBeforePaise: 600_000 },
+  );
+
+  expect(settled).toMatchObject({ key: "cancel:plan1", settledPaise: 100_000 });
+  expect(row).toMatchObject({
+    refundOwedKey: "cancel:plan1",
+    refundOwedPaise: 200_000,
   });
 });

@@ -18,7 +18,6 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import {
-  classEndRefundPaise,
   sessionsOwedPaiseFrom,
   seatLedger,
   seatLedgerFrom,
@@ -52,7 +51,7 @@ function sessions(
 }
 
 describe("the seat ledger's unplaced count and the class-end amount", () => {
-  it("10 sold, 8 delivered: 2 unplaced, ₹100 seat gets floor(10,000 × 2 / 10) = 2,000 paise", () => {
+  it("10 sold, 8 delivered: 2 unplaced, a ₹100 seat gets 2,000 paise", () => {
     const ledger = seatLedgerFrom({
       N: 10,
       amountPaise: 10_000,
@@ -62,20 +61,20 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
       sessionsPurchased: 10,
     });
     expect(ledger.unplaced).toBe(2);
-    expect(classEndRefundPaise(ledger, 10_000)).toBe(BigInt(2_000));
+    expect(ledger.unplacedPaise).toBe(2_000);
   });
 
-  it("floors in the buyer's disfavour only by the sub-paisa remainder: 9,999 × 1 / 3 = 3,333", () => {
+  it("the last session sold carries the rounding remainder: 10,001 over 3, the third never placed, is 3,335", () => {
     const ledger = seatLedgerFrom({
       N: 3,
-      amountPaise: 9_999,
+      amountPaise: 10_001,
       joinedAt: JOINED,
       occurrences: sessions(2),
       now: NOW,
       sessionsPurchased: 3,
     });
     expect(ledger.unplaced).toBe(1);
-    expect(classEndRefundPaise(ledger, 9_999)).toBe(BigInt(3_333));
+    expect(ledger.unplacedPaise).toBe(3_335);
   });
 
   it("a host-cancelled session and its make-up share one ordinal and are never unplaced", () => {
@@ -97,7 +96,7 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
       sessionsPurchased: 10,
     });
     expect(ledger.unplaced).toBe(0);
-    expect(classEndRefundPaise(ledger, 10_000)).toBe(BigInt(0));
+    expect(ledger.unplacedPaise).toBe(0);
   });
 
   it("a released row that was never re-placed counts as unplaced", () => {
@@ -110,7 +109,7 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
       sessionsPurchased: 4,
     });
     expect(ledger.unplaced).toBe(1);
-    expect(classEndRefundPaise(ledger, 8_000)).toBe(BigInt(2_000));
+    expect(ledger.unplacedPaise).toBe(2_000);
   });
 
   it("a mid-series joiner is refunded against the sessions it bought, not N", () => {
@@ -126,7 +125,7 @@ describe("the seat ledger's unplaced count and the class-end amount", () => {
     });
     expect(ledger.heldCount).toBe(6);
     expect(ledger.unplaced).toBe(1);
-    expect(classEndRefundPaise(ledger, 6_000)).toBe(BigInt(1_000));
+    expect(ledger.unplacedPaise).toBe(1_000);
   });
 });
 
@@ -256,8 +255,14 @@ function fakeTx(opts: {
   });
   const tx = {
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    expertEarnings: { findMany: vi.fn(async () => []) },
-    organizationEarnings: { findMany: vi.fn(async () => []) },
+    expertEarnings: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
+    organizationEarnings: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async () => ({ count: 0 })),
+    },
     payment: {
       findMany: vi.fn(async () =>
         opts.seats.map((s) => ({
@@ -325,6 +330,7 @@ function fakeTx(opts: {
       findMany: vi.fn(async () => [
         { paymentId: "pay-c", amountPaise: 10_000 },
       ]),
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: 10_000 } })),
     },
     systemEvent: { create: systemEvent, findFirst: vi.fn(async () => null) },
     $executeRaw: executeRaw,
@@ -360,10 +366,10 @@ describe("stampClassEndRefundsOwed on the completing transaction", () => {
     expect(stamped(executeRaw)).toEqual([
       ["pay-a", "pay-b"],
       ["class-end:cls-1:pay:pay-a", "class-end:cls-1:pay:pay-b"],
-      // floor(10,000 × 2 / 10) and floor(12,345 × 2 / 10)
-      [2_000, 2_469],
+      // Two of ten sessions; the last sold carries the 5 paise left of 12,345.
+      [2_000, 2_473],
     ]);
-    expect(settlement).toEqual({ owed: 2, owedPaise: 4_469, escalated: 0 });
+    expect(settlement).toEqual({ owed: 2, owedPaise: 4_473, escalated: 0 });
   });
 
   it("nets out a class-end refund already paid and clamps to the refundable balance", async () => {

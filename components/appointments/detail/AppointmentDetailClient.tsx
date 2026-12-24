@@ -633,11 +633,17 @@ export function AppointmentDetailClient({
     vm.kind === "CLASS" && vm.group?.scheduled !== undefined
       ? { ...vm.group, scheduled: vm.group.scheduled }
       : null;
+  // A class counts by session number, as its list row does; a plan by its entitlement.
+  const groupTotal = vm.group?.total ?? 0;
+  const done =
+    vm.kind === "CLASS" && vm.group?.completed
+      ? ` · ${vm.group.completed} completed`
+      : "";
   const groupCountLine = hostClassGroup
     ? hostClassCountLine(hostClassGroup)
-    : usesSessionProgress
+    : usesSessionProgress && vm.kind === "MENTORSHIP"
       ? presentation.sessionProgress
-      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+      : `${groupTotal} session${groupTotal === 1 ? "" : "s"}${done}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,

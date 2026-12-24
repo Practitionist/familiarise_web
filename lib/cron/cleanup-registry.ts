@@ -2168,9 +2168,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile pending refunds",
       description:
-        "Sync pending refund status with Razorpay and import gateway refunds the database does not hold",
+        "Sync pending refund status with Razorpay, resend refunds it never received and import ones the database does not hold",
       operatorDescription:
-        "Updates pending refunds from the payment gateway and imports refunds made at the gateway",
+        "Updates pending refunds from the payment gateway, sends again a refund the gateway never received and imports refunds made at the gateway",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2191,6 +2191,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           failedCount: r.failedCount,
           skippedCount: r.skippedCount,
+          resentCount: r.resentCount,
           unknownAtGateway: r.unknownAtGateway,
           redrivenCount: r.redrivenCount,
           redriveFailedCount: r.redriveFailedCount,

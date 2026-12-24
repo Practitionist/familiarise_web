@@ -14,10 +14,22 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
-import { formatDateLabel } from "@/lib/time/display";
-import { refundPaidForPaise } from "@/lib/booking/class-series";
+import { formatDateLabel, formatDateTimeLabel } from "@/lib/time/display";
+import {
+  CLASS_END_REFUND_KEY_PREFIX,
+  refundPaidForPaise,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
+} from "@/lib/booking/class-series";
+import {
+  holdForPersonsAnswer,
+  lockPaymentsTx,
+  releasePaymentHolds,
+} from "@/lib/payments/payouts/payment-hold";
+import { expertAbsentSessionOf } from "@/lib/booking/expert-absent-refund";
 import { rupees } from "./owed-refund-failure";
 import {
+  CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   namesSeatRelease,
   SEAT_SHARE_UNRECORDED_PREFIX,
   type PaymentRefund,
@@ -59,6 +71,10 @@ export const seatShareRowSchema = z.object({
   firstCause: z.string().optional(),
   firstParkedAt: z.string().optional(),
   late: lateRefundSchema.optional(),
+  /** What refunds sent before the row had returned of its figure, each for a session it counts. */
+  returnedPaise: z.number().default(0),
+  /** The sessions the seat was delivered before its release: a refund for one of them is not of this share. */
+  deliveredOccurrenceIds: z.array(z.string()).default([]),
   refundIds,
 });
 export type SeatShareRow = z.infer<typeof seatShareRowSchema>;
@@ -192,6 +208,45 @@ export function classEndRowMessage(
   return `Payment ${row.paymentId}: class ${row.classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${sold}; scheduled: ${sold - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(row.unplacedPaise)}. ${refundsSoFarLine(money.refunds)} Refundable balance: ${rupees(money.balancePaise)}. Work out what is still owed and refund it by hand.`;
 }
 
+/** The verdicts that blame the expert for a session. */
+export const hostMissSchema = z.enum(["HOST_ABSENT", "CUT_SHORT"]);
+
+/** What a missed session's row stores: the share, and the facts a person judges it by. */
+export const missedSessionRowSchema = z.object({
+  paymentId: z.string(),
+  classId: z.string(),
+  occurrenceId: z.string(),
+  outcome: hostMissSchema,
+  startsAt: z.string(),
+  endsAt: z.string(),
+  /** Minutes the expert's side was in the room inside the booked time; null when no attendance is recorded. */
+  hostMinutes: z.number().nullable(),
+  cancelledAt: z.string().nullable(),
+  cancelledBy: z.string(),
+  sharePaise: z.number(),
+  refundIds,
+});
+export type MissedSessionRow = z.infer<typeof missedSessionRowSchema>;
+
+/** The missed session's row text, from its stored facts and the money as it stands. */
+export function missedSessionRowMessage(
+  row: MissedSessionRow,
+  money: Pick<RowMoney, "refunds" | "balancePaise">,
+): string {
+  const on = (at: string) =>
+    formatDateTimeLabel(new Date(at), { zone: LAUNCH_TIMEZONE });
+  const booked = Math.round(
+    (Date.parse(row.endsAt) - Date.parse(row.startsAt)) / 60_000,
+  );
+  const verdict = row.outcome === "HOST_ABSENT" ? "expert absent" : "cut short";
+  const present =
+    row.hostMinutes === null
+      ? "No attendance is recorded for the expert."
+      : `The expert was present for ${row.hostMinutes} of ${booked} minutes.`;
+  const when = row.cancelledAt ? ` on ${on(row.cancelledAt)}` : "";
+  return `Payment ${row.paymentId}: the session of ${on(row.startsAt)} was judged ${verdict} after its class was cancelled${when} by ${row.cancelledBy}. ${present} No make-up can come, so decide whether this seat gets the session's share back. Its share: ${rupees(row.sharePaise)}. ${refundsSoFarLine(money.refunds)} Refundable balance: ${rupees(money.balancePaise)}.`;
+}
+
 /** What a parked row keeps of the first door that parked the payment. */
 const firstParkSchema = z.object({
   cause: z.string(),
@@ -202,10 +257,76 @@ const firstParkSchema = z.object({
 export const seatShareRowKey = (paymentId: string) =>
   `${SEAT_SHARE_UNRECORDED_PREFIX}${paymentId}`;
 
+export const classEndRowKey = (classId: string, paymentId: string) =>
+  `${CLASS_END_UNRECORDED_PREFIX}${classId}:pay:${paymentId}`;
+
+/** What every row of one missed session starts with. */
+export const missedSessionRowOccurrenceKey = (occurrenceId: string) =>
+  `${MISSED_SESSION_UNDECIDED_PREFIX}${occurrenceId}:`;
+
+export const missedSessionRowKey = (occurrenceId: string, paymentId: string) =>
+  `${missedSessionRowOccurrenceKey(occurrenceId)}pay:${paymentId}`;
+
+/** The note on the hold a row left to a person keeps on its payment's earnings. */
+export const PERSON_SIZES_NOTE =
+  "A refund on this payment is left to a person. Answer its row in Refunds → Needs human; the hold ends with the answer.";
+
+/** The refund key of a seat's row; the row's event id keeps a later row's refund apart. */
+export const seatShareRefundKey = (rowId: string, paymentId: string) =>
+  `${SEAT_SHARE_REFUND_KEY_PREFIX}${rowId}:pay:${paymentId}`;
+
+/** The refund key of a class end's row: a class-end key the class's own door and every later reader count, never the automatic marker's. */
+export const classEndHandRefundKey = (classId: string, paymentId: string) =>
+  `${CLASS_END_REFUND_KEY_PREFIX}${classId}:hand:pay:${paymentId}`;
+
 /**
- * Writes one row per payment, each with the refunds it was decided on. A row
- * that replaces an earlier one for its payment keeps the first door's cause and
- * time; nothing is preset.
+ * In the transaction that settles a refund: a refund under a row's own key
+ * answers the row, so the row's hold on the earnings ends. A seat's row
+ * written after the one the refund answers keeps the hold.
+ */
+export async function releaseHoldAnsweredByRefundTx(
+  tx: Tx,
+  paymentId: string,
+  refundKey: string | null,
+): Promise<void> {
+  if (refundKey?.startsWith(SEAT_SHARE_REFUND_KEY_PREFIX)) {
+    const rowKey = seatShareRowKey(paymentId);
+    const row = await tx.systemEvent.findFirst({
+      where: { correlationId: rowKey },
+      select: { id: true },
+    });
+    if (row && refundKey !== seatShareRefundKey(row.id, paymentId)) return;
+    await releasePaymentHolds(tx, [paymentId], [rowKey], null);
+    return;
+  }
+  const missed = expertAbsentSessionOf(refundKey);
+  if (missed) {
+    await releasePaymentHolds(
+      tx,
+      [paymentId],
+      [missedSessionRowKey(missed, paymentId)],
+      null,
+    );
+    return;
+  }
+  const classId =
+    refundKey?.startsWith(CLASS_END_REFUND_KEY_PREFIX) &&
+    refundKey.slice(CLASS_END_REFUND_KEY_PREFIX.length).split(":")[0];
+  if (classId && refundKey === classEndHandRefundKey(classId, paymentId)) {
+    await releasePaymentHolds(
+      tx,
+      [paymentId],
+      [classEndRowKey(classId, paymentId)],
+      null,
+    );
+  }
+}
+
+/**
+ * Writes one row per payment, each with the refunds it was decided on, and
+ * holds the payment's earnings until the row is answered. A row that replaces
+ * an earlier one for its payment keeps the first door's cause and time;
+ * nothing is preset.
  */
 export async function recordSeatShareRowsTx(
   tx: Tx,
@@ -215,6 +336,10 @@ export async function recordSeatShareRowsTx(
   }[],
 ): Promise<void> {
   if (rows.length === 0) return;
+  await lockPaymentsTx(
+    tx,
+    rows.map((r) => r.row.paymentId),
+  );
   const seen = await tx.systemEvent.findMany({
     where: {
       correlationId: { in: rows.map((r) => seatShareRowKey(r.row.paymentId)) },
@@ -255,6 +380,14 @@ export async function recordSeatShareRowsTx(
     });
   }
   await recordSystemEventsTx(tx, events);
+  await holdForPersonsAnswer(
+    tx,
+    events.map((e) => ({
+      paymentId: e.context.paymentId,
+      sourceRef: e.correlationId,
+      note: PERSON_SIZES_NOTE,
+    })),
+  );
 }
 
 /** A payment's live refunds, the bank's recorded figure and its refundable balance, from one read of it. */

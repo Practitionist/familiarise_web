@@ -1458,6 +1458,18 @@ main > div:has(> .content-flush-bottom) {
   text-align: left;
 }
 
+/* A virtualized list cannot scroll above its first row, where that row's hover
+   toolbar opens. */
+.str-chat .str-chat__virtual-list [data-index="0"] {
+  padding-top: 2.5rem;
+}
+
+/* The SDK colours attachment cards with its own text colour, which does not read
+   on the sender's dark bubble. */
+.str-chat .chat-own-attachments {
+  --str-chat__text-primary: hsl(var(--primary-foreground));
+}
+
 /* ======== Novu Notification Inbox CSS Overrides ======== */
 /* Fix dropdown menus being clipped/hidden outside the popover */
 [data-novu-popover],

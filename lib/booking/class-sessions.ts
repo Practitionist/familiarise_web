@@ -113,7 +113,10 @@ import {
 } from "./seat-session-refund";
 import { queueCreditSessionTx } from "./credit-session-item";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
-import { sessionNumberRefunded } from "./session-number-refunds";
+import {
+  readSessionShare,
+  sessionNumberRefunded,
+} from "./session-number-refunds";
 import { liveLearnerSeat } from "./participants";
 import { assertClassDailyCap } from "./class-daily-cap";
 
@@ -199,6 +202,7 @@ const HOSTED_CLASS_SELECT = {
   class: {
     select: {
       id: true,
+      status: true,
       classPlan: {
         select: {
           id: true,
@@ -653,6 +657,20 @@ async function stageVoidMakeUpNotice(
   return { bells, emails: [{ rows, emailType: "CLASS_SESSION_CANCELLED" }] };
 }
 
+/** The seat holders a make-up may still come to: a cancelled class holds none, so its seats are promised nothing. */
+async function makeUpSeatUserIds(
+  tx: Tx,
+  appointmentId: string,
+  cls: HostedClass["cls"],
+): Promise<string[]> {
+  if (cls.status === "CANCELLED") return [];
+  const seats = await tx.appointmentParticipant.findMany({
+    where: { appointmentId, ...SEATED },
+    select: { userId: true },
+  });
+  return seats.map((s) => s.userId);
+}
+
 /**
  * #1569 — the outcome sweep voided one class session, inside its transaction:
  * the seats hear their make-up window (the cancel bell's voided variant), and
@@ -685,11 +703,7 @@ export async function onClassSessionVoided(
     appointment,
     cls,
   };
-  const seats = await tx.appointmentParticipant.findMany({
-    where: { appointmentId: args.appointmentId, ...SEATED },
-    select: { userId: true },
-  });
-  const seatUserIds = seats.map((s) => s.userId);
+  const seatUserIds = await makeUpSeatUserIds(tx, args.appointmentId, cls);
   const voided = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     select: { outcome: true, outcomeConfirmedAt: true, voidedAt: true },
@@ -799,11 +813,7 @@ export async function onClassVoidConfirmed(
   });
   const cls = appointment?.class;
   if (!appointment || !cls) return noNotices();
-  const seats = await tx.appointmentParticipant.findMany({
-    where: { appointmentId: args.appointmentId, ...SEATED },
-    select: { userId: true },
-  });
-  const seatUserIds = seats.map((s) => s.userId);
+  const seatUserIds = await makeUpSeatUserIds(tx, args.appointmentId, cls);
   const session = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     select: { startsAt: true },
@@ -1456,7 +1466,7 @@ async function skipUnderLock(args: {
       "This session can no longer be refunded.",
     );
   }
-  if (ledger.unitPaise <= BigInt(0)) {
+  if (!ledger.prices.get(source.ordinal)) {
     // A free seat of a zero-priced class paid nothing and spent no credit: no refund, and nobody to tell.
     if (!seatCarriesMoney(payment)) {
       throw new BookingRuleError(
@@ -1480,10 +1490,17 @@ async function skipUnderLock(args: {
   if (pending) {
     throw new BookingRuleError("MAKEUP_SKIP_WAITS_FOR_VERDICT", pending);
   }
+  // What a person already returned of this session comes off its price.
+  const { outstandingPaise } = await readSessionShare(prisma, {
+    appointmentId: args.appointmentId,
+    paymentId: payment.id,
+    ordinal: source.ordinal,
+    exceptKey: dedupeKey,
+  });
   return refundSeatSession({
     payment,
     dedupeKey,
-    amountPaise: Number(ledger.unitPaise),
+    amountPaise: outstandingPaise,
     reason: `class session ${args.sourceOccurrenceId} skipped — make-up not attended`,
     initiatedByUserId: args.initiatedByUserId ?? args.userId,
     refusal: "MAKEUP_NOT_SKIPPABLE",

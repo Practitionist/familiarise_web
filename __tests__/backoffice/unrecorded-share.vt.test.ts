@@ -131,6 +131,29 @@ describe("shareMoneyOf", () => {
     expect(cap(700_000, [refund(650_000, "new")])).toBe(0);
   });
 
+  it("takes off only what a refund that names its purpose paid of this share", () => {
+    const sized = seatRow({
+      undeliveredPaise: 600_000,
+      returnedPaise: 100_000,
+      deliveredOccurrenceIds: ["s1"],
+      refundIds: ["known"],
+    })!;
+    const left = (key: string) =>
+      shareMoneyOf(sized, {
+        refunds: [refund(100_000, "known"), refund(100_000, "new", key)],
+        balancePaise: 800_000,
+        bankFigurePaise: 0,
+      }).capPaise;
+    // Session 1 was delivered before the release; session 3 is in the figure.
+    expect(left(`occ:s1:pay:${PAY}`)).toBe(500_000);
+    expect(left("incident:inc-1:s1:u-1")).toBe(500_000);
+    expect(left(`occ:s3:pay:${PAY}`)).toBe(400_000);
+    expect(left("incident:inc-1:s3:u-1")).toBe(400_000);
+    expect(left(`dispute-lost:d-1:pay:${PAY}`)).toBe(400_000);
+    expect(left("case-recommendation:r-1")).toBe(500_000);
+    expect(left("ops:y")).toBe(400_000);
+  });
+
   it("takes every refund off a row that does not name the ones it was written on", () => {
     const unnamed = seatRow({ undeliveredPaise: 600_000 })!;
     expect(

@@ -165,6 +165,7 @@ const sessionSelect = {
   endsAt: true,
   completionStatus: true,
   voidedAt: true,
+  expertProfileId: true,
   meeting: {
     select: {
       recordingStartedAt: true,
@@ -175,10 +176,15 @@ const sessionSelect = {
         orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
       },
       recordingConsents: {
-        where: { decision: "DECLINED" },
+        // A decline explains a missing recording in a 1:1 only; a group's may number hundreds.
+        where: {
+          decision: "DECLINED",
+          meeting: {
+            occurrence: { appointment: { webinarId: null, classId: null } },
+          },
+        },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
-        take: 1,
       },
     },
   },
@@ -1260,12 +1266,21 @@ interface People {
   userByProfile: Map<string, string>;
 }
 
-/** One read for the names a page shows: plan owners, 1:1 learners and anyone who declined recording. */
+/** One read for the names a page shows: plan owners, assigned experts, 1:1 learners and anyone who declined recording. */
 async function readPeople(
   bookings: BookingRow[],
-  declinerIds: string[],
+  sessions: SessionRow[],
 ): Promise<People> {
-  const experts = bookings.flatMap((b) => ownerProfileId(b) ?? []);
+  const declinerIds = sessions.flatMap((s) =>
+    (s.meeting?.recordingConsents ?? []).map((c) => c.userId),
+  );
+  // A session's own expert matters only where someone declined it.
+  const experts = [
+    ...bookings.flatMap((b) => ownerProfileId(b) ?? []),
+    ...sessions.flatMap((s) =>
+      s.meeting?.recordingConsents.length ? (s.expertProfileId ?? []) : [],
+    ),
+  ];
   const learners = bookings.flatMap((b) => bookingLearnerProfileId(b) ?? []);
   const people: People = {
     names: new Map(),
@@ -1456,11 +1471,7 @@ export async function loadRecordingViews(
   );
   const people = await readPeople(
     withSources.map((d) => d.viewer.booking),
-    withSources.flatMap((d) =>
-      d.sessions.flatMap((s) =>
-        (s.meeting?.recordingConsents ?? []).map((c) => c.userId),
-      ),
-    ),
+    withSources.flatMap((d) => d.sessions),
   );
   const orgNames = await readOrgRemovers(withSources);
   const userOf = (profileId: string | null) =>
@@ -1471,11 +1482,21 @@ export async function loadRecordingViews(
       expert: userOf(ownerProfileId(d.viewer.booking)),
       learner: userOf(bookingLearnerProfileId(d.viewer.booking)),
     };
+    // A host's own no muted only that host, so it never explains a missing recording.
+    const sessions = d.sessions.map((s) => {
+      if (!s.meeting) return s;
+      const hosts = [parties.expert, userOf(s.expertProfileId)];
+      const recordingConsents = s.meeting.recordingConsents.filter(
+        (c) => !hosts.includes(c.userId),
+      );
+      return { ...s, meeting: { ...s.meeting, recordingConsents } };
+    });
     loaded.set(d.viewer.booking.id, {
       view: buildRecordingView(
         d.viewer,
         {
           ...d,
+          sessions,
           labels,
           names: people.names,
           parties,

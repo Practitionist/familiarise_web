@@ -322,38 +322,25 @@ function sessionsByTier(args: {
   return { perBps, startBps };
 }
 
-/** What `n` sessions of one notice tier refund: one floor for the tier, however many it holds. */
-const tierPaise = (unitPaise: bigint, n: number, bps: number): bigint =>
-  (unitPaise * BigInt(n) * BigInt(bps)) / BigInt(10_000);
-
-/** Each start's part of its tier, in order, so the parts add up to what the tier refunds. */
-function startPrices(unitPaise: bigint, startBps: readonly number[]): number[] {
-  const seen = new Map<number, number>();
-  return startBps.map((bps) => {
-    const before = seen.get(bps) ?? 0;
-    seen.set(bps, before + 1);
-    return Number(
-      tierPaise(unitPaise, before + 1, bps) - tierPaise(unitPaise, before, bps),
-    );
-  });
-}
+/** What sessions worth `pricePaise` refund at one notice tier: one floor for the tier, however many it holds. */
+const tierPaise = (pricePaise: number, bps: number): number =>
+  Number((BigInt(pricePaise) * BigInt(bps)) / BigInt(10_000));
 
 /**
  * #1780 (D-4) — what leaving a class series mid-way refunds one seat: each
  * remaining session it holds at its own notice tier, the never-scheduled rest
  * at infinite notice, a host-moved next session and an outage's make-up at 100 %, less the units
  * already refunded per session (make-up lapses and skips, `occ:*` keys). The
- * floor is per tier over `unit`, so Σ refunds ≤ unit × undelivered sessions.
+ * floor is per tier over its sessions' prices, so Σ refunds ≤ what the
+ * undelivered sessions are worth, and is exactly that at 100 %.
  */
 export function quoteClassSeatRefund(input: {
   policy: CancellationPolicyTerms | null;
   isConsultantInitiated: boolean;
-  unitPaise: bigint;
-  /** With `heldCount`, a return of every held session at 100 % is this whole amount, the unit's remainder included. */
-  amountPaise?: bigint | number;
-  heldCount?: number;
-  remainingStartsMs: number[];
-  neverScheduled: number;
+  /** The live sessions ahead, each with its own price (`sessionPrices`). */
+  remaining: readonly { startsAtMs: number; pricePaise: number }[];
+  /** What the sessions never scheduled are worth. */
+  neverScheduledPaise: number;
   /** Starts (epoch ms) the host moved after this seat was bought. */
   movedStartsMs?: number[];
   /** Starts of make-ups that replace a session lost to a platform problem. */
@@ -369,31 +356,45 @@ export function quoteClassSeatRefund(input: {
   startPricesPaise: number[];
 } {
   const nowMs = input.nowMs ?? Date.now();
-  const starts = [...input.remainingStartsMs].sort((a, b) => a - b);
-  const { perBps, startBps } = sessionsByTier({
+  const remaining = [...input.remaining].sort(
+    (a, b) => a.startsAtMs - b.startsAtMs,
+  );
+  const starts = remaining.map((r) => r.startsAtMs);
+  const { startBps } = sessionsByTier({
     policy: input.policy,
     isConsultantInitiated: input.isConsultantInitiated,
     nowMs,
     starts,
-    neverScheduled: input.neverScheduled,
+    neverScheduled: 0,
     fullStarts: new Set([
       ...(input.movedStartsMs ?? []),
       ...(input.outageMakeUpStartsMs ?? []),
     ]),
   });
-  let owed = BigInt(0);
-  perBps.forEach((n, bps) => {
-    owed += tierPaise(input.unitPaise, n, bps);
+  // What each tier's sessions are worth. A start's price is its part of the tier, so the parts add up to its refund.
+  const worthPerBps = new Map<number, number>();
+  const startPricesPaise = remaining.map(({ pricePaise }, i) => {
+    const bps = startBps[i];
+    const before = worthPerBps.get(bps) ?? 0;
+    worthPerBps.set(bps, before + pricePaise);
+    return tierPaise(before + pricePaise, bps) - tierPaise(before, bps);
   });
-  if (
-    input.amountPaise !== undefined &&
-    input.heldCount !== undefined &&
-    perBps.size === 1 &&
-    perBps.get(10_000) === input.heldCount
-  ) {
-    owed = BigInt(input.amountPaise);
-  }
-  const net = Number(owed) - (input.alreadyRefundedPaise ?? 0);
+  const unscheduledBps = Math.round(
+    computeRefundPct(
+      input.policy,
+      Number.POSITIVE_INFINITY,
+      input.isConsultantInitiated,
+    ) * 100,
+  );
+  worthPerBps.set(
+    unscheduledBps,
+    (worthPerBps.get(unscheduledBps) ?? 0) + input.neverScheduledPaise,
+  );
+  const owed = [...worthPerBps].reduce(
+    (sum, [bps, worth]) => sum + tierPaise(worth, bps),
+    0,
+  );
+  const net = owed - (input.alreadyRefundedPaise ?? 0);
   const noticeHours =
     starts.length > 0
       ? (starts[0] - nowMs) / 3_600_000
@@ -406,7 +407,7 @@ export function quoteClassSeatRefund(input: {
       noticeHours,
       input.isConsultantInitiated,
     ),
-    startPricesPaise: startPrices(input.unitPaise, startBps),
+    startPricesPaise,
   };
 }
 

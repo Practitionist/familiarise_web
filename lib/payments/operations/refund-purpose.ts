@@ -1,6 +1,6 @@
 /**
  * Whether every refund on a payment says what it paid for: its key names the
- * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
+ * obligation, or its record (`settledOwed`, `paysTopUps`, `paysSession`) accounts for all of it.
  */
 import {
   ADMIN_EVENT_REFUND_KEY_PREFIX,
@@ -9,7 +9,7 @@ import {
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
-import { handRefundPaidSchema } from "./top-up-record";
+import { handRecordedPaise } from "./top-up-record";
 import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
@@ -18,7 +18,16 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
-/** A person's "nothing owed" on one of those rows, keyed `<prefix><row event id>`: a later park writes a new row, which is open again. */
+/** Ops items for one session of a cancelled class the expert missed, whose share a person decides, keyed `<prefix><occurrence>:pay:<payment>`. */
+export const MISSED_SESSION_UNDECIDED_PREFIX = "missed-session-undecided:";
+
+/** Ops items for a credit payment whose undelivered share a person returns in part, keyed `<prefix><payment>`. */
+export const PARTIAL_CREDIT_PREFIX = "partial-credit:";
+
+/** The ops answer that a queued partial credit return owes nothing, keyed `<prefix><payment>`. */
+export const PARTIAL_CREDIT_CLOSED_PREFIX = "partial-credit-closed:";
+
+/** A person's "nothing owed" on a seat's or a class end's row, keyed `<prefix><row event id>`: a later park writes a new row, which is open again. */
 export const UNRECORDED_SHARE_CLOSED_PREFIX = "unrecorded-share-closed:";
 
 /**
@@ -39,6 +48,8 @@ export const SEAT_RELEASE_KEY_PREFIXES = [
   SEAT_SHARE_REFUND_KEY_PREFIX,
 ] as const;
 
+const SUPPORT_REMEDY_KEY_PREFIX = "case-recommendation:";
+
 /** Refund keys that name the obligation they pay; a plain operator refund (`ops:`, `admin-refund:`) and a gateway refund (no key) name none. */
 export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   // One session of this payment, or a platform incident's remedy.
@@ -52,7 +63,7 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "rejection:",
   "goodwill-owed:",
   // A support remedy: separate money by rule.
-  "case-recommendation:",
+  SUPPORT_REMEDY_KEY_PREFIX,
   // The capture, expiry and no-show doors, each priced by its own rule.
   "capture-unseated:",
   "late-capture:",
@@ -96,6 +107,11 @@ export function namesKnownObligation(dedupeKey: string | null): boolean {
   return KNOWN_OBLIGATION_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
+/** Whether a refund under this key pays that obligation alone; a support remedy settles what the payment owes first. */
+export const paysOnlyItsKey = (dedupeKey: string): boolean =>
+  namesKnownObligation(dedupeKey) &&
+  !dedupeKey.startsWith(SUPPORT_REMEDY_KEY_PREFIX);
+
 export type PaymentRefund = {
   dedupeKey: string | null;
   amountPaise: number | bigint;
@@ -105,10 +121,5 @@ export type PaymentRefund = {
 /** Whether a refund's whole amount is accounted for: by its key, or by what its record says it settled and paid. */
 export function purposeRecorded(refund: PaymentRefund): boolean {
   if (namesKnownObligation(refund.dedupeKey)) return true;
-  const meta = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = meta.success
-    ? (meta.data.settledOwed?.settledPaise ?? 0) +
-      (meta.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return recorded >= Number(refund.amountPaise);
+  return handRecordedPaise(refund.metadata) >= Number(refund.amountPaise);
 }

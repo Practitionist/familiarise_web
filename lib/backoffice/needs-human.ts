@@ -1,14 +1,17 @@
 import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
 import { z } from "zod";
-import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  handRefundPaidSchema,
   OWED_ALREADY_HELD_PREFIX,
   topUpDoorKey,
 } from "@/lib/payments/operations/top-up-record";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
+  namesKnownObligation,
+  PARTIAL_CREDIT_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
 import {
@@ -16,6 +19,7 @@ import {
   TOP_UP_NETTED_PREFIX,
   TOP_UP_SETTLED_PREFIX,
   topUpNettedContextSchema,
+  topUpSettledContextSchema,
 } from "@/lib/payments/operations/top-up-attribution";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
@@ -31,10 +35,13 @@ import { subscriptionIsOver } from "@/lib/booking/entitlement";
 import { handTopUpCopy } from "@/lib/payments/operations/refund-owed";
 import {
   MAX_REFUND_OWED_ATTEMPTS,
+  owedKeyBase,
   SESSION_REFUND_FAILED_PREFIX,
 } from "@/lib/payments/operations/owed-refund-failure";
 import {
+  paidSessionPart,
   paymentReturnsSession,
+  sessionOutstandingPaise,
   SESSION_RETURNS_SELECT,
 } from "@/lib/booking/session-number-refunds";
 import {
@@ -48,107 +55,24 @@ import {
   unrecordedShareRowOf,
 } from "./unrecorded-share";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-plan-return";
-import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
+import { openCreditItems } from "@/lib/payments/operations/partial-credit";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
   INCIDENT_UNDATED_SEAT_PREFIX,
   INCIDENT_REFUND_KEY_PREFIX,
 } from "@/lib/booking/incident-keys";
-import {
-  DISPUTE_LOST_KEY_PREFIX,
-  returnsUndeliveredSessionsOf,
-} from "@/lib/booking/class-series";
-import { seatShareRowKey } from "@/lib/payments/operations/seat-share-row";
+import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
 
-const partialReturnSessions = z.object({
-  sessions: z.number().int().positive(),
-});
-
-/** How many sessions' credit a partial return gave back; one when it does not say. */
-const sessionsReturned = (metadata: unknown): number => {
-  const parsed = partialReturnSessions.safeParse(metadata);
-  return parsed.success ? parsed.data.sessions : 1;
-};
-
-/**
- * A partial-credit item leaves the needs-human queue only when it was answered: an ops credit return after it,
- * each return answering the oldest unanswered items it postdates (as many as the sessions it returned; a return
- * names no session), an ops "no credit owed" close of the payment after it, or no credit still consumed.
- */
-export async function dropSettled<
-  T extends { createdAt: Date; paymentId: string | null },
->(items: T[]): Promise<T[]> {
-  const ids = [
-    ...new Set(items.flatMap((i) => (i.paymentId ? [i.paymentId] : []))),
-  ];
-  if (ids.length === 0) return items;
-  const [returns, usages, closes] = await Promise.all([
-    prisma.refund.findMany({
-      where: { paymentId: { in: ids }, status: "SUCCEEDED" },
-      select: { paymentId: true, createdAt: true, metadata: true },
-    }),
-    prisma.referralCreditUsage.findMany({
-      where: { paymentId: { in: ids } },
-      select: { paymentId: true, amountPaise: true },
-    }),
-    prisma.systemEvent.findMany({
-      where: {
-        correlationId: {
-          in: ids.map((id) => `${PARTIAL_CREDIT_CLOSED_PREFIX}${id}`),
-        },
-      },
-      select: { correlationId: true, createdAt: true },
-    }),
-  ]);
-  const stillUsed = new Map<string, number>();
-  for (const u of usages) {
-    stillUsed.set(
-      u.paymentId,
-      (stillUsed.get(u.paymentId) ?? 0) + Number(u.amountPaise),
-    );
-  }
-  const answered = new Set<T>();
-  const byAge = <R extends { createdAt: Date }>(rows: R[]) =>
-    [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  for (const id of ids) {
-    const open = byAge(items.filter((i) => i.paymentId === id));
-    const partial = byAge(
-      returns.filter(
-        (r) => r.paymentId === id && isPartialCreditReturn(r.metadata),
-      ),
-    );
-    for (const r of partial) {
-      let sessions = sessionsReturned(r.metadata);
-      for (const item of open) {
-        if (sessions === 0) break;
-        if (answered.has(item) || item.createdAt >= r.createdAt) continue;
-        answered.add(item);
-        sessions -= 1;
-      }
-    }
-  }
-  return items.filter((item) => {
-    if (!item.paymentId) return true;
-    const returnedSince = answered.has(item);
-    const closedSince = closes.some(
-      (c) =>
-        c.correlationId ===
-          `${PARTIAL_CREDIT_CLOSED_PREFIX}${item.paymentId}` &&
-        c.createdAt > item.createdAt,
-    );
-    return (
-      !returnedSince && !closedSince && (stillUsed.get(item.paymentId) ?? 0) > 0
-    );
-  });
-}
-
-/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; three reads. */
+/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; one a hand refund paid a part of asks for no more than it still owes. Three reads, and the seats' once a part was paid. */
 export async function dropRefundedSessions<
-  T extends { paymentId: string | null; occurrenceId: string | null },
+  T extends {
+    paymentId: string | null;
+    occurrenceId: string | null;
+    unitPaise: number | null;
+  },
 >(items: T[]): Promise<T[]> {
   const occurrenceIds = [
     ...new Set(items.flatMap((i) => (i.occurrenceId ? [i.occurrenceId] : []))),
@@ -162,33 +86,46 @@ export async function dropRefundedSessions<
     select: { id: true, appointmentId: true, ordinal: true },
   });
   if (named.length === 0) return items;
+  const appointmentIds = [...new Set(named.map((o) => o.appointmentId))];
   const carriers = await prisma.appointmentOccurrence.findMany({
-    where: {
-      OR: named.map((o) => ({
-        appointmentId: o.appointmentId,
-        ordinal: o.ordinal,
-      })),
-    },
+    where: { appointmentId: { in: appointmentIds } },
     select: { id: true, appointmentId: true, ordinal: true },
   });
   const payments = await prisma.payment.findMany({
     where: { id: { in: paymentIds } },
-    select: { id: true, ...SESSION_RETURNS_SELECT },
+    select: { id: true, amountPaise: true, ...SESSION_RETURNS_SELECT },
   });
-  return items.filter((item) => {
+  const open = items.flatMap((item) => {
     const occurrence = named.find((o) => o.id === item.occurrenceId);
     const payment = payments.find((p) => p.id === item.paymentId);
-    if (!occurrence || !payment) return true;
+    if (!occurrence || !payment) return [{ item, partOf: null }];
+    const { appointmentId, ordinal } = occurrence;
+    const own = carriers.filter((c) => c.appointmentId === appointmentId);
     const carried = new Set(
-      carriers
-        .filter(
-          (c) =>
-            c.appointmentId === occurrence.appointmentId &&
-            c.ordinal === occurrence.ordinal,
-        )
-        .map((c) => c.id),
+      own.filter((c) => c.ordinal === ordinal).map((c) => c.id),
     );
-    return !paymentReturnsSession(payment, carried);
+    if (paymentReturnsSession(payment, carried)) return [];
+    const partOf = paidSessionPart(payment, carried)
+      ? { payment, ordinal, carriers: own }
+      : null;
+    return [{ item, partOf }];
+  });
+  const partlyPaid = open.flatMap((o) => o.partOf?.payment.id ?? []);
+  const seats =
+    partlyPaid.length > 0
+      ? await prisma.appointmentParticipant.findMany({
+          where: { paymentId: { in: partlyPaid } },
+          select: { paymentId: true, sessionsSold: true },
+        })
+      : [];
+  return open.map(({ item, partOf }) => {
+    const seat = seats.find((s) => s.paymentId === partOf?.payment.id);
+    if (!partOf || !seat || item.unitPaise === null) return item;
+    const left = sessionOutstandingPaise({
+      ...partOf,
+      sessionsSold: seat.sessionsSold,
+    });
+    return { ...item, unitPaise: Math.min(item.unitPaise, left) };
   });
 }
 
@@ -343,9 +280,6 @@ const EVENT_SELECT = {
   correlationId: true,
 } as const;
 
-/** A subscription paid in referral credit whose undelivered share waits on ops. */
-const PARTIAL_CREDIT_PREFIX = "partial-credit:";
-
 const eventFieldsSchema = z.object({
   paymentId: z.string().nullish().catch(null),
   occurrenceId: z.string().nullish().catch(null),
@@ -383,7 +317,7 @@ function toItem(
     ...needsHumanEventFields(e.context),
     kind,
     caseId: null as string | null,
-    /** An ended credit plan: ops may also answer that no credit is owed. */
+    /** A queued partial credit return: ops may also answer that no credit is owed. */
     creditPlan:
       kind === "credit" &&
       (e.correlationId?.startsWith(PARTIAL_CREDIT_PREFIX) ?? false),
@@ -497,10 +431,8 @@ export async function readUnsentSupportRefunds(now = new Date()) {
   }));
 }
 
-/** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
-const settledOwedMetaSchema = refundMetadataSchema
-  .pick({ settledOwed: true })
-  .required();
+/** A part of a refund as the top-ups read it: for the one top-up held for `forKey`, or (null) for whichever is open. */
+type TopUpPart = { forKey: string | null; paise: number };
 
 /** Whether a key is a holding marker's own, or that marker given back under its `:restored:` key after a failed hand refund. */
 function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {
@@ -511,22 +443,53 @@ function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {
   return false;
 }
 
-/** What a refund paid toward top-ups: none of a holding refund, and none of a hand refund's share that settled one. */
-function topUpPaidBy(
+/**
+ * What a refund paid toward top-ups: none of a holding refund, and none of a
+ * hand refund's share that settled one; a hand refund that names the top-up or
+ * the session it pays (`paysTopUps`, `paysSession`) pays that one. A class seat's figure settles what it
+ * includes of a top-up when it is sized, so on a class payment a refund that
+ * names its obligation pays that one alone.
+ */
+function topUpPartsOf(
   refund: {
+    paymentId: string;
     dedupeKey: string | null;
     amountPaise: number | bigint;
     metadata: unknown;
   },
   heldKeys: ReadonlySet<string>,
-): number {
-  if (refund.dedupeKey && isHoldingKey(refund.dedupeKey, heldKeys)) return 0;
-  const meta = settledOwedMetaSchema.safeParse(refund.metadata);
-  const settledHeld =
-    meta.success && isHoldingKey(meta.data.settledOwed.key, heldKeys)
-      ? meta.data.settledOwed.settledPaise
-      : 0;
-  return Math.max(0, Number(refund.amountPaise) - settledHeld);
+  onClassSeat: boolean,
+): TopUpPart[] {
+  const paise = Number(refund.amountPaise);
+  if (refund.dedupeKey && isHoldingKey(refund.dedupeKey, heldKeys)) return [];
+  if (
+    onClassSeat &&
+    refund.dedupeKey &&
+    namesKnownObligation(refund.dedupeKey)
+  ) {
+    return [{ forKey: owedKeyBase(refund.dedupeKey), paise }];
+  }
+  const meta = handRefundPaidSchema.safeParse(refund.metadata);
+  const {
+    settledOwed,
+    paysTopUps = [],
+    paysSession,
+  } = meta.success ? meta.data : {};
+  const named: TopUpPart[] = paysTopUps.flatMap(({ ref, paise: named }) => {
+    const forKey = topUpDoorKey(ref, refund.paymentId);
+    return forKey ? [{ forKey, paise: named }] : [];
+  });
+  if (paysSession) {
+    named.push({ forKey: paysSession.key, paise: paysSession.paise });
+  }
+  const settled = settledOwed?.settledPaise ?? 0;
+  const holding = !!settledOwed && isHoldingKey(settledOwed.key, heldKeys);
+  if (settledOwed && onClassSeat && !holding) {
+    named.push({ forKey: owedKeyBase(settledOwed.key), paise: settled });
+  }
+  const spoken =
+    named.reduce((sum, part) => sum + part.paise, 0) + (holding ? settled : 0);
+  return [...named, { forKey: null, paise: Math.max(0, paise - spoken) }];
 }
 
 type OpenTopUp = {
@@ -536,7 +499,7 @@ type OpenTopUp = {
   owedPaise: number;
 };
 
-/** Money that came off a top-up without a refund to it: all of it (`paise` null, settled inside a seat's share) or a dispute's return. */
+/** Money that came off a top-up without a refund to it: all of it (`paise` null), the part a seat's figure took in, or a dispute's return. */
 type TopUpReduction = { ref: string; at: Date; paise: number | null };
 
 /**
@@ -556,6 +519,7 @@ function stillOwedFifo(
     metadata: unknown;
   }[],
   reductions: readonly TopUpReduction[],
+  classPayments: ReadonlySet<string>,
 ): Map<string, number> {
   const oldestFirst = [...topUps.entries()].sort(
     ([, a], [, b]) => a.createdAt.getTime() - b.createdAt.getTime(),
@@ -582,19 +546,27 @@ function stillOwedFifo(
   };
   for (const refund of byTime) {
     reduceUpTo(refund.createdAt);
-    let left = topUpPaidBy(refund, heldKeys);
     const ownFirst = [...oldestFirst].sort(
       ([refA, a], [refB, b]) =>
         Number(doorKeyOf(refB, b) === refund.dedupeKey) -
         Number(doorKeyOf(refA, a) === refund.dedupeKey),
     );
-    for (const [ref, t] of ownFirst) {
-      if (left <= 0) break;
-      if (t.paymentId !== refund.paymentId || refund.createdAt <= t.createdAt)
-        continue;
-      const pays = Math.min(left, still.get(ref) ?? 0);
-      still.set(ref, (still.get(ref) ?? 0) - pays);
-      left -= pays;
+    const parts = topUpPartsOf(
+      refund,
+      heldKeys,
+      classPayments.has(refund.paymentId),
+    );
+    for (const { forKey, paise } of parts) {
+      let left = paise;
+      for (const [ref, t] of ownFirst) {
+        if (left <= 0) break;
+        if (t.paymentId !== refund.paymentId || refund.createdAt <= t.createdAt)
+          continue;
+        if (forKey !== null && doorKeyOf(ref, t) !== forKey) continue;
+        const pays = Math.min(left, still.get(ref) ?? 0);
+        still.set(ref, (still.get(ref) ?? 0) - pays);
+        left -= pays;
+      }
     }
   }
   reduceUpTo(null);
@@ -655,6 +627,7 @@ export async function topUpStatuses(
       amountPaise: true,
       refundOwedKey: true,
       refundOwedPaise: true,
+      appointment: { select: { classId: true } },
       ...REFUNDABLE_BALANCE_SELECT,
     },
   });
@@ -691,8 +664,15 @@ export async function topUpStatuses(
   const reductions = new Map<string, TopUpReduction>();
   for (const e of settlements) {
     const ref = e.correlationId?.slice(TOP_UP_SETTLED_PREFIX.length);
-    if (!e.correlationId || !ref || reductions.has(e.correlationId)) continue;
-    reductions.set(e.correlationId, { ref, at: e.createdAt, paise: null });
+    if (!ref) continue;
+    // One event a seat's figure: a door that sizes the same seat again settles only what the last one left.
+    const ctx = topUpSettledContextSchema.safeParse(e.context);
+    reductions.set(e.id, {
+      ref,
+      at: e.createdAt,
+      paise:
+        ctx.success && ctx.data.leftPaise > 0 ? ctx.data.settledPaise : null,
+    });
   }
   const nettings = await db.systemEvent.findMany({
     where: {
@@ -714,7 +694,12 @@ export async function topUpStatuses(
       paise: ctx.data.nettedPaise,
     });
   }
-  const still = stillOwedFifo(first, refunds, [...reductions.values()]);
+  const still = stillOwedFifo(
+    first,
+    refunds,
+    [...reductions.values()],
+    new Set(payments.flatMap((p) => (p.appointment?.classId ? [p.id] : []))),
+  );
   const statuses = new Map<string, TopUpStatus>();
   for (const [ref, t] of first) {
     const payment = byPayment.get(t.paymentId);
@@ -795,39 +780,17 @@ function topUpRowCopy(s: TopUpStatus, now: Date): string {
   return `${topUp} The older refund of ${inr(s.older)} is still owed and a hand refund settles it first, so refund ${inr(s.owed + s.older)} in total.`;
 }
 
-/** The copy of a held row whose session is inside a parked seat's refund, which a person sizes on the seat's row. */
-const INSIDE_PARKED_SEAT_COPY =
-  "This session is inside the seat's refund left to a person; size it there.";
-const INSIDE_ANSWERED_SEAT_COPY =
-  "This session was inside the seat's refund left to a person, which an operator has answered from the seat's row; refund nothing more for it here.";
-
-/** A held row's session inside a parked seat's refund: still open on the seat's row, or answered there. */
-type ParkedSeat = "open" | "answered";
-
-function topUpItem(
-  s: TopUpStatus,
-  now: Date,
-  insideParkedSeat: ParkedSeat | null,
-) {
-  const parkedCopy =
-    insideParkedSeat === "answered"
-      ? INSIDE_ANSWERED_SEAT_COPY
-      : INSIDE_PARKED_SEAT_COPY;
+function topUpItem(s: TopUpStatus, now: Date) {
   return {
     id: `owed-held:${s.ref}`,
-    message: `Payment ${s.paymentId} (${s.heldKey}): ${
-      insideParkedSeat && s.owed > 0 ? parkedCopy : topUpRowCopy(s, now)
-    }`,
+    message: `Payment ${s.paymentId} (${s.heldKey}): ${topUpRowCopy(s, now)}`,
     createdAt: s.createdAt,
     paymentId: s.paymentId,
     occurrenceId: null,
     unitPaise: null,
     /** The Issue-refund preset: the top-up, plus an older refund a hand refund settles first; null once only the hold is left. */
     amountPaise:
-      s.owed > 0 &&
-      !s.awaitsFigure &&
-      !insideParkedSeat &&
-      !followedDisputeShareKey(s, now)
+      s.owed > 0 && !s.awaitsFigure && !followedDisputeShareKey(s, now)
         ? s.owed + s.older
         : null,
     /** The hold its release door takes, once the money is paid and no other top-up on the payment is open. */
@@ -837,34 +800,6 @@ function topUpItem(
     caseId: null,
     creditPlan: false,
   };
-}
-
-/** Of these payments, those whose released seat's refund is or was left to a person: an answered share already holds the seat's undelivered sessions. */
-async function parkedSeatPayments(
-  paymentIds: readonly string[],
-): Promise<Map<string, ParkedSeat>> {
-  if (paymentIds.length === 0) return new Map();
-  const events = await prisma.systemEvent.findMany({
-    where: {
-      correlationId: { in: [...new Set(paymentIds)].map(seatShareRowKey) },
-    },
-    select: { id: true, correlationId: true, context: true },
-  });
-  const open = new Set(
-    (await openUnrecordedShareEvents(events)).map((e) => e.id),
-  );
-  return new Map(
-    events.flatMap((e): [string, ParkedSeat][] =>
-      e.correlationId
-        ? [
-            [
-              e.correlationId.slice(SEAT_SHARE_UNRECORDED_PREFIX.length),
-              open.has(e.id) ? "open" : "answered",
-            ],
-          ]
-        : [],
-    ),
-  );
 }
 
 /** Held top-ups older than this leave the list unless their hold is still active; the runbook's triage query finds the rest. */
@@ -879,8 +814,8 @@ const OWED_HELD_SCAN_CAP = 5_000;
  * wins). Open while money is still owed: refunds landed on the payment since
  * the event (oldest top-up first; never a holding refund, nor a hand refund's
  * share that settled one) cover less than the top-up, and the payment still has
- * a refundable balance. Any later refund on the payment counts, whatever its
- * reason. Once paid, the row asks for its own hold to be released. Settled
+ * a refundable balance. Any later refund on the payment counts, but on a class
+ * seat one that names its obligation pays only that. Once paid, the row asks for its own hold to be released. Settled
  * events are skipped before the display bound, so a reload always reaches the
  * next open one.
  */
@@ -896,19 +831,11 @@ export async function readOwedAlreadyHeld(
       return ctx.success ? [ctx.data.paymentId] : [];
     });
     const statuses = await topUpStatuses(prisma, paymentIds);
-    const parked = await parkedSeatPayments(paymentIds);
     for (const e of events) {
       const status = e.correlationId ? statuses.get(e.correlationId) : null;
       if (!status || seen.has(status.ref)) continue;
       seen.add(status.ref);
-      const doorKey = topUpDoorKey(status.ref, status.paymentId);
-      const insideParkedSeat =
-        doorKey !== null &&
-        returnsUndeliveredSessionsOf(doorKey, status.paymentId)
-          ? (parked.get(status.paymentId) ?? null)
-          : null;
-      if (status.owed > 0 || status.holding)
-        rows.push(topUpItem(status, now, insideParkedSeat));
+      if (status.owed > 0 || status.holding) rows.push(topUpItem(status, now));
     }
   };
   // A top-up whose hold is still active stays listed however old.
@@ -1009,7 +936,8 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  const credit = await dropSettled(
+  const credit = await openCreditItems(
+    prisma,
     creditEvents.map((e) => toItem(e, "credit")),
   );
   const held = await dropRefundedSessions(
@@ -1051,11 +979,12 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age until a person answers it, since nothing else records that money.
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose, or a session a cancelled class's expert missed; listed at any age until a person answers it, since nothing else records that money.
   const unrecordedEvents: EventRow[] = [];
   for (const prefix of [
     SEAT_SHARE_UNRECORDED_PREFIX,
     CLASS_END_UNRECORDED_PREFIX,
+    MISSED_SESSION_UNDECIDED_PREFIX,
   ]) {
     unrecordedEvents.push(
       ...(await prisma.systemEvent.findMany({

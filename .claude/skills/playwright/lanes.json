@@ -16,57 +16,11 @@
       "worker": "sonnet-high"
     },
     {
-      "id": "event-seat",
-      "title": "a learner takes a free webinar seat, then leaves it",
-      "priority": "P1",
-      "worker": "sonnet-high",
-      "notes": "Needs a free webinar in the fixture."
-    },
-    {
       "id": "class-seat",
       "title": "a learner joins a free class and sees its sessions",
       "priority": "P1",
       "worker": "sonnet-high",
       "notes": "Needs a free class in the fixture."
-    },
-    {
-      "id": "support-case",
-      "title": "a learner opens a support case and staff answer it",
-      "priority": "P1",
-      "worker": "sonnet-high",
-      "notes": "Needs a staff account with a two-factor secret in the fixture (lib/auth/two-factor-policy.ts)."
-    },
-    {
-      "id": "org-invite",
-      "title": "a person accepts an invitation to an organisation",
-      "priority": "P2",
-      "worker": "sonnet-high",
-      "notes": "Email is off. The invitation token is stored in plain form, so the test can build the link; the invited person starts verified."
-    },
-    {
-      "id": "access-refused",
-      "title": "staff reach the back office; a learner and a signed-out person do not",
-      "priority": "P2",
-      "worker": "sonnet-high",
-      "notes": "Staff need a two-factor code (lib/auth/two-factor-policy.ts)."
-    },
-    {
-      "id": "free-trial",
-      "title": "a learner books a free trial, and cannot hold a second one",
-      "priority": "P2",
-      "worker": "sonnet-high"
-    },
-    {
-      "id": "notification-preferences",
-      "title": "a person turns a notification off and it stays off",
-      "priority": "P3",
-      "worker": "sonnet-high"
-    },
-    {
-      "id": "expert-profile",
-      "title": "an expert edits their profile and the public page shows it",
-      "priority": "P3",
-      "worker": "sonnet-high"
     }
   ]
 }
