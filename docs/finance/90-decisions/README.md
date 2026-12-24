@@ -4,12 +4,12 @@ type: explanation
 band: 90-decisions
 audience: sde3
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-24
 ---
 
 # Money decisions
 
-This page indexes the decisions that shape the money subsystem and says where each one is enforced. The decision records themselves stay where they are. Code comments and other documents cite the architecture decisions by number ("ADR 26", "ADR 15"), so moving one file would force renumbering dozens of others and rewriting every citation. Read this page to find the right record, then read the record for the context, the alternatives and the consequences.
+This page indexes the decisions that shape the money subsystem and says where each one is enforced. A decision is moving onto the page it explains, one part of the documentation at a time, so a row links either to that page or to a record that has not moved yet. Code comments still cite the remaining records by number ("ADR 26").
 
 ## The gateway decision
 
@@ -21,16 +21,15 @@ All of these live in `docs/enterprise/70-design-decisions/`.
 
 | ADR                                                                                     | Decision                                                                                                                      | Enforced by                                                                                                  |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [01](../../enterprise/70-design-decisions/01-double-entry-over-three-logs.md)           | One balanced journal replaces separate funding, wallet and settlement logs.                                                   | `postLedgerTxn`; the `ledger_txn_balanced` constraint trigger                                                |
-| [02](../../enterprise/70-design-decisions/02-integer-paise-and-basis-points.md)         | Money is integer paise and splits are integer basis points; no float touches a balance.                                       | `prorate` (`lib/payments/utils/money.ts`); `rate_card_bps_sum_is_whole`; `scripts/ci/check-money-columns.ts` |
-| [03](../../enterprise/70-design-decisions/03-deterministic-ledger-account-ids.md)       | Ledger accounts have deterministic composite ids, so an account is created and found without a lookup.                        | `ledgerAccountId` (`lib/payments/ledger/post.ts`)                                                            |
+| [01](../20-ledger/01-double-entry-model.md#why-one-double-entry-journal)                | One balanced journal replaces separate funding, wallet and settlement logs.                                                   | `postLedgerTxn`; the `ledger_txn_balanced` constraint trigger                                                |
+| [02](../20-ledger/01-double-entry-model.md#why-integer-paise-and-basis-points)          | Money is integer paise and splits are integer basis points; no float touches a balance.                                       | `prorate` (`lib/payments/utils/money.ts`); `rate_card_bps_sum_is_whole`; `scripts/ci/check-money-columns.ts` |
+| [03](../20-ledger/02-chart-of-accounts.md#why-an-account-id-is-its-scope)               | Ledger accounts have deterministic composite ids, so an account is created and found without a lookup.                        | `ledgerAccountId` (`lib/payments/ledger/post.ts`)                                                            |
 | [04](../../enterprise/70-design-decisions/04-batch-payouts-over-streaming.md)           | Earnings settle in periodic idempotent batches, not per-earning transfers.                                                    | `createPayoutBatchSlice`, `create-payout-batch`                                                              |
 | [05](../../enterprise/70-design-decisions/05-github-actions-crons.md)                   | Superseded for money jobs by ADR 27. Kept as a tombstone.                                                                     | n/a                                                                                                          |
 | [08](../../enterprise/70-design-decisions/08-gapless-invoice-counters.md)               | Invoice and credit-note numbers come from atomic per-organisation, per-fiscal-year counters.                                  | `OrgInvoiceCounter`, `OrgCreditNoteCounter`; `fitPrefixToRule46`                                             |
 | [11](../../enterprise/70-design-decisions/11-live-payout-submission-freeze.md)          | `ENABLE_LIVE_PAYOUTS` freezes only the gateway-submission step; everything upstream runs for real.                            | `processApprovedPayouts`, `processOrgPayout`                                                                 |
 | [12](../../enterprise/70-design-decisions/12-pending-trust-earnings-parking.md)         | Earnings for an unverified invoice-funded organisation park in `PENDING_TRUST` until it verifies or pays.                     | `releaseSponsorTrustPark`, the payment-confirmation path                                                     |
 | [13](../../enterprise/70-design-decisions/13-postgres-native-concurrency.md)            | State transitions are guarded by compare-and-set `WHERE` clauses and Serializable retries, not by a queue or workflow engine. | `withSerializableRetry`; every status `updateMany`                                                           |
-| [15](../../enterprise/70-design-decisions/15-currency-as-enum-with-display-fields.md)   | Superseded: no row stores a currency; payloads carry `currency: "INR"`.                                                       | `SETTLEMENT_CURRENCY`, `toSettlementCurrency`                                                                |
 | [18](../../enterprise/70-design-decisions/18-open-b2b-b2c-boundary.md)                  | Sponsors may fund any marketplace expert; curated panels and exclusivity are enforced at checkout.                            | `revalidateInsideLock`                                                                                       |
 | [21](../../enterprise/70-design-decisions/21-single-writer-for-payment-confirmation.md) | Payment confirmation has exactly one writer.                                                                                  | `handlePaymentSuccess`                                                                                       |
 | [26](../../enterprise/70-design-decisions/26-gst-principal-model.md)                    | The platform bills GST as principal supplier.                                                                                 | `mintConsumerInvoice`, `deriveGstBreakdown`                                                                  |
@@ -39,15 +38,15 @@ All of these live in `docs/enterprise/70-design-decisions/`.
 
 ## Dated decisions
 
-| Decision                                                                                                                   | Subject                                                                                                         |
-| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [Pay-link GST parity](../../decisions/2026-09-19-pay-link-gst-parity.md)                                                   | A pay-link payment carries the same GST as a direct checkout.                                                   |
-| [Class-series money rules](../../decisions/2026-09-25-class-series-money-rules.md)                                         | How refunds, credits and make-ups work for a class series.                                                      |
-| [Appointment money is per seat](../../decisions/2026-09-13-appointment-money-is-per-seat.md)                               | On a group event, money is a status per seat, and an attendee sees only their own.                              |
-| [Session outcomes](../../decisions/2026-09-25-session-outcomes.md)                                                         | How presence, voids and misses decide a session's outcome, which in turn decides whether money is owed back.    |
-| [RBI payment aggregator posture](../../enterprise/40-compliance-and-data/07-rbi-payment-aggregator-posture.md)             | Why the platform is not a payment aggregator and what must stay true for that to hold.                          |
-| [Payment gateways: one rail](../../decisions/2026-11-09-payment-gateways-one-rail.md)                                      | Why only Razorpay and RazorpayX are integrated, what was rejected, and what is deferred with a revisit trigger. |
-| [Outage session refunded when the plan closes](../../decisions/2026-12-22-outage-session-refunded-when-the-plan-closes.md) | A plan session our own problem ruined is refunded in full on any close that comes before it was made up.        |
+| Decision                                                                                                                                 | Subject                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [Pay-link GST parity](../10-money-in/05-approval-payments.md#why-a-pay-link-charges-the-same-gst-as-checkout)                            | A pay-link payment carries the same GST as a direct checkout.                                                   |
+| [Class-series money rules](../../decisions/2026-09-25-class-series-money-rules.md)                                                       | How refunds, credits and make-ups work for a class series.                                                      |
+| [Appointment money is per seat](../00-overview/02-glossary-and-status-reference.md#why-a-group-booking-shows-money-as-a-status-per-seat) | On a group event, money is a status per seat, and an attendee sees only their own.                              |
+| [Session outcomes](../../decisions/2026-09-25-session-outcomes.md)                                                                       | How presence, voids and misses decide a session's outcome, which in turn decides whether money is owed back.    |
+| [RBI payment aggregator posture](../../enterprise/40-compliance-and-data/07-rbi-payment-aggregator-posture.md)                           | Why the platform is not a payment aggregator and what must stay true for that to hold.                          |
+| [Payment gateways: one rail](../../decisions/2026-11-09-payment-gateways-one-rail.md)                                                    | Why only Razorpay and RazorpayX are integrated, what was rejected, and what is deferred with a revisit trigger. |
+| [Outage session refunded when the plan closes](../../decisions/2026-12-22-outage-session-refunded-when-the-plan-closes.md)               | A plan session our own problem ruined is refunded in full on any close that comes before it was made up.        |
 
 ## Where in code
 

@@ -125,7 +125,7 @@ The money and ledger band moved to [`docs/finance/`](../finance/README.md), whic
 | wallet-and-topups    | [wallet and top-ups](../finance/50-b2b/02-wallet-and-top-ups.md)                                                                                                                |
 | booking-to-earnings  | [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md)                                                                                                        |
 | earnings-lifecycle   | [earnings lifecycle](../finance/40-payouts/02-earnings-lifecycle.md)                                                                                                            |
-| payout-pipeline      | [expert payouts](../finance/40-payouts/03-consultant-payouts.md) and [organisation payouts](../finance/40-payouts/05-org-payouts-and-clawbacks.md)                              |
+| payout-pipeline      | [expert payouts](../finance/40-payouts/03-expert-payouts.md) and [organisation payouts](../finance/40-payouts/05-org-payouts-and-clawbacks.md)                                  |
 | invoicing            | [invoices, purchase orders and dunning](../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md) and [GST invoices](../finance/60-tax/02-gst-invoices-and-credit-notes.md) |
 | payment-legs         | [payment legs](../finance/20-ledger/03-payment-legs.md)                                                                                                                         |
 | refunds              | [refunds](../finance/30-refunds-disputes/01-refunds.md)                                                                                                                         |
