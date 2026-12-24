@@ -218,9 +218,11 @@ function txWith(opts: {
       findFirst: vi.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
     },
     expertEarnings: {
+      updateMany: async () => ({ count: 0 }),
       findMany: vi.fn(async () => [{ id: "ce-1", paymentId: "pay-1" }]),
     },
     organizationEarnings: {
+      updateMany: async () => ({ count: 0 }),
       findMany: vi.fn(async () => [{ id: "oe-1", paymentId: "pay-1" }]),
     },
   } as unknown as Tx;
@@ -685,8 +687,14 @@ describe("settling held top-ups inside a released seat's share", async () => {
       ...prismaMock.payment,
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
-    expertEarnings: { findMany: async () => [] },
-    organizationEarnings: { findMany: async () => [] },
+    expertEarnings: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    organizationEarnings: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
   } as unknown as Tx;
   const settle = () =>
     settleTopUpsIntoSeatSharesTx(tx, [

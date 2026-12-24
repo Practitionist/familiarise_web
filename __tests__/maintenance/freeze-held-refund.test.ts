@@ -51,9 +51,13 @@ function txDouble(stamped: number) {
     systemEvent: { findFirst: vi.fn(async () => null) },
     refund: { findFirst: vi.fn(async () => null) },
     expertEarnings: {
+      updateMany: async () => ({ count: 0 }),
       findMany: vi.fn(async () => [{ id: "ce-1", paymentId: "pay-held" }]),
     },
-    organizationEarnings: { findMany: vi.fn(async () => []) },
+    organizationEarnings: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: vi.fn(async () => []),
+    },
   } as unknown as Tx;
 }
 

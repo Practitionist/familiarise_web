@@ -50,7 +50,7 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 30-refunds-disputes
 
-[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md).
+[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md), [one refund per obligation](30-refunds-disputes/05-one-refund-per-obligation.md).
 
 ### 40-payouts
 

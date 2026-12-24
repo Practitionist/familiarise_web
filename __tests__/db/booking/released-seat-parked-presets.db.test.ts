@@ -60,17 +60,17 @@ describe("a released seat parked for a person while a held top-up of its own ses
     });
   });
 
-  it("the ₹700 preset read before the ban and paid after it: the seat's row then lists ₹2,000 refunded and leaves ₹4,000, ₹6,000 in all", async () => {
+  it("the ₹700 preset read before the ban and sent after it is refused, since the seat's figure took the top-up in: its row leaves ₹4,700, ₹6,000 in all", async () => {
     const { userId, paymentId, held } = await heldTopUpAndUnrecordedRefund();
 
     expect((await banLearner(userId)).failures).toEqual([]);
     await sweepNow(paymentId);
-    await payPreset(paymentId, held);
+    await expect(payPreset(paymentId, held)).rejects.toThrow("409");
     const sent = await sizeParkedSeat(paymentId);
 
     expect({
       sent,
       refundedInAllPaise: await refundedPaise(paymentId),
-    }).toEqual({ sent: 400_000, refundedInAllPaise: UNDELIVERED });
+    }).toEqual({ sent: 470_000, refundedInAllPaise: UNDELIVERED });
   });
 });

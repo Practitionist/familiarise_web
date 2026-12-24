@@ -6,7 +6,9 @@ import { RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
+import { refundPaidForPaise } from "@/lib/booking/class-series";
 import {
+  namesSameObligation,
   readSessionShare,
   sessionKeyOccurrence,
 } from "@/lib/booking/session-number-refunds";
@@ -16,8 +18,9 @@ import type {
   PaidTopUp,
 } from "@/schemas/refund-metadata";
 import { RefundValidationError } from "./refund";
+import { owedKeyBase } from "./owed-refund-failure";
 import type { OwedMarkerInput } from "./refund-owed";
-import { handRefundPaidSchema, topUpDoorKey } from "./top-up-record";
+import { topUpDoorKey } from "./top-up-record";
 
 /** The event that settles a held top-up inside a released seat's figure, whole or in part, keyed `top-up-settled:<the top-up's event key>`. */
 export const TOP_UP_SETTLED_PREFIX = "top-up-settled:";
@@ -44,7 +47,7 @@ export const topUpNettedContextSchema = z.object({
   nettedPaise: z.number().positive(),
 });
 
-/** What a held top-up still owes by recorded payments only: refunds under its door key and hand refunds that named it, less settlements and netting. */
+/** What a held top-up still owes by recorded payments only: what refunds paid of its door key ({@link refundPaidForPaise}), less settlements and netting. */
 async function recordedTopUpUnpaidPaise(
   tx: Pick<Tx, "systemEvent" | "refund">,
   paymentId: string,
@@ -93,27 +96,25 @@ async function recordedTopUpUnpaidPaise(
     },
     select: { dedupeKey: true, amountPaise: true, metadata: true },
   });
-  let paid = 0;
-  for (const r of refunds) {
-    if (r.dedupeKey === doorKey) {
-      paid += Number(r.amountPaise);
-      continue;
-    }
-    const meta = handRefundPaidSchema.safeParse(r.metadata);
-    const { paysTopUps = [], paysSession } = meta.success ? meta.data : {};
-    for (const t of paysTopUps) {
-      if (t.ref === ref) paid += t.paise;
-    }
-    if (paysSession?.key === doorKey) paid += paysSession.paise;
-  }
+  const paid = refunds.reduce(
+    (sum, r) =>
+      sum +
+      refundPaidForPaise(
+        r,
+        paymentId,
+        (key) => owedKeyBase(key) === owedKeyBase(doorKey),
+      ),
+    0,
+  );
   const nettedPaise = [...netted.values()].reduce((a, b) => a + b, 0);
   return Math.max(0, held.data.owedPaise - settledPaise - nettedPaise - paid);
 }
 
 /**
  * The top-up an operator's hand refund pays, written beside `settledOwed`: what
- * is left of the refund after the owed refund it settled first, at most what
- * the named top-up still owes. Nothing when it names no top-up of this payment.
+ * is left of the refund after the owed refund it settled first. Refused when
+ * that is more than the named top-up still owes. Nothing when it names no
+ * top-up of this payment.
  */
 export async function paysTopUpsTx(
   tx: Pick<Tx, "systemEvent" | "refund">,
@@ -124,13 +125,21 @@ export async function paysTopUpsTx(
   const ref = input.settlesOwedByHand ? input.paysTopUp : undefined;
   const doorKey = ref ? topUpDoorKey(ref, paymentId) : null;
   if (!ref || !doorKey) return null;
-  const left = args.handPaise - (args.settled?.settledPaise ?? 0);
-  if (left <= 0) return null;
-  const paise = Math.min(
-    left,
-    await recordedTopUpUnpaidPaise(tx, paymentId, ref, doorKey),
-  );
-  return paise > 0 ? [{ ref, paise }] : null;
+  const paise = args.handPaise - (args.settled?.settledPaise ?? 0);
+  if (paise <= 0) return null;
+  const { settled } = args;
+  const settledOfIt =
+    settled && owedKeyBase(settled.key) === owedKeyBase(doorKey)
+      ? settled.settledPaise
+      : 0;
+  const unpaid = await recordedTopUpUnpaidPaise(tx, paymentId, ref, doorKey);
+  if (paise > unpaid - settledOfIt) {
+    throw new RefundValidationError(
+      "What this top-up still owes has changed. Open the refund again.",
+      "REFUND_QUOTE_CHANGED",
+    );
+  }
+  return [{ ref, paise }];
 }
 
 /**
@@ -154,7 +163,13 @@ export async function paysSessionTx(
   });
   const share =
     occurrence && (await readSessionShare(tx, { ...occurrence, paymentId }));
-  if (!share || paise >= share.outstandingPaise) {
+  // The share is read with no marker left, so what this refund settled of the same session still counts here.
+  const settledOfIt =
+    args.settled &&
+    (await namesSameObligation(tx, paymentId, key, args.settled.key))
+      ? args.settled.settledPaise
+      : 0;
+  if (!share || paise >= share.outstandingPaise - settledOfIt) {
     throw new RefundValidationError(
       "What this session still owes has changed. Open the refund again.",
       "SESSION_ALREADY_REFUNDED",

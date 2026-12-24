@@ -65,6 +65,7 @@ The trigger checks a new pending refund, a change of amount or payment, and any 
 | [Chargebacks](02-chargebacks.md)                                         | What does a dispute hold, and what does each verdict book?            |
 | [Service complaints and remedies](03-service-complaints-and-remedies.md) | How does a complaint reach money?                                     |
 | [Released seats and owed refunds](04-released-seats-and-owed-refunds.md) | What is still owed when a seat or a plan ends, and who sends it once? |
+| [One refund per obligation](05-one-refund-per-obligation.md)             | Which debt does a refund pay, and how is nothing paid twice?          |
 
 GST and credit notes are in [GST invoices and credit notes](../60-tax/02-gst-invoices-and-credit-notes.md). The support product that owns a complaint from start to end is in [the support docs](../../support/README.md).
 
