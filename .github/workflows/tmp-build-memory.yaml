@@ -19,13 +19,9 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: det-on-1, context: production, heap: 6144, limit: 14G, extra: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=YnVpbGQtcGxhY2Vob2xkZXIta2V5LW5vdC1hLXNlY3I= MIMALLOC_PURGE_DELAY=0", patch: "s/^const nextConfig = {$/const nextConfig = { generateBuildId: async () => 'fixed-build',/; s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
-          - { name: det-on-2, context: production, heap: 6144, limit: 14G, extra: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=YnVpbGQtcGxhY2Vob2xkZXIta2V5LW5vdC1hLXNlY3I= MIMALLOC_PURGE_DELAY=0", patch: "s/^const nextConfig = {$/const nextConfig = { generateBuildId: async () => 'fixed-build',/; s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
-          - { name: det-off, context: production, heap: 6144, limit: 14G, extra: "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=YnVpbGQtcGxhY2Vob2xkZXIta2V5LW5vdC1hLXNlY3I= MIMALLOC_PURGE_DELAY=0 CI_LEAN_BUILD=true", patch: "s/^const nextConfig = {$/const nextConfig = { generateBuildId: async () => 'fixed-build',/; s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
-          - { name: det-free-1, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
-          - { name: det-free-2, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/  errorHandler: (err) => {/  useRunAfterProductionCompileHook: false, errorHandler: (err) => {/" }
-          - { name: next16-maps, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", next: "16" }
-          - { name: next16-nomaps, context: production, heap: 6144, limit: 14G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0", next: "16" }
+          - { name: next16-maps-8g-1, context: production, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", next: "16" }
+          - { name: next16-maps-8g-2, context: production, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", next: "16" }
+          - { name: next16-maps-8g-3, context: production, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", next: "16" }
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -180,33 +176,3 @@ jobs:
           path: /tmp/hashes/
           retention-days: 3
 
-  compare:
-    needs: measure
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: hashes-*
-          merge-multiple: true
-          path: h
-      - name: Compare the built JavaScript
-        run: |
-          cat > c.py <<'EOF'
-          def load(n):
-              return {f: (raw, stripped) for f, raw, stripped in (l.split() for l in open(f"h/{n}.txt"))}
-          for a, b in [("det-on-1","det-on-2"),("det-on-1","det-off"),("det-free-1","det-free-2")]:
-              x, y = load(a), load(b)
-              out = [f"{a} vs {b}:"]
-              for side in ("static/", "server/"):
-                  fx = {f for f in x if f.startswith(side)}
-                  fy = {f for f in y if f.startswith(side)}
-                  both = fx & fy
-                  raw = sum(x[f][0] == y[f][0] for f in both)
-                  stripped = sum(x[f][1] == y[f][1] for f in both)
-                  out.append(f"{side} files={len(fx)}/{len(fy)} same_name={len(both)} same_bytes={raw} same_without_map_comment={stripped}")
-                  out += [f"  differs e.g. {f}" for f in sorted(f for f in both if x[f][1] != y[f][1])[:3]]
-              print("::notice title=compare::" + "%0A".join(out))
-          EOF
-          python3 -I c.py
