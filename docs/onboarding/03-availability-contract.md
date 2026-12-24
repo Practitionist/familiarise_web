@@ -80,7 +80,7 @@ Nothing deletes a custom row when it ends. The row stays stored until the expert
 
 A page loaded before a date ended still saves: the digest matches because the row is still stored, and the ended window is dropped rather than refused. When every submitted date was dropped this way the save is refused `EMPTY` ("Add at least one availability window"), which is true: the expert has no date left.
 
-The Availability editor's calendar does not let the expert add a day that is wholly over in the schedule's zone; the server stays the authority. A per-window refusal carries `index`, the window's place in the list as submitted, and the editor shows that window's date and time in place of "Window N". A CUSTOM schedule with no date today or later shows "You have no upcoming dates. Add dates so learners can book you."
+The Availability editor's calendar does not let the expert add a day that is wholly over in the schedule's zone; the server stays the authority. A per-window refusal carries `index`, the window's place in the list as submitted, and the editor names that window in place of "Window N": a custom window by its date and time, a weekly one by its day and local times, both on the 12-hour clock. A CUSTOM schedule with no date today or later shows "You have no upcoming dates. Add dates so learners can book you."
 
 ## Where each write path enforces it
 
@@ -120,6 +120,8 @@ Narrowing or deleting a window that a future SCHEDULED occurrence sits inside is
 
 ## Deprecated & Superseded Approaches
 
+- **Refused windows by number, or in 24-hour time.** A refused weekly window once read "Window 2", and a custom one "18:00 to 19:00".
+- **Either kind of hours counted as availability.** The completion score once counted stored weekly rows of an expert who had switched to custom dates, and the reverse. Only the active kind counts now, as on the Home checklist.
 - **Ended custom rows returned by the profile reads.** The reads once returned every stored custom row, so the editor showed dates that had ended and sent them back with each save. The reads now leave them out; only the digest still covers them.
 - **Unfiltered availability counts.** Profile completion and the Home checklist once counted every stored custom row, so an expert whose dates had all ended still read as available.
 - **Per-row write routes.** `POST`, `PUT`, `PATCH` and `DELETE` under `app/api/scheduling/availability/{weekly,custom}` wrote one row with no stale-copy digest, schedule-type compare-and-set, empty-set refusal or booking preview, and no screen called them. Deleted, with the custom list `GET` and the `allowEmpty` option nothing passed.

@@ -279,8 +279,6 @@ export async function POST(req: NextRequest) {
       expertProfileId,
       startsAt,
       endsAt,
-      availabilityWindowWeeklyId,
-      availabilityWindowCustomId,
       consultationPlanId,
       organizationId,
     } = parseResult.data;
@@ -417,17 +415,6 @@ export async function POST(req: NextRequest) {
     } catch (err) {
       if (err instanceof BookingRuleError) return bookingRuleResponse(err);
       throw err;
-    }
-
-    if (availabilityWindowWeeklyId && availabilityWindowCustomId) {
-      return NextResponse.json(
-        {
-          error:
-            "Provide either availabilityWindowWeeklyId or availabilityWindowCustomId, not both.",
-          code: "AMBIGUOUS_AVAILABILITY_WINDOW",
-        },
-        { status: 400 },
-      );
     }
 
     // The named row is not looked up: an Availability save gives every row a

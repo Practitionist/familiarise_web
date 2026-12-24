@@ -28,6 +28,7 @@ import type { SlotsType } from "@/utils/schedule/types";
 import {
   expertSettingsQueryKey,
   customWindowRefusalMessage,
+  weeklyWindowRefusalMessage,
   getInitialFormData,
   settingsSavePayload,
   scheduleTimeZone,
@@ -565,7 +566,13 @@ export function useExpertSettingsForm(
           error,
           sent?.availability?.availabilityWindowsCustom,
           scheduleTimezone,
-        ) ?? userMessageFrom(error))
+        ) ??
+        weeklyWindowRefusalMessage(
+          error,
+          sent?.availability?.availabilityWindowsWeekly,
+          sent?.availability?.weeklyTimezone ?? scheduleTimezone,
+        ) ??
+        userMessageFrom(error))
       : "Failed to update settings. Please try again.";
     toast({
       title: "Couldn't save your settings",
