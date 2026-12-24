@@ -80,27 +80,27 @@ stateDiagram-v2
 | `REFUSED`   | `CANCELLED` | Maintenance, an unreadable maintenance phase, or not production    | No                            |
 | `PAUSED`    | `CANCELLED` | Reserved. Nothing writes it                                        | No                            |
 
-A partial run is stored `FAILED` so that repeated partial runs escalate like failures, while the health probe still counts it as having run. A job that answers its own `success: true` but also returns `failed: 3` or a non-empty `errors` list can be stored `PARTIAL`, because the row follows the HTTP code.
+A partial run is stored `FAILED`, while the health probe still counts it as having run. The ticker escalates it only if it also files the answer `failed`. A 207 whose header says `success`, on a target outside the ticker's 207 list, is filed `ok` and never escalates although the row reads `PARTIAL`, as for `sweep-stuck-webhook-events` with events still failing. A job that answers its own `success: true` but also returns `failed: 3` or a non-empty `errors` list can be stored `PARTIAL`, because the row follows the HTTP code.
 
 ### 2.2 What the job returns, and what is stored
 
-| What happens in the run                        | Stored                                                           | HTTP and `X-Job-Outcome`           |
-| ---------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------- |
-| Success with nothing flagged                   | `COMPLETED`                                                      | 200                                |
-| Findings for a person, no item failed          | `ATTENTION`                                                      | 207                                |
-| Some items failed                              | `PARTIAL`                                                        | 207, `partial_failure`             |
-| `success` or `overallSuccess` false            | `FAILED`                                                         | 500 by default                     |
-| `held` or `skipped` true                       | `SKIPPED`, reason `job-declined`                                 | 503, `held`                        |
-| A `skipped` string ending " not configured"    | `SKIPPED`, reason the text ([section 4](#4-configuration-skips)) | 200                                |
-| The job throws                                 | `FAILED`, reason the error name, one throttled Sentry error      | 500                                |
-| The lease is held                              | `HELD`, reason `lock-held`, a zero-length row                    | 409, `held`                        |
-| Maintenance or a non-production deploy         | `REFUSED`, a zero-length row                                     | 503 or 409, `held`                 |
-| A fail-closed job cannot take a lease          | No row                                                           | 503, code `CRON_LOCK_UNAVAILABLE`  |
-| Bad secret, `?limit=`, `?windowStart=` or date | No row                                                           | 401 or 400                         |
-| The process is killed                          | `RUNNING` until swept or closed                                  | None; the ticker records a failure |
-| The lease was taken over mid-run               | The taker's `FAILED` with `lease-expired`, plus `aborted`        | 207, `partial_failure`             |
+| What happens in the run                        | Stored                                                                                            | HTTP and `X-Job-Outcome`           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Success with nothing flagged                   | `COMPLETED`                                                                                       | 200                                |
+| Findings for a person, no item failed          | `ATTENTION`                                                                                       | 207                                |
+| Some items failed                              | `PARTIAL`                                                                                         | 207, `partial_failure`             |
+| `success` or `overallSuccess` false            | `FAILED`                                                                                          | 500 by default                     |
+| `held` or `skipped` true                       | `SKIPPED`, reason `job-declined`                                                                  | 503, `held`                        |
+| A `skipped` string ending " not configured"    | `SKIPPED`, reason the text ([section 4](#4-configuration-skips))                                  | 200                                |
+| The job throws                                 | `FAILED`, reason the error name, one throttled Sentry error; no row if it throws before the lease | 500                                |
+| The lease is held                              | `HELD`, reason `lock-held`, a zero-length row                                                     | 409, `held`                        |
+| Maintenance or a non-production deploy         | `REFUSED`, a zero-length row                                                                      | 503 or 409, `held`                 |
+| A fail-closed job cannot take a lease          | No row                                                                                            | 503, code `CRON_LOCK_UNAVAILABLE`  |
+| Bad secret, `?limit=`, `?windowStart=` or date | No row                                                                                            | 401 or 400                         |
+| The process is killed                          | `RUNNING` until swept or closed                                                                   | None; the ticker records a failure |
+| The lease was taken over mid-run               | The taker's `FAILED` with `lease-expired`, plus `aborted`                                         | 207, `partial_failure`             |
 
-A route may give its own `status()` mapping, which then decides both the code and the header. What the ticker does with each answer is in [dispatch, section 5](02-cron-and-reconciliation-reference.md#5-what-each-answer-means).
+A route may give its own `status()` mapping, which then decides both the code and the header: any code below 400, 207 included, sends `success`. What the ticker does with each answer is in [dispatch, section 5](02-cron-and-reconciliation-reference.md#5-what-each-answer-means).
 
 ### 2.3 Slug and lease name
 
@@ -188,7 +188,7 @@ Where a request is about to leave, the check sits at the send boundary. The payo
 
 One limit remains. The `reconcile-ledgers` report save has no database fence, so one save already in flight can land after the new run resumes. The worst case is that some pages are scanned again; no money row changes.
 
-**Look again when** a second host can run the fleet, because one admission policy for two writing hosts is not decided.
+**Look again when** a second host can run the fleet. Until one admission policy for two writing hosts and claim-reply compatibility across releases are settled, only one host dispatches, and the ticker and the app must deploy together.
 
 ## 4. Configuration skips
 
@@ -203,7 +203,7 @@ A job that cannot run because a setting is absent returns a `skipped` string end
 | `reconcile-digital-product-storage`                                                | `R2_DIGITAL_PRODUCTS_BUCKET` is unset                                    |
 | `sentry-ingest-canary`                                                             | `SENTRY_STATS_TOKEN` is unset                                            |
 
-A `PLATFORM_GSTIN` that is set but malformed, or from another state, is not a skip: `platformSupplierForJob()` throws, so the run fails and reaches Sentry. `generate-subscription-invoices` also stands down while unregistered and logs it, but returns a numeric `skipped`, so its row reads `COMPLETED`.
+A `PLATFORM_GSTIN` that is set but malformed, or from another state, is not a skip: `platformSupplierForJob()` throws, so the run fails and reaches Sentry. `heal-consumer-invoices` and `gst-outward-register-export` throw before the lease, so they leave no run row. `generate-subscription-invoices` also stands down while unregistered and logs it, but returns a numeric `skipped`, so its row reads `COMPLETED`.
 
 ## 5. Time limits
 

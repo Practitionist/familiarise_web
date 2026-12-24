@@ -45,7 +45,9 @@ A run that failed outright answers 500, and one that declined to run answers 503
 
 ## 3. Read the evidence
 
-**The run row.** Every attempt is one `SystemJobExecution` row: `status`, `outcome`, `itemsProcessed`, `errorCount`, `errorLog`, `durationMs` and a `result` object. Jobs that collect failures item by item list them in `result.failures`, at most 50 `{ entityId, reason, attempt }` for each run, and count the rest in `failuresOverflow`. Sentry events from a run carry the tag `job_run_id`, which is the row's id. A `cron-tick` row with no `finishedAt` in its result is a tick whose finish was not recorded. The health probe and the failure-streak read count only the serving environment's rows, so a dev completion never resets production's streak.
+**The run row.** An attempt that takes the lease, or stands down, is one `SystemJobExecution` row. A refused request, a lease that cannot be taken and a throw before the lease leave none, as with a malformed or other-state `PLATFORM_GSTIN` on `heal-consumer-invoices` and `gst-outward-register-export`. The row holds `status`, `outcome`, `itemsProcessed`, `errorCount`, `errorLog`, `durationMs` and a `result` object. Jobs that collect failures item by item list them in `result.failures`, at most 50 `{ entityId, reason, attempt }` for each run, and count the rest in `failuresOverflow`. Sentry events from a run carry the tag `job_run_id`, which is the row's id. A `cron-tick` row with no `finishedAt` in its result is a tick whose finish was not recorded. The health probe and the failure-streak read count only the serving environment's rows, so a dev completion never resets production's streak.
+
+The `PAYOUT` `SystemEvent` from `handle-stuck-payouts` has no `correlationId` and no payout id field, so find the payout through the run row or the payout table.
 
 **Logs.** Each `SystemEvent` is also sent to Better Stack when telemetry is configured, and the row stays the record. Refused log requests are counted on the run row as `result.telemetry` and never reach Sentry.
 
@@ -57,6 +59,8 @@ A run that failed outright answers 500, and one that declined to run answers 503
 | Backlog   | Twelve queues of stuck work, oldest first, with an action on some rows                         |
 | Incidents | Declared platform incidents                                                                    |
 | All jobs  | Every job with its runs over 7 days: p50 and p95 duration, idle skips, missed windows, Run now |
+
+The twelve Backlog queues are refunds the bookings owe, captures parked for manual recovery, top-ups captured but never credited, captures nothing can take, automatic refunds that gave up, fully refunded bookings still live, payouts approved, in flight or failed, unsent overdue invoice notices, disputes inside their response window, unprocessed gateway webhooks, failed or overdue emails, and failed or overdue in-app notifications. To add one, add an entry to `SOURCES` (`lib/backoffice/needs-attention.ts`) with its stuck query, a limit and a link to where the row is put right. The limit comes from `PENDING_AGE_LIMITS_MS`, or from `UNGAUGED_LIMITS_MS` for a queue only an operator clears.
 
 **Entity trace** (`/dashboard/<tree>/trace`). One timeline for one booking or payment across the money, booking, support and audit tables. Staff and admins who can read payments may use it; a staff trace leaves out system events.
 

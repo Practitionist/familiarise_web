@@ -35,6 +35,8 @@ A lease with `failMode` `closed` skips the job when the lock table cannot be rea
 | `consent-retention-sweeper`   | Weekly, Sunday 05:55 IST         | 500                 | closed |
 | `databreach-deadline-alerts`  | Hourly, when there is work       | 50 recipients       | closed |
 
+A new retention prune adds no ticker target: an audit table becomes a page of `prune-audit-logs`, and a telemetry or secondary table a page of `prune-system-job-executions`.
+
 The exact schedule is `lib/cron/schedule.ts`, and the [generated inventory](01-cron-jobs-reference.md) prints it in UTC.
 
 ## Job history and messaging (`prune-system-job-executions`)
