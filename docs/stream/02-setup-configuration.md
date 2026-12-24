@@ -172,7 +172,7 @@ The intended state lives in one module, `lib/stream/control-plane-contract.ts`. 
 What the orchestrator enforces:
 
 - **App-Level Settings (`ensure-app-settings.ts`)**: Configures `webhook_url` (`https://<origin>/api/stream/webhooks`), `AsyncModerationConfiguration`, `guest_user_creation_disabled: true`, and `enable_hook_payload_compression: false` after running a no-op fingerprint probe (`lib/stream/config-fingerprint.ts`) to guarantee `updateApp` merges rather than replaces unrelated app fields.
-- **Call Roles on `default` (`ensure-call-type-grants.ts`)**: Creates the custom call roles that are missing (`CUSTOM_CALL_ROLES`: `co_presenter`, `viewer`), because Stream rejects a grant for a role that does not exist, then writes each role's exact allow-list (`CALL_ROLE_GRANTS`; the lists are in [the role matrix](./01-architecture.md#stream-control-plane-roles--call-type-matrix)). Nothing is derived from what Stream holds, so an empty app and the live app end with the same grants, and a grant Stream adds later is drift. `user` and `guest` hold nothing (`NON_MEMBER_CALL_ROLES`): the join route adds the caller as a member before the client's first `call.get()`. Platform staff roles keep what they hold, because the server acts as admin. No list names a grant that ends, records, transcribes, broadcasts, kicks, blocks or changes a call, its permissions or its members, so creating a call confers no power over it. No list names `join-ended-call` either: a room Stream has ended stays sealed, and reopening always rotates to a fresh call id.
+- **Call Roles on `default` (`ensure-call-type-grants.ts`)**: Creates the custom call roles that are missing (`CUSTOM_CALL_ROLES`: `co_presenter`, `viewer`), because Stream rejects a grant for a role that does not exist, then writes each role's exact allow-list (`CALL_ROLE_GRANTS`; the lists are in [Stream architecture](00-overview/01-architecture.md)). Nothing is derived from what Stream holds, so an empty app and the live app end with the same grants, and a grant Stream adds later is drift. `user` and `guest` hold nothing (`NON_MEMBER_CALL_ROLES`): the join route adds the caller as a member before the client's first `call.get()`. Platform staff roles keep what they hold, because the server acts as admin. No list names a grant that ends, records, transcribes, broadcasts, kicks, blocks or changes a call, its permissions or its members, so creating a call confers no power over it. No list names `join-ended-call` either: a room Stream has ended stays sealed, and reopening always rotates to a fresh call id.
   - **`--additive`** creates the roles and adds the missing grants and removes nothing, so it needs no deploy confirmation.
   - **The full run** (`--routes-are-deployed`) also removes what the lists do not name, including `mute-users-owner` and `pin-call-track-owner`, which the creator of a call uses for **Mute all**. Run it only once the deployed join route gives hosts `host` and group learners `viewer`, and no open call was created by a person: list the open calls and check that each `created_by` is `system-video`. It refuses while a member of an open call holds a role that cannot join.
   - Both are dry runs without `--apply`, save the pre-image to `os.tmpdir()` before writing, and compare the whole grant map and the settings afterwards.
@@ -346,7 +346,7 @@ Every account, platform `ADMIN` and `STAFF` included, receives the standard Stre
 | `LEARNER` | `user`             | —                                        | Read and send messages in joined threads |
 | `USER`    | `user`             | —                                        | Standard permissions                     |
 
-Operators (`ADMIN`, `STAFF`) hold no extra Stream permission in the browser. Their moderation and support powers (report actions, bans, message removal) run in server routes that use the API-secret clients in `lib/stream-client.ts`, which bypass Stream's permission checks and are audited on our side. See `docs/stream/07-user-management.md` for the rollout step that downgrades operators who still hold `admin`.
+Operators (`ADMIN`, `STAFF`) hold no extra Stream permission in the browser. Their moderation and support powers (report actions, bans, message removal) run in server routes that use the API-secret clients in `lib/stream-client.ts`, which bypass Stream's permission checks and are audited on our side. See `docs/stream/40-platform/02-users-at-stream.md` for the rollout step that downgrades operators who still hold `admin`.
 
 ### 3. Configure Chat Features
 
@@ -1104,13 +1104,13 @@ railway variables set STREAM_API_SECRET=xxx
 
 **Setup complete? Move to:**
 
-1. **Understand the architecture:** [01. Architecture Overview](./01-architecture.md)
-2. **Learn provider internals:** [03. Provider & Authentication](./03-provider-authentication.md)
-3. **Implement chat:** [04. Chat Implementation](./04-chat-implementation.md)
-4. **Add video calls:** [05. Video Implementation](./05-video-implementation.md)
-5. **Recording & Webhooks:** [13. Recording & Webhooks](./13-recording-webhooks.md)
+1. **Understand the architecture:** [Stream architecture](00-overview/01-architecture.md)
+2. **Learn provider internals:** [clients and tokens](40-platform/01-clients-and-tokens.md)
+3. **Implement chat:** [Messages](10-chat/04-messages.md)
+4. **Add video calls:** [rooms and calls](20-video/01-rooms-and-calls.md)
+5. **Recording & Webhooks:** [recording storage](30-recordings/02-storage-and-retention.md)
 
-**Troubleshooting:** [Troubleshooting Guide](./troubleshooting.md)
+**Troubleshooting:** [Stream troubleshooting](40-platform/04-troubleshooting.md)
 
 ---
 
@@ -1127,4 +1127,4 @@ railway variables set STREAM_API_SECRET=xxx
 
 ---
 
-← [01. Architecture](./01-architecture.md) | [Next: Provider & Authentication](./03-provider-authentication.md) →
+← [Stream architecture](00-overview/01-architecture.md) | [clients and tokens](40-platform/01-clients-and-tokens.md) →

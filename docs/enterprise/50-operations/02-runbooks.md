@@ -1,98 +1,25 @@
 ---
 title: Operational runbooks
+type: how-to
 band: 50-operations
-audience: sde4
-status: partial
-last-reviewed: 2026-10-23
+audience: operators and on-call engineers
+status: live
+last-reviewed: 2026-12-24
 ---
 
 # Operational runbooks
 
-This document holds the step-by-step procedures for enterprise incidents and scheduled operational tasks that are **not** about money: consent withdrawal, organisation onboarding, the content security policy, SSO key rotation, staff off-boarding and authenticator recovery. Pair it with the alerting playbook in `monitoring`.
+What do I do to enforce the content security policy, rotate the single sign-on key, cut off a staff member, or get someone past a lost authenticator? A short runbook for opening a new organisation is here too.
 
-Every money procedure (a stuck top-up, refund or payout, an overdue invoice, an overage that will not clear, a ledger finding, a frozen wallet, rotating Razorpay credentials, going live) lives in the finance documentation: [money runbooks](../../finance/70-operations/05-money-runbooks.md), [ledger drift runbook](../../finance/70-operations/06-ledger-drift-runbook.md), [webhook recovery](../../finance/70-operations/04-webhook-recovery.md) and [the go-live checklist](../../finance/70-operations/07-go-live-checklist.md). The money job schedule is listed in [scheduled money jobs](../../finance/70-operations/01-scheduled-jobs.md). Scheduling is the Netlify five-minute ticker, not GitHub Actions; to run any registered job by hand, `POST /api/cleanup/<slug>` with `Authorization: Bearer $CRON_SECRET`.
+Money procedures are in the finance pages: [money runbooks](../../finance/70-operations/05-money-runbooks.md), [ledger drift](../../finance/70-operations/06-ledger-drift-runbook.md), [webhook recovery](../../finance/70-operations/04-webhook-recovery.md) and [the go-live checklist](../../finance/70-operations/07-go-live-checklist.md). Scheduled jobs, running one by hand and reading a failed run are in [jobs](../../jobs/README.md).
 
-> Legend
->
-> - 🚨 — incident response (reactive)
-> - 🗓️ — scheduled operational task (proactive)
+## Onboarding a new organisation
 
-## 🗓️ Scheduled work and ownership
-
-Use the [cron reference](../../jobs/01-cron-jobs-reference.md) and
-[SRE orientation](../../start-here/09-infra-and-maintenance-sre-orientation.md)
-for the current job inventory and operational boundaries. Source registry
-entries determine the implementation; the ticker determines its due slots.
-A workflow declaration or old per-job docstring is not evidence of execution.
-
-The five-minute Netlify ticker owns recovery sweeps, email/notification
-relays, session outcomes, money jobs and statutory exports. Money batch jobs
-run in bounded calendar-window slices. Actions still declares non-money
-batch jobs pending their bounded migration; it is not an automatic backstop
-for ticker targets. Preserve one automatic scheduling owner during handoff.
-
-A cleanup call authenticates with CRON_SECRET, checks maintenance admission
-and enters its canonical leased core. Postgres mutual exclusion applies to
-the same job name; domain CAS and external idempotency must protect repeated
-or cross-job operations. A timed-out caller does not establish that the
-worker stopped. Persistent 409s require finding the owner and progress, not
-deleting the lease.
-
-Inspect the core result, execution history, failed/held dispatcher buckets
-and committed domain effects. A ticker 200 or an Actions workflow marked
-active is insufficient. The current shared heartbeat can remain green while
-one required capability has stopped. See the independent completion probe
-and alert-delivery operating gates in the linked maintenance runbooks before declaring health.
-
-For a manual recovery, use the authenticated canonical cleanup or admin
-door with a bounded limit and operator reason where supported. Do not run
-an old GITHUB_OUTPUT wrapper or an unbounded fleet script against the shared
-development/production database. Data exports use processDataExports via
-the ticker; no separate Actions data-export workflow is present.
-
----
-
-## 🚨 DPDP consent-withdrawal purge didn't run
-
-**Symptoms:** Stale `ConsentArtifact` rows older than
-`CONSENT_RETENTION_DAYS` (default 365) are still present, or a user's
-withdrawal-of-consent request doesn't propagate.
-
-**Response:**
-
-1. Verify the sweeper ran: check the last `consent-retention-sweeper` run on the
-   All jobs tab of System health (it is a weekly ticker target, Sunday 00:25 UTC).
-2. The sweeper is count-only by default. Deletion needs `?delete=1` on
-   `/api/cleanup/consent-retention-sweeper` and
-   waits for the hash-only consent-proof archive. The admin system-jobs Run
-   button only counts.
-3. For individual withdrawal, call the API:
-   ```bash
-   curl -X DELETE "https://app.familiarise.com/api/organizations/$ORG/consent" \
-     -H "Authorization: Bearer $TOKEN" \
-     -H "Content-Type: application/json" \
-     -d '{ "userId": "…", "purpose": "MARKETING_COMMS" }'
-   ```
-   Omitting `purpose` withdraws all consents for that user in that org.
-4. Confirm the `ConsentArtifact.withdrawnAt` timestamp is set and an
-   `OrgAuditLog` row with `action = CONSENT_WITHDRAWN` exists.
-
----
-
-## 🗓️ Onboarding a new enterprise org
-
-1. Verify creator role: `user.role = ORG_OPERATOR` (or platform `ADMIN`).
-2. Run through the wizard at `/dashboard/organization/create` —
-   **org creation only fires on the Review step's "Launch" action**, so
-   dropping out mid-flow is safe and leaves no orphan rows.
-3. After launch, OWNER membership is created in the same transaction as
-   the `Organization` and `BillingAccount` (when sponsoring).
-4. If the org sponsors with `fundingSource = INVOICE`, ensure the
-   finance team has approved the payment terms (default NET-60, capped
-   at 180 days).
-5. Kick off an SSO config if the org has `allowedEmailDomains` — domain
-   claims must be verified via the out-of-band DNS TXT record process
-   before `enforceSSO` can be enabled.
+1. The creator needs the platform role `ORG_OPERATOR` (or `ADMIN`); a new account becomes one by creating its first organisation during onboarding. Experts and learners join by invitation.
+2. They use the create wizard under `/dashboard/org-workspace/<id>/create`. Nothing is written until the launch step, so dropping out leaves no rows.
+3. The organisation, the owner's membership and, for a sponsor, the billing account are written in one transaction. The organisation starts `PENDING_VERIFICATION`.
+4. A sponsor in India needs a GST state or GSTIN. Payment terms default to 30 days and accept 0 to 180. Agree them with finance before an invoice-funded sponsor books.
+5. For single sign-on, verify the domain by its DNS TXT record first. `enforceSSO` also needs a provider that staff approved and that has signed someone in ([sign-in](../../authentication/sso.md)).
 
 ## Content Security Policy (CSP)
 
@@ -159,62 +86,50 @@ and breaks every operator's 2FA. Rotate it with BetterAuth's versioned
 
 ## Staff off-boarding
 
-There is no permanent removal or role demotion in the app yet. To cut an
-operator off:
+There is no permanent removal or role change in the app **(planned)**. To cut an operator off:
 
-1. An ADMIN opens **Team**, picks the operator and chooses **Suspend**, with a
-   reason (at least 5 characters) and a duration of 1–365 days.
-2. Suspend bans the account and deletes every session in one step, so access
-   ends on the operator's next request. It refuses to suspend yourself or the
-   last ADMIN, and writes an `OpsActionLog` row.
-3. The ban lapses at the first sign-in after its expiry. Put a calendar
-   reminder on the end date and suspend again, or change the role in the
-   database, until a permanent off-boarding action ships.
+1. An `ADMIN` opens **Team**, picks the operator and chooses **Suspend**, with a reason (at least 5 characters) and a length of 1 to 365 days.
+2. Suspend bans the account and deletes every session in one step, so access ends on the operator's next request. It refuses to suspend yourself or the last `ADMIN` who can sign in, and writes an `OpsActionLog` row.
+3. The ban lifts at the first sign-in after it ends. Put the end date in a calendar and suspend again until a permanent action exists.
 
-**Reactivate** on the same page lifts a suspension early. Detail:
-[`staff-onboarding.md`](../../authentication/staff-onboarding.md).
+**Reactivate** on the same page lifts a suspension early. See [staff onboarding](../../authentication/staff-onboarding.md).
 
 ## Lost authenticator (admin 2FA reset)
 
 Pick the first path that fits.
 
-| Who                              | Situation                                                          | Path                                                                                                                             |
-| -------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Any operator                     | Has a backup code                                                  | "Use a backup code" at the sign-in prompt, then generate fresh codes in Settings                                                 |
-| STAFF                            | No backup code left                                                | An ADMIN's **Reset 2FA** on the Team page (below)                                                                                |
-| ADMIN                            | No backup code left                                                | "Can't use your authenticator or backup codes?" at the sign-in prompt: an emailed one-time link                                  |
-| ADMIN, the email link won't work | Password changed in the last 48 hours, email stopped, mailbox lost | Another ADMIN's **Reset 2FA**; with no other ADMIN, the [break-glass SQL](#break-glass-the-owner-clears-their-own-second-factor) |
+```mermaid
+flowchart TD
+  accTitle: Recovering a lost authenticator
+  accDescr: A backup code is tried first. Staff are reset by an administrator. An administrator uses an emailed link, else another administrator resets them, else the owner runs break-glass SQL.
+  S["Cannot pass the second step"] --> B{"A backup code left?"}
+  B -->|yes| U["Use it, then make new codes"]
+  B -->|no| R{"STAFF or ADMIN?"}
+  R -->|STAFF| T["An ADMIN: Reset 2FA on Team"]
+  R -->|ADMIN| E{"Email link possible?"}
+  E -->|yes| L["Recovery link at sign-in"]
+  E -->|no| A{"Another ADMIN?"}
+  A -->|yes| T
+  A -->|no| G["Break-glass SQL"]
+```
+
+The email link is not possible when the password changed in the last 48 hours, email is stopped, the mailbox is lost or the link fails.
 
 ### Reset 2FA for another operator
 
-1. Confirm the operator's identity **out of band** (video call, manager
-   confirmation). Whoever holds the mailbox when 2FA is reset sets the next
-   password and enrols the new authenticator.
-2. An ADMIN opens **Team** and chooses **Reset 2FA** with a reason. In one
-   transaction this deletes the TOTP secret, backup codes and passkeys, clears
-   `twoFactorEnabled`, replaces the password with random bytes and ends every
-   session. It is audited as `team.member.reset-2fa`.
-3. The operator gets a set-password link and a reset notice by email, sets a
-   new password, signs in and is sent straight to `/auth/two-factor/setup`;
-   nothing else is reachable until they enrol.
+1. Confirm the operator's identity **out of band** (a video call, a manager). Whoever holds the mailbox at this point sets the next password and enrols the new authenticator.
+2. An `ADMIN` opens **Team** and chooses **Reset 2FA** with a reason, and confirms their own sign-in again. In one transaction this deletes the TOTP secret, backup codes, passkeys and pending codes, clears `twoFactorEnabled`, replaces the password with an unusable value and ends every session. It is audited as `team.member.reset-2fa`.
+3. The operator gets a set-password link and a notice by email, sets a new password and is sent straight to `/auth/two-factor/setup`; nothing else is reachable until they enrol.
 
-An ADMIN cannot reset their own account here (`SELF_RESET_FORBIDDEN`).
+An `ADMIN` cannot reset their own account here (`SELF_RESET_FORBIDDEN`).
 
 ### Email-link recovery for an ADMIN
 
-At the sign-in prompt (the password is already proven), **Can't use your
-authenticator or backup codes?** then **Email me a recovery link**. Every
-account gets the same answer; only an enrolled ADMIN whose password has not
-changed in the last 48 hours gets a link. The link works once, for 15 minutes,
-and its page changes nothing until the button is pressed. Using it removes the
-authenticator, backup codes and passkeys, ends every session and keeps the
-password; the next sign-in goes to `/auth/two-factor/setup`.
+At the sign-in prompt, after the password, choose **Can't use your authenticator or backup codes?** then **Email me a recovery link**. Every account gets the same answer. Only an enrolled `ADMIN` whose password has not changed in 48 hours gets a link, at most 3 requests in 24 hours.
 
-Every request posts to ops chat and writes `team.member.recover-2fa.requested`
-(or `.refused`); every use posts to ops chat, writes
-`team.member.recover-2fa.completed`, mails the account a "two-factor was reset"
-notice and mails every other active ADMIN. An alert nobody on the team expects
-means someone holds the password: change it and check the mailbox.
+The link works once, for 15 minutes, and its page changes nothing until the button is pressed. Using it removes the authenticator, backup codes and passkeys, ends every session and keeps the password. The next sign-in goes to `/auth/two-factor/setup`.
+
+A request and a use each post to ops chat and write `team.member.recover-2fa.requested`, `.refused` or `.completed`. A use also emails the account and every other active `ADMIN`. An alert nobody on the team expects means someone holds the password: change it and check the mailbox.
 
 ### Break-glass: the owner clears their own second factor
 
@@ -348,9 +263,14 @@ by hand: "Break-glass 2FA reset done for <email>; enrolled again at <time>."
 
 `scripts/bootstrap-admin.ts` cannot help here: it refuses once any ADMIN exists.
 
+## Where in code
+
+- CSP: `next.config.mjs` (`CSP_DIRECTIVES`). Key rotation: `scripts/rotate-sso-secret-key.ts`, `lib/sso/secret-crypto.ts`.
+- Staff: `app/api/admin/team/members/[userId]/route.ts`, `app/api/admin/team/members/[userId]/two-factor/route.ts`, `lib/auth/two-factor-recovery.ts`.
+- Onboarding: `app/api/organizations/route.ts`.
+
 ## Deprecated & Superseded Approaches
 
-- **"Keep at least two ADMINs" and "only direct database access helps"**: the
-  only-ADMIN lockout had no in-app path. It is replaced by email-link recovery
-  and the audited break-glass SQL above; no rule depends on how many ADMINs
-  exist.
+- "Keep at least two ADMINs" and "only database access helps": the only-ADMIN lockout now has the email link and the break-glass SQL, and no rule depends on how many ADMINs exist.
+- A consent-withdrawal call by an operator, with a JSON body, and a retention variable for consent rows. Only the member withdraws ([consent](../40-compliance-and-data/01-compliance-dpdp-gst-tds-msme.md)).
+- Scheduled jobs on GitHub Actions. The Netlify ticker runs them.

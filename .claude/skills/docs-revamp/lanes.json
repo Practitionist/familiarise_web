@@ -181,11 +181,7 @@
         "docs/enterprise/40-compliance-and-data/",
         "docs/enterprise/50-operations/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/09-webhook-rotation-grace.md",
-        "docs/decisions/2026-11-19-org-billing-drafts-and-account-pages.md",
-        "docs/decisions/2026-12-12-org-tax-country-and-address-country-unchecked-at-launch.md"
-      ]
+      "decisions": []
     },
     {
       "id": "stream",
@@ -195,18 +191,7 @@
       "needs": ["finance"],
       "files": ["docs/stream/"],
       "decisions": [
-        "docs/decisions/2026-07-11-moderation-enforcement-and-peer-chat-block.md",
-        "docs/decisions/2026-08-13-meeting-access-returns-what-it-loaded.md",
-        "docs/decisions/2026-08-13-mid-session-recording-decline.md",
-        "docs/decisions/2026-08-15-chat-eligibility-and-client-channel-creation.md",
-        "docs/decisions/2026-08-30-moderation-truthfulness.md",
-        "docs/decisions/2026-08-30-server-side-call-creation.md",
-        "docs/decisions/2026-11-02-group-room-fulfilled-entitlement.md",
-        "docs/decisions/2026-11-05-stream-user-allowlist.md",
-        "docs/decisions/2026-11-06-shared-stream-app-until-launch.md",
-        "docs/decisions/2026-11-14-event-membership-follows-seats.md",
-        "docs/decisions/2026-12-12-erasure-chat-freeze-holds.md",
-        "docs/decisions/2026-12-16-chat-channel-table-and-reconciler.md"
+        "docs/decisions/2026-11-06-shared-stream-app-until-launch.md"
       ]
     },
     {

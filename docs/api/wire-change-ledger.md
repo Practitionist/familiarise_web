@@ -1028,7 +1028,7 @@ The event ids (`subscription-started` and the other three), the payload keys and
 
 ### 6.34 Recording consent is opt-in (`claude/comms-recording-consent`)
 
-A client that records or asks for consent must change: no answer now means no ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)).
+A client that records or asks for consent must change: no answer now means no ([recording consent](../stream/30-recordings/01-consent-and-control.md)).
 
 | Route or reader                                    | Dir | Old                                           | New                                                                                                                                                                                                                                                                   |
 | -------------------------------------------------- | --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

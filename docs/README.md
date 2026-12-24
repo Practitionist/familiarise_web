@@ -157,7 +157,6 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [2026-12-18-single-review-score.md](./decisions/2026-12-18-single-review-score.md) - One published score per expert and per webinar or class plan, from distinct paying reviewers with one equal vote each, shown from five reviewers; a plan below five shows the instructor's score labelled; two-track scoring retired
 - [2026-12-15-one-admin-decides.md](./decisions/2026-12-15-one-admin-decides.md) - One admin decides every money door's action, with step-up, the typed confirm and the ops log: no second-admin proposals, an admin may execute their own recommendation, and an appeal of an operator's own decision is decided by logged self-review; the multi-admin model is deferred; the payout maker-checker and the fee-schedule self-approval wait still count active admins
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
-- [2026-12-22-recording-consent-opt-in.md](./decisions/2026-12-22-recording-consent-opt-in.md) - Nobody is recorded without their own yes to the current notice: a 1:1 waits for every learner, and any session for everyone in the room who can be heard, never for a silent viewer or an absent co-host; a withdrawal discards a 1:1 recording and takes one person out of a group one.
 
 ---
 
@@ -191,25 +190,29 @@ How a modelled outcome travels from a route or a server action to a toast withou
 
 Stream.io integration for messaging and video calls. This is the implemented messaging system.
 
-- [01-architecture.md](./stream/01-architecture.md) - Stream architecture
+- [00-overview/01-architecture.md](./stream/00-overview/01-architecture.md) - The parts, who owns which fact, and the rules that always hold
+- [00-overview/02-routes.md](./stream/00-overview/02-routes.md) - Every chat, video and recording route, with who may call it
+- [10-chat/01-channels-and-membership.md](./stream/10-chat/01-channels-and-membership.md) - Which chats exist, who is in them, and who may open one
+- [10-chat/02-channel-lifecycle.md](./stream/10-chat/02-channel-lifecycle.md) - How a change reaches a chat, and when it freezes or is deleted
+- [10-chat/03-access-revocation.md](./stream/10-chat/03-access-revocation.md) - How chat and call access is taken away
+- [10-chat/04-messages.md](./stream/10-chat/04-messages.md) - What a person sees and does in Messages
+- [20-video/01-rooms-and-calls.md](./stream/20-video/01-rooms-and-calls.md) - How a room is made, and what each role may do
+- [20-video/02-joining-and-access.md](./stream/20-video/02-joining-and-access.md) - Who may join, when, and what refuses them
+- [20-video/03-ending-reopening-and-attendance.md](./stream/20-video/03-ending-reopening-and-attendance.md) - How a room ends, reopens or is extended, and who counts as present
+- [20-video/04-in-the-room.md](./stream/20-video/04-in-the-room.md) - What happens inside the room
+- [30-recordings/01-consent-and-control.md](./stream/30-recordings/01-consent-and-control.md) - Who must agree, and who starts and stops a recording
+- [30-recordings/02-storage-and-retention.md](./stream/30-recordings/02-storage-and-retention.md) - Where a recording is kept, how it gets there, and for how long
+- [30-recordings/03-who-may-watch.md](./stream/30-recordings/03-who-may-watch.md) - Who may play, download, rename or delete one
+- [30-recordings/04-library-and-details-page.md](./stream/30-recordings/04-library-and-details-page.md) - The recording screens and what they read
+- [30-recordings/05-uploaded-recordings.md](./stream/30-recordings/05-uploaded-recordings.md) - How a host uploads a recording after the session
+- [30-recordings/06-transfer-worker-runbook.md](./stream/30-recordings/06-transfer-worker-runbook.md) - What to do when a copy is late or refused
+- [40-platform/01-clients-and-tokens.md](./stream/40-platform/01-clients-and-tokens.md) - How the browser connects, and how tokens work
+- [40-platform/02-users-at-stream.md](./stream/40-platform/02-users-at-stream.md) - What Stream knows about a person
+- [40-platform/03-webhooks-and-jobs.md](./stream/40-platform/03-webhooks-and-jobs.md) - Which webhooks and jobs exist, and what each writes
+- [40-platform/04-troubleshooting.md](./stream/40-platform/04-troubleshooting.md) - A symptom, its cause and the check
+- [40-platform/05-costs-and-limits.md](./stream/40-platform/05-costs-and-limits.md) - What is billed, and which limits apply
 - [02-setup-configuration.md](./stream/02-setup-configuration.md) - Setup and configuration
-- [03-provider-authentication.md](./stream/03-provider-authentication.md) - Provider authentication
-- [04-chat-implementation.md](./stream/04-chat-implementation.md) - Chat implementation
-- [05-video-implementation.md](./stream/05-video-implementation.md) - Video implementation
-- [06-channel-management.md](./stream/06-channel-management.md) - Channel management
-- [07-user-management.md](./stream/07-user-management.md) - User management
-- [08-token-management.md](./stream/08-token-management.md) - Token management
-- [09-background-sync.md](./stream/09-background-sync.md) - Background sync
-- [10-api-endpoints.md](./stream/10-api-endpoints.md) - API endpoints
-- [11-hooks-utilities.md](./stream/11-hooks-utilities.md) - Hooks and utilities
-- [12-error-handling.md](./stream/12-error-handling.md) - Error handling
-- [13-recording-webhooks.md](./stream/13-recording-webhooks.md) - Recording webhooks
-- [19-recordings-lifecycle-and-access.md](./stream/19-recordings-lifecycle-and-access.md) - Recording lifecycle, retention and shared-run access
-- [20-uploaded-recordings.md](./stream/20-uploaded-recordings.md) - Host upload of a recording, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing
-- [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
-- [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
-- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds, and `stream-sync` leaves an erased person's Stream user to their open erasure; the chat reconciler now keeps the freeze ([lifecycle](./stream/17-channel-lifecycle.md))
 
 ---
 

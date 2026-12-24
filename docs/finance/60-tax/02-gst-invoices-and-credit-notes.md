@@ -218,6 +218,8 @@ Both serve the buyer or an admin or staff member, apply `moneyOpsLimiter`, answe
 
 A B2B invoice with a buyer GSTIN gets an Invoice Reference Number (IRN) from the IRP (the government portal, reached through ClearTax). `irp-uploader` runs hourly at :25 from 03:25 to 19:25 UTC, ten invoices a slice, over `PENDING` invoices issued in the last 30 days, each attempted at most once a day. It needs `PLATFORM_GSTIN`, `CLEARTAX_API_KEY` and `CLEARTAX_GSP_TOKEN`, else it touches nothing and records a skip; `CLEARTAX_ENV` defaults to `sandbox`. A payload that cannot be mapped fails for good, and a provider failure is retried up to 12 times. Personal invoices are outside e-invoicing. An IRN can be cancelled only within 24 hours, so the lock is fail-closed and the job is financial.
 
+IRN is mandatory from ₹5 crore aggregate turnover (since 1 August 2023), and a 30-day reporting window binds from ₹10 crore (check with the accountant). Credit notes then need an IRN too; the uploader sends invoices only.
+
 ## Rules and their enforcers
 
 | Rule                                                    | Enforcer                                | Test                                                                   | Repair                                                |

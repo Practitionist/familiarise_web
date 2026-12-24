@@ -245,7 +245,7 @@ The outbox rows, attempts and dead letters are in [outboxes and owed work](05-ou
 
 ### Stream, recordings and files
 
-See [background sync](../stream/09-background-sync.md), [the recording worker](../stream/recording-background-worker.md) and [the storage map](../storage/01-storage-map-and-buckets.md).
+See [Stream webhooks and jobs](../stream/40-platform/03-webhooks-and-jobs.md), [the recording transfer runbook](../stream/30-recordings/06-transfer-worker-runbook.md) and [the storage map](../storage/01-storage-map-and-buckets.md).
 
 | Job                                 | Finds it by                                                                                          | Ends or asks a person                                                                                                                      |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
