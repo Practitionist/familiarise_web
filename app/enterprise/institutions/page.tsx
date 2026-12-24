@@ -67,6 +67,7 @@ const FAQS = [
 export default function EnterpriseInstitutionsPage() {
   return (
     <BusinessPage
+      endsOnBand
       title="Give every student someone to call before the interview."
       subtitle="Your students choose an expert and talk one-to-one. Your college decides who’s covered and how much there is to spend."
       cta={{

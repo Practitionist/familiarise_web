@@ -18,6 +18,7 @@ export function BusinessPage({
   faqs,
   closing,
   cta = DEMO_CTA,
+  endsOnBand,
   children,
 }: Readonly<{
   title: string;
@@ -25,6 +26,8 @@ export function BusinessPage({
   faqs: Faq[];
   closing: { title: string; description: string };
   cta?: Cta;
+  /** The last section has a coloured ground, so the questions need their own top space. */
+  endsOnBand?: boolean;
   children: ReactNode;
 }>) {
   return (
@@ -42,7 +45,7 @@ export function BusinessPage({
         }
       />
       {children}
-      <Faqs items={faqs} flush />
+      <Faqs items={faqs} flush={!endsOnBand} />
       <Closing {...closing} cta={cta} />
     </Shell>
   );

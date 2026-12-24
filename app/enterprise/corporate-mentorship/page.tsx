@@ -61,6 +61,7 @@ const FAQS = [
 export default function CorporateMentorshipPage() {
   return (
     <BusinessPage
+      endsOnBand
       title="One budget. The right person for each of them."
       subtitle="Put a single amount aside for your team. Each person chooses an expert outside the company and talks to them one-to-one."
       faqs={FAQS}
