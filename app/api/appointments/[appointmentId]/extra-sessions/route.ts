@@ -14,6 +14,7 @@ import {
 import { readHostedClass } from "@/lib/booking/class-sessions";
 import { SOLD_LEARNER_SEAT } from "@/lib/booking/extra-session-seats";
 import prisma from "@/lib/prisma";
+import { loadRecordingViews } from "@/lib/stream/recording-slots";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 const BodySchema = z.object({
@@ -51,8 +52,28 @@ export async function GET(_request: Request, { params }: { params: Params }) {
   ) {
     return classNotFound();
   }
+  const { extras, ...use } = await readClassExtraSessions(
+    prisma,
+    appointmentId,
+  );
+  // The same rule as the recordings page, so a link here always opens something to play.
+  const views = await loadRecordingViews(
+    extras.filter((extra) => extra.endsAt < new Date()).map(({ id }) => id),
+    auth.session.user.id,
+    new Date(),
+    new Set(["EXTRA_SESSION"]),
+  );
   return NextResponse.json(
-    await readClassExtraSessions(prisma, appointmentId),
+    {
+      ...use,
+      extras: extras.map((extra) => ({
+        ...extra,
+        hasRecording:
+          views
+            .get(extra.id)
+            ?.view.slots.some((slot) => slot.parts.length > 0) ?? false,
+      })),
+    },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

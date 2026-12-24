@@ -87,7 +87,7 @@ function mount() {
 async function openAndConfirm() {
   fireEvent.click(screen.getByRole("button", { name: /^Approve/ }));
   const confirm = await screen.findByRole("button", {
-    name: "Allocate requested times",
+    name: "Set these times",
   });
   await waitFor(() => expect(confirm).toBeEnabled());
   await act(async () => {
@@ -125,7 +125,7 @@ describe("requested-times approval conflicts", () => {
       // The expert can try again in place.
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Allocate requested times" }),
+          screen.getByRole("button", { name: "Set these times" }),
         ).toBeEnabled(),
       );
       expect(toast).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe("requested-times approval conflicts", () => {
     await openAndConfirm();
     await screen.findByText("Busy, try again.");
     const again = screen.getByRole("button", {
-      name: "Allocate requested times",
+      name: "Set these times",
     });
     await waitFor(() => expect(again).toBeEnabled());
     await act(async () => {

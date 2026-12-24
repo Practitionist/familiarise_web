@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 4 November 2026 (second-admin proposals, the own-remedy rule, the payout maker-checker, the fee-schedule wait, the STAFF caps and the large-action digest), on 15 December 2026 (appeal self-review) and on 17 December 2026 (the starter of an organisation batch co-approves it).
 - **Date**: 2026-12-15
 - **Author**: Platform engineering
-- **Related**: `docs/finance/70-operations/02-admin-money-doors.md` ("One admin decides", "Large-action digest"), `docs/finance/40-payouts/03-consultant-payouts.md`, `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, `docs/support/05-money-remedies.md`, `docs/support/03-decisions-appeals-and-supersede.md` ("Self-review"), `docs/start-here/05-support-system-design.md`
+- **Related**: `docs/finance/70-operations/02-admin-money-doors.md` ("One admin decides", "Large-action digest"), `docs/finance/40-payouts/03-expert-payouts.md`, `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, `docs/support/05-money-remedies.md`, `docs/support/03-decisions-appeals-and-supersede.md` ("Self-review"), `docs/start-here/05-support-system-design.md`
 
 ## Context
 

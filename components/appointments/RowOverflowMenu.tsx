@@ -80,7 +80,14 @@ export function RowOverflowMenu({
                   "text-red-600 focus:text-red-600 dark:text-red-400 dark:focus:text-red-400",
               )}
             >
-              {item.label}
+              {item.disabled && item.blockedBecause ? (
+                <span className="flex max-w-64 flex-col">
+                  {item.label}{" "}
+                  <span className="text-xs">{item.blockedBecause}</span>
+                </span>
+              ) : (
+                item.label
+              )}
             </DropdownMenuItem>
           );
         })}

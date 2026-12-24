@@ -18,7 +18,6 @@ import {
   occurrencesAllowReschedule,
   upcomingOccurrences,
 } from "@/lib/appointments/occurrences";
-import { allowsRetime } from "@/lib/booking/reschedule-proposals";
 import type { AppointmentKind } from "@/lib/appointments/view-model";
 
 type TestSlot = {
@@ -46,14 +45,6 @@ function offered(kind: AppointmentKind, slots: TestSlot[], liveSeats = 0) {
   return {
     timings,
     reschedule: !isGroup(kind) && !timings && occurrencesAllowReschedule(slots),
-  };
-}
-
-/** All three menu gates together, which is how an expert actually meets them. */
-function menu(kind: AppointmentKind, slots: TestSlot[], liveSeats = 0) {
-  return {
-    ...offered(kind, slots, liveSeats),
-    retime: allowsRetime(kind, slots),
   };
 }
 
@@ -194,10 +185,9 @@ describe("allowsManageTimings", () => {
         completionStatus: "RESCHEDULED",
       },
     ];
-    expect(menu("CONSULTATION", inFlight)).toEqual({
+    expect(offered("CONSULTATION", inFlight)).toEqual({
       timings: false,
       reschedule: false,
-      retime: false,
     });
   });
 
@@ -219,8 +209,8 @@ describe("allowsManageTimings", () => {
         completionStatus: "SCHEDULED",
       },
     ];
-    expect(menu("MENTORSHIP", releasedFirst).timings).toBe(false);
-    expect(menu("CONSULTATION", releasedFirst).timings).toBe(false);
+    expect(offered("MENTORSHIP", releasedFirst).timings).toBe(false);
+    expect(offered("CONSULTATION", releasedFirst).timings).toBe(false);
   });
 
   it("still offers Timings when every upcoming session is unallocated", () => {
@@ -228,84 +218,7 @@ describe("allowsManageTimings", () => {
       { startsAt: inHours(72), isTentative: true, completionStatus: null },
       { startsAt: inHours(72), isTentative: true, completionStatus: null },
     ];
-    expect(menu("MENTORSHIP", allTentative).timings).toBe(true);
-  });
-});
-
-describe("allowsRetime", () => {
-  it("offers an unsold confirmed webinar Timings AND a move to a new date, never Reschedule", () => {
-    expect(menu("WEBINAR", confirmed)).toEqual({
-      timings: true,
-      reschedule: false,
-      retime: true,
-    });
-  });
-
-  it("offers a sold confirmed webinar only the move", () => {
-    expect(menu("WEBINAR", confirmed, 12)).toEqual({
-      timings: false,
-      reschedule: false,
-      retime: true,
-    });
-  });
-
-  it("never offers a class the whole-event move: its sessions move by cancel + make-up", () => {
-    expect(menu("CLASS", confirmed)).toEqual({
-      timings: true,
-      reschedule: false,
-      retime: false,
-    });
-  });
-
-  it("withholds the move from a webinar that was never scheduled", () => {
-    expect(menu("WEBINAR", nothingAllocated)).toEqual({
-      timings: true,
-      reschedule: false,
-      retime: false,
-    });
-    expect(allowsRetime("WEBINAR", tentative)).toBe(false);
-  });
-
-  it("withholds the move once the session is inside 24 hours or over", () => {
-    for (const startsAt of [inHours(5), inHours(-2)]) {
-      expect(
-        allowsRetime("WEBINAR", [
-          { startsAt, isTentative: false, completionStatus: "SCHEDULED" },
-        ]),
-      ).toBe(false);
-    }
-    expect(
-      allowsRetime("WEBINAR", [
-        {
-          startsAt: inHours(72),
-          isTentative: false,
-          completionStatus: "COMPLETED",
-        },
-      ]),
-    ).toBe(false);
-  });
-
-  it("never offers the move for a 1:1, whatever its slots look like", () => {
-    // Releasing a time a counterparty holds is the negotiation Reschedule runs.
-    const oneToOne: AppointmentKind[] = ["CONSULTATION", "MENTORSHIP", "TRIAL"];
-    for (const kind of oneToOne) {
-      for (const slots of [confirmed, tentative, nothingAllocated]) {
-        expect(allowsRetime(kind, slots)).toBe(false);
-      }
-    }
-  });
-
-  it("gives a confirmed 1:1 Reschedule and neither other action", () => {
-    expect(menu("CONSULTATION", confirmed)).toEqual({
-      timings: false,
-      reschedule: true,
-      retime: false,
-    });
-    expect(menu("MENTORSHIP", confirmed)).toEqual({
-      timings: false,
-      reschedule: true,
-      retime: false,
-    });
+    expect(offered("MENTORSHIP", allTentative).timings).toBe(true);
   });
 });
 

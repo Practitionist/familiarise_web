@@ -7,6 +7,9 @@ const mockPost = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (...a: unknown[]) => mockPost(...a),
 }));
+vi.mock("../../lib/auth-client", () => ({
+  useSession: () => ({ data: null }),
+}));
 vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
@@ -69,7 +72,7 @@ function openCancel(
           sessions: [],
         }}
         canCancel
-        canReschedule={false}
+        reschedule={null}
         isMentorship={false}
         trialId={kind === "TRIAL" ? "trial-1" : null}
       />

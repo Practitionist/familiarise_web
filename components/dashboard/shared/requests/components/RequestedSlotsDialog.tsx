@@ -93,7 +93,7 @@ interface RequestedSlotsDialogProps {
    * stored times: those rows still carry the times being moved AWAY from
    * (the reschedule route never rewrites startsAt), so the server's
    * requested-slots mode refuses them by design. When set, the confirm
-   * button is replaced with guidance toward the Allocate Slots surface,
+   * button is replaced with guidance toward the Set times page,
    * which is where replacement times are actually placed.
    */
   rescheduleNeedsAllocator?: boolean;
@@ -111,15 +111,13 @@ interface ValidationFailure {
   message: string;
 }
 
-/** The primary's word: "Override and Allocate" is locked copy for the out-of-hours case. */
+/** The primary's word; out of hours it says so. */
 function primaryLabel(state: {
   confirming: boolean;
   outsideHours: number;
 }): string {
-  if (state.confirming) return "Allocating…";
-  return state.outsideHours > 0
-    ? "Override and Allocate"
-    : "Allocate requested times";
+  if (state.confirming) return "Setting times…";
+  return state.outsideHours > 0 ? "Set these times anyway" : "Set these times";
 }
 
 /** The success state's header: Booked only when nothing is left to pay. */
@@ -378,7 +376,7 @@ export function RequestedSlotsDialog({
   };
 
   // Validation must have run AND passed; a failed or absent validation used
-  // to leave "Allocate Requested Times" clickable (#1705, #1716).
+  // to leave "Set these times" clickable.
   const canConfirm =
     validationResult !== null && !error && !loading && !confirming && !blocked;
 
@@ -522,7 +520,7 @@ export function RequestedSlotsDialog({
       // surface that places replacement times.
       return (
         <Button asChild>
-          <Link href={allocateHref}>Pick new times in Allocate Slots</Link>
+          <Link href={allocateHref}>Set times</Link>
         </Button>
       );
     }

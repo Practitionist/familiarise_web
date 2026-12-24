@@ -62,6 +62,8 @@ const toGridIsoDate = (value: unknown): string | undefined => {
 export interface OfferingSaveContext {
   instanceId?: string;
   instanceStatus?: string | null;
+  /** The booking of an event someone has a seat on, where it is moved. */
+  soldAppointmentId?: string | null;
   /** False when the capacity equals what the editor loaded; the update then omits it. */
   capacityEdited?: boolean;
   /** Set when an organisation, not the expert, will own the new offering. */

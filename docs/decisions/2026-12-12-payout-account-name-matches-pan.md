@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 2026-12-12.
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
-- **Related**: [RazorpayX payouts and account validation](../finance/40-payouts/04-razorpayx.md), [Consultant payouts](../finance/40-payouts/03-consultant-payouts.md), [How payouts work](../finance/40-payouts/01-how-payouts-work.md)
+- **Related**: [RazorpayX payouts and account validation](../finance/40-payouts/04-razorpayx.md), [Consultant payouts](../finance/40-payouts/03-expert-payouts.md), [How payouts work](../finance/40-payouts/01-how-payouts-work.md)
 
 ## Context
 

@@ -145,7 +145,7 @@ export interface InboxRowInput {
   proposal: InboxProposal | null;
   schedulingPeriod: { start: Stamp; end: Stamp } | null;
   schedulingTimezone: string | null;
-  /** A mentorship's one counter; drives "Schedule the next N · a of b booked". */
+  /** A mentorship's one counter; drives "Set times for the next N · a of b booked". */
   entitlement: MentorshipEntitlement | null;
   /** The learner's user id lets the trial picker grey out their busy times. */
   trial: { durationMinutes: number; learnerUserId: string } | null;

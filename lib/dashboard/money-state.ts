@@ -827,13 +827,13 @@ function deriveNext(
     if (booking === "AWAITING_ALLOCATION" && wait === "CYCLE_1")
       return {
         kind: "ALLOCATE",
-        label: "Schedule cycle 1",
+        label: "Set times",
         deadline: allocateDeadline(input.payments) ?? undefined,
       };
     if (booking === "AWAITING_ALLOCATION" && wait === "NEXT_CYCLE")
       return {
         kind: "ALLOCATE",
-        label: `Schedule the next ${input.entitlement?.nextBatch ?? 0}`,
+        label: "Set times",
       };
     if (booking === "CONFIRMED" && joinable)
       return { kind: "JOIN", label: "Join" };

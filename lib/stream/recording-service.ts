@@ -8,6 +8,11 @@ import {
   isExpectedStreamError,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
+import {
+  governingBooking,
+  withExtraSessions,
+  withParentPlan,
+} from "@/lib/booking/extra-sessions";
 import prisma from "@/lib/prisma";
 import { RecordingStatus } from "@prisma/client";
 import { streamLogger } from "@/lib/stream-logger";
@@ -34,6 +39,10 @@ import {
   createReadyRecordingOrAdoptRace,
   stageAndSendRecordingReadyNotifications,
 } from "@/lib/stream/recording-handlers";
+import {
+  SYNC_MEETING_INCLUDE,
+  SYNC_SOLD_PLANS,
+} from "@/lib/stream/recording-plans";
 import type {
   RecordingRow,
   RecordingWithAccessControl,
@@ -70,6 +79,7 @@ export type SyncableSession = {
             Parameters<typeof stageAndSendRecordingReadyNotifications>[0]
           > & {
             organizationId: string | null;
+            extraOf?: { class?: unknown; mentorship?: unknown } | null;
           })
       | null;
   };
@@ -93,22 +103,6 @@ export interface UserSyncResult {
   failed: number;
   nextCursor: string | null;
 }
-
-const syncMeetingInclude = {
-  occurrence: {
-    include: {
-      appointment: {
-        include: {
-          consultation: { include: { consultationPlan: true } },
-          mentorship: { include: { mentorshipPlan: true } },
-          trial: { include: { mentorshipPlan: true } },
-          webinar: { include: { webinarPlan: true } },
-          class: { include: { classPlan: true } },
-        },
-      },
-    },
-  },
-} as const;
 
 const syncWindowStart = () =>
   new Date(Date.now() - SYNC_WINDOW_DAYS * 24 * 60 * 60 * 1000);
@@ -492,11 +486,13 @@ export class RecordingService {
       }
       if (listing.status === "call-not-found") return { ok: true };
 
+      const stored = session.occurrence.appointment;
+      const appointment = stored && withParentPlan(stored);
       for (const streamRec of listing.recordings) {
         await this.syncSingleRecordingSegment({
           sessionId: session.id,
           streamCallId: session.streamCallId,
-          appointment: session.occurrence.appointment,
+          appointment,
           streamRec,
           syncedRecordings,
           notify: opts.notify,
@@ -548,7 +544,7 @@ export class RecordingService {
         streamCallId: { not: "" },
         createdAt: { gte: syncWindowStart() },
         occurrence: {
-          appointment: {
+          appointment: withExtraSessions({
             OR: [
               {
                 webinar: {
@@ -576,10 +572,10 @@ export class RecordingService {
                 },
               },
             ],
-          },
+          }),
         },
       },
-      include: syncMeetingInclude,
+      include: SYNC_MEETING_INCLUDE,
       ...syncPageArgs(opts.cursor),
     });
     const { page, nextCursor } = splitSyncPage(rows);
@@ -606,25 +602,31 @@ export class RecordingService {
       paymentStatus: "SUCCEEDED" as const,
       deletedAt: null,
     };
+    const ownPayments = {
+      where: paidByUser,
+      select: {
+        amountPaise: true,
+        refunds: { select: { amountPaise: true, status: true } },
+      },
+    };
     // join-loading: allow cursor pagination or non-request caller with an unordered fallback; join is incompatible or unsafe here
     const rows = await prisma.meeting.findMany({
       where: {
         streamCallId: { not: "" },
         createdAt: { gte: syncWindowStart() },
-        occurrence: { appointment: { payments: { some: paidByUser } } },
+        occurrence: {
+          appointment: withExtraSessions({ payments: { some: paidByUser } }),
+        },
       },
       include: {
         occurrence: {
           include: {
             appointment: {
               include: {
-                ...syncMeetingInclude.occurrence.include.appointment.include,
-                payments: {
-                  where: paidByUser,
-                  select: {
-                    amountPaise: true,
-                    refunds: { select: { amountPaise: true, status: true } },
-                  },
+                ...SYNC_MEETING_INCLUDE.occurrence.include.appointment.include,
+                payments: ownPayments,
+                extraOf: {
+                  include: { ...SYNC_SOLD_PLANS, payments: ownPayments },
                 },
               },
             },
@@ -636,7 +638,9 @@ export class RecordingService {
     const { page, nextCursor } = splitSyncPage(rows);
     // A fully refunded enrollment no longer reaches its recordings.
     const entitled = page.filter((meeting) =>
-      meeting.occurrence.appointment.payments.some(isPaymentEntitled),
+      governingBooking(meeting.occurrence.appointment).payments.some(
+        isPaymentEntitled,
+      ),
     );
     const { recordings, failed } = await this.syncMeetingPage(entitled);
     streamLogger.info("Recording sync completed for learner", {
