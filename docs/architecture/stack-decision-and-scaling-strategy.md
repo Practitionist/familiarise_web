@@ -493,5 +493,5 @@ The platform runs in production on **Netlify Pro** (with Netlify Edge Functions,
 
 ## Deprecated & Superseded Approaches
 
-- **A multi-gateway payments layer.** Earlier versions of this page described Stripe next to Razorpay and "4 payment gateways". Stripe was removed from the code on 2026-10-04 and the other labels are schema-only; see [the gateway decision](../decisions/2026-11-09-payment-gateways-one-rail.md).
+- **A multi-gateway payments layer.** Earlier versions of this page described Stripe next to Razorpay and "4 payment gateways". Stripe was removed from the code on 2026-10-04 and the other labels are schema-only; see [the gateway decision](../finance/10-money-in/04-razorpay-gateway-and-currency.md#why-razorpay-and-razorpayx-only).
 - **A competitor stack comparison.** An earlier edition compared our stack with a named competitor's. That positioning is not engineering rationale and now lives in Notion (Familiarise / Strategy and Competition / Market, Positioning & Initial Wedge).
