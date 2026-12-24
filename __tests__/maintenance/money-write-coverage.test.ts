@@ -37,6 +37,8 @@ const EXEMPT: Record<string, string> = {
     "Verifying an org releases its sponsor trust park to READY or PENDING, which pays nobody; payouts stay held. Kept open by an earlier decision; flagged to the owner.",
   "POST /api/admin/incidents":
     "Records the incident window; its remedies and refunds run in the settle job, which DEGRADED and OFFLINE hold.",
+  "DELETE /api/organizations/[orgId]/catalog":
+    "Archives an offering; it imports the live-seat predicate only, for the list its GET answers.",
   "POST /api/meetings/[meetingId]/stage":
     "Imports live-seat predicates only; moves a participant on or off stage.",
   "POST /api/scheduling/event-waitlist":
