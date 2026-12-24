@@ -1,5 +1,5 @@
 // A VM pool gives each test file a fresh context but one `process` and one copy of each
-// built-in module. Jest isolates some of that; this puts all of it back between files.
+// built-in module. This puts it all back between files.
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";

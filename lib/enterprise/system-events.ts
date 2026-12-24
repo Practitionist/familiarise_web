@@ -307,7 +307,7 @@ export function recordSystemErrorSafe(
  *
  * This is the blind spot the two `*Safe` wrappers were hiding: a failed audit
  * write used to be visible only in Netlify logs, and the sites that matter
- * most — the CRITICAL_DISPUTE_UNLINKED page, the consultant clawback, the
+ * most — the CRITICAL_DISPUTE_UNLINKED page, the expert clawback, the
  * missing-ledger-transaction page, the overage-base restore — are exactly the
  * ones nobody reads logs for.
  *

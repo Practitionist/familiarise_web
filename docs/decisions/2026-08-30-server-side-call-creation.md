@@ -137,3 +137,5 @@ state it fixes.
 ---
 
 Addendum (2026-09-14): `MeetingSession` is `Meeting` and `SlotOfAppointment` is `AppointmentOccurrence` since #1554.
+
+Addendum (2026-12-22): the call's author is no longer the host but the fixed Stream user `system-video`, and members are written as `host`, `co_presenter`, `call_member` or `viewer` instead of one uniform role ([ADR-12](../stream/18-architecture-decision-records.md#adr-12-server-owned-calls-and-view-only-attendees)). Creation stays on the server and behind the entitlement check, as decided here.

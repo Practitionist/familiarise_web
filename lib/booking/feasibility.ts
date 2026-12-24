@@ -13,7 +13,7 @@
  * space.
  */
 
-import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
+import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
 import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
@@ -404,14 +404,14 @@ export function buyerFeasibilityNotice(
 /** The published rows and held time for one expert over a range, as spans. */
 export async function readFeasibilitySpans(
   db: Pick<Tx, "expertProfile" | "appointmentOccurrence">,
-  consultantProfileId: string,
+  expertProfileId: string,
   range: { fromMs: number; toMs: number },
   now: Date = new Date(),
 ): Promise<{ windows: TimeSpan[]; busy: TimeSpan[] }> {
   const from = new Date(range.fromMs);
   const to = new Date(range.toMs);
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       scheduleType: true,
       availabilityWindowsWeekly: { select: WEEKLY_COVERAGE_SELECT },
@@ -429,7 +429,7 @@ export async function readFeasibilitySpans(
     const weekly = partitionWeeklyRows(profile.availabilityWindowsWeekly);
     reportIncompleteWeeklyRows(weekly.refused, {
       op: "feasibility",
-      expertProfileId: consultantProfileId,
+      expertProfileId,
     });
     for (const row of weekly.usable) {
       for (const interval of weeklyRowIntervalsInRange(row, from, to)) {
@@ -449,7 +449,7 @@ export async function readFeasibilitySpans(
 
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },
@@ -478,7 +478,7 @@ export async function assessExpertFeasibility(
     /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
     countBookings: boolean;
     /** A buyer's checkout also counts other sold plans' unplaced sessions, except these. */
-    planDemand?: { excludeSubscriptionIds: readonly string[] };
+    planDemand?: { excludeMentorshipIds: readonly string[] };
   },
   now: Date = new Date(),
 ): Promise<FeasibilityReport> {
@@ -500,7 +500,7 @@ export async function assessExpertFeasibility(
             params.zone,
             params.weeks * 7,
           ).filter((_, day) => day % 7 === 0),
-          excludeSubscriptionIds: params.planDemand.excludeSubscriptionIds,
+          excludeMentorshipIds: params.planDemand.excludeMentorshipIds,
           now,
         })
       : undefined;
@@ -587,7 +587,7 @@ export async function planPublishFeasibility(
 }
 
 /**
- * What the allocate page tells the expert about a subscription's coming
+ * What the allocate page tells the expert about a mentorship's coming
  * weeks, counting today's bookings: nothing when every week fits, otherwise
  * which weeks can't and what happens to sessions that never get a time.
  */
@@ -675,7 +675,7 @@ export async function openHoursFit(
       ...params,
       zone: resolveSchedulingTimezone(owner?.user?.timezone),
       sessionsPerWeek: 1,
-      perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+      perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
       notBeforeMs: now.getTime(),
       weeks: PLAN_FEASIBILITY_WEEKS,
       countBookings: false,

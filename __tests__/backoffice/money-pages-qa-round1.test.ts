@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,21 +9,24 @@
  * targets name organisations and leads within four batched reads.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
-const mockRedirect = jest.fn((url: string) => {
-  throw new Error(`redirect ${url}`);
-});
-jest.mock("next/navigation", () => ({
+const mockRedirect = vi.hoisted(() =>
+  vi.fn((url: string) => {
+    throw new Error(`redirect ${url}`);
+  }),
+);
+vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("notFound");
   },
@@ -31,28 +34,30 @@ jest.mock("next/navigation", () => ({
 }));
 
 /** 160 earnings, four to each of 40 creation instants. */
-const mockEarnings = Array.from({ length: 160 }, (_, i) => ({
-  id: `earn-${String(i).padStart(3, "0")}`,
-  paymentId: "0190a000-0000-7000-8000-000000000001",
-  expertProfileId: "cp-1",
-  expertSharePaise: 10_000,
-  status: "PENDING",
-  holdUntilAt: null,
-  createdAt: new Date(Date.UTC(2026, 10, 1, 0, Math.floor(i / 4))),
-  expertProfile: {
-    userId: "user-2",
-    user: { name: "Aarav Anderson", email: "aarav@example.test" },
-  },
-  payment: {
-    id: "0190a000-0000-7000-8000-000000000001",
-    user: {
-      id: "0190a000-0000-7000-8000-000000000002",
-      name: "Priya Anderson",
-      email: "p@example.test",
+const mockEarnings = vi.hoisted(() =>
+  Array.from({ length: 160 }, (_, i) => ({
+    id: `earn-${String(i).padStart(3, "0")}`,
+    paymentId: "0190a000-0000-7000-8000-000000000001",
+    expertProfileId: "cp-1",
+    expertSharePaise: 10_000,
+    status: "PENDING",
+    holdUntilAt: null,
+    createdAt: new Date(Date.UTC(2026, 10, 1, 0, Math.floor(i / 4))),
+    expertProfile: {
+      userId: "user-2",
+      user: { name: "Aarav Anderson", email: "aarav@example.test" },
     },
-    appointment: null,
-  },
-}));
+    payment: {
+      id: "0190a000-0000-7000-8000-000000000001",
+      user: {
+        id: "0190a000-0000-7000-8000-000000000002",
+        name: "Priya Anderson",
+        email: "p@example.test",
+      },
+      appointment: null,
+    },
+  })),
+);
 
 type Order = Record<string, unknown>[];
 /** Postgres keeps no promise about the order of tied rows: shuffle each tie unless an id key breaks it. */
@@ -78,7 +83,7 @@ function mockRead(model: string, rows: () => unknown[]) {
   };
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertEarnings: {
@@ -133,7 +138,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { GET as earningsGet } from "../../app/api/admin/earnings/route";
-import { GET as subscriptionsGet } from "../../app/api/admin/subscriptions/route";
+import { GET as mentorshipsGet } from "../../app/api/admin/mentorships/route";
 import { GET as invoicesGet } from "../../app/api/admin/invoices/route";
 import PaymentsParent from "../../app/dashboard/(backoffice)/[tree]/payments/page";
 import DisputesParent from "../../app/dashboard/(backoffice)/[tree]/disputes/page";
@@ -157,11 +162,7 @@ it("pages 160 earnings that share 40 creation times without a repeat or a gap", 
 describe("an unknown status filter is a 400", () => {
   it.each([
     ["earnings", earningsGet, "/api/admin/earnings?status=BOGUS"],
-    [
-      "subscriptions",
-      subscriptionsGet,
-      "/api/admin/subscriptions?status=BOGUS",
-    ],
+    ["mentorships", mentorshipsGet, "/api/admin/mentorships?status=BOGUS"],
     ["org invoices", invoicesGet, "/api/admin/invoices?status=BOGUS"],
     [
       "consumer invoices",
@@ -174,11 +175,7 @@ describe("an unknown status filter is a 400", () => {
 
   it.each([
     ["earnings", earningsGet, "/api/admin/earnings?status=HELD"],
-    [
-      "subscriptions",
-      subscriptionsGet,
-      "/api/admin/subscriptions?status=expired",
-    ],
+    ["mentorships", mentorshipsGet, "/api/admin/mentorships?status=expired"],
     ["org invoices", invoicesGet, "/api/admin/invoices?status=OVERDUE"],
     [
       "org invoices, every status",

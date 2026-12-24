@@ -6,7 +6,7 @@ import { goHref } from "@/lib/dashboard/go";
  *
  * ADR 19 puts org-hosted work in the organization dashboard and B2C work in the
  * personal ones. Notification deep-links did not follow: booking requests
- * hardcoded `/dashboard/consultant/<id>/requests` even for org-hosted plans, and
+ * hardcoded `/dashboard/expert/<id>/requests` even for org-hosted plans, and
  * everything else sent a bare `/dashboard`, which the router bounces to the
  * recipient's personal tree regardless of who owns the session. A member
  * clicking an org-session notification was dropped into their personal
@@ -20,7 +20,7 @@ import { goHref } from "@/lib/dashboard/go";
  *     the LEARNER who attended and the EXPERT who delivered both reach the same
  *     `/dashboard/organization/<id>/…` page.
  *   - B2C work → `/dashboard/go/auto/<surface>` (#1527). Deliberately NOT a
- *     guessed personal route: the consultant and the consultee have different
+ *     guessed personal route: the expert and the learner have different
  *     dashboards, and the go resolver picks each viewer's own side of the
  *     surface. A bare `/dashboard` only reached the viewer's role home, so a
  *     dual-role user landed on the wrong side.
@@ -102,7 +102,7 @@ export function requestItemHref(requestId: string): string {
 export function orgRequestHref(
   organizationId: string,
   requestId: string,
-  type: "consultation" | "subscription",
+  type: "consultation" | "mentorship",
 ): string {
   const query = new URLSearchParams({ type, focus: requestId });
   return `${getAppUrl()}/dashboard/organization/${organizationId}/requests?${query}`;
@@ -113,11 +113,11 @@ export function orgRequestHref(
  * know which personal dashboard is theirs, link straight to it.
  */
 export function personalHref(
-  kind: "consultant" | "consultee",
+  kind: "expert" | "learner",
   profileId: string,
   surface: Surface,
 ): string {
-  const path = kind === "consultee" ? libraryAwarePath(surface) : surface;
+  const path = kind === "learner" ? libraryAwarePath(surface) : surface;
   return `${getAppUrl()}/dashboard/${kind}/${profileId}/${path}`;
 }
 
@@ -128,7 +128,7 @@ export function personalHref(
 export function scopedHref(args: {
   organizationId: string | null | undefined;
   surface: Surface;
-  personal?: { kind: "consultant" | "consultee"; profileId: string };
+  personal?: { kind: "expert" | "learner"; profileId: string };
 }): string {
   if (args.organizationId) {
     return notificationHref(args.organizationId, args.surface);

@@ -4,13 +4,14 @@
  * Continue for the same amount, and renewed when the amount changes, after the
  * route answers that the top-up is no longer payable, or when the dialog closes.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: {
@@ -21,11 +22,11 @@ jest.mock("@/lib/auth-client", () => ({
     },
   }),
 }));
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ can: () => true }),
 }));
-jest.mock("@/app/checkout/plans/utils", () => ({
-  loadScript: jest.fn(async () => true),
+vi.mock("@/app/checkout/plans/utils", () => ({
+  loadScript: vi.fn(async () => true),
 }));
 
 import { WalletTab } from "@/app/dashboard/organization/[orgId]/billing/WalletTab";
@@ -58,26 +59,24 @@ beforeEach(() => {
     }),
   });
   initiationBodies = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
-        initiationBodies.push(JSON.parse(String(init.body)));
-        return initiationAnswers.shift() ?? json(500, { error: "down" });
-      }
-      return json(200, {
-        billingAccount: {
-          id: "ba-1",
-          currency: "INR",
-          walletBalancePaise: 0,
-          minBalancePaise: null,
-        },
-        ledger: [],
-        pendingTopUps: [],
-        meta: { total: 0, page: 1, perPage: 20 },
-      });
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/wallet/top-ups") && init?.method === "POST") {
+      initiationBodies.push(JSON.parse(String(init.body)));
+      return initiationAnswers.shift() ?? json(500, { error: "down" });
+    }
+    return json(200, {
+      billingAccount: {
+        id: "ba-1",
+        currency: "INR",
+        walletBalancePaise: 0,
+        minBalancePaise: null,
+      },
+      ledger: [],
+      pendingTopUps: [],
+      meta: { total: 0, page: 1, perPage: 20 },
+    });
+  }) as unknown as typeof fetch;
 });
 
 async function openTopUp() {

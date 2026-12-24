@@ -2,26 +2,26 @@
 
 ## Event Type Comparison
 
-| Aspect                   | Consultation                     | Subscription                                             | Webinar                   | Class                                                       | Trial                            |
-| ------------------------ | -------------------------------- | -------------------------------------------------------- | ------------------------- | ----------------------------------------------------------- | -------------------------------- |
-| **Relationship**         | 1:1                              | 1:1                                                      | 1:many                    | 1:many                                                      | 1:1                              |
-| **Frequency**            | One-time                         | Recurring                                                | One-time                  | Recurring                                                   | One-time (free)                  |
-| **Duration field**       | `durationInHours` (total)        | `sessionDurationInHours` (per call) + `durationInMonths` | `durationInHours` (total) | `sessionDurationInHours` (per session) + `durationInMonths` | Fixed 0.5h (1 slot)              |
-| **Slot grouping**        | Consecutive (may cross midnight) | 1 call/day max, consecutive within day                   | Consecutive               | Max 2-3 sessions/day, consecutive within session            | Single slot                      |
-| **Scheduling period**    | None                             | Required [startDate, endDate]                            | None                      | Required [startDate, endDate]                               | None                             |
-| **Appointments created** | 1                                | 1 per call (many)                                        | 1                         | 1 per session (many)                                        | 1                                |
-| **Weekly limit**         | N/A                              | `sessionsPerWeek` (0-7)                                  | N/A                       | None (two a day at most)                                    | N/A                              |
-| **Status field**         | `status`                         | `status`                                                 | `status`                  | `status`                                                    | `status` (TrialStatus)           |
-| **Allocation modes**     | auto, manual, requested          | auto, manual, requested                                  | auto, manual              | auto, manual                                                | Consultant-scheduled             |
-| **Min duration**         | 0.5h                             | 0.5h per session                                         | 0.5h                      | 0.5h per session                                            | 0.5h (fixed)                     |
-| **Payment**              | Required                         | Required                                                 | Required                  | Required                                                    | Free                             |
-| **Uniqueness**           | Multiple allowed                 | Multiple allowed                                         | Multiple allowed          | Multiple allowed                                            | One per consultant per consultee |
+| Aspect                   | Consultation                     | Mentorship                                               | Webinar                   | Class                                                       | Trial                      |
+| ------------------------ | -------------------------------- | -------------------------------------------------------- | ------------------------- | ----------------------------------------------------------- | -------------------------- |
+| **Relationship**         | 1:1                              | 1:1                                                      | 1:many                    | 1:many                                                      | 1:1                        |
+| **Frequency**            | One-time                         | Recurring                                                | One-time                  | Recurring                                                   | One-time (free)            |
+| **Duration field**       | `durationInHours` (total)        | `sessionDurationInHours` (per call) + `durationInMonths` | `durationInHours` (total) | `sessionDurationInHours` (per session) + `durationInMonths` | Fixed 0.5h (1 slot)        |
+| **Slot grouping**        | Consecutive (may cross midnight) | 1 call/day max, consecutive within day                   | Consecutive               | Max 2-3 sessions/day, consecutive within session            | Single slot                |
+| **Scheduling period**    | None                             | Required [startDate, endDate]                            | None                      | Required [startDate, endDate]                               | None                       |
+| **Appointments created** | 1                                | 1 per call (many)                                        | 1                         | 1 per session (many)                                        | 1                          |
+| **Weekly limit**         | N/A                              | `sessionsPerWeek` (0-7)                                  | N/A                       | None (two a day at most)                                    | N/A                        |
+| **Status field**         | `status`                         | `status`                                                 | `status`                  | `status`                                                    | `status` (TrialStatus)     |
+| **Allocation modes**     | auto, manual, requested          | auto, manual, requested                                  | auto, manual              | auto, manual                                                | Expert-scheduled           |
+| **Min duration**         | 0.5h                             | 0.5h per session                                         | 0.5h                      | 0.5h per session                                            | 0.5h (fixed)               |
+| **Payment**              | Required                         | Required                                                 | Required                  | Required                                                    | Free                       |
+| **Uniqueness**           | Multiple allowed                 | Multiple allowed                                         | Multiple allowed          | Multiple allowed                                            | One per expert per learner |
 
 ---
 
 ## Consultation
 
-Single one-time session between consultant and consultee.
+Single one-time session between expert and learner.
 
 **Config**: `durationInHours` (0.5-4 hours) on the plan. Each request keeps the price it was made at in `Consultation.agreedPricePaise`; the length is read from the booked session (see "Agreed price and booked length" in [the booking lifecycle](./06-booking-lifecycle.md)).
 **Slots**: `slotsPerSession = Math.ceil(minutes / 30)`, where the minutes are the length of the session the booking holds (`bookedSessionMinutes` in `lib/appointments/occurrences.ts`), or the plan's length when the booking has no session row at all.
@@ -42,24 +42,24 @@ flowchart TD
 
 **Booking flows**:
 
-- **Direct checkout**: Consultee selects slot, pays. Appointment created with `isTentative: true`, confirmed on payment webhook.
-- **Request-based**: Consultee submits preferred slots. Consultant approves/rejects via "Use Requested Slots" mode.
+- **Direct checkout**: Learner selects slot, pays. Appointment created with `isTentative: true`, confirmed on payment webhook.
+- **Request-based**: Learner submits preferred slots. Expert approves/rejects via "Use Requested Slots" mode.
 
 ---
 
-## Subscription
+## Mentorship
 
 Recurring sessions over a period of months. Most complex event type.
 
 **Config**: `sessionDurationInHours` (per call) + `durationInMonths` + `sessionsPerWeek` (0-7) + `schedulingPeriodStartsAt/EndsAt`
-**Total calls**: `Subscription.sessionsTotal`, the entitlement frozen at purchase (#1766); a pre-#1766 row falls back to `plan.totalSessions`
-**Slots this run**: `nextBatch * Math.ceil(sessionDurationInHours / 0.5)`, where `nextBatch` is the current cycle's remaining capacity from `subscriptionEntitlement`
+**Total calls**: `Mentorship.sessionsTotal`, the entitlement frozen at purchase (#1766); a pre-#1766 row falls back to `plan.totalSessions`
+**Slots this run**: `nextBatch * Math.ceil(sessionDurationInHours / 0.5)`, where `nextBatch` is the current cycle's remaining capacity from `mentorshipEntitlement`
 
 Since #1766 the stored `schedulingPeriodStartsAt/EndsAt` describe the first cycle only, and the validated period is the current cycle's window, which starts at the latest of the stored start, the last held session's end and now and runs one cycle in the scheduling timezone. The plan-total gate compares every live call plus the proposed ones against `sessionsTotal`, so a call delivered in an earlier cycle still draws down the entitlement even though it sits outside the window in view.
 
 **Rules**:
 
-- All slots within the current cycle's window (`SubscriptionValidationResult.subscriptionPeriod`)
+- All slots within the current cycle's window (`MentorshipValidationResult.mentorshipPeriod`)
 - Max 1 call per **scheduling-timezone** day (consecutive slots within that call). The same-day check buckets by `ScheduleCalculationService.dayKey()` in the event's `schedulingTimezone` (default Asia/Kolkata) on both the client and the server (ADR B9), so the verdict is identical everywhere; the old browser-local `toDateString()` bucketing disagreed with the server's for slots near day boundaries.
 - Weekly limit: `sessionsPerWeek` calls per Sunday-Saturday **scheduling-timezone** week (`ScheduleCalculationService.weekKey()`)
 - Weekly distribution validation counts **calls** (complete session groups), not raw slots
@@ -68,7 +68,7 @@ Since #1766 the stored `schedulingPeriodStartsAt/EndsAt` describe the first cycl
 
 ```mermaid
 flowchart TD
-    A[Validate subscription slots] --> B{Within scheduling period?}
+    A[Validate mentorship slots] --> B{Within scheduling period?}
     B -->|No| X1[Error: outside period]
     B -->|Yes| C[Group slots by day]
     C --> D{Each day has complete session?}
@@ -83,7 +83,7 @@ flowchart TD
     H -->|Yes| I[Valid]
 ```
 
-**Delegates to**: `SubscriptionValidationService` for full validation.
+**Delegates to**: `MentorshipValidationService` for full validation.
 
 ---
 
@@ -93,13 +93,13 @@ Single one-time event with multiple attendees.
 
 **Config**: `durationInHours` (0.5-4 hours)
 **Slots**: `slotsPerSession = Math.ceil(durationInHours / 0.5)`
-**Rules**: Consecutive slots required. Exactly one Appointment created. Consultant-scheduled (no request-based flow).
+**Rules**: Consecutive slots required. Exactly one Appointment created. Expert-scheduled (no request-based flow).
 
 **Setting its time**: the host picks the start on their own calendar with the single-session picker (`SingleSessionPicker`). The picker lists every half-hour start of a day, labelled Free (inside published hours, unbooked), Outside your hours (allowed for an event), Outside a co-host's hours (never selectable), Busy or Too soon, in the host's zone. The server applies `eventTimeRefusal` (`lib/booking/event-time-rules.ts`) on create and on a changed time: the start must be on the UTC half hour and at least an hour away, or it answers 400 `EVENT_TIME_INVALID`. The end is the start plus whole minutes, so a 90-minute webinar's slot (and its co-host check) covers 90 minutes. For example, an IST host picks Thu 18:30, a 1.5 h webinar, and the session is stored as 13:00–14:30 UTC.
 
 **After it sells**: once any buyer seat is live, the webinar is never re-planned through Manage timings (409 `USE_RETIME`); the host re-times it at least 24 hours out, and every attendee may leave with a full refund until `retimeDeadlineAt`.
 
-**Enrollment**: Consultees enroll via checkout. A full event is sold out — registration closes until the organizer raises its capacity.
+**Enrollment**: Learners enroll via checkout. A full event is sold out — registration closes until the organizer raises its capacity.
 
 ---
 
@@ -109,7 +109,7 @@ Recurring sessions with multiple attendees over months.
 
 **Config**: `sessionDurationInHours` (per session) + `durationInMonths` + `sessionsPerWeek`
 **Total sessions**: `countWeeks(startDate, endDate) * sessionsPerWeek`
-**Rules**: Complete sessions per day (slot count % slotsPerSession == 0), consecutive within day, at most two sessions a day, scheduling period. There is no weekly limit: a host may run a class faster than the plan's `sessionsPerWeek`, and only the per-day cap limits it. This is a deliberate owner decision (2026-11-12); "enforce the plan's cadence" is the fallback if learners complain. Subscriptions keep their plan-week rules. Auto-schedule still spreads sessions at the plan's cadence.
+**Rules**: Complete sessions per day (slot count % slotsPerSession == 0), consecutive within day, at most two sessions a day, scheduling period. There is no weekly limit: a host may run a class faster than the plan's `sessionsPerWeek`, and only the per-day cap limits it. This is a deliberate owner decision (2026-11-12); "enforce the plan's cadence" is the fallback if learners complain. Mentorships keep their plan-week rules. Auto-schedule still spreads sessions at the plan's cadence.
 
 ```mermaid
 flowchart LR
@@ -124,7 +124,7 @@ flowchart LR
     F -->|Yes| G[Valid]
 ```
 
-Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold out.
+Expert-scheduled. Learners enroll via checkout; a full event reads as sold out.
 
 **Scheduling a class**: the host schedules from a weekly pattern on the Manage timings page (`ClassPatternScheduler`): a first possible day plus weekday and time rows ("Mon and Thu at 18:00"). The pattern is projected into the plan's N sessions on the host's wall clock (`projectPattern` in `lib/booking/class-pattern.ts`), so a daylight-saving change keeps 18:00 at 18:00. Each session is labelled against the host's calendar before saving, and saving sends exactly those times through the allocator's manual mode, which re-checks overlap, co-hosts and the two-a-day cap. A pattern is checked against the UTC half-hour grid, so a host in a :45-offset zone such as Asia/Kathmandu is offered :15 and :45 local times (see the DST and timezone posture page). The week grid stays available as the calendar view. The editor's start date produces the default series through the same projection (`seriesStartsFrom`). The offering card's "Schedule now" link opens the scheduler for a class with no sessions yet.
 
@@ -223,32 +223,32 @@ A webinar or class plan page is built to be shared in a chat.
 
 ## Trial
 
-Free one-time session that lets a consultee try a subscription plan before committing.
+Free one-time session that lets a learner try a mentorship plan before committing.
 
 **Config**: Fixed 0.5h (1 slot), no payment
 **Slots**: 1 slot per trial
-**Rules**: At most one live or delivered trial per consultant and consultee (`trial_one_blocking_per_pair_key`, a partial unique index in `prisma/sql/check-constraints.sql`); a cancelled trial stays as history and the learner may request again. Concurrency: `lockTrialPick` (`lib/trials/book-trial.ts`) takes the consultee lock, then the shared slot-batch atoms over the expert's calendar (and the buyer's own, when the buyer is also an expert), in checkout's global lock order after the expert's request-cap lock; `bookTrialInTx` re-checks the pair inside the transaction.
+**Rules**: At most one live or delivered trial per expert and learner (`trial_one_blocking_per_pair_key`, a partial unique index in `prisma/sql/check-constraints.sql`); a cancelled trial stays as history and the learner may request again. Concurrency: `lockTrialPick` (`lib/trials/book-trial.ts`) takes the learner lock, then the shared slot-batch atoms over the expert's calendar (and the buyer's own, when the buyer is also an expert), in checkout's global lock order after the expert's request-cap lock; `bookTrialInTx` re-checks the pair inside the transaction.
 
 **Status lifecycle**: `AWAITING_PAYMENT` (paid) or `SCHEDULED` (free) at request -> `SCHEDULED` -> `COMPLETED` -> `CONVERTED`, with a `CANCELLED` branch
 
 ```mermaid
 flowchart TD
-    A[Validate trial request] --> B{Live or delivered trial with this consultant?}
+    A[Validate trial request] --> B{Live or delivered trial with this expert?}
     B -->|Yes| X1[Error: trial already requested]
-    B -->|No| C{Consultant approved?}
+    B -->|No| C{Expert approved?}
     C -->|No| X2[Refused: no trial is created]
-    C -->|Yes| D[Lock via lockTrialPick: consultee lock, then slot batch]
+    C -->|Yes| D[Lock via lockTrialPick: learner lock, then slot batch]
     D --> E{Slot available?}
     E -->|No| X3[Error: slot conflict]
     E -->|Yes| F[Create appointment, status: SCHEDULED]
     F --> G[Session happens]
     G --> H[Auto-complete cron marks COMPLETED]
-    H --> I{Consultee subscribes?}
-    I -->|Yes| J[Status: CONVERTED, link to subscription]
+    H --> I{Learner subscribes?}
+    I -->|Yes| J[Status: CONVERTED, link to mentorship]
     I -->|No| K[Remains COMPLETED]
 ```
 
-**Data model**: `Trial` links to `LearnerProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
+**Data model**: `Trial` links to `LearnerProfile`, `ExpertProfile`, `MentorshipPlan`, and optionally to `Appointment` (when scheduled) and `Mentorship` (when converted via `convertedToMentorshipId`).
 
 For full details see [09-trials.md](./09-trials.md).
 
@@ -332,7 +332,7 @@ flowchart TD
 
     G --> H{eventType}
     H -->|consultation| I[validateConsultation]
-    H -->|subscription| J[validateSubscription]
+    H -->|mentorship| J[validateMentorship]
     H -->|webinar| K[validateWebinar]
     H -->|class| L[validateClass]
 ```
@@ -365,17 +365,17 @@ Prisma enforces:
 
 ## Availability Types
 
-Consultants configure one of two schedule types:
+Experts configure one of two schedule types:
 
 ### Weekly
 
 Recurring weekly patterns stored in `AvailabilityWindowWeekly`:
 
-- `startDay`: DayOfWeek enum (SUNDAY, MONDAY, ..., SATURDAY) -- **source of truth** for which day, expressed in the consultant's own local calendar
+- `startDay`: DayOfWeek enum (SUNDAY, MONDAY, ..., SATURDAY) -- **source of truth** for which day, expressed in the expert's own local calendar
 - `startTimeUtc`: Int (minutes since midnight UTC, 0-1439)
 - `endTimeUtc`: Int (minutes since midnight UTC, 0-1439)
 - `endDay`: DayOfWeek enum recording whether the row crosses midnight **in UTC**, which is a narrower question than whether it crosses midnight locally; an Asia/Kolkata 23:00–02:00 row is 17:30–20:30 UTC and is therefore stored as a single same-day row
-- `utcOffsetMinutes`: Int frozen at write time, derived from the consultant's `User.timezone` by `lib/scheduling/weeklyUtcOffset.ts` and never accepted from the request body
+- `utcOffsetMinutes`: Int frozen at write time, derived from the expert's `User.timezone` by `lib/scheduling/weeklyUtcOffset.ts` and never accepted from the request body
 
 ### Custom
 
@@ -385,7 +385,7 @@ Specific date/time ranges stored in `AvailabilityWindowCustom`:
 - `endsAt`: Exact DateTime
 - Validated using overlap detection: `proposedStart < availEnd AND availStart < proposedEnd`
 
-The `scheduleType` field on `ConsultantProfile` determines which availability set is used.
+The `scheduleType` field on `ExpertProfile` determines which availability set is used.
 
 Every write of a schedule to either table — the onboarding wizard and the settings page's whole-schedule save — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).
 

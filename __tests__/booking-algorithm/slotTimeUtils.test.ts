@@ -8,6 +8,7 @@
  * - getTimezoneOffsetMinutes: range validation (MED-2)
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import {

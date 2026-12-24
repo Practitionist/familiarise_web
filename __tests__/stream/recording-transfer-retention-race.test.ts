@@ -1,11 +1,12 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { RecordingStatus } from "@prisma/client";
 
-const mockFindMany = jest.fn();
-const mockClaim = jest.fn();
-const mockUpdate = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockClaim = vi.hoisted(() => vi.fn());
+const mockUpdate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: { findMany: () => Promise.resolve([]) },
@@ -16,23 +17,23 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _opts: unknown, run: () => unknown) => run(),
-  readJobCheckpoint: jest.fn(async () => null),
+  readJobCheckpoint: vi.fn(async () => null),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn().mockResolvedValue({ success: true }),
+vi.mock("../../lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn().mockResolvedValue({ success: true }),
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
-  streamMultipartToR2: jest.fn(),
-  headR2Object: jest.fn().mockResolvedValue({ contentLength: 100 }),
-  deleteR2Object: jest.fn().mockResolvedValue({ success: true }),
+vi.mock("../../lib/storage/r2-client", () => ({
+  streamMultipartToR2: vi.fn(),
+  headR2Object: vi.fn().mockResolvedValue({ contentLength: 100 }),
+  deleteR2Object: vi.fn().mockResolvedValue({ success: true }),
   isR2Configured: () => false,
 }));
 
@@ -135,7 +136,7 @@ function prepareRace() {
       return [candidate];
     },
   );
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValue(
       new Response(new Uint8Array(), { headers: { "content-length": "100" } }),
@@ -152,12 +153,12 @@ function prepareRace() {
       finish = resolve;
     },
   );
-  jest.mocked(streamMultipartToR2).mockReturnValueOnce(upload);
+  vi.mocked(streamMultipartToR2, { deep: true }).mockReturnValueOnce(upload);
   return { state, finish };
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 it("defers retention after a transfer claim, then expires and purges the completed object", async () => {

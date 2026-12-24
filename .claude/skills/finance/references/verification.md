@@ -4,7 +4,7 @@ State exactly which evidence exists: mocked behavior, disposable database behavi
 
 ## Implementation checks
 
-Use focused Jest tests with mocked vendor boundaries to exercise claims, retries, duplicate delivery, transaction rollback and failure after partial progress. Test invariants that matter to the active flow rather than mirroring implementation details. A regression should fail against the unsafe behavior; a temporary negative control is useful when validating a concurrency fix.
+Use focused Vitest tests with mocked vendor boundaries to exercise claims, retries, duplicate delivery, transaction rollback and failure after partial progress. Test invariants that matter to the active flow rather than mirroring implementation details. A regression should fail against the unsafe behavior; a temporary negative control is useful when validating a concurrency fix.
 
 Polling fairness needs repeated runs with a slow first candidate, not only fast failures. An attempted gateway timeout must rotate without marking provider reconciliation successful; a candidate skipped before its request starts must stay unstamped. Advance the test clock through the full execution budget and verify later candidates are reached on subsequent invocations.
 

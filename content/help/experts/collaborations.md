@@ -2,7 +2,7 @@
 title: How do collaborations and revenue sharing work?
 excerpt: Co-delivering webinars and classes with other experts, their roles, and how revenue is split.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/create-offerings
   - experts/payouts

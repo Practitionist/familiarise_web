@@ -31,14 +31,14 @@ export interface CancellationPolicyTerms {
   tiers: RefundTier[];
   /**
    * What a cancellation that was not the buyer's choice refunds: always
-   * `CONSULTANT_INITIATED_PCT` for a booking; only the back-office override
+   * `EXPERT_INITIATED_PCT` for a booking; only the back-office override
    * door quotes another figure through it.
    */
-  consultantInitiatedPct: number;
+  expertInitiatedPct: number;
 }
 
 /** An expert, admin or host-org cancel refunds the buyer in full; no ladder changes that. */
-export const CONSULTANT_INITIATED_PCT = 100;
+export const EXPERT_INITIATED_PCT = 100;
 
 // Industry-standard defaults (Calendly/Cal.com-style): full refund a day out,
 // half inside the day, nothing inside two hours. Consultant-initiated is
@@ -62,7 +62,7 @@ export const PLATFORM_DEFAULT_TERMS: CancellationPolicyTerms = {
   source: "PLATFORM",
   version: 1,
   tiers: PLATFORM_DEFAULT_TIERS,
-  consultantInitiatedPct: CONSULTANT_INITIATED_PCT,
+  expertInitiatedPct: EXPERT_INITIATED_PCT,
 };
 
 /**
@@ -146,10 +146,10 @@ export function validateTierLadder(tiers: RefundTier[]): string | null {
 export function computeRefundPct(
   terms: CancellationPolicyTerms | null | undefined,
   hoursUntilStart: number,
-  isConsultantInitiated: boolean,
+  isExpertInitiated: boolean,
 ): number {
   const policy = terms ?? PLATFORM_DEFAULT_TERMS;
-  if (isConsultantInitiated) return policy.consultantInitiatedPct;
+  if (isExpertInitiated) return policy.expertInitiatedPct;
   if (hoursUntilStart < 0) return 0;
   // Tiers sorted descending by hoursBefore; first tier whose threshold the
   // cancellation clears wins.
@@ -180,9 +180,9 @@ export interface BookingRefundQuoteInput {
   slotsTotal: number;
   /** Sessions still owed to the buyer — the proration numerator. */
   sessionsRemaining: number;
-  /** Only a subscription prorates; every other booking refunds off the whole price. */
-  isSubscription: boolean;
-  isConsultantInitiated: boolean;
+  /** Only a mentorship prorates; every other booking refunds off the whole price. */
+  isMentorship: boolean;
+  isExpertInitiated: boolean;
   /** #1500 — the whole booking was paid with referral/free credit (`free_`, amount 0). */
   isFreeCreditFunded: boolean;
   /** Gross captured on the booking's payment, in paise. */
@@ -190,7 +190,7 @@ export interface BookingRefundQuoteInput {
   /** Gross less anything already given back. */
   refundablePaise: number;
   /**
-   * #1766 — the plan entitlement a subscription was sold as. Null or absent
+   * the plan entitlement a mentorship was sold as. Null or absent
    * means the plan is unknown (a pre-Z2 row) and the quote falls back to the
    * allocated-slot proration above.
    */
@@ -202,11 +202,11 @@ export interface BookingRefundQuoteInput {
   /** One entry per session priced at a notice tier. */
   scheduledStarts?: ScheduledStart[];
   /**
-   * Subscriptions only: what single sessions of this payment already got back
+   * Mentorships only: what single sessions of this payment already got back
    * (a voided session refunded one unit), netted so no session refunds twice.
    */
   alreadyRefundedPaise?: number;
-  /** Subscriptions only: sessions a platform problem voided and no refund paid by name; the ones the plan has not made up come back in full. */
+  /** Mentorships only: sessions a platform problem voided and no refund paid by name; the ones the plan has not made up come back in full. */
   outageVoids?: number;
   /** The instant the notice is measured from; defaults to now. */
   nowMs?: number;
@@ -239,7 +239,7 @@ export interface BookingRefundQuote {
   /** #1500 — the credit is restored whole rather than at the tier percentage. */
   creditRestoresInFull: boolean;
   /**
-   * A credit-funded subscription with sessions delivered: the credits rail
+   * A credit-funded mentorship with sessions delivered: the credits rail
    * restores whole or not at all, so the undelivered share goes to a human.
    */
   creditReturnNeedsReview: boolean;
@@ -286,7 +286,7 @@ const NO_OUTAGE = { sessions: 0, paise: 0 } as const;
  */
 function sessionsByTier(args: {
   policy: CancellationPolicyTerms | null;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
   nowMs: number;
   starts: number[];
   neverScheduled: number;
@@ -302,7 +302,7 @@ function sessionsByTier(args: {
       computeRefundPct(
         args.policy,
         Number.POSITIVE_INFINITY,
-        args.isConsultantInitiated,
+        args.isExpertInitiated,
       ),
       args.neverScheduled,
     );
@@ -314,7 +314,7 @@ function sessionsByTier(args: {
       : computeRefundPct(
           args.policy,
           (startsAt - args.nowMs) / 3_600_000,
-          args.isConsultantInitiated,
+          args.isExpertInitiated,
         );
     bump(pct, 1);
     startBps.push(Math.round(pct * 100));
@@ -322,38 +322,25 @@ function sessionsByTier(args: {
   return { perBps, startBps };
 }
 
-/** What `n` sessions of one notice tier refund: one floor for the tier, however many it holds. */
-const tierPaise = (unitPaise: bigint, n: number, bps: number): bigint =>
-  (unitPaise * BigInt(n) * BigInt(bps)) / BigInt(10_000);
-
-/** Each start's part of its tier, in order, so the parts add up to what the tier refunds. */
-function startPrices(unitPaise: bigint, startBps: readonly number[]): number[] {
-  const seen = new Map<number, number>();
-  return startBps.map((bps) => {
-    const before = seen.get(bps) ?? 0;
-    seen.set(bps, before + 1);
-    return Number(
-      tierPaise(unitPaise, before + 1, bps) - tierPaise(unitPaise, before, bps),
-    );
-  });
-}
+/** What sessions worth `pricePaise` refund at one notice tier: one floor for the tier, however many it holds. */
+const tierPaise = (pricePaise: number, bps: number): number =>
+  Number((BigInt(pricePaise) * BigInt(bps)) / BigInt(10_000));
 
 /**
  * #1780 (D-4) — what leaving a class series mid-way refunds one seat: each
  * remaining session it holds at its own notice tier, the never-scheduled rest
  * at infinite notice, a host-moved next session and an outage's make-up at 100 %, less the units
  * already refunded per session (make-up lapses and skips, `occ:*` keys). The
- * floor is per tier over `unit`, so Σ refunds ≤ unit × undelivered sessions.
+ * floor is per tier over its sessions' prices, so Σ refunds ≤ what the
+ * undelivered sessions are worth, and is exactly that at 100 %.
  */
 export function quoteClassSeatRefund(input: {
   policy: CancellationPolicyTerms | null;
-  isConsultantInitiated: boolean;
-  unitPaise: bigint;
-  /** With `heldCount`, a return of every held session at 100 % is this whole amount, the unit's remainder included. */
-  amountPaise?: bigint | number;
-  heldCount?: number;
-  remainingStartsMs: number[];
-  neverScheduled: number;
+  isExpertInitiated: boolean;
+  /** The live sessions ahead, each with its own price (`sessionPrices`). */
+  remaining: readonly { startsAtMs: number; pricePaise: number }[];
+  /** What the sessions never scheduled are worth. */
+  neverScheduledPaise: number;
   /** Starts (epoch ms) the host moved after this seat was bought. */
   movedStartsMs?: number[];
   /** Starts of make-ups that replace a session lost to a platform problem. */
@@ -369,31 +356,45 @@ export function quoteClassSeatRefund(input: {
   startPricesPaise: number[];
 } {
   const nowMs = input.nowMs ?? Date.now();
-  const starts = [...input.remainingStartsMs].sort((a, b) => a - b);
-  const { perBps, startBps } = sessionsByTier({
+  const remaining = [...input.remaining].sort(
+    (a, b) => a.startsAtMs - b.startsAtMs,
+  );
+  const starts = remaining.map((r) => r.startsAtMs);
+  const { startBps } = sessionsByTier({
     policy: input.policy,
-    isConsultantInitiated: input.isConsultantInitiated,
+    isExpertInitiated: input.isExpertInitiated,
     nowMs,
     starts,
-    neverScheduled: input.neverScheduled,
+    neverScheduled: 0,
     fullStarts: new Set([
       ...(input.movedStartsMs ?? []),
       ...(input.outageMakeUpStartsMs ?? []),
     ]),
   });
-  let owed = BigInt(0);
-  perBps.forEach((n, bps) => {
-    owed += tierPaise(input.unitPaise, n, bps);
+  // What each tier's sessions are worth. A start's price is its part of the tier, so the parts add up to its refund.
+  const worthPerBps = new Map<number, number>();
+  const startPricesPaise = remaining.map(({ pricePaise }, i) => {
+    const bps = startBps[i];
+    const before = worthPerBps.get(bps) ?? 0;
+    worthPerBps.set(bps, before + pricePaise);
+    return tierPaise(before + pricePaise, bps) - tierPaise(before, bps);
   });
-  if (
-    input.amountPaise !== undefined &&
-    input.heldCount !== undefined &&
-    perBps.size === 1 &&
-    perBps.get(10_000) === input.heldCount
-  ) {
-    owed = BigInt(input.amountPaise);
-  }
-  const net = Number(owed) - (input.alreadyRefundedPaise ?? 0);
+  const unscheduledBps = Math.round(
+    computeRefundPct(
+      input.policy,
+      Number.POSITIVE_INFINITY,
+      input.isExpertInitiated,
+    ) * 100,
+  );
+  worthPerBps.set(
+    unscheduledBps,
+    (worthPerBps.get(unscheduledBps) ?? 0) + input.neverScheduledPaise,
+  );
+  const owed = [...worthPerBps].reduce(
+    (sum, [bps, worth]) => sum + tierPaise(worth, bps),
+    0,
+  );
+  const net = owed - (input.alreadyRefundedPaise ?? 0);
   const noticeHours =
     starts.length > 0
       ? (starts[0] - nowMs) / 3_600_000
@@ -404,14 +405,14 @@ export function quoteClassSeatRefund(input: {
     tierRefundPct: computeRefundPct(
       input.policy,
       noticeHours,
-      input.isConsultantInitiated,
+      input.isExpertInitiated,
     ),
-    startPricesPaise: startPrices(input.unitPaise, startBps),
+    startPricesPaise,
   };
 }
 
 /**
- * #1766 — the subscription arm: refund the UNUSED entitlement against the
+ * the mentorship arm: refund the UNUSED entitlement against the
  * plan, not against the sessions that happened to be allocated.
  *
  * Progressive allocation means a 144-session plan may hold six slots when it
@@ -454,7 +455,7 @@ function quoteUnusedSessions(
   const outagePlaced = Math.max(0, outageOwed - neverScheduled);
   const { perBps } = sessionsByTier({
     policy: input.policy,
-    isConsultantInitiated: input.isConsultantInitiated,
+    isExpertInitiated: input.isExpertInitiated,
     nowMs: now,
     starts: scheduled
       .sort((a, b) => a.startsAt - b.startsAt)
@@ -476,7 +477,7 @@ function quoteUnusedSessions(
     tierRefundPct: computeRefundPct(
       input.policy,
       noticeHours,
-      input.isConsultantInitiated,
+      input.isExpertInitiated,
     ),
     noticeHours,
     proratedBasePaise: Number((gross * BigInt(owed)) / BigInt(total)),
@@ -534,7 +535,7 @@ export function quoteBookingRefund(
   input: BookingRefundQuoteInput,
 ): BookingRefundQuote {
   if (
-    input.isSubscription &&
+    input.isMentorship &&
     input.sessionsTotal !== null &&
     input.sessionsTotal !== undefined &&
     input.sessionsTotal > 0
@@ -608,7 +609,7 @@ export function quoteBookingRefund(
 
   const refundPct = input.unsettledVoid
     ? 100
-    : computeRefundPct(input.policy, noticeHours, input.isConsultantInitiated);
+    : computeRefundPct(input.policy, noticeHours, input.isExpertInitiated);
 
   // #1500 — the credits rail cannot pay a fraction (refundBookingPayment refuses an
   // amountPaise on a free_ intent), so a PARTIAL tier on a fully-credit-funded
@@ -618,7 +619,7 @@ export function quoteBookingRefund(
   const creditRestoresInFull = input.isFreeCreditFunded && refundPct > 0;
   const effectivePct = creditRestoresInFull ? 100 : refundPct;
 
-  const isProratable = input.isSubscription && input.slotsTotal > 0;
+  const isProratable = input.isMentorship && input.slotsTotal > 0;
   // Integer paise in BigInt: the products can leave the safe-integer range
   // long before the amounts stop being real money (repo rule for lib/payments).
   const proratedBasePaise = isProratable

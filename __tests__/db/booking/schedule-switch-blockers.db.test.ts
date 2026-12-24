@@ -4,24 +4,27 @@
  * with nothing placed yet. The pre-flight route and the save's in-transaction
  * check read the same rows.
  */
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
   type SeededHost,
 } from "./harness";
 
-const sessionUser = { current: { id: "" } as Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
+const sessionUser = vi.hoisted(() => ({
+  current: { id: "" } as Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: sessionUser.current }),
 }));
 
-import { GET as canSwitch } from "../../../app/api/user/consultants/[id]/can-switch-schedule/route";
+import { GET as canSwitch } from "../../../app/api/user/experts/[id]/can-switch-schedule/route";
 import { checkActiveAppointments } from "../../../lib/booking/active-appointments";
 
 const pastWindow = () => {
@@ -40,7 +43,7 @@ async function bothReads(host: SeededHost) {
   sessionUser.current = { id: host.userId };
   const res = await canSwitch(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}/can-switch-schedule`,
+      `http://localhost/api/user/experts/${host.expertProfileId}/can-switch-schedule`,
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );
@@ -89,7 +92,7 @@ describe("the Weekly/Custom switch", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       pastWindow(),
       { status: "APPROVED", isTentative: false, payment: paid },
     );
@@ -103,7 +106,7 @@ describe("the Weekly/Custom switch", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       futureWindow(),
       { status: "APPROVED", isTentative: false, payment: paid },
     );
@@ -114,9 +117,9 @@ describe("the Weekly/Custom switch", () => {
 
   it("is blocked by a paid plan with no session placed yet", async () => {
     const host = await seedHost();
-    await seedPaidSubscription(host, await seedConsultee(), futureAt(1, 0));
+    await seedPaidMentorship(host, await seedLearner(), futureAt(1, 0));
     expect((await bothReads(host)).details).toBe(
-      "1 subscription with a session ahead or still to be placed",
+      "1 mentorship with a session ahead or still to be placed",
     );
   });
 

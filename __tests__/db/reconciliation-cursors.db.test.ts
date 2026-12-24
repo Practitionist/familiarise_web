@@ -1,4 +1,5 @@
 /** Operator rollout SQL must work against physical tables in disposable PostgreSQL. */
+import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";

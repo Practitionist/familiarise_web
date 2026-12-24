@@ -9,7 +9,7 @@ import { fieldDetail } from "@/components/home/fields";
 interface DomainWithCount {
   id: string;
   name: string;
-  consultantCount: number;
+  expertCount: number;
 }
 
 interface DomainGridProps {
@@ -49,8 +49,8 @@ function DomainGridImpl({
 
   // Only fields with verified experts, most experts first.
   const listed = domains
-    .filter((domain) => domain.consultantCount > 0)
-    .sort((x, y) => y.consultantCount - x.consultantCount);
+    .filter((domain) => domain.expertCount > 0)
+    .sort((x, y) => y.expertCount - x.expertCount);
   if (listed.length === 0) return null;
 
   const displayed = expanded ? listed : listed.slice(0, INITIAL_DISPLAY);
@@ -88,8 +88,8 @@ function DomainGridImpl({
               />
               <h3 className="font-semibold line-clamp-1">{domain.name}</h3>
               <p className="text-sm text-zinc-300">
-                {domain.consultantCount}{" "}
-                {domain.consultantCount === 1 ? "expert" : "experts"}
+                {domain.expertCount}{" "}
+                {domain.expertCount === 1 ? "expert" : "experts"}
               </p>
             </button>
           );

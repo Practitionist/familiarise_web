@@ -1,106 +1,124 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
- * Payout safety pins: one consultant's mint failure leaves the batch running,
+ * Payout safety pins: one expert's mint failure leaves the batch running,
  * a gateway completion of a locally FAILED payout re-attaches or claws back,
  * a reversed payout voids the clawbacks raised on it, a changed default
  * account cools off, and live RazorpayX calls leave only through the proxy.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, unknown>;
 
-const runTx = jest.fn();
-const db = {
-  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
-  expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
-  expertEarnings: {
-    groupBy: jest.fn(),
-    updateMany: jest.fn(),
-    findMany: jest.fn(),
-  },
-  expertPayout: {
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
-    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
-    update: jest.fn(async () => ({})),
-  },
-  payoutAccount: { findFirst: jest.fn() },
-  ledgerTransaction: { findMany: jest.fn(async () => [] as Row[]) },
-  ledgerEntry: { findMany: jest.fn(async () => [] as Row[]) },
-  $transaction: runTx,
-};
+const runTx = vi.hoisted(() => vi.fn());
+const db = await vi.hoisted(async () => {
+  const { OPEN_CONTROLS_ROW } =
+    await import("../fixtures/payout-controls-open");
+  return {
+    platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+    expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
+    expertEarnings: {
+      groupBy: vi.fn(),
+      updateMany: vi.fn(),
+      findMany: vi.fn(),
+    },
+    expertPayout: {
+      findFirst: vi.fn(),
+      updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      aggregate: vi.fn(async function () {
+        return { _sum: { amountPaise: 0 } };
+      }),
+      update: vi.fn(async function () {
+        return {};
+      }),
+    },
+    payoutAccount: { findFirst: vi.fn() },
+    ledgerTransaction: { findMany: vi.fn(async () => [] as Row[]) },
+    ledgerEntry: { findMany: vi.fn(async () => [] as Row[]) },
+    $transaction: runTx,
+  };
+});
 runTx.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
   },
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
   isMockRedis: () => false,
   checkRedisHealth: async () => true,
 }));
-const postLedgerTxn = jest.fn(async (_db: unknown, _input: Row) => ({
-  transactionId: "t",
-  created: true,
-}));
-jest.mock("../../lib/payments/ledger/post", () => ({
+const postLedgerTxn = vi.hoisted(() =>
+  vi.fn(async function (_db: unknown, _input: Row) {
+    return {
+      transactionId: "t",
+      created: true,
+    };
+  }),
+);
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (db: unknown, input: Row) => postLedgerTxn(db, input),
   ledgerAccountId: () => "acct",
   ledgerBalancePaise: (...a: unknown[]) => ledgerBalancePaise(...a),
 }));
-const ledgerBalancePaise = jest.fn(async (..._a: unknown[]) => 0);
-const postConsultantPayoutClawback = jest.fn(
-  async (_tx: unknown, _i: Row) => {},
+const ledgerBalancePaise = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 0),
 );
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
-  postConsultantPayoutClawback: (tx: unknown, i: Row) =>
-    postConsultantPayoutClawback(tx, i),
+const postExpertPayoutClawback = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _i: Row) => {}),
+);
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
+  postExpertPayoutClawback: (tx: unknown, i: Row) =>
+    postExpertPayoutClawback(tx, i),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(),
-  recordSystemEventSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(),
+  recordSystemEventSafe: vi.fn(),
 }));
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutFailed: jest.fn(),
-  notifyPayoutProcessed: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyPayoutFailed: vi.fn(),
+  notifyPayoutProcessed: vi.fn(),
 }));
-const proxyAgents: string[] = [];
-const undiciFetch = jest.fn(async (_url: string, _init: Row) => ({
-  ok: true,
-  status: 200,
-  statusText: "OK",
-  json: async () => ({ id: "pout_1", status: "processed" }),
-}));
-jest.mock(
-  "undici",
-  () => ({
-    ProxyAgent: class {
-      constructor(url: string) {
-        proxyAgents.push(url);
-      }
-    },
-    fetch: (url: string, init: Row) => undiciFetch(url, init),
+const proxyAgents: string[] = vi.hoisted(() => []);
+const undiciFetch = vi.hoisted(() =>
+  vi.fn(async function (_url: string, _init: Row) {
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({ id: "pout_1", status: "processed" }),
+    };
   }),
-  { virtual: true },
 );
+vi.mock("undici", () => ({
+  ProxyAgent: class {
+    constructor(url: string) {
+      proxyAgents.push(url);
+    }
+  },
+  fetch: (url: string, init: Row) => undiciFetch(url, init),
+}));
 
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   createPayoutBatch,
   handlePayoutWebhook,
@@ -112,12 +130,12 @@ import { NextRequest } from "next/server";
 import { isSameOriginJsonRequest } from "../../lib/api/same-origin";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
-it("FIN-18: a consultant whose mint throws is reported once and the batch moves on", async () => {
+it("FIN-18: an expert whose mint throws is reported once and the batch moves on", async () => {
   db.expertEarnings.groupBy.mockResolvedValue([
     { expertProfileId: "cp_a" },
     { expertProfileId: "cp_b" },
@@ -157,11 +175,15 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
 
   function arrange(stillAttached: Row[]) {
     db.expertPayout.findFirst.mockResolvedValue(failed);
-    db.expertPayout.updateMany.mockImplementation(
-      async ({ where }: { where: { status: unknown } }) => ({
+    db.expertPayout.updateMany.mockImplementation(async function ({
+      where,
+    }: {
+      where: { status: unknown };
+    }) {
+      return {
         count: where.status === "FAILED" ? 1 : 0,
-      }),
-    );
+      };
+    });
     db.expertEarnings.updateMany.mockResolvedValue({
       count: stillAttached.length,
     });
@@ -182,7 +204,7 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
       where: { releasedFromPayoutId: "po_1", status: "READY", payoutId: null },
       data: { payoutId: "po_1", status: "BATCHED" },
     });
-    expect(postConsultantPayoutClawback).not.toHaveBeenCalled();
+    expect(postExpertPayoutClawback).not.toHaveBeenCalled();
     expect(postLedgerTxn).toHaveBeenCalledWith(
       db,
       expect.objectContaining({ idempotencyKey: "payout:po_1" }),
@@ -194,10 +216,10 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
 
     await handlePayoutWebhook("RAZORPAY", "pout_1", "COMPLETED");
 
-    expect(postConsultantPayoutClawback).toHaveBeenCalledWith(
+    expect(postExpertPayoutClawback).toHaveBeenCalledWith(
       db,
       expect.objectContaining({
-        consultantPayoutId: "po_1",
+        expertPayoutId: "po_1",
         amountPaise: 40_000,
       }),
     );
@@ -337,7 +359,7 @@ describe("F1: RazorpayX static egress", () => {
   });
 
   it("refuses a live-key call without the proxy, before any request leaves", async () => {
-    const globalFetch = jest.spyOn(global, "fetch");
+    const globalFetch = vi.spyOn(global, "fetch");
     await expect(live().fetchPayout("pout_1")).rejects.toMatchObject({
       code: "RAZORPAYX_EGRESS_NOT_CONFIGURED",
     });
@@ -360,7 +382,7 @@ describe("F4: the freeze POST accepts only this site's own origins", () => {
   const send = (origin: string | null, host = "familiarisenow.com") =>
     isSameOriginJsonRequest(
       new NextRequest(
-        "https://6ad0f1--familiarise.netlify.app/api/consultant/payout-accounts/freeze",
+        "https://6ad0f1--familiarise.netlify.app/api/expert/payout-accounts/freeze",
         {
           method: "POST",
           headers: {

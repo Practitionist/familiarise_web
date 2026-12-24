@@ -17,7 +17,7 @@ Bookings and payments are tightly coupled through a **two-phase commit pattern**
 | `app/api/checkout/route.ts`             | Route handler entry point (auth + validation)                             |
 | `lib/payments/checkout/orchestrate.ts`  | `handleCheckout()`: the five-step sequence, the lock and the gateway call |
 | `lib/payments/checkout/commit/index.ts` | `commitCheckout()`: the booking transaction, the only Serializable retry  |
-| `lib/payments/checkout/handlers/`       | One handler per event type (consultation, subscription, webinar, class)   |
+| `lib/payments/checkout/handlers/`       | One handler per event type (consultation, mentorship, webinar, class)     |
 | `lib/payments/webhooks/handlers.ts`     | Webhook handlers for payment success/failure                              |
 | `schemas/checkout.ts`                   | Zod validation schema for checkout input                                  |
 
@@ -65,8 +65,8 @@ sequenceDiagram
     Webhook->>DB: Send payment success email
     Webhook->>DB: Create earnings record
     Webhook->>DB: Create invoice
-    Webhook->>Novu: Notify consultee (payment success)
-    Webhook->>Novu: Notify consultant + consultee (appointment booked)
+    Webhook->>Novu: Notify learner (payment success)
+    Webhook->>Novu: Notify expert + learner (appointment booked)
 ```
 
 ---
@@ -92,13 +92,13 @@ export async function POST(req: NextRequest);
 
 The orchestrator. It runs five steps and owns the lock envelope. It does not write booking rows itself; step 5 hands that to `commitCheckout()`.
 
-| Step | Action                                                                                                                                                                                                                 | Error Recovery                                                               |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1    | `calculateAmountAndValidate()` (`pricing.ts`) -- pricing, discount validation, currency                                                                                                                                | Throws before any lock                                                       |
-| 2    | `acquireCheckoutLock()` (`locks.ts`) -- the event lock or the slot lock; `handleCheckout()` also takes the consultee lock, before the slot lock for slot-based checkouts and after the event lock for event-based ones | Returns 409 if the lock is held                                              |
-| 3    | `revalidateInsideLock()` (`revalidate.ts`) -- re-checks slot availability, plan existence and org funding                                                                                                              | Throws, locks released in `finally`                                          |
-| 4    | `createPaymentIntent()` -- creates the gateway order, unless funding skips the gateway or `findReusablePendingOrderPayment()` finds a live hold to resume                                                              | Throws, locks released in `finally`                                          |
-| 5    | `commitCheckout()` (`commit/index.ts`) -- Serializable transaction that writes the tentative appointment, payment row, legs and sponsored-rail earnings                                                                | Cancels the gateway order and tombstones it (`tombstoneAbortedGatewayOrder`) |
+| Step | Action                                                                                                                                                                                                               | Error Recovery                                                               |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1    | `calculateAmountAndValidate()` (`pricing.ts`) -- pricing, discount validation, currency                                                                                                                              | Throws before any lock                                                       |
+| 2    | `acquireCheckoutLock()` (`locks.ts`) -- the event lock or the slot lock; `handleCheckout()` also takes the learner lock, before the slot lock for slot-based checkouts and after the event lock for event-based ones | Returns 409 if the lock is held                                              |
+| 3    | `revalidateInsideLock()` (`revalidate.ts`) -- re-checks slot availability, plan existence and org funding                                                                                                            | Throws, locks released in `finally`                                          |
+| 4    | `createPaymentIntent()` -- creates the gateway order, unless funding skips the gateway or `findReusablePendingOrderPayment()` finds a live hold to resume                                                            | Throws, locks released in `finally`                                          |
+| 5    | `commitCheckout()` (`commit/index.ts`) -- Serializable transaction that writes the tentative appointment, payment row, legs and sponsored-rail earnings                                                              | Cancels the gateway order and tombstones it (`tombstoneAbortedGatewayOrder`) |
 
 **The transaction boundary.** `commit/index.ts` is the only file in checkout that calls `withSerializableRetry`. Each attempt first renews the lock grant (`renewOrAbort`), so the Redis lock cannot lapse while a retried transaction is still running, and then opens the Prisma transaction with a 25-second timeout. The write steps it composes live beside it in `commit/`: `payment-row.ts`, `org-utilization.ts`, `payment-legs.ts` and `ledger.ts`. Nothing that talks to the gateway or sends a message runs inside it.
 
@@ -125,12 +125,12 @@ Cross-field validations:
 
 ### Per-Type Checkout Handlers
 
-Each type has a dedicated handler in `lib/payments/checkout/handlers/` (`consultation.ts`, `subscription.ts`, `webinar.ts`, `class.ts`), called from `commitCheckout()` inside the Serializable transaction:
+Each type has a dedicated handler in `lib/payments/checkout/handlers/` (`consultation.ts`, `mentorship.ts`, `webinar.ts`, `class.ts`), called from `commitCheckout()` inside the Serializable transaction:
 
 | Type         | Handler                        | What It Creates                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CONSULTATION | `handleConsultationCheckout()` | Consultation (PENDING) + Appointment + AppointmentOccurrence (`isTentative: !skipPayment`)                                                                                                                                                                                                                                                                                                                                                           |
-| MENTORSHIP   | `handleSubscriptionCheckout()` | Subscription (PENDING) + placeholder Appointment (no slots). Slots allocated later by consultant via Requests tab. Links completed trial sessions for conversion tracking.                                                                                                                                                                                                                                                                           |
+| MENTORSHIP   | `handleMentorshipCheckout()`   | Mentorship (PENDING) + placeholder Appointment (no slots). Slots allocated later by expert via Requests tab. Links completed trial sessions for conversion tracking.                                                                                                                                                                                                                                                                                 |
 | WEBINAR      | `handleWebinarCheckout()`      | Seats the buyer with a `HELD` `AppointmentParticipant` on the existing shared appointment (no new occurrences). Validates: published (a `DRAFT` webinar answers 409 `PLAN_NOT_PUBLISHED`, even on a published plan), not full, not started (sales close at the session start: 409 `WEBINAR_STARTED`, "This webinar has started."), user not already registered. A seat held before the start and paid inside its hold is still confirmed at capture. |
 | CLASS        | `handleClassCheckout()`        | Seats the buyer with a `HELD` `AppointmentParticipant` on the class wrapper, which covers every session (no new occurrences). Validates: published, as for a webinar, not full, not ended, user not already enrolled.                                                                                                                                                                                                                                |
 
@@ -152,7 +152,7 @@ A rejoin revives only the `CANCELLED` seat row it classified, back to `CONFIRMED
 
 For example, Priya Anderson (seed learner) takes a free seat on a webinar and later leaves it. Her `Payment` stays `SUCCEEDED` at 0 paise with no refund row, and her participant row ends `CANCELLED`. When she registers again the same row goes back to `CONFIRMED` on the same payment and she gets the booked notice again. Had she paid ₹500, she would be told she left and to contact support ([Free seat rejoin](../decisions/2026-11-18-free-seat-rejoin.md)).
 
-A booking that checkout confirms itself (an organisation's wallet, invoice or licence, a ₹0 order, or the development mock) has no capture, so its checkout commit stages, on its own transaction, the booked bell and email that the capture path sends for a card booking, for the buyer, the host and any presenters, with no receipt (`lib/payments/checkout/booked-notice.ts`). A webinar or class seat's notice (`stageSeatNoticeTx`) is keyed on the seat and the SEAT history row its registration or rejoin wrote (`readSeatJoin`), and its email is rendered before the commit opens (`prepareSeatNotice`), so the commit only inserts the rows; a rejoin gets its own notice. A consultation's notice (`stageOneToOneNoticeTx`) is keyed `checkout-booked:<paymentId>` and rendered inside the commit, because its calendar link names an appointment that exists only after the commit's write; the buyer's name comes from pricing, so the commit reads only the booking, in one joined statement. On an organisation's wallet, invoice or licence the learner's bell and email add one line naming the organisation that paid ("Booked by Acme Corp — nothing for you to pay."), from the funding organisation's name the checkout read (`paidBy`); the host's copy has no such line. When the booking goes over the programme's limit and the learner owes the extra part (a CHARGE_MEMBER side payment in the same commit), the line is left out: the booked notice says nothing about payment, the checkout page says that the booking is confirmed and an extra amount is due, and the separate overage notice asks for the amount. A subscription has no session yet, so the same function tells only its expert, by bell and email, that the learner subscribed and their sessions need scheduling, keyed `subscription-bought:<paymentId>` (`subscriptionBoughtKey`, `lib/payments/webhooks/staged-emails.ts`); a card purchase stages the same notice under the same key at capture, so a payment is announced once whichever rail confirms it. The learner's side of a subscription purchase is unchanged. The notice commits or rolls back with the booking, so a confirmed booking always has it owed to the relays, and the checkout flushes the rows after the response.
+A booking that checkout confirms itself (an organisation's wallet, invoice or licence, a ₹0 order, or the development mock) has no capture, so its checkout commit stages, on its own transaction, the booked bell and email that the capture path sends for a card booking, for the buyer, the host and any presenters, with no receipt (`lib/payments/checkout/booked-notice.ts`). A webinar or class seat's notice (`stageSeatNoticeTx`) is keyed on the seat and the SEAT history row its registration or rejoin wrote (`readSeatJoin`), and its email is rendered before the commit opens (`prepareSeatNotice`), so the commit only inserts the rows; a rejoin gets its own notice. A consultation's notice (`stageOneToOneNoticeTx`) is keyed `checkout-booked:<paymentId>` and rendered inside the commit, because its calendar link names an appointment that exists only after the commit's write; the buyer's name comes from pricing, so the commit reads only the booking, in one joined statement. On an organisation's wallet, invoice or licence the learner's bell and email add one line naming the organisation that paid ("Booked by Acme Corp — nothing for you to pay."), from the funding organisation's name the checkout read (`paidBy`); the host's copy has no such line. When the booking goes over the programme's limit and the learner owes the extra part (a CHARGE_MEMBER side payment in the same commit), the line is left out: the booked notice says nothing about payment, the checkout page says that the booking is confirmed and an extra amount is due, and the separate overage notice asks for the amount. A mentorship has no session yet, so the same function tells only its expert, by bell and email, that the learner subscribed and their sessions need scheduling, keyed `mentorship-bought:<paymentId>` (`mentorshipBoughtKey`, `lib/payments/webhooks/staged-emails.ts`); a card purchase stages the same notice under the same key at capture, so a payment is announced once whichever rail confirms it. The learner's side of a mentorship purchase is unchanged. The notice commits or rolls back with the booking, so a confirmed booking always has it owed to the relays, and the checkout flushes the rows after the response.
 
 ### Gateway order cleanup
 
@@ -186,13 +186,13 @@ Example: Charlotte Brown opens Hannah Anderson's free 30-minute consultation for
 
 `handleCheckout()` acquires a distributed lock before creating appointments. The lock type is determined by the appointment type and presence of slot data.
 
-| Event Type                       | Lock Function       | Key Pattern                                  | Default TTL |
-| -------------------------------- | ------------------- | -------------------------------------------- | ----------- |
-| Consultation                     | `lockSlotBooking`   | `slot-booking:{consultantUserId}:{startsAt}` | 60s         |
-| Subscription (with slots)        | `lockSlotBooking`   | `slot-booking:{consultantUserId}:{startsAt}` | 60s         |
-| Subscription (scheduling period) | `lockEventCheckout` | `event-checkout:MENTORSHIP:{planId}`         | 60s         |
-| Webinar                          | `lockEventCheckout` | `event-checkout:WEBINAR:{eventId}`           | 60s         |
-| Class                            | `lockEventCheckout` | `event-checkout:CLASS:{eventId}`             | 60s         |
+| Event Type                     | Lock Function       | Key Pattern                              | Default TTL |
+| ------------------------------ | ------------------- | ---------------------------------------- | ----------- |
+| Consultation                   | `lockSlotBooking`   | `slot-booking:{expertUserId}:{startsAt}` | 60s         |
+| Mentorship (with slots)        | `lockSlotBooking`   | `slot-booking:{expertUserId}:{startsAt}` | 60s         |
+| Mentorship (scheduling period) | `lockEventCheckout` | `event-checkout:MENTORSHIP:{planId}`     | 60s         |
+| Webinar                        | `lockEventCheckout` | `event-checkout:WEBINAR:{eventId}`       | 60s         |
+| Class                          | `lockEventCheckout` | `event-checkout:CLASS:{eventId}`         | 60s         |
 
 For multi-participant events (Webinar, Class), an additional semaphore mechanism is available:
 
@@ -237,14 +237,14 @@ If metadata validation fails, the payment is marked as `SUCCEEDED` with descript
 
 **Legacy Flow + GiST overlap (B8b)**: a legacy-shape capture whose slot chunks overlap an already-confirmed booking trips the `occurrence_no_confirmed_overlap` exclusion inside the create. The handler catches the violation, stamps the payment `SUCCEEDED` outside the rolled-back transaction, and auto-refunds it — instead of leaving the webhook to be re-delivered into the same constraint forever.
 
-**Legacy creators birth tentative slots (HOIf/#1202)**: the webhook's LEGACY creators (consultation/subscription slot, webinar payer seat, class session) now write `isTentative: true` instead of confirmed rows. Confirmation is owned exclusively by `confirmExistingAppointment`'s event-state guard — so a capture landing on a CANCELLED/DRAFT booking commits only tentative ghosts (swept by the #830 orphan cleanup) and refunds, never confirmed slots on a dead calendar. Capacity recounts are tentative-inclusive, so nothing else changes.
+**Legacy creators birth tentative slots (HOIf/#1202)**: the webhook's LEGACY creators (consultation/mentorship slot, webinar payer seat, class session) now write `isTentative: true` instead of confirmed rows. Confirmation is owned exclusively by `confirmExistingAppointment`'s event-state guard — so a capture landing on a CANCELLED/DRAFT booking commits only tentative ghosts (swept by the #830 orphan cleanup) and refunds, never confirmed slots on a dead calendar. Capacity recounts are tentative-inclusive, so nothing else changes.
 
 ### Flash-sale behavior (B4/B8c/B5)
 
 Three cooperating changes make a hot event or hot slot survivable:
 
 1. **Optimistic capacity pre-check (WEBINAR/CLASS)** — before the event mutex is even requested, one bounded read answers "already sold out" via the SAME capacity helpers the authoritative recount uses (`readEventCapacity` in `lib/payments/checkout/locks.ts`). The overwhelming majority of losers in a drop fail fast with a plain **409 `EVENT_SOLD_OUT`** ("sold out, card not charged") instead of queueing into the function timeout.
-2. **Bounded waiter budgets** — checkout's lock acquisitions (`event-checkout`, `consultee-booking`) pass `CHECKOUT_WAIT_RETRY_CONFIG` (5 retries ≈ 7s worst case), far inside the ~26s function ceiling. The loser of a near-capacity race now gets a structured **409 `EVENT_CHECKOUT_BUSY` / `CONSULTEE_BOOKING_BUSY` with `retryAfter`**, never a raw 504; contention errors are typed classes (`EventCheckoutBusyError`, `ConsulteeBookingBusyError`), not message-sniffed strings.
+2. **Bounded waiter budgets** — checkout's lock acquisitions (`event-checkout`, `learner-booking`) pass `CHECKOUT_WAIT_RETRY_CONFIG` (5 retries ≈ 7s worst case), far inside the ~26s function ceiling. The loser of a near-capacity race now gets a structured **409 `EVENT_CHECKOUT_BUSY` / `LEARNER_BOOKING_BUSY` with `retryAfter`**, never a raw 504; contention errors are typed classes (`EventCheckoutBusyError`, `LearnerBookingBusyError`), not message-sniffed strings.
 3. **Client single auto-retry (B5)** — all four checkout submit paths wrap their request in `fetchCheckoutWithBusyRetry`: on a structured BUSY 409 it shows "your card has not been charged, retrying in Ns…" once, waits the advised pause (capped at 20s), and retries exactly once. The stable `clientIdempotencyKey` rides both attempts and the server CASes on it, so the retry cannot mint a duplicate order.
 
 The Serializable participant recount inside the mutex remains the authoritative capacity gate end to end; everything above only changes where the losers find out and how that feels.
@@ -253,13 +253,13 @@ The Serializable participant recount inside the mutex remains the authoritative 
 
 Runs outside the transaction. Failures are logged but do not roll back the payment. Background jobs serve as safety nets.
 
-| Step | Action                                                                                                                                                                                                                                                                                              | Safety Net                       |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| 1    | `createEarningsFromPayment()`                                                                                                                                                                                                                                                                       | `sync-payment-earnings` cron job |
-| 2    | `createInvoiceFromPayment()`                                                                                                                                                                                                                                                                        | Manual reconciliation            |
-| 3    | `sendPaymentSuccessNotification()` -- payment-success email (M7: runs post-commit so a rollback cannot leave a false confirmation)                                                                                                                                                                  | N/A                              |
-| 4    | `notifyPaymentSuccess()` via Novu (to consultee)                                                                                                                                                                                                                                                    | N/A                              |
-| 5    | `notifyAppointmentBooked()` via Novu (to consultant + consultee) — **skipped when the appointment has no slots yet** (subscription placeholder): the template renders a session time, and a blank placeholder was the payer's first booking message. Allocation-time notification lands with PR 2c. | N/A                              |
+| Step | Action                                                                                                                                                                                                                                                                                      | Safety Net                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| 1    | `createEarningsFromPayment()`                                                                                                                                                                                                                                                               | `sync-payment-earnings` cron job |
+| 2    | `createInvoiceFromPayment()`                                                                                                                                                                                                                                                                | Manual reconciliation            |
+| 3    | `sendPaymentSuccessNotification()` -- payment-success email (M7: runs post-commit so a rollback cannot leave a false confirmation)                                                                                                                                                          | N/A                              |
+| 4    | `notifyPaymentSuccess()` via Novu (to learner)                                                                                                                                                                                                                                              | N/A                              |
+| 5    | `notifyAppointmentBooked()` via Novu (to expert + learner) — **skipped when the appointment has no slots yet** (mentorship placeholder): the template renders a session time, and a blank placeholder was the payer's first booking message. Allocation-time notification lands with PR 2c. | N/A                              |
 
 ### Per-Type Confirmation Differences
 
@@ -268,7 +268,7 @@ The `confirmExistingAppointment()` function handles each type differently to pre
 | Type         | Confirmation Scope                   | Details                                                                                             |
 | ------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | Consultation | All slots on the appointment         | Single user per appointment                                                                         |
-| Subscription | All slots on the appointment         | Single user per appointment. Status stays PENDING until consultant allocates slots.                 |
+| Mentorship   | All slots on the appointment         | Single user per appointment. Status stays PENDING until expert allocates slots.                     |
 | Webinar      | Only the paying user's slots         | Shared appointment. Filters by `userId` to avoid confirming other participants.                     |
 | Class        | All user's slots across ALL sessions | Filters by `userId` + `classId`. Payment links to first appointment but confirms all session slots. |
 
@@ -279,7 +279,7 @@ Cleans up tentative appointments when payment fails:
 1. Idempotency check -- skip if already `FAILED`
 2. Guard against `SUCCEEDED` to `FAILED` transition (ignores late failure webhooks)
 3. Updates payment status to `FAILED`
-4. Deletes tentative slots; if no slots remain, deletes the appointment and associated consultation/subscription
+4. Deletes tentative slots; if no slots remain, deletes the appointment and associated consultation/mentorship
 5. Sends failure email with retry URL and 48-hour expiry
 6. Sends Novu notification (fire-and-forget)
 
@@ -314,10 +314,10 @@ if (payment.appointmentId) {
 }
 ```
 
-For subscriptions specifically, the legacy flow logs a warning since all new subscriptions should create a placeholder appointment during checkout:
+For mentorships specifically, the legacy flow logs a warning since all new mentorships should create a placeholder appointment during checkout:
 
 ```
-"Creating subscription via webhook - expected only for old payments"
+"Creating mentorship via webhook - expected only for old payments"
 ```
 
 ---

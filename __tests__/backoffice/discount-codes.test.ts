@@ -4,6 +4,7 @@
  * bodies the form submits.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -36,7 +37,7 @@ describe("the code's stored form", () => {
     ["welcome10", "WELCOME10"],
     ["  Welcome10 ", "WELCOME10"],
     ["FLAT-200", "FLAT-200"],
-  ])("normalises %p to %p", (typed, storedForm) => {
+  ])("normalises %j to %j", (typed, storedForm) => {
     expect(normalizeDiscountCode(typed)).toBe(storedForm);
   });
 
@@ -61,7 +62,7 @@ describe("the code's stored form", () => {
   });
 
   it.each(["AB", "WEL COME", "SAVE%10", "", "A".repeat(33)])(
-    "refuses %p as a code",
+    "refuses %j as a code",
     (typed) => {
       expect(discountCodeTextSchema.safeParse(typed).success).toBe(false);
     },
@@ -94,7 +95,7 @@ describe("what checkout accepts", () => {
         maxDiscountPaise: null,
       },
     ],
-  ] as const)("accepts %p, and checkout prices it", (terms) => {
+  ] as const)("accepts %j, and checkout prices it", (terms) => {
     expect(discountTermsRefusal(terms)).toBeNull();
     expect(() => computeDiscountPaise(100_000, terms)).not.toThrow();
   });
@@ -132,7 +133,7 @@ describe("what checkout accepts", () => {
         maxDiscountPaise: null,
       },
     ],
-  ] as const)("refuses %p, which checkout would throw on", (terms) => {
+  ] as const)("refuses %j, which checkout would throw on", (terms) => {
     expect(discountTermsRefusal(terms)).not.toBeNull();
     expect(() => computeDiscountPaise(100_000, terms)).toThrow();
   });
@@ -295,7 +296,7 @@ describe("what the list says", () => {
       },
       "₹199.50 off",
     ],
-  ] as const)("%p gives %p", (terms, words) => {
+  ] as const)("%j gives %j", (terms, words) => {
     expect(describeDiscount(terms)).toBe(words);
   });
 
@@ -322,7 +323,7 @@ describe("exact conversions", () => {
     ["0.07", 7],
     ["12.555", null],
     ["1e1", null],
-  ])("reads %p%% as %p basis points", (text, bps) => {
+  ])('reads "$0"% as $1 basis points', (text, bps) => {
     expect(percentToBps(text)).toBe(bps);
   });
 

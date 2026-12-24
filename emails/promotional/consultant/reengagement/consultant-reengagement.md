@@ -1,4 +1,4 @@
-# Consultant Re-engagement Email
+# Expert Re-engagement Email
 
 ## 14-Day Non-Responder | Last Attempt
 
@@ -22,7 +22,7 @@ I've sent you a few emails about **Familiarise** over the past two weeks. You ha
 
 But before I do, here is what Familiarise does:
 
-Consultants manage consultations, subscription programs, webinars, and classes from one platform instead of juggling Calendly + Stripe + Zoom + course platforms + spreadsheets.
+Experts manage consultations, mentorship programs, webinars, and classes from one platform instead of juggling Calendly + Stripe + Zoom + course platforms + spreadsheets.
 
 **I reached out to you specifically because** [PERSONALIZED REASON: noticed your work in X / saw you're doing Y / thought you'd benefit from Z].
 
@@ -49,7 +49,7 @@ Best,
 [Your Name]
 Founder, Familiarise
 
-P.S. - If you know another consultant who might benefit from this, I'd be grateful for an introduction. Even if it's not right for you, maybe it helps someone in your network.
+P.S. - If you know another expert who might benefit from this, I'd be grateful for an introduction. Even if it's not right for you, maybe it helps someone in your network.
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * it, which must pick exactly the rows the function names.
  */
 
+import { describe, expect, it } from "vitest";
 import type { Prisma } from "@prisma/client";
 
 import {

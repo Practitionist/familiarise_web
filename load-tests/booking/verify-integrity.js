@@ -22,12 +22,12 @@
 //
 // Run after every storm:
 //   k6 run --env BASE_URL=... --env VERIFY_COOKIE=... \
-//          --env CONSULTANT_PROFILE_IDS=... load-tests/booking/verify-integrity.js
+//          --env EXPERT_PROFILE_IDS=... load-tests/booking/verify-integrity.js
 
 import { check } from "k6";
 import { Counter } from "k6/metrics";
 import {
-  CONSULTANT_PROFILE_IDS,
+  EXPERT_PROFILE_IDS,
   EVENT_CAPACITY,
   EVENT_EXCLUDE_USER_IDS,
   EVENT_ID,
@@ -65,11 +65,11 @@ function isConfirmed(slot) {
   );
 }
 
-function checkConsultantMinutes() {
+function checkExpertMinutes() {
   const startDate = new Date(windowStartMs()).toISOString();
   const endDate = new Date(windowEndMs()).toISOString();
 
-  for (const profileId of CONSULTANT_PROFILE_IDS) {
+  for (const profileId of EXPERT_PROFILE_IDS) {
     const res = get(
       `/api/slots/appointments?expertProfileId=${profileId}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
       { cookie: VERIFY_COOKIE, tag: "verify_slots" },
@@ -178,12 +178,12 @@ export default function () {
   // With neither oracle configured this script checks nothing and then reports
   // PASS, because `integrity_violations` stays at zero. A verdict nobody
   // measured is worse than no verdict at all.
-  if (CONSULTANT_PROFILE_IDS.length === 0 && !EVENT_ID) {
+  if (EXPERT_PROFILE_IDS.length === 0 && !EVENT_ID) {
     throw new Error(
-      "No integrity oracle configured — set CONSULTANT_PROFILE_IDS (the double-booking sweep), EVENT_ID (the capacity check), or both.",
+      "No integrity oracle configured — set EXPERT_PROFILE_IDS (the double-booking sweep), EVENT_ID (the capacity check), or both.",
     );
   }
-  checkConsultantMinutes();
+  checkExpertMinutes();
   checkEventCapacity();
 }
 

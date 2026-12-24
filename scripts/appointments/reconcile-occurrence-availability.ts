@@ -43,8 +43,8 @@ export interface SlotReconciliationResult {
 }
 
 interface DoubleBookingInfo {
-  consultantId: string;
-  consultantName: string;
+  expertId: string;
+  expertName: string;
   slotTime: string;
   appointments: string[];
 }
@@ -65,7 +65,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
   // The completion from-set is the point: a partial reschedule releases a slot
   // as isTentative=true / completionStatus=RESCHEDULED while leaving the parent
   // APPROVED, so the parent-status guard below does not see it. Stamping such a
-  // slot confirmed blocks the consultant's calendar for a session nobody will
+  // slot confirmed blocks the expert's calendar for a session nobody will
   // deliver. CANCELLED is excluded for the same reason.
   const CLEARABLE_COMPLETION_STATUSES: OccurrenceCompletionStatus[] = [
     OccurrenceCompletionStatus.SCHEDULED,
@@ -241,7 +241,7 @@ function readDoubleBookingPage(
     // FIX #625: Include all 5 appointment types (not just consultation/subscription)
     // so webinar and class overlaps are also detected. Note: trial sessions
     // typically lack SUCCEEDED payments, so they won't match this query's
-    // payment filter — their inclusion here is for consultant resolution only.
+    // payment filter — their inclusion here is for expert resolution only.
     include: {
       appointment: {
         include: {
@@ -376,22 +376,22 @@ async function detectDoubleBookings(now: Date): Promise<{
 
     console.log(`Checking ${confirmedSlots.length} confirmed future slots`);
 
-    // Group slots by consultant
-    const slotsByConsultant = new Map<
+    // Group slots by expert
+    const slotsByExpert = new Map<
       string,
       Array<{
         slot: (typeof confirmedSlots)[0];
-        consultantId: string;
+        expertId: string;
         expertProfileId: string;
-        consultantName: string;
+        expertName: string;
       }>
     >();
 
     for (const slot of confirmedSlots) {
-      // FIX #625: Resolve consultant from all 5 appointment types
+      // Resolve expert from all 5 appointment types
       const {
         consultation,
-        mentorship: subscription,
+        mentorship,
         webinar,
         class: classEvent,
         trial,
@@ -399,31 +399,29 @@ async function detectDoubleBookings(now: Date): Promise<{
 
       const expertProfile =
         consultation?.consultationPlan.expertProfile ||
-        subscription?.mentorshipPlan.expertProfile ||
+        mentorship?.mentorshipPlan.expertProfile ||
         webinar?.webinarPlan.expertProfile ||
         classEvent?.classPlan.expertProfile ||
         trial?.expertProfile;
 
       if (!expertProfile) continue;
 
-      const consultantId = expertProfile.user.id;
-      const consultantName = expertProfile.user.name || "Unknown";
+      const expertId = expertProfile.user.id;
+      const expertName = expertProfile.user.name || "Unknown";
 
-      if (!slotsByConsultant.has(consultantId)) {
-        slotsByConsultant.set(consultantId, []);
+      if (!slotsByExpert.has(expertId)) {
+        slotsByExpert.set(expertId, []);
       }
-      slotsByConsultant.get(consultantId)!.push({
+      slotsByExpert.get(expertId)!.push({
         slot,
-        consultantId,
+        expertId,
         expertProfileId: expertProfile.id,
-        consultantName,
+        expertName,
       });
     }
 
-    // Check for overlaps within each consultant's slots
-    for (const [consultantId, slots] of Array.from(
-      slotsByConsultant.entries(),
-    )) {
+    // Check for overlaps within each expert's slots
+    for (const [expertId, slots] of Array.from(slotsByExpert.entries())) {
       // Sort by start time
       const sortedSlots = [...slots].sort(
         (a: { slot: { startsAt: Date } }, b: { slot: { startsAt: Date } }) =>
@@ -438,8 +436,8 @@ async function detectDoubleBookings(now: Date): Promise<{
         if (current.slot.endsAt > next.slot.startsAt) {
           // Double booking detected!
           const doubleBooking: DoubleBookingInfo = {
-            consultantId,
-            consultantName: current.consultantName,
+            expertId,
+            expertName: current.expertName,
             slotTime: `${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()}`,
             appointments: [current.slot.appointmentId, next.slot.appointmentId],
           };
@@ -464,7 +462,7 @@ async function detectDoubleBookings(now: Date): Promise<{
           if (!alreadyRecorded) {
             await recordSystemErrorSafe({
               category: "BOOKING",
-              summary: `double-booking detected for consultant ${current.expertProfileId}`,
+              summary: `double-booking detected for expert ${current.expertProfileId}`,
               err: new Error(
                 `Overlapping occurrences ${current.slot.id} / ${next.slot.id}`,
               ),
@@ -484,7 +482,7 @@ async function detectDoubleBookings(now: Date): Promise<{
           }
 
           console.log(`\n🚨 DOUBLE BOOKING DETECTED:`);
-          console.log(`   Consultant: ${current.consultantName}`);
+          console.log(`   Expert: ${current.expertName}`);
           console.log(
             `   Slot 1: ${current.slot.id} (${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()})`,
           );

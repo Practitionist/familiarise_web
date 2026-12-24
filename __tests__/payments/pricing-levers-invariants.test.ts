@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * never touches the expert's share: regime × rail × pre-tax modifier × credits.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { calculatePricing } from "@/app/checkout/plans/math";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
 import {
@@ -163,7 +164,9 @@ describe("pricing levers invariants", () => {
   ])(
     "spends a fee waiver at capture only without promo: %s",
     async (_name, row, spends) => {
-      const updateMany = jest.fn(async () => ({ count: 1 }));
+      const updateMany = vi.fn(async function () {
+        return { count: 1 };
+      });
       const tx = {
         expertFeeWaiver: {
           findFirst: async () => ({ id: "w_1" }),

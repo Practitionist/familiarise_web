@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,7 @@
  * pricing's Save.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -19,14 +20,14 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSurfaces: "all" | string[] = "all";
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/dashboard/admin/referral-credits",
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -39,10 +40,10 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
@@ -67,21 +68,19 @@ let requests: { url: string; init?: RequestInit }[] = [];
 /** Serves each request from `answer`; a reply's status defaults to 200. */
 function serve(answer: (url: string, init?: RequestInit) => Reply) {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      const { status = 200, body } = answer(url, init);
-      const response = {
-        ok: status < 400,
-        status,
-        json: async () => body,
-        headers: { get: () => null },
-        clone: () => response,
-      };
-      return response;
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    const { status = 200, body } = answer(url, init);
+    const response = {
+      ok: status < 400,
+      status,
+      json: async () => body,
+      headers: { get: () => null },
+      clone: () => response,
+    };
+    return response;
+  }) as unknown as typeof fetch;
 }
 
 const sent = (method: string) =>
@@ -346,7 +345,7 @@ describe("Discount codes", () => {
     (_name, overrides) => {
       serve(() => ({ body: {} }));
       renderWithQuery(
-        <DiscountCodeForm code={code(overrides)} onClose={jest.fn()} />,
+        <DiscountCodeForm code={code(overrides)} onClose={vi.fn()} />,
       );
       expect(screen.getByText(LOCKED_LINE)).toBeInTheDocument();
       expect(screen.getByLabelText("Code *")).toBeDisabled();
@@ -367,7 +366,7 @@ describe("Discount codes", () => {
   it("leaves every field open on a code no one has used, and on a new code", () => {
     serve(() => ({ body: {} }));
     const { unmount } = renderWithQuery(
-      <DiscountCodeForm code={code()} onClose={jest.fn()} />,
+      <DiscountCodeForm code={code()} onClose={vi.fn()} />,
     );
     expect(screen.queryByText(LOCKED_LINE)).toBeNull();
     expect(screen.getByLabelText("Code *")).toBeEnabled();
@@ -375,7 +374,7 @@ describe("Discount codes", () => {
     expect(screen.getByLabelText("Percent off *")).toBeEnabled();
     unmount();
 
-    renderWithQuery(<DiscountCodeForm code={null} onClose={jest.fn()} />);
+    renderWithQuery(<DiscountCodeForm code={null} onClose={vi.fn()} />);
     expect(
       screen.getByRole("heading", { name: "New discount code" }),
     ).toBeInTheDocument();
@@ -383,7 +382,7 @@ describe("Discount codes", () => {
   });
 
   it("an edit of a used code sends only the changed field, as a PATCH", async () => {
-    const onClose = jest.fn();
+    const onClose = vi.fn();
     serve(() => ({ body: {} }));
     renderWithQuery(
       <DiscountCodeForm code={code({ currentUses: 3 })} onClose={onClose} />,
@@ -405,7 +404,7 @@ describe("Discount codes", () => {
   });
 
   it("shows the route's refusal in the form and keeps it open", async () => {
-    const onClose = jest.fn();
+    const onClose = vi.fn();
     serve(() => ({
       status: 409,
       body: {
@@ -689,7 +688,7 @@ describe("Referral tabs", () => {
   });
 
   it.each(["12.345", "101", "-5"])(
-    "refuses the share %p and sends nothing",
+    "refuses the share %j and sends nothing",
     async (typed) => {
       serve(() => ({ body: { config } }));
       renderWithQuery(<ProgramEconomicsTab />);

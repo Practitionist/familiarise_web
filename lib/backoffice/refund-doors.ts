@@ -5,9 +5,11 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { storedSessionsSold } from "@/lib/booking/class-series";
+import { occurrenceRefundKey } from "@/lib/booking/seat-session-refund";
 import { reportSeatSessionsUnknown } from "@/lib/booking/seat-sessions-unknown";
 import {
   failedSessionRefundPaise,
+  readSessionShare,
   sessionNumberRefunded,
 } from "@/lib/booking/session-number-refunds";
 
@@ -22,6 +24,7 @@ import {
   type RefundReplayRequest,
 } from "@/lib/payments/operations/refund";
 import { refundMetadataSchema } from "@/schemas/refund-metadata";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { OpsRefusal } from "./ops-refusal-error";
 import type { PricedRequest } from "./ops-action-log";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
@@ -86,7 +89,7 @@ export async function ladderOverrideAmount(
     );
   }
   const quote = quoteBookingRefund({
-    policy: { ...ctx.policy, consultantInitiatedPct: tierOverridePct },
+    policy: { ...ctx.policy, expertInitiatedPct: tierOverridePct },
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     slotsTotal: ctx.slotsTotal,
     sessionsRemaining: ctx.sessionsRemaining,
@@ -96,8 +99,8 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.mentorshipId,
-    isConsultantInitiated: true,
+    isMentorship: !!appointment.mentorshipId,
+    isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
     refundablePaise: ctx.paidPayment.refundablePaise,
@@ -145,12 +148,100 @@ export async function refundInFlightOr(
   };
 }
 
+/** The key an operator's refund goes under, and the class session it pays only a part of. */
+export type IssueRefundKeys = { dedupeKey: string; paysSession?: string };
+
+/**
+ * An operator's refund of a named session goes under the session's own key, so it is refunded once. One of less
+ * than a class session still owes goes under the click's key and records its part, so the learner's option, the
+ * make-up's remedy and the seat's own refund still return the rest. A UUID has no colon: never equals `ops:credits:…`.
+ */
+export async function issueRefundKeys(body: {
+  paymentId: string;
+  idempotencyKey: string;
+  occurrenceId?: string;
+  amountPaise?: number;
+}): Promise<IssueRefundKeys> {
+  const { paymentId, occurrenceId, amountPaise } = body;
+  const clickKey = `ops:${body.idempotencyKey}`;
+  if (!occurrenceId) return { dedupeKey: clickKey };
+  const sessionKey = occurrenceRefundKey(occurrenceId, paymentId);
+  const whole = { dedupeKey: sessionKey };
+  if (amountPaise === undefined) return whole;
+  const part = { dedupeKey: clickKey, paysSession: sessionKey };
+  // A repeated click answers the refund it already made, under whichever key that was.
+  const made = await prisma.refund.findMany({
+    where: {
+      dedupeKey: { in: [clickKey, sessionKey] },
+      status: { in: ["SUCCEEDED", "PENDING"] },
+    },
+    select: { dedupeKey: true },
+  });
+  if (made.some((r) => r.dedupeKey === clickKey)) return part;
+  if (made.length > 0) return whole;
+  return amountPaise < (await classSessionLeftPaise(paymentId, occurrenceId))
+    ? part
+    : whole;
+}
+
+/** What a class session still owes a live seat's payment: its owed refund's figure while one waits under its key, else its price less the parts returned; 0 for any other session. */
+async function classSessionLeftPaise(
+  paymentId: string,
+  occurrenceId: string,
+): Promise<number> {
+  const occurrence = await prisma.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: {
+      appointmentId: true,
+      ordinal: true,
+      appointment: { select: { classId: true } },
+    },
+  });
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId, deletedAt: null },
+    select: {
+      appointmentId: true,
+      userId: true,
+      refundOwedKey: true,
+      refundOwedPaise: true,
+    },
+  });
+  const { appointmentId, ordinal } = occurrence ?? {};
+  if (
+    !occurrence?.appointment.classId ||
+    !appointmentId ||
+    ordinal === undefined ||
+    payment?.appointmentId !== appointmentId
+  ) {
+    return 0;
+  }
+  const seat = await prisma.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      status: { in: LIVE_PARTICIPANT_STATUSES },
+      OR: [{ paymentId }, { paymentId: null, userId: payment.userId }],
+    },
+    select: { id: true },
+  });
+  if (!seat) return 0;
+  if (payment.refundOwedKey === occurrenceRefundKey(occurrenceId, paymentId)) {
+    return Number(payment.refundOwedPaise ?? 0);
+  }
+  const share = await readSessionShare(prisma, {
+    appointmentId,
+    paymentId,
+    ordinal,
+  });
+  return share.outstandingPaise;
+}
+
 /** The occurrence must sit on the payment's booking under a live seat it funds, or one a failed session refund names. */
 async function assertSessionOnPayment(
   paymentId: string,
   occurrenceId: string,
-  dedupeKey: string,
+  amountPaise: number | undefined,
 ) {
+  const sessionKey = occurrenceRefundKey(occurrenceId, paymentId);
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
     select: {
@@ -195,7 +286,7 @@ async function assertSessionOnPayment(
   if (
     !seat &&
     onBooking &&
-    (await failedSessionRefundPaise(prisma, { paymentId, key: dedupeKey })) !==
+    (await failedSessionRefundPaise(prisma, { paymentId, key: sessionKey })) !==
       null
   ) {
     seat = await seatOf(false);
@@ -223,12 +314,26 @@ async function assertSessionOnPayment(
         appointmentId: occurrence.appointmentId,
         paymentId,
         ordinal: occurrence.ordinal,
-        exceptKey: dedupeKey,
+        exceptKey: sessionKey,
       })
     ) {
       throw new OpsRefusal(
         "SESSION_ALREADY_REFUNDED",
         "This session can no longer be refunded.",
+      );
+    }
+    // Once a part of it was returned, no more than the rest goes back for the session.
+    const { partPaid, outstandingPaise } = await readSessionShare(prisma, {
+      appointmentId: occurrence.appointmentId,
+      paymentId,
+      ordinal: occurrence.ordinal,
+      exceptKey: sessionKey,
+    });
+    if (partPaid && (amountPaise ?? Infinity) > outstandingPaise) {
+      throw new OpsRefusal(
+        "AMOUNT_OVER_SESSION",
+        `At most ${formatCurrencyAmount(outstandingPaise, "INR")} of this session is left to refund.`,
+        422,
       );
     }
     return payment;
@@ -266,7 +371,7 @@ export async function assertSessionRefundable(args: {
     await assertSessionOnPayment(
       args.paymentId,
       args.occurrenceId,
-      args.dedupeKey,
+      args.amountPaise,
     );
     return;
   }

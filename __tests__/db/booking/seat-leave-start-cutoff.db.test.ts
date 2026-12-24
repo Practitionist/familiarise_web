@@ -10,6 +10,7 @@
  *  - a class exit, or a class leave, whose price changed during the wait no
  *    longer matches the quote the learner confirmed, and is refused.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
 import { readRefundQuoteChanged } from "../../../lib/appointments/cancel-requote";
@@ -35,7 +36,7 @@ import {
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** A paid ₹500 webinar seat starting in a day, refunded in full up to its start (the host moved it after the purchase). */
 async function webinarSeatRefundedToTheStart() {

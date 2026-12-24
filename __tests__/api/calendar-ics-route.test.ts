@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The signed .ics link: a paid, unrefunded seat only, one 404 for every refusal, no video link.
 
-jest.mock("../../lib/rate-limit", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   calendarLimiter: {},
   getClientIp: () => "203.0.113.7",
 }));
-const findFirst = jest.fn();
-const seats: Row[] = [];
-jest.mock("../../lib/prisma", () => ({
+const findFirst = vi.hoisted(() => vi.fn());
+const seats: Row[] = vi.hoisted(() => []);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findFirst: (...a: unknown[]) => findFirst(...a) },

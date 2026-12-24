@@ -19,6 +19,16 @@
  *    shortage nor a partial plan.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 import "../fixtures/allocator-world";
@@ -28,36 +38,41 @@ import {
   mockValidateFn,
 } from "../fixtures/allocator-world";
 
-const mockReportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
+  reportSentryMessage: undefined,
 }));
 
-const addBreadcrumb = jest.fn();
-jest.mock("@sentry/nextjs", () =>
-  jest
-    .requireActual("../fixtures/allocator-world")
-    .allocatorSentryModule(() => addBreadcrumb),
+const addBreadcrumb = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/allocator-world")>(
+      "../fixtures/allocator-world",
+    )
+  ).allocatorSentryModule(() => addBreadcrumb),
 );
 /**
  * The one hook that fires INSIDE the day sweep: the custom-availability index
  * is built on the first candidate the sweep asks about. `mockSpendMs` is how much
  * simulated time that first build costs, which is how a search that would take
- * 13 real seconds is reproduced in microseconds. (jest.mock factories may only
+ * 13 real seconds is reproduced in microseconds. (vi.mock factories may only
  * close over `mock`-prefixed bindings.)
  */
-let mockIndexBuilds = 0;
-let mockSpendMs = 0;
-jest.mock("../../utils/scheduling-engine/availability-search", () => {
-  const actual = jest.requireActual(
-    "../../utils/scheduling-engine/availability-search",
-  );
+let mockIndexBuilds = vi.hoisted(() => 0);
+let mockSpendMs = vi.hoisted(() => 0);
+vi.mock("../../utils/scheduling-engine/availability-search", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../utils/scheduling-engine/availability-search")
+  >("../../utils/scheduling-engine/availability-search");
   return {
     ...actual,
-    buildAvailabilityIndex: (rows: unknown) => {
+    buildAvailabilityIndex: (
+      rows: Parameters<typeof actual.buildAvailabilityIndex>[0],
+    ) => {
       mockIndexBuilds += 1;
       if (mockIndexBuilds === 1 && mockSpendMs > 0) {
-        jest.setSystemTime(Date.now() + mockSpendMs);
+        vi.setSystemTime(Date.now() + mockSpendMs);
       }
       return actual.buildAvailabilityIndex(rows);
     },
@@ -73,7 +88,7 @@ import {
 } from "@/utils/scheduling-engine/availability-search";
 import { ScheduleType } from "@prisma/client";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 const at = (iso: string) => new Date(iso);
 
 /** `count` non-overlapping two-hour rows, one per day, from `startIso`. */
@@ -89,7 +104,7 @@ function customRows(startIso: string, count: number) {
   });
 }
 
-/** A 12-month class: 8 sessions, 1/week, over a consultant with published days. */
+/** A 12-month class: 8 sessions, 1/week, over an expert with published days. */
 function classWith(rows: ReturnType<typeof customRows>) {
   return {
     id: "class-1",
@@ -129,50 +144,50 @@ function classWith(rows: ReturnType<typeof customRows>) {
 
 const mockTx = {
   class: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findUnique: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   expertProfile: {
-    findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
-  collaborator: { findMany: jest.fn().mockResolvedValue([]) },
+  collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   appointmentWaitlist: { findFirst: async () => null },
   appointmentParticipant: {
     // Live seats on the event; a sold webinar/class refuses a re-plan.
-    count: jest.fn().mockResolvedValue(0),
-    createMany: jest.fn().mockResolvedValue({ count: 1 }),
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    count: vi.fn().mockResolvedValue(0),
+    createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
-  bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+  bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
   appointment: {
-    findUnique: jest.fn().mockResolvedValue(null),
-    findMany: jest.fn().mockResolvedValue([]),
-    findFirst: jest.fn().mockResolvedValue(null),
-    create: jest.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
-    update: jest.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
-    deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    findUnique: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([]),
+    findFirst: vi.fn().mockResolvedValue(null),
+    create: vi.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
+    update: vi.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
+    deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
   },
   appointmentOccurrence: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
-    count: jest.fn().mockResolvedValue(0),
+    findFirst: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    count: vi.fn().mockResolvedValue(0),
   },
-  $executeRaw: jest.fn().mockResolvedValue(1),
+  $executeRaw: vi.fn().mockResolvedValue(1),
 };
 
-let warn: jest.SpyInstance;
+let warn: MockInstance;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-05-01T00:00:00Z"));
-  warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-05-01T00:00:00Z"));
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   addBreadcrumb.mockClear();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockIndexBuilds = 0;
   mockSpendMs = 0;
 
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
@@ -189,7 +204,7 @@ beforeEach(() => {
 
 afterEach(() => {
   warn.mockRestore();
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 const budgetWarnings = () =>
@@ -260,7 +275,7 @@ describe("the merged custom-availability index", () => {
     ]);
     // An atom spanning the SEAM of two back-to-back rows is still refused: the
     // scan this replaces tested ONE row at a time, and a merge that crossed the
-    // seam would silently widen what a consultant published.
+    // seam would silently widen what an expert published.
     expect(indexCoversAtom(merged, at("2026-09-20T11:30:00Z").getTime())).toBe(
       false,
     );
@@ -330,7 +345,7 @@ describe("the search's time budget", () => {
     );
   });
 
-  it("says it spent the budget, once, with the consultant and event named", async () => {
+  it("says it spent the budget, once, with the expert and event named", async () => {
     mockTx.class.findUnique.mockResolvedValue(
       classWith(customRows("2025-06-01T09:00:00.000Z", 120)),
     );
@@ -347,7 +362,7 @@ describe("the search's time budget", () => {
     expect(budgetWarnings()).toHaveLength(1);
     expect(budgetWarnings()[0][1]).toMatchObject({
       budgetMs: 10_000,
-      consultantUserId: "consultant-user-1",
+      expertUserId: "consultant-user-1",
       expertProfileId: "consultant-profile-1",
       eventType: "class",
       eventId: "class-1",
@@ -376,7 +391,7 @@ describe("the search's time budget", () => {
     });
 
     // A partial plan from a walk that never saw the whole window would not be
-    // the earliest fit; the consultant retries or picks the times by hand.
+    // the earliest fit; the expert retries or picks the times by hand.
     expect(result.success).toBe(false);
     expect(result.errorCode).toBe("SEARCH_TIMEOUT");
     expect(placedOccurrences()).toHaveLength(0);
@@ -418,7 +433,7 @@ describe("createSearchBudget", () => {
   it("defaults to Date.now, which is what the allocator passes", () => {
     const budget = createSearchBudget(10_000);
     expect(budget.exhausted()).toBe(false);
-    jest.setSystemTime(Date.now() + 10_001);
+    vi.setSystemTime(Date.now() + 10_001);
     expect(budget.exhausted()).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * How checkout names a subscription plan's length and price: the price is
+ * How checkout names a mentorship plan's length and price: the price is
  * charged once and covers the whole plan, in weeks or in months.
  */
 

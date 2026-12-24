@@ -22,7 +22,7 @@ Total: 74 cases.
 - **Host:** H2 (IST, F-AV2: Mon/Wed/Fri 18:00–21:00, Tue/Thu 07:00–09:00). H3 (America/New_York) for the DST series and as co-instructor; H4 (Asia/Kathmandu) for the :45 zone; OH/OX for the org catalog class.
 - **Learners:** B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), B4 (IST, used as the late joiner), DR (Australia/Sydney).
 - **Classes created here:** `qa-CL-01` (8 sessions, ₹1,000, capacity 5, cutoff 3) for enrolment and late join; `qa-CL-08`/`qa-CL-13` (unscheduled) for the scheduler; `qa-CL-38` (sold) for the series move; `qa-CL-51` (16 sessions, ₹1,600) for cancels, make-ups and the exit right; fresh sold classes for CL-63 to CL-73.
-- **Busy fixtures:** one confirmed H2 session in the next 4 weeks (B2's `qa-SU-14` subscription session from 04, or a webinar from 05).
+- **Busy fixtures:** one confirmed H2 session in the next 4 weeks (B2's `qa-SU-14` mentorship session from 04, or a webinar from 05).
 
 ## Run order
 

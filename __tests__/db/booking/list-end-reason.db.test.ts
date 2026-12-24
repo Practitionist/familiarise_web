@@ -4,34 +4,45 @@
  * a lapsed hold or approval "Payment was not completed in time.", a hold the
  * learner closed with Request again names that.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
-import { getConsultantAppointments } from "../../../lib/data/consultant-appointments";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
-import { mapConsultantAppointments } from "../../../lib/appointments/map-consultant";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
+import { getExpertAppointments } from "../../../lib/data/expert-appointments";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
+import { mapExpertAppointments } from "../../../lib/appointments/map-expert";
 import { appointmentStatusLine } from "../../../lib/appointments/occurrences";
 import { lapseApprovedRequest } from "../../../lib/booking/lapse-approved-request";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 
 import { closeOrderForRequestAgain } from "../../../lib/booking/request-again";
@@ -45,12 +56,12 @@ async function seed(shape: {
   payment: "PENDING" | "EXPIRED";
 }) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(4, 13);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: shape.status,
@@ -59,28 +70,28 @@ async function seed(shape: {
       payment: { status: shape.payment, expiresAt: ago(60_000) },
     },
   );
-  return { host, consultee, request };
+  return { host, learner, request };
 }
 
 async function lines(s: Awaited<ReturnType<typeof seed>>) {
   const now = new Date();
-  const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(s.consultee.learnerProfileId, {
+  const learnerRow = mapLearnerEvents(
+    await readLearnerEvents(s.learner.learnerProfileId, {
       kind: "personal",
     }),
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
-  const rows = await getConsultantAppointments({
+  const rows = await getExpertAppointments({
     expertProfileId: s.host.expertProfileId,
     scope: { kind: "personal" },
   });
-  const expertRow = mapConsultantAppointments(
-    { appointments: rows, consultantId: s.host.expertProfileId },
+  const expertRow = mapExpertAppointments(
+    { appointments: rows, expertId: s.host.expertProfileId },
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
   return {
-    learner: learnerRow && appointmentStatusLine(learnerRow, "consultee"),
-    expert: expertRow && appointmentStatusLine(expertRow, "consultant"),
+    learner: learnerRow && appointmentStatusLine(learnerRow, "learner"),
+    expert: expertRow && appointmentStatusLine(expertRow, "expert"),
   };
 }
 
@@ -120,7 +131,7 @@ describe("a list row's end reason", () => {
     await expect(
       closeOrderForRequestAgain({
         appointmentId: s.request.appointmentId,
-        userId: s.consultee.userId,
+        userId: s.learner.userId,
       }),
     ).resolves.toEqual({ ok: true, closed: 1 });
     expect(await lines(s)).toEqual({

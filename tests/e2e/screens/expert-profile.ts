@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** `/explore/experts/<id>`: the booking card and its date, time and review dialog. */
+/** `/explore/experts/<id>`: the expert's own words, the booking card and its dialog. */
 export function expertProfileScreen(page: Page) {
   const card = page.getByRole("region", { name: "Book a Session" });
   const dialogFor = (planTitle: string) =>
@@ -12,6 +12,8 @@ export function expertProfileScreen(page: Page) {
       .getByRole("dialog")
       .getByRole("button", { name: new RegExp(String.raw`^${weekday}\b`) })
       .nth(1);
+  const trialDialog = (expertName: string) =>
+    page.getByRole("dialog", { name: `Book a trial with ${expertName}` });
   /** Opens the plan's date and time dialog on next month. */
   async function openNextMonth(planTitle: string) {
     await card.getByRole("tab", { name: planTitle }).click();
@@ -43,6 +45,38 @@ export function expertProfileScreen(page: Page) {
   return {
     openNextMonth,
     day,
+    /** The card's trial button, and the one in the mentorship's start-date step. */
+    trialOffers: page.getByRole("button", { name: /^Book Trial \(/ }),
+    trialTaken: card.getByRole("button", { name: "Trial Already Requested" }),
+    /** Books the mentorship's free trial at the first free time next month. */
+    async bookFreeTrial(expertName: string) {
+      await card.getByRole("button", { name: /^Book Trial \(Free/ }).click();
+      const dialog = trialDialog(expertName);
+      await dialog.getByRole("button", { name: "Next month" }).click();
+      await dialog
+        .getByRole("button", { name: /has free times/ })
+        .first()
+        .click();
+      await dialog
+        .getByRole("region", { name: "Times" })
+        .getByRole("button", { name: /, free$/ })
+        .first()
+        .click();
+      await dialog
+        .getByRole("button", { name: "Book trial", exact: true })
+        .click();
+    },
+    // Read inside the dialog: the toast says "Trial booked" too.
+    trialBooked: (expertName: string) =>
+      trialDialog(expertName).getByRole("heading", { name: "Trial booked" }),
+    async startMentorship() {
+      await card.getByRole("button", { name: "Start mentorship" }).click();
+    },
+    startDateNext: page
+      .getByRole("dialog", { name: "When do you want to start?" })
+      .getByRole("button", { name: "Next", exact: true }),
+    /** A headline or summary as the page prints it, whole. */
+    says: (words: string) => page.getByText(words, { exact: true }),
     async pickDay(weekday: string) {
       await day(weekday).click();
     },

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * more than it catches.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -43,8 +44,8 @@ describe("QA wave 4 (backoffice)", () => {
     expect(core).toContain("name={profileOwnerName(profileData) ?? null}");
     expect(core).toContain("Actions run as");
     for (const layout of [
-      "app/dashboard/consultee/[consulteeId]/ConsulteeDashboardLayout.tsx",
-      "app/dashboard/consultant/[consultantId]/ConsultantDashboardLayout.tsx",
+      "app/dashboard/learner/[learnerId]/LearnerDashboardLayout.tsx",
+      "app/dashboard/expert/[expertId]/ExpertDashboardLayout.tsx",
     ]) {
       expect(read(layout)).toContain(
         "profileOwnerName={(profile) => profile?.user?.name}",

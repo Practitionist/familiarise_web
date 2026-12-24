@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,6 +7,7 @@
  * caught up" and no tiles), and today's money on one line, from two requests.
  */
 
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -23,8 +24,8 @@ import { disputeDeadline } from "@/lib/backoffice/dispute-states";
 import type { NavCounts } from "@/lib/backoffice/queues";
 import type { TodayMoney } from "@/lib/backoffice/today-money-schema";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
 
 const TODAY: TodayMoney = {
@@ -37,18 +38,20 @@ const TODAY: TodayMoney = {
 
 const EMPTY = { count: 0, oldestAt: null };
 
-const openFind = jest.fn();
+const openFind = vi.fn();
 
 function serve(counts: NavCounts) {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
-    ok: true,
-    json: async () =>
-      String(input).startsWith("/api/backoffice/nav-counts") ? counts : TODAY,
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (input: RequestInfo | URL) {
+    return {
+      ok: true,
+      json: async () =>
+        String(input).startsWith("/api/backoffice/nav-counts") ? counts : TODAY,
+    };
+  }) as unknown as typeof fetch;
 }
 
 const requested = () =>
-  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+  (global.fetch as Mock).mock.calls.map(([url]) => String(url));
 
 function renderHome() {
   const client = new QueryClient({
@@ -76,10 +79,10 @@ function renderHome() {
 const hrefOf = (name: RegExp) =>
   screen.getByRole("link", { name }).getAttribute("href");
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   cleanup();
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("is titled Home and loads from two requests: the queue detail and today's money", async () => {
@@ -146,9 +149,9 @@ it("shows the system backlog as a tile that opens the Backlog tab", async () => 
 });
 
 it("shows a dispute's respond-by date in place of its age while the date is ahead", async () => {
-  jest
-    .spyOn(Date, "now")
-    .mockReturnValue(new Date("2026-12-09T06:30:00.000Z").getTime());
+  vi.spyOn(Date, "now").mockReturnValue(
+    new Date("2026-12-09T06:30:00.000Z").getTime(),
+  );
   serve({
     counts: { disputes: 1 },
     queues: {
@@ -169,7 +172,7 @@ it("shows a dispute's respond-by date in place of its age while the date is ahea
 it("says how late a dispute response is, as the Disputes list does, once the date has passed", async () => {
   const now = new Date("2026-12-12T22:00:00.000Z").getTime();
   const respondBy = "2026-12-10T11:36:00.000Z";
-  jest.spyOn(Date, "now").mockReturnValue(now);
+  vi.spyOn(Date, "now").mockReturnValue(now);
   serve({
     counts: { disputes: 4 },
     queues: {
@@ -246,7 +249,7 @@ it("leads with a box that opens Find", async () => {
 });
 
 it("says so when the queues cannot be loaded, and still shows today's money", async () => {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) =>
+  global.fetch = vi.fn(async (input: RequestInfo | URL) =>
     String(input).startsWith("/api/backoffice/nav-counts")
       ? { ok: false, json: async () => null }
       : { ok: true, json: async () => TODAY },

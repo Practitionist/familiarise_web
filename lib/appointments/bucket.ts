@@ -2,7 +2,7 @@
  * Lifecycle bucketing for the appointments VM. One place decides which tab
  * (Upcoming / Needs action / Waiting / Past / Cancelled) a row belongs to; schedule
  * proximity ("Today", "in 45 min") is deliberately NOT a status here — it is
- * derived display text (slots.getProximityLabel), fixing the consultant
+ * derived display text (slots.getProximityLabel), fixing the expert
  * page's old conflation of proximity and lifecycle in a single badge.
  */
 
@@ -45,9 +45,9 @@ export interface BucketInput {
 
 /**
  * Whose list the row is for (#1527). Omitted = the viewer-neutral split, which
- * callers like the consultee Home strip still read.
+ * callers like the learner Home strip still read.
  */
-export type BucketViewer = "consultant" | "consultee";
+export type BucketViewer = "expert" | "learner";
 
 export interface BucketResult {
   bucket: AppointmentBucket;
@@ -87,9 +87,9 @@ export function deriveBucket(
     if (input.holdOpen === false) {
       return { bucket: "cancelled", needsActionReason: null };
     }
-    // The consultant can't act on an unpaid approval here — Requests owns it.
+    // The expert can't act on an unpaid approval here — Requests owns it.
     return {
-      bucket: viewer === "consultant" ? "inRequests" : "needsAction",
+      bucket: viewer === "expert" ? "inRequests" : "needsAction",
       needsActionReason: "PAY_NOW",
     };
   }
@@ -117,14 +117,14 @@ export function deriveBucket(
       return { bucket: "cancelled", needsActionReason: null };
     }
     return {
-      bucket: viewer === "consultant" ? "inRequests" : "needsAction",
+      bucket: viewer === "expert" ? "inRequests" : "needsAction",
       needsActionReason: "PAY_NOW",
     };
   }
   if (isPendingStatus(status)) {
     let bucket: AppointmentBucket = "needsAction";
-    if (viewer === "consultee") bucket = "waiting";
-    else if (viewer === "consultant") bucket = "inRequests";
+    if (viewer === "learner") bucket = "waiting";
+    else if (viewer === "expert") bucket = "inRequests";
     return { bucket, needsActionReason: "PENDING_APPROVAL" };
   }
   const active = liveOccurrences(occurrences);

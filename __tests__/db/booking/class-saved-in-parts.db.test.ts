@@ -14,6 +14,7 @@
  *    auto-schedule places around them, and the grid a reschedule picks from
  *    reads them as booked.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -21,30 +22,34 @@ import {
   futureAt,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
   type SeededHost,
 } from "./harness";
 import { halfHourStarts, publishEveryHour, publishOnly } from "./harness-host";
 import { seedSeatBuyer } from "./harness-seats";
 
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
 // The grid is read as the public reads it: nobody is signed in.
-jest.mock("../../../lib/auth-server", () => ({
+vi.mock("../../../lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => null,
 }));
 
-import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { allocate } from "../../../lib/booking/allocation";
 import { byCodeUnit } from "../../../lib/scheduling/code-unit-order";
 
@@ -329,12 +334,12 @@ describe("a re-plan keeps the booking row", () => {
 
   it("a free request answered by hand is confirmed on its own booking row, and the seats it held are confirmed with it", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const requested = futureAt(5, 9);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt: requested, endsAt: new Date(requested.getTime() + HOUR_MS) },
       {
         status: "PENDING",
@@ -391,12 +396,12 @@ describe("a re-plan keeps the booking row", () => {
 
   it("an unpaid request answered by hand with a different time keeps its booking row and its seats", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const requested = futureAt(5, 9);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt: requested, endsAt: new Date(requested.getTime() + HOUR_MS) },
       {
         status: "PENDING",
@@ -476,15 +481,15 @@ describe("a draft class's saved sessions hold the host's time", () => {
       startsAt: held,
       endsAt: new Date(nextHour.getTime() + HOUR_MS),
     });
-    const sub = await seedPaidSubscription(
+    const sub = await seedPaidMentorship(
       host,
-      await seedConsultee(),
+      await seedLearner(),
       futureAt(3, 0),
       { sessionsPerWeek: 1, totalSessions: 4 },
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: sub.mentorshipId,
       mode: "auto",
       allowPartial: true,
@@ -516,7 +521,7 @@ describe("a draft class's saved sessions hold the host's time", () => {
       new NextRequest(
         `https://x.test/api/scheduling/availability-with-allocation/${host.expertProfileId}?${query}`,
       ),
-      { params: Promise.resolve({ consultantId: host.expertProfileId }) },
+      { params: Promise.resolve({ expertId: host.expertProfileId }) },
     );
 
     expect(res.status).toBe(200);

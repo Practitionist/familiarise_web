@@ -4,6 +4,7 @@
  * presence is read from membership alone.
  */
 
+import { describe, expect, it } from "vitest";
 import type { Channel } from "stream-chat";
 
 import {

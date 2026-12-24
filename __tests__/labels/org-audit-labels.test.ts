@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   ContractStatus,
   ContractSupersessionReason,
@@ -17,7 +18,7 @@ import {
   formatAuditDate,
 } from "@/lib/labels/org-labels";
 
-// The Record types fail tsc on a new enum value; this fails jest on the same.
+// The Record types fail tsc on a new enum value; this fails the test on the same.
 describe.each([
   ["contract status", ContractStatus, CONTRACT_STATUS_LABEL],
   [

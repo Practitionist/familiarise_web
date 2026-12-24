@@ -1,27 +1,32 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // "Host is live": the first host join claims the occurrence and rings every paid seat once, page by page.
 
-const createMany = jest.fn();
-const findUnique = jest.fn();
-const createManyAndReturn = jest.fn(async ({ data }: { data: unknown[] }) =>
-  data.map((row, i) => ({ id: `row-${i}`, ...(row as object) })),
+import { describe, expect, it, vi } from "vitest";
+const createMany = vi.hoisted(() => vi.fn());
+const findUnique = vi.hoisted(() => vi.fn());
+const createManyAndReturn = vi.hoisted(() =>
+  vi.fn(async ({ data }: { data: unknown[] }) =>
+    data.map((row, i) => ({ id: `row-${i}`, ...(row as object) })),
+  ),
 );
-const tx = {
+const tx = vi.hoisted(() => ({
   idempotencyRecord: { createMany: (...a: unknown[]) => createMany(...a) },
   appointmentOccurrence: { findUnique: (...a: unknown[]) => findUnique(...a) },
   notificationOutbox: { createManyAndReturn },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) },
 }));
-jest.mock("../../lib/novu/policy", () => ({
-  resolveRecipientBellPolicy: jest.fn(async (_w: string, ids: string[]) => ({
-    allowedRecipients: ids,
-  })),
+vi.mock("../../lib/novu/policy", () => ({
+  resolveRecipientBellPolicy: vi.fn(async function (_w: string, ids: string[]) {
+    return {
+      allowedRecipients: ids,
+    };
+  }),
 }));
 import { stageHostLiveBell } from "../../lib/meetings/host-live";
 import { paidParticipant } from "../../lib/booking/participants";

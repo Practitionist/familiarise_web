@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { OUTCOME_SLOT_SELECT } from "../../../lib/booking/session-outcome-sweep";
-import { seedConsultee, seedHost, seedOneToOne } from "../booking/harness";
+import { seedLearner, seedHost, seedOneToOne } from "../booking/harness";
 import type { FakeStay } from "./harness-stream";
 
 export const SEC = 1_000;
@@ -27,7 +27,7 @@ export async function seedConsultationRoom(
   { paid = false, hours = 1 }: { paid?: boolean; hours?: number } = {},
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const window = pastHour(endedHoursAgo, hours);
   const booking = await seedOneToOne("consultation", host, learner, window, {
     status: "APPROVED",

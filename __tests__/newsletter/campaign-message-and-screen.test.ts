@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * longer subscribed, has no live consent, is suppressed or is held pre-launch.
  */
 
+import { afterEach, describe, expect, it } from "vitest";
 import { SUPPORT_EMAIL } from "@/lib/company";
 import { SENDERS } from "@/lib/email/config";
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";

@@ -3,6 +3,7 @@
  * channel at once and deletes its messages in a task: `purgedAt` is written only
  * once the messages are gone, whatever became of the task.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
@@ -21,31 +22,41 @@ import {
 } from "../../fixtures/chat-channel-harness";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
 import { acceptedPresenter, seedOrg } from "./harness-chat";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () =>
-    jest.requireActual("../../fixtures/chat-channel-harness")
-      .streamClientModule,
+  async () =>
+    (
+      await vi.importActual<
+        typeof import("../../fixtures/chat-channel-harness")
+      >("../../fixtures/chat-channel-harness")
+    ).streamClientModule,
 );
-jest.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: jest.fn(async () => ({ droppedIds: [] })),
+vi.mock("../../../actions/stream/chat/user.action", () => ({
+  upsertUsersToStream: vi.fn(async function () {
+    return { droppedIds: [] };
+  }),
 }));
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
-  ...jest.requireActual("../../fixtures/chat-channel-harness").sideModules
-    .report,
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
+  ...(
+    await vi.importActual<typeof import("../../fixtures/chat-channel-harness")>(
+      "../../fixtures/chat-channel-harness",
+    )
+  ).sideModules.report,
 }));
-jest.mock("../../../lib/stream/system-message", () => ({
-  sendSystemMessage: jest.fn(async () => true),
+vi.mock("../../../lib/stream/system-message", () => ({
+  sendSystemMessage: vi.fn(async () => true),
 }));
 
 const DAY_MS = 24 * HOUR_MS;
@@ -118,16 +129,16 @@ beforeEach(() => {
         : {}),
     };
   });
-  fakes.post.mockImplementation(
-    async (
-      _url: string,
-      body: { filter_conditions: { cid: { $in: string[] } } },
-    ) => ({
+  fakes.post.mockImplementation(async function (
+    _url: string,
+    body: { filter_conditions: { cid: { $in: string[] } } },
+  ) {
+    return {
       channels: body.filter_conditions.cid.$in
         .filter((cid) => mockStream.hidden.has(cid))
         .map((cid) => ({ cid })),
-    }),
-  );
+    };
+  });
 });
 
 /** A read-only chat whose last session and newest message are 200 days old, live at Stream. */
@@ -157,7 +168,7 @@ async function expiredChat(seed: ChatChannelSeed) {
 }
 
 async function expiredDm(organizationId: string | null = null) {
-  const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+  const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
   const chat = await expiredChat(
     directSeed(host.userId, learner.userId, organizationId),
   );
@@ -368,7 +379,7 @@ describe("a pair that books again", () => {
     learner,
   }: {
     host: SeededHost;
-    learner: SeededConsultee;
+    learner: SeededLearner;
   }) {
     const endsAt = daysAgo(1);
     await seedOneToOne(

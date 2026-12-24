@@ -1,4 +1,4 @@
-# Consultee Initial Outreach - Version 1
+# Learner Initial Outreach - Version 1
 
 ## Benefit-Focused Tone | Focus: Access to Experts
 
@@ -7,7 +7,7 @@
 ### Subject Line Options:
 
 1. Get Expert Guidance - Familiarise is Launching (Free Access)
-2. Your One-Stop Platform for Learning from Top Consultants
+2. Your One-Stop Platform for Learning from Top Experts
 3. Connect with Experts Who Can Actually Help You Grow
 
 ---
@@ -16,7 +16,7 @@
 
 Hi [Consultee Name],
 
-Are you looking to level up your skills, get expert advice, or learn from industry professionals? I'm excited to introduce you to **Familiarise** — a new platform where you can connect with consultants, mentors, and experts across every field imaginable.
+Are you looking to level up your skills, get expert advice, or learn from industry professionals? I'm excited to introduce you to **Familiarise** — a new platform where you can connect with experts and mentors across every field imaginable.
 
 **What can you do on Familiarise?**
 
@@ -31,7 +31,7 @@ We're launching with **free early access** for our first users. We're being upfr
 
 **What you get:**
 
-- Free access to browse and connect with consultants
+- Free access to browse and connect with experts
 - A growing library of experts across domains: business, tech, personal development, creative skills, and more
 - Flexible options - book what you need, when you need it
 - Secure payments and scheduling in one place
@@ -41,7 +41,7 @@ We're launching with **free early access** for our first users. We're being upfr
 
 Ready to connect with experts who can help you grow?
 
-**[Explore Consultants - Join Free]**
+**[Explore Experts - Join Free]**
 
 Questions? Just hit reply.
 

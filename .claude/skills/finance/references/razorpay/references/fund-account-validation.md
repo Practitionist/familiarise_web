@@ -91,7 +91,7 @@ Rules when changing these functions:
 - Decide validity only through `summariseFundAccountValidation` (`status === "completed"` and `account_status === "active"`); never from `name_match_score` or `registered_name`. Whether a valid account is paid is the name check's decision, not validity's.
 - Keep the `validation_results ?? results` fallback and the `null`/string/number handling of `name_match_score`.
 - Keep `registered_name` optional in `persistVerifiedAccount` and `applyVerifiedFundAccountUpdate`; a missing name lands the account in `NEEDS_REVIEW`, never verified automatically.
-- Verify with `npx jest __tests__/payments/audit-hardening-regressions.test.ts __tests__/payments/razorpay-webhook-megafix.test.ts __tests__/payments/holder-name-match.test.ts` and, on the database tier, `__tests__/db/payout-account-name-check.db.test.ts`.
+- Verify with `npx vitest run __tests__/payments/audit-hardening-regressions.test.ts __tests__/payments/razorpay-webhook-megafix.test.ts __tests__/payments/holder-name-match.test.ts` and, on the database tier, `__tests__/db/payout-account-name-check.db.test.ts`.
 
 ---
 

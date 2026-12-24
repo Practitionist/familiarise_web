@@ -8,6 +8,7 @@
  * counts only live releases via `isReleasedForReschedule`
  * (tentative + RESCHEDULED + deletedAt == null).
  */
+import { describe, expect, it } from "vitest";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 
 describe("isReleasedForReschedule — the reschedule identity", () => {

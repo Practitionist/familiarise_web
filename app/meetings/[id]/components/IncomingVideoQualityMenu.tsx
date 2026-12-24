@@ -28,7 +28,7 @@ import { cn } from "@/utils/tailwind";
  * aggregated resolution each participant RECEIVES. See lib/stream/incoming-video.
  *
  * The current value is read from the call rather than mirrored in local state,
- * so it stays honest if anything else changes the subscription.
+ * so it stays honest if anything else changes the mentorship.
  */
 export function IncomingVideoQualityMenu() {
   const call = useCall();

@@ -152,6 +152,10 @@ The wire changes with the value. The session `role`, every JSON `role` of a user
 
 Sessions: the cookie cache is off, so Better Auth rebuilds `session.user.role` from the user row on every request and no session needs a reset. A tab opened before the deploy keeps its old bundle until it reloads. An onboarding draft saved before the deploy whose JSON payload carries `role: "CONSULTEE"` is quarantined, not restored: `ONBOARDING_DRAFT_PAYLOAD_VERSION` moves from 1 to 2, so the reader discards the old payload and the wizard says the answers did not come back.
 
+### The post-cutover sweep, word 2
+
+The sweep moved what the pre-cutover scope left behind: code identifiers, file and folder names, the dashboard and API URLs (`/dashboard/learner`, `/api/dashboard/learner/[learnerId]`, `/api/profiles/learner`, `/api/user/learners`, `/api/stream/search-learners`), the route parameter `learnerId`, the remaining JSON and query keys, the error code `LEARNER_BOOKING_BUSY` and the Novu payload key `learnerName`. No URL redirects and no old spelling is accepted as an alias. Stored strings (audit kinds, event ids, the lock key `consultee-booking:` and the storage folder `consultee-<id>`) keep the old word for a later pull request. `docs/api/wire-change-ledger.md` section 5.2, Part 5, lists every wire change.
+
 ## Word 3: the mentorship
 
 Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `Mentorship`, `MentorshipPlan` and `MentorshipContent`. It follows the same split by Prisma surface as word 2, each pull request is compiler-atomic and green on its own, and the wire rule above applies: a JSON or query key moves in the pull request that renames the schema field it mirrors, and URLs wait for the post-cutover sweep.
@@ -240,6 +244,12 @@ The database. Every sidecar, `$queryRaw` string and migration fixture that spell
 
 Every bell, email and notification setting says "mentorship". The Novu workflow family `subscription` is `mentorship`, and the email `appointmentType` and the buyer word of `planTypeWord` are `mentorship` too. The event ids (`subscription-started` and the rest), the email types (`SUBSCRIPTION_STARTED`), the stored entity references (`subscription:<id>`) and the `"subscription"` wire label are stored or compared values and keep their spelling until the sweep. Screen labels outside notices and settings, and help and policy copy, also wait for it.
 
+## The post-cutover sweep, word 3
+
+Code identifiers, file and folder names, URLs, route parameters, wire keys, the lowercase kind label (`mentorship`) and the plan storage folders now use the new word; `docs/api/wire-change-ledger.md` section 5.3 part 5 lists the wire rows. There is no alias and no redirect.
+
+What keeps the old word: organisation billing (`BillingSubscription`), newsletter and webhook subscriptions, the stored ids (Novu workflow and event ids, email types, entity refs, dedupe and lock keys, the audit target kind, permission keys, Stream channel id prefix) and the database constraint names, which move in a later pull request. Prose and comments follow in their own pull request.
+
 ## Roles
 
 `UserRole` is now `PlatformRole` and `MemberRole` is now `OrgRole`. Only the Prisma type names changed: each enum keeps its database type through `@@map("UserRole")` and `@@map("MemberRole")`, every value kept its spelling in that pull request (`CONSULTEE` became `LEARNER` in word 2, pull request 4), and the schema-to-schema `prisma migrate diff` against `dev` is empty. Every TypeScript reference moved with it: the `@prisma/client` imports, `z.nativeEnum(PlatformRole)`, the `Set<OrgRole>` permission tables and the type casts on the session role. Raw SQL casts such as `::"UserRole"` keep the database name.
@@ -317,7 +327,7 @@ What stays old on purpose: every `$queryRaw` string and sidecar (they name the c
 | The result-extension map that turns `BigInt` paise into `number` | `consultantSharePaise: f("consultantSharePaise")` under `organizationEarnings` and `expertEarnings` in `lib/prisma-extensions.ts`                                                                                                                   | `expertSharePaise: f("expertSharePaise")`: the key is the field name and the argument is the field name, so both move |
 | JSON and body keys that mirror the fields                        | the rate-card request body and response (`consultantBps`), earnings rows (`consultantSharePaise`, `consultantBpsApplied`), the rate-card wizard form key                                                                                            | `expertBps`, `expertSharePaise`, `expertBpsApplied`                                                                   |
 
-The default index and constraint names derive from the mapped column, so the schema diff stays empty. The sidecar constraints `organization_earnings_*` and `rate_card_bps_sum_is_whole` in `prisma/sql/check-constraints.sql` and every `$queryRaw` string name the columns and are unchanged. `scripts/ci/check-money-columns.ts` (no `Int` money column) and the BigInt drift guard `__tests__/lib/prisma-money-extension.vt.test.ts` pass against the new names. The derived percent `consultantInitiatedPct` is not a schema field and keeps its name.
+The default index and constraint names derive from the mapped column, so the schema diff stays empty. The sidecar constraints `organization_earnings_*` and `rate_card_bps_sum_is_whole` in `prisma/sql/check-constraints.sql` and every `$queryRaw` string name the columns and are unchanged. `scripts/ci/check-money-columns.ts` (no `Int` money column) and the BigInt drift guard `__tests__/lib/prisma-money-extension.test.ts` pass against the new names. The derived percent `consultantInitiatedPct` is not a schema field and keeps its name.
 
 ### Pull request 4: what changed
 
@@ -347,6 +357,21 @@ The baseline rebuilds the database, so each new member is also the stored value:
 `SupportCase.category` stores a ticket's issue type name, and the rebuilt database holds no row written under the old spelling, so `ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the new names only.
 
 Not renamed, because they are other vocabularies that share a spelling: the expert-reliability strike cause and the session outcome `CONSULTANT_NO_SHOW` (stored in `SystemEvent.context`, read by the reliability card), and the `PROPOSED_CONSULTANT_NO_SHOW` filter. The history reason `EXPERT_UNAVAILABLE` for a lapsed approval already existed under that spelling, so the trace now words it like the cancellation reason of the same name.
+
+## The post-cutover sweep, word 4
+
+Code, file names, page URLs, API paths, parameters, JSON keys and error codes now say `expert`. The wire rows are in section 6.33 of the [wire-change ledger](../api/wire-change-ledger.md). There are no redirects and no aliases.
+
+What keeps the old spelling, because stored rows or a vendor already carry it:
+
+- the audit `target.kind` values that begin `Consultant`, and the keys `consultantProfileId`, `consultantEarningsId` and `consultantBps` inside audit and `SystemEvent` JSON;
+- the values `CONSULTANT_NO_SHOW` (session outcome and strike cause) and `WITHDRAWN_BY_CONSULTANT`;
+- stored refund reasons ending `consultant-initiated`, and the contact category value `consultant`, which the help articles' front matter names;
+- refund and email dedupe keys, including the entity ref `consultantPayout:<id>`;
+- the cron job name `detect-consultant-no-shows`, the storage prefix `consultant-<profileId>`, the Stream custom keys `consultantUserId` and `dm_consultant_user_id`, the Novu workflow id `new-consultant-application` and the database constraint names;
+- `scripts/db/recompute-consultant-ratings.ts`, which a deny rule names, and the GitHub secret and variable names `LOAD_GATE_CONSULTANT_*`.
+
+Comments, prose and copy that say "consultant" are changed in a later pull request.
 
 ## Leftover names on the cutover baseline
 

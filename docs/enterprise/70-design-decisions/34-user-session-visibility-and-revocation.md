@@ -239,7 +239,7 @@ load, and reloads the tab on 409 `IDENTITY_CHANGED`.
   `requireOrgAccess(orgId, { expectUser: true })` and every `withOpsAction`
   door answer 409 `IDENTITY_CHANGED` when the header names another user. An
   absent header passes.
-- Wired on `POST /api/checkout`, `POST /api/consultant/payouts/instant`, every
+- Wired on `POST /api/checkout`, `POST /api/expert/payouts/instant`, every
   back-office ops door (refund issue and team IAM included), org member
   `PATCH`/`DELETE` and invitation `POST`/`DELETE`.
 - Client call sites use `fetchWithIdentity`: the checkout pages,

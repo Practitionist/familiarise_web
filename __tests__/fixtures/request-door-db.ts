@@ -1,4 +1,5 @@
 /** The expert as the request route reads them; read through a getter, so a case's edit is seen. */
+import { vi } from "vitest";
 export interface RequestDoorProfile {
   id: string;
   isAcceptingRequests: boolean;
@@ -29,7 +30,7 @@ export function requestDoorProfile(): RequestDoorProfile {
 export function requestDoorDb(
   profileOf: () => RequestDoorProfile,
   counts: Record<
-    "consultation" | "subscription" | "trial",
+    "consultation" | "mentorship" | "trial",
     (...args: unknown[]) => Promise<number>
   >,
   extra: Record<string, unknown> = {},
@@ -43,34 +44,40 @@ export function requestDoorDb(
   });
   const db: Record<string, unknown> = {
     learnerProfile: {
-      findUnique: jest.fn(async () => ({ id: "cs_1", user: {} })),
+      findUnique: vi.fn(async function () {
+        return { id: "cs_1", user: {} };
+      }),
     },
     expertProfile: {
-      findUnique: jest.fn(async () => ({
-        bookingMode: profileOf().bookingMode,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          bookingMode: profileOf().bookingMode,
+        };
+      }),
     },
     consultationPlan: {
-      findFirst: jest.fn(async () => ({
-        id: "plan_1",
-        title: "Plan",
-        expertProfileId: profileOf().id,
-        visibility: "PUBLIC",
-        organizationId: null,
-        archivedAt: null,
-        // A snapshot: what the route read before its locks.
-        expertProfile: { ...profileOf() },
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "plan_1",
+          title: "Plan",
+          expertProfileId: profileOf().id,
+          visibility: "PUBLIC",
+          organizationId: null,
+          archivedAt: null,
+          // A snapshot: what the route read before its locks.
+          expertProfile: { ...profileOf() },
+        };
+      }),
     },
     consultation: {
       count: (...a: unknown[]) => counts.consultation(...a),
-      create: jest.fn(async () => created()),
-      findUnique: jest.fn(async () => null),
+      create: vi.fn(async () => created()),
+      findUnique: vi.fn(async () => null),
     },
-    mentorship: { count: (...a: unknown[]) => counts.subscription(...a) },
+    mentorship: { count: (...a: unknown[]) => counts.mentorship(...a) },
     trial: { count: (...a: unknown[]) => counts.trial(...a) },
     // The share-locked standing read answers with the profile's own facts.
-    $queryRaw: jest.fn(async () => [
+    $queryRaw: vi.fn(async () => [
       {
         verificationStatus: profileOf().verificationStatus,
         deletedAt: profileOf().deletedAt,
@@ -80,8 +87,8 @@ export function requestDoorDb(
       },
     ]),
     // The expert's request-cap advisory lock.
-    $executeRaw: jest.fn(async () => 0),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $executeRaw: vi.fn(async () => 0),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
     ...extra,
   };
   return db;

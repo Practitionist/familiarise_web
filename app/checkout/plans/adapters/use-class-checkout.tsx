@@ -146,8 +146,8 @@ export function useClassCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -245,7 +245,7 @@ export function useClassCheckout(
     [readOfferAgain],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const complete = planData && planDetails && expertDetails && userDetails;
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
@@ -258,13 +258,11 @@ export function useClassCheckout(
     missingMessage: complete
       ? null
       : "Essential class data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Class",
       title: planDetails?.title || "Online Class",
     },

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -26,6 +26,7 @@
  * whatever suspended it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   ORG_SCOPE_READABLE_STATUSES,
   isOrgReadableForScope,

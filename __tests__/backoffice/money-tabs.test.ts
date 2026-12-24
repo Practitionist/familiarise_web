@@ -3,6 +3,7 @@
  * and every `/money/<key>` URL is one known section.
  */
 
+import { expect, it } from "vitest";
 import {
   MONEY_TAB_KEYS,
   findMoneyTab,

@@ -18,6 +18,7 @@
  * showing them makes the report explain itself.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

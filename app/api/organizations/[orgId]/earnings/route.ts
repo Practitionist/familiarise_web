@@ -3,7 +3,7 @@
  *
  * Lists `OrganizationEarnings` rows for a hosting org, optionally filtered
  * by status and time window. Earnings are the per-payment 3-way split
- * artifact (platform / org / consultant shares) and carry the rate-card
+ * artifact (platform / org / expert shares) and carry the rate-card
  * snapshot that was applied. Unlike payouts (which aggregate earnings),
  * each earnings row is immutable once written — the rate snapshot fields
  * ensure a later RateCard bump cannot retroactively rewrite settlement.

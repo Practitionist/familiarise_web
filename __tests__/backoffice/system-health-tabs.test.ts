@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,34 +8,35 @@
  * incidents. The page guard admits anyone shown at least one tab.
  */
 
-const mockRole = { current: "ADMIN" };
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRole = vi.hoisted(() => ({ current: "ADMIN" }));
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`);
   },
 }));
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
 }));
-jest.mock("@/lib/auth-session-lookup", () => ({
+vi.mock("@/lib/auth-session-lookup", () => ({
   lookupSession: async () => ({
     kind: "found",
     session: { user: { id: "op-1", role: mockRole.current } },
   }),
 }));
-jest.mock("@/lib/auth/qa-accounts", () => ({
+vi.mock("@/lib/auth/qa-accounts", () => ({
   needsOperatorTwoFactor: () => false,
 }));
-jest.mock("@/lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
+vi.mock("@/lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/profiles/ensure-org-workspace-profile", () => ({
-  ensureOrgWorkspaceProfile: jest.fn(),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/profiles/ensure-org-workspace-profile", () => ({
+  ensureOrgWorkspaceProfile: vi.fn(),
 }));
-jest.mock("@/utils/onboarding-completion", () => ({
-  canUseOnboardingGate: jest.fn(),
+vi.mock("@/utils/onboarding-completion", () => ({
+  canUseOnboardingGate: vi.fn(),
 }));
 
 import type { PlatformRole } from "@prisma/client";

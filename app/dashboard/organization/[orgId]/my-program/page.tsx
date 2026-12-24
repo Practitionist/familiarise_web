@@ -12,6 +12,8 @@
  * (tracked under #703 Programs v2).
  */
 
+import { resolveViewerZone } from "@/lib/time/viewer-zone";
+import { datedStamp } from "@/lib/time/zone-clock";
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -57,6 +59,9 @@ export default async function MyProgramPage({
   if (access.error || !hasOrgPermission(access.member, "myProgram.read")) {
     redirect(`/dashboard/organization/${orgId}/home`);
   }
+  const zone = resolveViewerZone({
+    userTimezone: access.session.user.timezone,
+  });
   // #1527 — a host-only org sponsors nothing: explain instead of a 404
   // (and keep the not-found swap out of this route, #1445).
   if (!access.org.canSponsor) {
@@ -103,7 +108,7 @@ export default async function MyProgramPage({
   const orgCatalog = await getOrgMemberCatalog(orgId);
 
   // Stay inside the org dashboard. This used to deep-link into the personal
-  // consultee dashboard with `?orgScope=<orgId>`, which stopped working when
+  // learner dashboard with `?orgScope=<orgId>`, which stopped working when
   // #1023 pinned personal scope to `organizationId: null` — org-funded
   // sessions were exactly what that link was meant to show, and exactly what
   // the personal dashboard now excludes. The org appointments page's "mine"
@@ -200,13 +205,7 @@ export default async function MyProgramPage({
                   {upcomingSessions.map((s) => (
                     <tr key={s.id} className="border-t">
                       <td className="px-4 py-2 whitespace-nowrap">
-                        {s.startsAt.toLocaleString("en-IN", {
-                          timeZone: "Asia/Kolkata", // RSC renders in UTC otherwise
-                          day: "2-digit",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {datedStamp(s.startsAt, zone)}
                       </td>
                       <td className="px-4 py-2">{s.title}</td>
                       <td className="px-4 py-2 whitespace-nowrap">
@@ -582,7 +581,7 @@ export default async function MyProgramPage({
 // member evaluating an internal offering should read it before paying.
 const CATALOG_DETAIL_PATH: Record<string, string> = {
   CONSULTATION: "consultations",
-  MENTORSHIP: "subscriptions",
+  MENTORSHIP: "mentorships",
   WEBINAR: "webinars",
   CLASS: "classes",
 };

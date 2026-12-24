@@ -14,7 +14,7 @@ import type { StepProps } from "./types";
 // the settlement code falls back to when no RateCard row exists.
 const DEFAULT_PLATFORM_BPS = 1000;
 const DEFAULT_ORG_BPS = 1000;
-const DEFAULT_CONSULTANT_BPS = 8000;
+const DEFAULT_EXPERT_BPS = 8000;
 const TOTAL_BPS = 10000;
 
 /**
@@ -47,14 +47,14 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
     defaultValues: {
       platformBps: initialData.platformBps ?? DEFAULT_PLATFORM_BPS,
       orgBps: initialData.orgBps ?? DEFAULT_ORG_BPS,
-      expertBps: initialData.expertBps ?? DEFAULT_CONSULTANT_BPS,
+      expertBps: initialData.expertBps ?? DEFAULT_EXPERT_BPS,
     },
   });
 
   const platformBps = watch("platformBps");
   const orgBps = watch("orgBps");
-  const consultantBps = watch("expertBps");
-  const sum = platformBps + orgBps + consultantBps;
+  const expertBps = watch("expertBps");
+  const sum = platformBps + orgBps + expertBps;
   const isValid = sum === TOTAL_BPS;
   const diffBps = TOTAL_BPS - sum;
 
@@ -115,12 +115,12 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
             )}
           />
           <p className="text-xs text-zinc-500">
-            Your org&apos;s cut from each consultant&apos;s booking.
+            Your org&apos;s cut from each expert&apos;s booking.
           </p>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="consultant-rate">Consultant payout (%)</Label>
+          <Label htmlFor="consultant-rate">Expert payout (%)</Label>
           <Controller
             control={control}
             name="expertBps"
@@ -139,7 +139,7 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
             )}
           />
           <p className="text-xs text-zinc-500">
-            What each consultant keeps. Can be overridden per consultant via a
+            What each expert keeps. Can be overridden per expert via a
             membership rate-card override.
           </p>
         </div>

@@ -37,6 +37,11 @@ import {
   withdrawExpertPlans,
   type WithdrawnPlans,
 } from "@/lib/enterprise/expert-plans";
+import {
+  suspendTeamPlacesInTx,
+  takeBackRoomAccess,
+  type SuspendedPlace,
+} from "@/lib/collaborators/ending";
 import { assertHostsNoSessions } from "@/lib/enterprise/hosted-sessions";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -400,12 +405,14 @@ async function applyRoleAndStatusTransitions(
 ): Promise<{
   personaEffects: PersonaEffectResult | null;
   ended: EndedSessions[];
+  suspendedPlaces: SuspendedPlace[];
   withdrawn: WithdrawnPlans | null;
   plansChanged: boolean;
 }> {
   const { current, patch, actor, orgId, memberId } = args;
   let personaEffects: PersonaEffectResult | null = null;
   let ended: EndedSessions[] = [];
+  let suspendedPlaces: SuspendedPlace[] = [];
 
   if (args.roleChanged) {
     const to = nextGrant(patch, current);
@@ -439,6 +446,7 @@ async function applyRoleAndStatusTransitions(
         orgId,
         current.userId,
       ));
+      suspendedPlaces = await suspendTeamPlacesInTx(tx, orgId, current.userId);
     }
   }
 
@@ -446,6 +454,7 @@ async function applyRoleAndStatusTransitions(
   return {
     personaEffects,
     ended,
+    suspendedPlaces,
     withdrawn,
     plansChanged: withdrawn !== null || restored > 0,
   };
@@ -538,6 +547,7 @@ export async function PATCH(
   let stagedRoleEmail: StagedOnboardingEmail | null = null;
   let stagedRoleBells: StagedTrigger[] = [];
   let stagedSessionEnds: EndedSessions[] = [];
+  let stagedPlaces: SuspendedPlace[] = [];
   let plansChangedOf: string | null = null;
 
   try {
@@ -547,6 +557,7 @@ export async function PATCH(
           stagedRoleEmail = null;
           stagedRoleBells = [];
           stagedSessionEnds = [];
+          stagedPlaces = [];
           plansChangedOf = null;
           const current = await tx.orgMembership.findFirst({
             where: { id: memberId, organizationId: orgId },
@@ -580,6 +591,7 @@ export async function PATCH(
           });
 
           stagedSessionEnds = transitions.ended;
+          stagedPlaces = transitions.suspendedPlaces;
           plansChangedOf = transitions.plansChanged
             ? current.expertProfileId
             : null;
@@ -669,6 +681,7 @@ export async function PATCH(
       ),
     );
     await stampSessionEnds(stagedSessionEnds);
+    await takeBackRoomAccess(stagedPlaces);
     if (plansChangedOf) {
       await purgePlanSurfaces({
         expertProfileId: plansChangedOf,

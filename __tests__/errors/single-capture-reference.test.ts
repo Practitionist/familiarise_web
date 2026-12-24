@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,25 +8,32 @@
  * operator can find it.
  */
 
-let nextEventId = 0;
-const captureException = jest.fn((_error: unknown, _context?: unknown) => {
-  nextEventId += 1;
-  return `${String(nextEventId).padStart(8, "0")}${"f".repeat(24)}`;
-});
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+let nextEventId = vi.hoisted(() => 0);
+const captureException = vi.hoisted(() =>
+  vi.fn((_error: unknown, _context?: unknown) => {
+    nextEventId += 1;
+    return `${String(nextEventId).padStart(8, "0")}${"f".repeat(24)}`;
+  }),
+);
+vi.mock("@sentry/nextjs", () => ({
   captureException: (error: unknown, context?: unknown) =>
     captureException(error, context),
-  captureMessage: jest.fn(),
-  getCurrentScope: () => ({ setTag: jest.fn(), setUser: jest.fn() }),
-  setUser: jest.fn(),
+  captureMessage: vi.fn(),
+  getCurrentScope: () => ({ setTag: vi.fn(), setUser: vi.fn() }),
+  setUser: vi.fn(),
   startSpan: (_opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-const failingRead = jest.fn(async () => {
-  throw new Error("Invalid `prisma.expertProfile.findMany()` invocation: boom");
-});
-jest.mock("@/lib/prisma", () => ({
+const failingRead = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error(
+      "Invalid `prisma.expertProfile.findMany()` invocation: boom",
+    );
+  }),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -37,21 +44,21 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 // The default page read is cached; pass through so the request reaches Prisma.
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
 
 import { NextRequest } from "next/server";
-import { GET } from "@/app/api/user/consultants/route";
+import { GET } from "@/app/api/user/experts/route";
 
 beforeEach(() => {
   captureException.mockClear();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 it("captures an unrecognised failure once and shows that event's id as the reference", async () => {
   const res = await GET(
-    new NextRequest("http://localhost/api/user/consultants?page=1&limit=12"),
+    new NextRequest("http://localhost/api/user/experts?page=1&limit=12"),
   );
   const body = await res.json();
 

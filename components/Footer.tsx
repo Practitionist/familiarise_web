@@ -18,15 +18,14 @@ interface FooterLink {
   href: string;
 }
 
-// Follows the Navbar's IA (Explore / Solutions / For business) and adds the pages the bar leaves out (Company / Legal).
-// Users who miss something in the nav look for it in the footer, so the two
-// disagreeing costs clicks.
+// Grouped by who the visitor is. Covers every Navbar destination, plus the company pages the bar leaves out.
 const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
   {
     heading: "Explore",
     links: [
       { label: "Find experts", href: "/explore/experts" },
-      { label: "Classes & webinars", href: "/explore/programs" },
+      { label: "Classes", href: "/explore/programs?tab=class" },
+      { label: "Webinars", href: "/explore/programs?tab=webinar" },
       { label: "Digital products", href: "/explore/products" },
       {
         label: "Partner organisations",
@@ -35,12 +34,21 @@ const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
     ],
   },
   {
-    heading: "Solutions",
+    heading: "For learners",
     links: [
       { label: "College students", href: "/use-cases/college-students" },
       { label: "Early career professionals", href: "/use-cases/early-career" },
       { label: "Career switchers", href: "/use-cases/career-switchers" },
       { label: "Ongoing mentorship", href: "/use-cases/mentorship" },
+      { label: "How it works", href: "/#how-it-works" },
+    ],
+  },
+  {
+    heading: "For experts",
+    links: [
+      { label: "Become an expert", href: "/become-an-expert" },
+      { label: "Pricing & fees", href: "/pricing" },
+      { label: "How we rank", href: "/how-we-rank" },
     ],
   },
   {
@@ -65,21 +73,16 @@ const FOOTER_COLUMNS: { heading: string; links: FooterLink[] }[] = [
       { label: "Blog", href: "/blog" },
       { label: "Help Center", href: "/support" },
       { label: "Contact", href: "/contactus" },
-      { label: "Pricing & fees", href: "/pricing" },
-      { label: "How it works", href: "/#how-it-works" },
-      { label: "How we rank", href: "/how-we-rank" },
-      { label: "Become an expert", href: "/become-an-expert" },
     ],
   },
-  {
-    heading: "Legal",
-    links: [
-      { label: "Terms & Conditions", href: "/terms" },
-      { label: "Privacy Policy", href: "/privacy" },
-      { label: "Cancellation & Refund Policy", href: "/refund" },
-      { label: "Grievance Redressal", href: "/grievance" },
-    ],
-  },
+];
+
+const LEGAL_LINKS: FooterLink[] = [
+  { label: "Terms & Conditions", href: "/terms" },
+  { label: "Privacy Policy", href: "/privacy" },
+  { label: "Cancellation & Refund Policy", href: "/refund" },
+  { label: "Reviews Policy", href: "/reviews-policy" },
+  { label: "Grievance Redressal", href: "/grievance" },
 ];
 
 const Footer: React.FC = () => {
@@ -248,7 +251,21 @@ const Footer: React.FC = () => {
 
       {/* Bottom bar. The CIN, registered office and contact email are on the grievance page and the policy pages' company details. */}
       <div className="border-t border-zinc-800 relative z-10">
-        <div className="container mx-auto px-4 md:px-6 py-6 text-center">
+        <div className="container mx-auto px-4 md:px-6 py-6 flex flex-col items-center gap-4 text-center">
+          <nav aria-label="Legal">
+            <ul className="flex flex-wrap justify-center gap-x-6 gap-y-2">
+              {LEGAL_LINKS.map((link) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    className="text-sm text-zinc-400 hover:text-white transition-colors"
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
           <p className="text-sm text-zinc-400">
             © {new Date().getFullYear()} Familiarise, operated by{" "}
             {COMPANY_INFO.name}. All rights reserved.

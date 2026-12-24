@@ -163,7 +163,7 @@ original call once.
 `POST /api/user/reauthenticate` stamps `reauthenticatedAt` on the current
 session. An operator gives the password **and** a TOTP code. An operator with
 a passkey may instead sign in again with it: the new session is fresh by
-creation. Consumers and consultants give their password; accounts with no
+creation. Consumers and experts give their password; accounts with no
 password (`NO_PASSWORD`, 409) are told to sign in again. The route is rate
 limited per user (5 per 15 minutes).
 
@@ -177,7 +177,7 @@ Gated for operators:
 | `withOpsAction({ stepUp: (ctx) => … })` | A ban or suspension from a report or User 360; no other report decision                                        |
 | `requireFreshSession`                   | Back-office payout processing and refund routes                                                                |
 
-The same window guards consumer and consultant account deletion and payout
+The same window guards consumer and expert account deletion and payout
 writes; see [architecture.md §5.5](./architecture.md#55-step-up-re-authentication).
 
 ## 5. Team page actions
@@ -290,7 +290,7 @@ endpoints.
   `user: list, get`; no `session` or `set-role` permissions.
 - **Self-service 2FA removal** for operators (`/two-factor/disable` answers 403).
 - **2FA for everyone else.** `/two-factor/enable` answers 403
-  `TWO_FACTOR_OPERATORS_ONLY` for consumers and consultants.
+  `TWO_FACTOR_OPERATORS_ONLY` for consumers and experts.
 
 ## 8. Open items
 
@@ -351,7 +351,7 @@ The environment-by-environment picture, including why real operators keep 2FA on
 - **STAFF/ADMIN branches of the onboarding wizard.** Operators never onboard
   through `/form/onboarding`; `createBackofficeUser()` marks them onboarded.
 - **Dropped from the original 2FA plan:** trusted devices, email or SMS OTP,
-  hashed backup codes, and mandatory 2FA for org owners or payout consultants.
+  hashed backup codes, and mandatory 2FA for org owners or payout experts.
 - **Self-service 2FA removal for operators**: refused by design; the removals are the ADMIN reset, an ADMIN's emailed recovery link and the owner's break-glass SQL.
 - **"The only ADMIN is locked out: no in-app path"**: replaced by email-link recovery and the break-glass runbook.
 - **Trusted devices for operators**: refused (`TRUST_DEVICE_DISABLED`), because a stolen password would otherwise skip the authenticator for 30 days.

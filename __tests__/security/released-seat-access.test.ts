@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A released seat (REFUNDED/CANCELLED) no longer lists an appointment's documents or recordings. */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ParticipantStatus } from "@prisma/client";
 import { listDocumentsScoped } from "@/lib/api/scope/list-documents";
 import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
@@ -14,9 +15,9 @@ import {
 } from "@/lib/booking/participants";
 import { matchesWhere } from "../fixtures/mem-db";
 
-const mockFindMany = jest.fn();
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (ops: unknown[]) => Promise.all(ops),
@@ -33,7 +34,9 @@ jest.mock("../../lib/prisma", () => ({
 
 const USER = "user-1";
 
-beforeEach(() => mockFindMany.mockReset().mockResolvedValue([]));
+beforeEach(() => {
+  mockFindMany.mockReset().mockResolvedValue([]);
+});
 
 /** A live seat that is not a collaborator's own old row. */
 const LIVE_SEAT = { ...liveParticipant(USER), ...NOT_COLLABORATOR_ROW };

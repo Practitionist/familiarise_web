@@ -10,13 +10,13 @@ This comprehensive refactor solved critical calendar data synchronization issues
 
 **Issue**: Three calendar views showed different booking statuses for the same time slots:
 
-- **Settings Page**: Consultant availability configuration
-- **Expert Profile**: Consultee view with yellow "Partially Booked" indicators
+- **Settings Page**: Expert availability configuration
+- **Expert Profile**: Learner view with yellow "Partially Booked" indicators
 - **Planner View**: Incorrect gray "Booked" slots from wrong time periods
 
 **Root Cause**:
 
-- ConsultantAvailability component used server-calculated `bookingStatus`
+- ExpertAvailability component used server-calculated `bookingStatus`
 - UnifiedCalendar component manually calculated booking status
 - Manual calculation didn't properly filter appointments to current date ranges
 - Different status flags (`isBooked` vs `isBookedForDisplay`) caused confusion
@@ -81,12 +81,12 @@ const fetchExistingAppointments = useCallback(async (): Promise<void> => {
     view === "week" ? endOfWeek(currentDate) : endOfMonth(currentDate);
 
   const data = await AllocationService.fetchAppointments(
-    consultantId,
+    expertId,
     startDate,
     endDate,
   );
   setExistingAppointments(data);
-}, [consultantId, toast, view, currentDate]);
+}, [expertId, toast, view, currentDate]);
 ```
 
 ### **2. Booking Status Display**
@@ -138,7 +138,7 @@ switch (options.eventType) {
     strategy = "consecutive-slots";
     break;
 
-  case "subscription":
+  case "mentorship":
   case "class":
     // STRATEGY: Optimal distribution with weekly spreading
     selectedSlots = this.allocateRecurringSlots(
@@ -176,7 +176,7 @@ private static getDayScore(day: number): number {
 
 ### **1. useCalendarData Hook Refactor**
 
-**File**: `app/dashboard/consultant/[consultantId]/(features)/shared/hooks/useCalendarData.ts`
+**File**: `app/dashboard/expert/[expertId]/(features)/shared/hooks/useCalendarData.ts`
 
 **Key Changes**:
 
@@ -189,7 +189,7 @@ private static getDayScore(day: number): number {
 
 ### **2. AllocationAlgorithms Enhancement**
 
-**File**: `app/dashboard/consultant/[consultantId]/(features)/shared/utils/allocationAlgorithms.ts`
+**File**: `app/dashboard/expert/[expertId]/(features)/shared/utils/allocationAlgorithms.ts`
 
 **Key Changes**:
 
@@ -202,7 +202,7 @@ private static getDayScore(day: number): number {
 
 ### **3. AutoAllocationDemo Component**
 
-**File**: `app/dashboard/consultant/[consultantId]/(features)/shared/components/AutoAllocationDemo.tsx`
+**File**: `app/dashboard/expert/[expertId]/(features)/shared/components/AutoAllocationDemo.tsx`
 
 **Key Changes**:
 
@@ -219,7 +219,7 @@ private static getDayScore(day: number): number {
 ```typescript
 // OPTIMIZATION: Parallel API calls instead of sequential
 await Promise.all([
-  fetchConsultantDetails(),
+  fetchExpertDetails(),
   fetchAvailabilitySlots(),
   fetchExistingAppointments(),
   fetchEventSlots(),

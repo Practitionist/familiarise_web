@@ -64,4 +64,4 @@ Read first: `AGENTS.md`, `docs/AGENTS.md`, `.claude/skills/documentation/SKILL.m
 1. Fold what is left in `docs/decisions/` and `docs/enterprise/70-design-decisions/`, then remove both folders.
 2. Rebuild `docs/README.md` and the documentation part of the root `README.md`: one line for each domain, in reading order.
 3. Fix every warning of `check-docs-drift.ts`, then make it fail CI (`--strict`).
-4. Remove the lines about the two folders from `docs/AGENTS.md`, `AGENTS.md`, the documentation skill and the `documentation-writer` agent. Then delete this skill, `prompts/programmes/03-docs.md`, and the `docs` entries in `scripts/dev/lane.ts` and `parallel-lanes.md`.
+4. Remove the lines about the two folders from `docs/AGENTS.md`, `AGENTS.md`, the documentation skill and the `documentation-writer` agent. Then delete this skill, `prompts/programmes/02-docs.md`, and the `docs` entries in `scripts/dev/lane.ts` and `parallel-lanes.md`.

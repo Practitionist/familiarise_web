@@ -1,8 +1,9 @@
 /**
  * A stand-in for Stream's open rooms on the database tier: who is a member of each call, who is connected
  * to it and who is blocked, as the real client's writes change them. Chat answers every request.
- * `jest.mock("../../../lib/stream-client", () => jest.requireActual("./harness-open-rooms").openRoomsClient())`.
+ * `vi.mock("../../../lib/stream-client", () => openRoomsClient())`, with this module imported inside the factory.
  */
+import { vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, type SeededHost } from "../booking/harness";
 
@@ -16,7 +17,7 @@ export const openRooms = new Map<string, OpenRoom>();
 /** Runs once inside the next membership grant or room create, after the gate admitted the person. */
 export const duringGrant = { run: null as null | (() => Promise<unknown>) };
 
-export function openRoomsClient(): object {
+export async function openRoomsClient(): Promise<object> {
   const roomOf = (id: string) => {
     const room = openRooms.get(id);
     if (!room) throw new Error(`No room ${id} at Stream`);
@@ -34,6 +35,7 @@ export function openRoomsClient(): object {
         blocked: new Set(),
       });
       await runDuring();
+      return { members: body.data.members };
     },
     get: async () => ({
       call: { ended_at: null, settings: {}, custom: {}, session: null },
@@ -64,11 +66,14 @@ export function openRoomsClient(): object {
     },
   });
   return {
-    ...jest.requireActual("../../../lib/stream-client"),
+    ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+      "../../../lib/stream-client",
+    )),
     isStreamConfigured: () => true,
     withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
     getStreamVideoClient: () => ({ video: { call } }),
     getStreamChatClient: () => ({
+      upsertUser: async () => ({}),
       revokeUserToken: async () => undefined,
       deleteUsers: async () => ({ task_id: "task-dbtier" }),
       queryChannels: async () => [],
