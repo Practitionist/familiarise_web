@@ -842,7 +842,7 @@ class PaidWithoutAppointmentError extends Error {
  * (`isTentative: false`) and returned without minting anything, leaving wrapper
  * APPROVED + a confirmed slot + a PENDING/EXPIRED Payment and no pay link. No
  * sweep can reap that shape — every cohort needs a tentative occurrence or an
- * APPROVED_PENDING_PAYMENT/PENDING request — so the consultant-minute was
+ * APPROVED_PENDING_PAYMENT/PENDING request — so the expert-minute was
  * blocked by the GiST exclusion forever, with a buyer who never paid holding a
  * confirmed slot.
  *

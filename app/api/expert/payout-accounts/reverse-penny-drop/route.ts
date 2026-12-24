@@ -36,7 +36,7 @@ export async function POST() {
     return NextResponse.json(started);
   } catch (error) {
     return apiError({
-      tag: "[Consultant.ReversePennyDrop.POST]",
+      tag: "[Expert.ReversePennyDrop.POST]",
       error,
       fallbackMessage: "Could not start the ₹1 verification",
     });

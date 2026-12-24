@@ -197,7 +197,7 @@ const tabNames = () =>
   screen.queryAllByRole("tab").map((tab) => tab.textContent);
 
 /** Words an operator must never read on this page. */
-const JARGON = /healer|\bdoors?\b|checker|consultant/i;
+const JARGON = /healer|\bdoors?\b|checker|expert/i;
 
 const originalFetch = global.fetch;
 beforeEach(() => {

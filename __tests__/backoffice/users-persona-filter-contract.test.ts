@@ -95,7 +95,7 @@ describe("role filter", () => {
     expect(
       await whereFor(
         new URLSearchParams({
-          persona: "CONSULTANT",
+          persona: "EXPERT",
           status: "GONE",
           verified: "maybe",
         }),

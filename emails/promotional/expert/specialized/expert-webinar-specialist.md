@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 Let me guess your current webinar setup:
 
@@ -73,7 +73,7 @@ P.S. - Already running webinars on YouTube Live, Zoom, or other platforms? That'
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[Topic]` - Their expertise area
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Sign-up URL

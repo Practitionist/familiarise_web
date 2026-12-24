@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 describe.each(routes)("%s", (_label, call) => {
-  it.each(["not-an-id", "' OR 1=1 --", "consultant-1"])(
+  it.each(["not-an-id", "' OR 1=1 --", "expert-1"])(
     "answers 400 to %j without reading",
     async (junk) => {
       const res = await call(junk);

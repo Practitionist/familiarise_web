@@ -58,7 +58,7 @@ export async function handleMentorshipCheckout(
     mentorship = await tx.mentorship.create({
       data: {
         mentorshipPlanId: plan.id,
-        status: AppointmentStatus.PENDING, // Always PENDING until consultant allocates slots
+        status: AppointmentStatus.PENDING, // Always PENDING until expert allocates slots
         requestedById: learnerProfileId,
         requestNotes: data.notes,
         bookingSource: "DIRECT_CHECKOUT",
@@ -104,7 +104,7 @@ export async function handleMentorshipCheckout(
       // snapshot was never written here, which is why the fallback in that module
       // existed at all.
       cancellationPolicyId,
-      // No slots created - consultant allocates later via Requests tab
+      // No slots created - expert allocates later via Requests tab
     },
   });
   // #1319 A9 — the placeholder has no slots yet, but the buyer is a

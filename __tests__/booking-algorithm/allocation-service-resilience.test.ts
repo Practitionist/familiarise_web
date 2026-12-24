@@ -195,7 +195,7 @@ describe("fetchEventSlots when the page moves on mid-read", () => {
     const result = await AllocationService.fetchEventSlots(
       "consultation",
       EVENT_ID,
-      "consultant-1",
+      "expert-1",
       controller.signal,
     );
 

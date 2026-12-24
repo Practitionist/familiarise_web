@@ -65,7 +65,7 @@ function Grid() {
   const value = useEventSlotAllocation({
     eventType: "class",
     eventId: CLASS_ID,
-    expertId: "consultant-1",
+    expertId: "expert-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 1,
     startDate: new Date(Date.UTC(2030, 5, 10)),

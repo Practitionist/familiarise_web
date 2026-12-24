@@ -60,7 +60,7 @@ export const REQUEST_CAP_REACHED = {
 } as const;
 
 /**
- * #1703 D4 — the consultant-side gate: a pause toggle and an optional cap on
+ * #1703 D4 — the expert-side gate: a pause toggle and an optional cap on
  * open submitted requests (see `countOpenRequestsForCap`).
  * Null cap means off. The route answers a typed 409 for either refusal.
  */

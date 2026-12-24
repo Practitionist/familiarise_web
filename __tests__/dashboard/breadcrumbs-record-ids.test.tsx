@@ -17,7 +17,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => mockParams,
 }));
 
-const EXPERT_ID = "cmconsultant0000000000001";
+const EXPERT_ID = "cmexpert0000000000001";
 const BASE = `/dashboard/expert/${EXPERT_ID}`;
 const pageLabels = { appointments: "Appointments", timings: "Timings" };
 

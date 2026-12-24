@@ -200,7 +200,7 @@ export function assertPickedSessionCount(args: {
  * These are the identity of the reschedule, and the only safe key for finding
  * what the initiator asked for. `RescheduleRequest.appointmentId` is NOT: the
  * learner's reschedule URL resolves to the booking's next actionable
- * session (map-consultee's nextActionableChild) while the picker deliberately
+ * session (map-learner's nextActionableChild) while the picker deliberately
  * offers every session of the program, so on a multi-session booking the row
  * is written against one appointment and the released slots land on another.
  * Keying on the appointment made the preference apply only when the released

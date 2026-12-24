@@ -13,19 +13,19 @@ describe("availabilityQueryKey learnerUserId scoping", () => {
     const start = new Date("2026-10-20T00:00:00.000Z");
     const end = new Date("2026-10-26T23:59:59.999Z");
 
-    expect(availabilityQueryKey("consultant-1", start, end, "UTC")).toEqual([
+    expect(availabilityQueryKey("expert-1", start, end, "UTC")).toEqual([
       "availability",
-      "consultant-1",
+      "expert-1",
       start.toISOString(),
       end.toISOString(),
       "UTC",
     ]);
 
     expect(
-      availabilityQueryKey("consultant-1", start, end, "UTC", "user-42"),
+      availabilityQueryKey("expert-1", start, end, "UTC", "user-42"),
     ).toEqual([
       "availability",
-      "consultant-1",
+      "expert-1",
       start.toISOString(),
       end.toISOString(),
       "UTC",

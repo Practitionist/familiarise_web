@@ -28,7 +28,7 @@ ORDER BY r."createdAt";
 | Plan end (SU-78, SW-28) | `plan-end:<mentorshipId>:pay:<paymentId>` (record if the marker is `plan-end:<mentorshipId>`) |
 | Expert/learner trial cancel (TR-29, TR-32) | `trial-cancel:<trialId>:<paymentId>` |
 | Parked consultation (CO-89) | `parked-consultation:<consultationId>:<paymentId>` |
-| Expert no-show (SW-21) | `consultant-no-show:<paymentId>` |
+| Expert no-show (SW-21) | `expert-no-show:<paymentId>` |
 | Decline of a paid request (CO-38) | `rejection:<requestId>:<paymentId>` |
 | Admin refund door (MO-32) | `admin-refund:<adminUserId>:<paymentId>:<Idempotency-Key>` |
 

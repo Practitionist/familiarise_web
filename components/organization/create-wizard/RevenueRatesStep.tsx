@@ -120,13 +120,13 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="consultant-rate">Expert payout (%)</Label>
+          <Label htmlFor="expert-rate">Expert payout (%)</Label>
           <Controller
             control={control}
             name="expertBps"
             render={({ field }) => (
               <Input
-                id="consultant-rate"
+                id="expert-rate"
                 type="number"
                 step="0.01"
                 min={0}

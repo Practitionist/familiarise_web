@@ -106,7 +106,7 @@ export default function AnalyticsPanel({
     isError: earningsError,
     refetch: refetchEarnings,
   } = useQuery<EarningsAnalyticsResponse>({
-    queryKey: ["consultant-earnings-analytics", expertId],
+    queryKey: ["expert-earnings-analytics", expertId],
     queryFn: async () => {
       const res = await fetch("/api/expert/earnings?includeMonthly=1&limit=1");
       if (!res.ok) throw new Error("Failed to fetch earnings analytics");

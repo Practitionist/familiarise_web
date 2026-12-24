@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     return apiError({
-      tag: "[Consultant.Reviews.GET]",
+      tag: "[Expert.Reviews.GET]",
       error,
       fallbackMessage: "Failed to load your reviews",
     });

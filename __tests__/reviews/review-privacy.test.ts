@@ -25,14 +25,14 @@ const named = {
   // them on EVERY row unless a `select` leaves them out, and every public read
   // here uses a bare `include:` — so a fixture without them cannot catch a
   // strip that only nulls the nested relation.
-  learnerProfileId: "consultee-profile-1",
+  learnerProfileId: "learner-profile-1",
   appointmentId: "appointment-1",
   // The weighting bucket. On a class or webinar it names the EVENT, which
   // narrows an anonymous author to that run's roster; on a 1:1 it is the
   // appointment id again under another name.
   ratingUnitId: "class:class-1",
   learnerProfile: {
-    id: "consultee-profile-1",
+    id: "learner-profile-1",
     userId: "user-1",
     user: { name: "Priya S.", image: "https://x/y.png" },
   },
@@ -51,7 +51,7 @@ describe("anonymous reviewers", () => {
     // both public payloads joins the two and unmasks the anonymous one. An
     // opaque id stops being opaque the second time it appears.
     const serialised = JSON.stringify(stripAnonymousReviewer(anon));
-    expect(serialised).not.toContain("consultee-profile-1");
+    expect(serialised).not.toContain("learner-profile-1");
     expect(serialised).not.toContain("user-1");
     expect(serialised).not.toContain("Priya");
     expect(serialised).not.toContain("y.png");
@@ -73,7 +73,7 @@ describe("anonymous reviewers", () => {
     const noRelation = {
       isAnonymous: true,
       rating: 4,
-      learnerProfileId: "consultee-profile-1",
+      learnerProfileId: "learner-profile-1",
       appointmentId: "appointment-1",
     };
     const out = stripAnonymousReviewer(noRelation);

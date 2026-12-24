@@ -84,7 +84,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
       kind: "consultation",
       id: "c-1",
       reason: "WITHDRAWN_BY_EXPERT",
-      actorUserId: "u-consultant",
+      actorUserId: "u-expert",
     });
 
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
@@ -102,7 +102,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
       kind: "consultation",
       id: "c-1",
       reason: "WITHDRAWN_BY_EXPERT",
-      actorUserId: "u-consultant",
+      actorUserId: "u-expert",
     });
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
@@ -132,7 +132,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
       kind: "consultation",
       id: "c-1",
       reason: "WITHDRAWN_BY_EXPERT",
-      actorUserId: "u-consultant",
+      actorUserId: "u-expert",
     });
 
     expect(out).toEqual({ moved: 0, appointmentId: null });

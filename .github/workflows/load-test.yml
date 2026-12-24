@@ -17,7 +17,7 @@ on:
         description: "Target base URL (staging clone — never production)"
         required: true
       consultant_id:
-        description: "A consultantProfile id with availability in the target DB"
+        description: "An expertProfile id with availability in the target DB"
         required: true
 
 jobs:

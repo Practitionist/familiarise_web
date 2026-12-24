@@ -271,7 +271,7 @@ export async function GET(request: NextRequest) {
       );
     }
     return apiError({
-      tag: "[Consultants.GET]",
+      tag: "[Experts.GET]",
       error,
       subsystem: "experts",
     });

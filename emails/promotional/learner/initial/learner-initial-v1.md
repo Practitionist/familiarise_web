@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultee Name],
+Hi [Learner Name],
 
 Are you looking to level up your skills, get expert advice, or learn from industry professionals? I'm excited to introduce you to **Familiarise** — a new platform where you can connect with experts and mentors across every field imaginable.
 
@@ -55,7 +55,7 @@ P.S. - We're iterating fast. If you experience any booking issues, we'll fix the
 
 ### Personalization Variables:
 
-- `[Consultee Name]` - Recipient's first name
+- `[Learner Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Platform URL
 

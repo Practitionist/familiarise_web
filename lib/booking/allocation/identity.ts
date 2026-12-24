@@ -10,7 +10,7 @@ import { EventType } from "@/utils/scheduling-engine/types";
  * Runs OUTSIDE the transaction, before the distributed lock is acquired.
  *
  * FIX Issue #1 from Architecture Review (#446):
- * autoAllocate() needs a consultant-level lock to prevent concurrent
+ * autoAllocate() needs an expert-level lock to prevent concurrent
  * auto-allocations from double-booking the same slots.
  */
 export async function getExpertProfileId(

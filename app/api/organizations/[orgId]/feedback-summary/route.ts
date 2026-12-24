@@ -9,7 +9,7 @@
  * a named member.
  *
  * It now answers the question an enterprise buyer actually has — *which of our
- * experts is worth re-booking* — with a PER-CONSULTANT breakdown rather than one
+ * experts is worth re-booking* — with a PER-EXPERT breakdown rather than one
  * org-wide number. That is still aggregate and still metadata under ADR 20, and it
  * is the same line BetterUp's employer dashboard draws. What makes it safe is the
  * cohort floor and the secondary suppression in `lib/enterprise/quality-thresholds`:
@@ -186,7 +186,7 @@ export async function GET(
    *  the difference — the people who answered longer ago, and their mean, by
    *  subtraction. Six all-time respondents beside five recent ones is one
    *  person's exact rating. Same attack `applyCohortSuppression` handles for the
-   *  per-consultant breakdown; it did not cover the two windows. */
+   *  per-expert breakdown; it did not cover the two windows. */
   // The people with a response OUTSIDE the window, counted from the rows rather
   // than subtracted: somebody who answered both before and inside it belongs to
   // both cohorts, so a subtraction only lower-bounds this.

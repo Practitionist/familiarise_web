@@ -10,7 +10,7 @@ export function allocationTx() {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     expertProfile: {
-      findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
     },
     collaborator: { findMany: vi.fn().mockResolvedValue([]) },
     // Allocation records the participant edge and status history inside the CAS helpers.

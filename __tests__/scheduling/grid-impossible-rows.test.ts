@@ -102,7 +102,7 @@ beforeEach(() => {
   ]);
   mockedProfile.mockResolvedValue({
     id: EXPERT_ID,
-    userId: "user-consultant",
+    userId: "user-expert",
     deletedAt: null,
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],
@@ -227,7 +227,7 @@ it("paints a coalesced multi-day custom row on every viewer day it covers", asyn
   vi.setSystemTime(new Date("2026-08-08T00:00:00.000Z"));
   mockedProfile.mockResolvedValue({
     id: EXPERT_ID,
-    userId: "user-consultant",
+    userId: "user-expert",
     deletedAt: null,
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],

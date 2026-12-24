@@ -31,7 +31,7 @@ import type { EventType } from "@/utils/scheduling-engine/types";
 // Minimal expert profile so fetchEventData resolves past its
 // "expert profile not found" guard — the tests only assert organizationId.
 const EXPERT = {
-  user: { id: "consultant-1", timezone: null },
+  user: { id: "expert-1", timezone: null },
   scheduleType: "WEEKLY",
   availabilityWindowsWeekly: [],
   availabilityWindowsCustom: [],
@@ -54,7 +54,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
   it("CONSULTATION inherits the existing Appointment org (reschedule-safe)", async () => {
     const base = {
       consultationPlan: { expertProfile: EXPERT, durationInHours: 1 },
-      requestedBy: { user: { id: "consultee-1" } },
+      requestedBy: { user: { id: "learner-1" } },
     };
     await expect(
       resolveOrg("consultation", "consultation", {
@@ -75,7 +75,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
   it("MENTORSHIP inherits the placeholder Appointment org", async () => {
     const event = {
       mentorshipPlan: { expertProfile: EXPERT, totalSessions: 4 },
-      requestedBy: { user: { id: "consultee-1" } },
+      requestedBy: { user: { id: "learner-1" } },
       appointment: {
         organizationId: "wipro-org-id",
         occurrences: [],
@@ -92,7 +92,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     // missing the tag → must recover it from Payment.organizationId.
     const event = {
       mentorshipPlan: { expertProfile: EXPERT, totalSessions: 4 },
-      requestedBy: { user: { id: "consultee-1" } },
+      requestedBy: { user: { id: "learner-1" } },
       appointment: {
         organizationId: null,
         occurrences: [],
@@ -107,7 +107,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
   it("MENTORSHIP stays null for a PERSONAL booking", async () => {
     const event = {
       mentorshipPlan: { expertProfile: EXPERT, totalSessions: 4 },
-      requestedBy: { user: { id: "consultee-1" } },
+      requestedBy: { user: { id: "learner-1" } },
       appointment: {
         organizationId: null,
         occurrences: [],

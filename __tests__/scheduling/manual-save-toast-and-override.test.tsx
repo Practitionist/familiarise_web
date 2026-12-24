@@ -43,7 +43,7 @@ function Probe({
   const value = useEventSlotAllocation({
     eventType: mentorship ? "mentorship" : "consultation",
     eventId: "event-1",
-    expertId: "consultant-1",
+    expertId: "expert-1",
     ...(mentorship
       ? {
           sessionDurationInHours: 1,

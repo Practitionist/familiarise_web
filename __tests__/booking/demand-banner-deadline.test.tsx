@@ -17,7 +17,7 @@ const demand: { data: ExpertDemand | undefined } = vi.hoisted(() => ({
 vi.mock(
   "../../app/dashboard/expert/[expertId]/(features)/settings/use-expert-demand",
   () => ({
-    expertDemandQueryKey: (id: string) => ["consultant-demand", id],
+    expertDemandQueryKey: (id: string) => ["expert-demand", id],
     useExpertDemand: () => ({ data: demand.data }),
   }),
 );

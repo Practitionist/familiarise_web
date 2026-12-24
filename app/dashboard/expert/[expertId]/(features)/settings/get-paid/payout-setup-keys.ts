@@ -5,4 +5,4 @@
  * through the client component and 500-ing on every load).
  */
 export const payoutSetupQueryKey = (expertId: string) =>
-  ["consultant-payout-setup", expertId] as const;
+  ["expert-payout-setup", expertId] as const;

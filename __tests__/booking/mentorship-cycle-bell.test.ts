@@ -64,7 +64,7 @@ function wrapperWith(statuses: string[]) {
       sessionsRefunded: 0,
       schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
       schedulingTimezone: "UTC",
-      requestedBy: { userId: "consultee-user" },
+      requestedBy: { userId: "learner-user" },
       mentorshipPlan: {
         title: "Intensive",
         totalSessions: 12,
@@ -98,7 +98,7 @@ function makeTx(statuses: string[]) {
         transactionId: create.transactionId,
         workflowId: "mentorship-renewed",
         kind: "SINGLE",
-        recipients: ["consultee-user"],
+        recipients: ["learner-user"],
         payload: create.payload,
         attempts: 0,
         status: "PENDING",
@@ -194,7 +194,7 @@ it("stages the subscriber's required email on the settling transaction, and no o
   expect(stageRenewedEmail).toHaveBeenCalledTimes(1);
   expect(stageRenewedEmail).toHaveBeenCalledWith(tx, {
     mentorshipId: "sub-1",
-    userIds: ["consultee-user"],
+    userIds: ["learner-user"],
     kind: "MENTORSHIP_RENEWED",
     planTitle: "Intensive",
     expertName: "Asha",
@@ -242,7 +242,7 @@ it("a closing verdict whose plan week's notice another verdict already claimed s
     data: expect.objectContaining({
       scope: "mentorship-cycle-notice",
       key: "sub:sub-1:cycle:1",
-      userId: "consultee-user",
+      userId: "learner-user",
     }),
     skipDuplicates: true,
   });

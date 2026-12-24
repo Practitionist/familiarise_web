@@ -461,7 +461,7 @@ export function ReferralsPage({
 
         {isExpert && feeWaivers.length > 0 && (
           <div
-            data-testid="consultant-fee-waivers"
+            data-testid="expert-fee-waivers"
             className="mt-6 rounded-xl border border-zinc-200 bg-white p-6"
           >
             <h3 className="text-sm font-medium text-zinc-900 mb-3">

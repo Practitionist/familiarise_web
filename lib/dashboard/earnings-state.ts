@@ -185,7 +185,7 @@ export const weeklyPayoutLine = (batch: Date | null) =>
     ? BELOW_MINIMUM_PAYOUT_LINE
     : `Goes into the weekly payout on ${payoutDay(batch)}, or use Get paid now.`;
 
-/** Which of the three consultant-facing buckets a status belongs to. */
+/** Which of the three expert-facing buckets a status belongs to. */
 export function bucketOf(status: EarningStatus): EarningBucket {
   switch (status) {
     case "READY":

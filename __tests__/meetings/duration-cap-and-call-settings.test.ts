@@ -321,10 +321,10 @@ describe("provisionAppointmentMeeting", () => {
       },
     });
     mockParticipantFindMany.mockResolvedValue([
-      { user: { id: "consultee-no-consent", name: "Learner" } },
+      { user: { id: "learner-no-consent", name: "Learner" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({
-      droppedIds: ["consultee-no-consent"],
+      droppedIds: ["learner-no-consent"],
     });
     mockGetOrCreate.mockResolvedValue({ members: [] });
     mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);

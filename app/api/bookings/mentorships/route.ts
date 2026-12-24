@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
 
     // Authorization: filter by ownership for non-privileged users.
     // #org-appts — profile ids are carried independently of the singular
-    // platform role. An explicit ?consultant/learnerProfileId= narrows to THAT
+    // platform role. An explicit ?expert/learnerProfileId= narrows to THAT
     // side — validated against the session so a caller can only request their
     // OWN profile. With no filter, union whichever profiles the session carries,
     // so a dual-profile user sees both sides; a single-identity user matches one

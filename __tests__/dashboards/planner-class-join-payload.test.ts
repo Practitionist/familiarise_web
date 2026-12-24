@@ -181,7 +181,7 @@ beforeEach(() => {
   mockedAuth.mockResolvedValue({
     session: {
       user: {
-        id: "user-consultant",
+        id: "user-expert",
         role: "USER",
         expertProfileId: EXPERT_PROFILE_ID,
       },
@@ -191,7 +191,7 @@ beforeEach(() => {
   db.collaborator.findMany.mockResolvedValue([]);
   db.orgMembership.findMany.mockResolvedValue([]);
   db.expertProfile.findUnique.mockResolvedValue({
-    userId: "user-consultant",
+    userId: "user-expert",
   });
 
   // #1346 — the unwindowed firstSessionAt lookup; unlike classInclude's

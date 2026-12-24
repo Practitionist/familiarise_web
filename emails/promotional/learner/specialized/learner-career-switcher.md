@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultee Name],
+Hi [Learner Name],
 
 Thinking about a career change? You're probably:
 
@@ -66,7 +66,7 @@ P.S. - Not sure exactly what you want to do yet? Book a consultation with a care
 
 ### Personalization Variables:
 
-- `[Consultee Name]` - Recipient's first name
+- `[Learner Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Platform URL
 

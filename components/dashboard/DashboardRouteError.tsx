@@ -29,7 +29,7 @@ export interface DashboardRouteErrorProps {
   reset: () => void;
   /** Log-line scope, e.g. "dashboard/expert". */
   scope: string;
-  /** Structured-log event name, e.g. "consultant_dashboard_error". */
+  /** Structured-log event name, e.g. "expert_dashboard_error". */
   event: string;
   /** The route param identifying the entity (orgId / expertId / …). */
   entityKey: string;

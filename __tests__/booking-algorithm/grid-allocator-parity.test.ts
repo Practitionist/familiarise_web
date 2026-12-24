@@ -29,8 +29,8 @@ import {
 } from "../../utils/scheduling-engine/occupancyPolicy";
 import { isOccupiedByLiveAppointment } from "../../utils/scheduling-engine/ScheduleValidationService";
 
-const PROFILE = "consultant-profile-1";
-const USER = "consultant-user-1";
+const PROFILE = "expert-profile-1";
+const USER = "expert-user-1";
 const NOW = new Date("2026-06-01T00:00:00Z");
 
 type WhereShape = ReturnType<typeof buildExpertOccupancyWhere>;

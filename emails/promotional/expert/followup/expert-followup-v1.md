@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 I sent you an email a few days ago about **Familiarise**, our new platform for experts to manage their entire practice in one place.
 
@@ -44,7 +44,7 @@ P.S. - If now isn't the right time, no worries. Just let me know if you'd like m
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Sign-up URL
 

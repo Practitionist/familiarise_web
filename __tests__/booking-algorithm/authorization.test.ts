@@ -112,7 +112,7 @@ function makeSession(overrides: Record<string, unknown> = {}) {
 
 function expertSession() {
   return makeSession({
-    id: "consultant-user",
+    id: "expert-user",
     role: "USER",
     expertProfileId: "cp-001",
     learnerProfileId: null,
@@ -123,7 +123,7 @@ function expertSession() {
 
 function learnerSession() {
   return makeSession({
-    id: "consultee-user",
+    id: "learner-user",
     role: "USER",
     expertProfileId: null,
     learnerProfileId: "ce-001",
@@ -228,13 +228,13 @@ function makeConsultationAppointment() {
         expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
-          user: { id: "consultant-user", name: "Dr. Smith" },
+          user: { id: "expert-user", name: "Dr. Smith" },
         },
       },
       requestedById: "ce-001",
       requestedBy: {
         id: "ce-001",
-        user: { id: "consultee-user", name: "John Doe" },
+        user: { id: "learner-user", name: "John Doe" },
       },
     },
     mentorship: null,
@@ -257,13 +257,13 @@ function makeMentorshipAppointment() {
         expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
-          user: { id: "consultant-user", name: "Dr. Smith" },
+          user: { id: "expert-user", name: "Dr. Smith" },
         },
       },
       requestedById: "ce-001",
       requestedBy: {
         id: "ce-001",
-        user: { id: "consultee-user", name: "John Doe" },
+        user: { id: "learner-user", name: "John Doe" },
       },
     },
     webinar: null,
@@ -1070,7 +1070,7 @@ describe("Reschedule Route — Authorization", () => {
   it("should let an ADMIN who is the booking's expert reschedule without a grant", async () => {
     (getSession as Mock).mockResolvedValue(
       makeSession({
-        id: "consultant-user",
+        id: "expert-user",
         role: "ADMIN",
         twoFactorEnabled: true,
         expertProfileId: "cp-001",
@@ -1089,7 +1089,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(200);
   });
 
-  it("should reject learner from rescheduling webinar (consultant-only)", async () => {
+  it("should reject learner from rescheduling webinar (expert-only)", async () => {
     (getSession as Mock).mockResolvedValue(learnerSession());
     const mockTx = makeMockTx(makeWebinarAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -1102,7 +1102,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(403);
   });
 
-  it("should reject learner from rescheduling class (consultant-only)", async () => {
+  it("should reject learner from rescheduling class (expert-only)", async () => {
     (getSession as Mock).mockResolvedValue(learnerSession());
     const mockTx = makeMockTx(makeClassAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -1294,7 +1294,7 @@ describe("Cancel Route — Authorization", () => {
     },
   );
 
-  it("should reject learner from cancelling webinar (consultant-only)", async () => {
+  it("should reject learner from cancelling webinar (expert-only)", async () => {
     (getSession as Mock).mockResolvedValue(learnerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),

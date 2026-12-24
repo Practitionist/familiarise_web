@@ -49,7 +49,7 @@ const FUTURE = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 function learnerSession() {
   return {
     user: {
-      id: "consultee-user",
+      id: "learner-user",
       name: "John Doe",
       role: "LEARNER",
       expertProfileId: null,
@@ -96,11 +96,11 @@ function mentorshipAppointment() {
         expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
-          user: { id: "consultant-user", name: "Dr. Smith" },
+          user: { id: "expert-user", name: "Dr. Smith" },
         },
       },
       requestedById: "ce-001",
-      requestedBy: { id: "ce-001", user: { id: "consultee-user" } },
+      requestedBy: { id: "ce-001", user: { id: "learner-user" } },
     },
     webinar: null,
     class: null,

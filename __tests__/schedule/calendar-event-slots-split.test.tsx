@@ -56,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 const OPTIONS: UseCalendarDataOptions = {
-  expertId: "consultant-1",
+  expertId: "expert-1",
   eventType: "consultation",
   eventId: "consult-1",
   view: "week",
@@ -79,7 +79,7 @@ function occurrence(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchExpertData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
   fetchEventSlots.mockResolvedValue({
     data: [],
     weeklyConfirmedCallCounts: {},

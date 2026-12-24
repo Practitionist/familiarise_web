@@ -8,7 +8,7 @@
  *
  * This is the exact class of bug the interval keys were built to close (#1169).
  * A lock keyed on the raw start instant gives these two bookings different keys,
- * so both used to sail through to payment for the same consultant-minute. Keying
+ * so both used to sail through to payment for the same expert-minute. Keying
  * one lock per 30-minute atom means any overlap collides on the atoms it shares.
  */
 

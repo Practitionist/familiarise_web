@@ -27,7 +27,7 @@
  *      and drop the rest).
  *
  * `applyReversal` is stubbed: the journal it writes is asserted in
- * `consultant-payout-clawback.test.ts`. What matters here is routing, proration
+ * `expert-payout-clawback.test.ts`. What matters here is routing, proration
  * parity and idempotency at the call site.
  */
 

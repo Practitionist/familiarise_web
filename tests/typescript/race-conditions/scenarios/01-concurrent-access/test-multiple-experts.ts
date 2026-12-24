@@ -6,7 +6,7 @@
  * Expected: All users succeed (201), no conflicts
  *
  * This test validates that the locking mechanism correctly isolates
- * bookings by expert (consultant-specific locking).
+ * bookings by expert (expert-specific locking).
  */
 
 import {
@@ -81,7 +81,7 @@ async function runTest() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   await saveJsonReport(
     report,
-    `01-concurrent-access/test-multiple-consultants-${timestamp}.json`,
+    `01-concurrent-access/test-multiple-experts-${timestamp}.json`,
   );
 
   const summaryReport: SummaryReport = {
@@ -106,7 +106,7 @@ async function runTest() {
   const markdownContent = generateMarkdownReport(summaryReport);
   await saveMarkdownReport(
     markdownContent,
-    `test-multiple-consultants-${timestamp}.md`,
+    `test-multiple-experts-${timestamp}.md`,
   );
 
   process.exit(report.passed ? 0 : 1);

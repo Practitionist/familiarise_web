@@ -427,7 +427,7 @@ describe("B2C tab", () => {
     renderPage();
     await screen.findByRole("table");
     expect(pageText()).not.toMatch(
-      /Total B2C Invoices|Gross Invoiced|Taxable Supply|Credit Noted|consultant|consultee/i,
+      /Total B2C Invoices|Gross Invoiced|Taxable Supply|Credit Noted|expert|learner/i,
     );
   });
 
@@ -522,7 +522,7 @@ describe("B2B tab", () => {
     // Only the issued invoice has a document.
     expect(rows.getAllByRole("link", { name: /Download PDF/ })).toHaveLength(1);
     expect(pageText()).not.toMatch(
-      /Total B2B Invoices|Issued \(Pending\)|consultant/i,
+      /Total B2B Invoices|Issued \(Pending\)|expert/i,
     );
   });
 
@@ -711,7 +711,7 @@ describe("TDS tab", () => {
       screen.getAllByRole("heading").map((heading) => heading.textContent),
     ).toEqual(["Invoices & tax", "Not yet filed"]);
     expect(pageText()).not.toMatch(
-      /Section 194|194J|TDS Management|Total TDS Deducted|Unfiled Records|consultant/i,
+      /Section 194|194J|TDS Management|Total TDS Deducted|Unfiled Records|expert/i,
     );
   });
 

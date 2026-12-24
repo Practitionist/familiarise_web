@@ -104,8 +104,8 @@ import { POST } from "../../app/api/trials/route";
 import { bookTrialInTx, TrialPairHeldError } from "../../lib/trials/book-trial";
 import { TRIAL_REQUEST_BLOCKING_STATUSES } from "../../lib/trials/eligibility";
 
-const LEARNER = "consultee-1";
-const EXPERT = "consultant-1";
+const LEARNER = "learner-1";
+const EXPERT = "expert-10";
 const PLAN = "plan-1";
 
 const pickStart = new Date(

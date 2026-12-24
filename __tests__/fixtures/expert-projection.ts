@@ -1,4 +1,4 @@
-// Shared helpers for __tests__/security/consultant-projection-*.test.ts.
+// Shared helpers for __tests__/security/expert-projection-*.test.ts.
 import { expect } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";

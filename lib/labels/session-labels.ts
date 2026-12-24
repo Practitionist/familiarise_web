@@ -1,6 +1,6 @@
 /**
  * Shared user-facing labels for the personal-dashboard session lifecycle —
- * the consultant/consultee sibling of `lib/labels/org-labels.ts`.
+ * the expert/learner sibling of `lib/labels/org-labels.ts`.
  *
  * Every badge that renders an appointment / trial / slot / document /
  * recording / payment / refund / earning / payout / referral / newsletter /

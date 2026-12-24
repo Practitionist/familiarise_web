@@ -3,7 +3,7 @@
  */
 
 /**
- * A host-org operator's cancel is consultant-initiated (full refund) but is
+ * A host-org operator's cancel is expert-initiated (full refund) but is
  * not the expert's act, so it records no reliability strike; the expert's own
  * cancel still does, and an operator who bought the booking is held to the
  * buyer's tier. On an organisation's plan the named expert is a party only

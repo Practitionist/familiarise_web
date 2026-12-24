@@ -86,7 +86,7 @@ async function runTest() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   await saveJsonReport(
     report,
-    `06-real-world-scenarios/test-multiple-consultations-same-consultant-${timestamp}.json`,
+    `06-real-world-scenarios/test-multiple-consultations-same-expert-${timestamp}.json`,
   );
 
   const summaryReport: SummaryReport = {
@@ -111,7 +111,7 @@ async function runTest() {
   const markdownContent = generateMarkdownReport(summaryReport);
   await saveMarkdownReport(
     markdownContent,
-    `test-multiple-consultations-same-consultant-${timestamp}.md`,
+    `test-multiple-consultations-same-expert-${timestamp}.md`,
   );
 
   process.exit(report.passed ? 0 : 1);

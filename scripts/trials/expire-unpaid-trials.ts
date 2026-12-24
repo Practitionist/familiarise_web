@@ -11,7 +11,7 @@
  * occurrence stops arming the overlap constraint and the seats read CANCELLED.
  *
  * The learner is not penalised: a cancelled trial frees the
- * learner-consultant pair, so they can request again. See
+ * learner-expert pair, so they can request again. See
  * lib/trials/eligibility.ts.
  *
  * Registered as `expire-unpaid-trials` in lib/cron/cleanup-registry.ts and run by

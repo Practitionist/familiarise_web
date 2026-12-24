@@ -30,13 +30,53 @@ const ALLOWED: { file: RegExp; line: RegExp; why: string }[] = [
   },
   {
     file: /^prisma\/seedFiles\/utils\.ts$/,
-    line: / Consultant"/,
+    line: / Consultant\b/,
     why: "job titles of seeded people",
   },
   {
     file: /^\.github\/workflows\/load-/,
-    line: /CONSULTANT|CONSULTEE|consultant_id/,
-    why: "names of repository secrets and variables",
+    line: /LOAD_GATE_\w*CONSULT|consultant_id/,
+    why: "names of repository secrets and variables, and a workflow input",
+  },
+  {
+    file: /^(app\/meetings|lib\/meetings|__tests__\/stream)\//,
+    line: /consultantUserId/,
+    why: "a key in the custom data of calls Stream already holds",
+  },
+  {
+    file: /^lib\/payments\/payouts\/reverse-penny-drop\.ts$/,
+    line: /consultant_payout_account_rpd/,
+    why: "a note on objects Razorpay already holds",
+  },
+  {
+    file: /^(lib\/payments\/payouts\/payout-service|__tests__\/.*)\.ts$/,
+    line: /consultantPayout:/,
+    why: "the stored key that stops a payout email from sending twice",
+  },
+  {
+    file: /^(app\/api\/organizations|__tests__\/enterprise)\/.*rate-card/,
+    line: /consultantBps/,
+    why: "a key in append-only audit rows",
+  },
+  {
+    file: /^__tests__\/.*\.tsx$/,
+    line: /not\.to(Contain|Match)\(.?"?consultant|queryByText\(\/consultant/i,
+    why: "a screen test that the word is gone",
+  },
+  {
+    file: /^(__tests__\/(db|referrals)|prompts\/stream-chat-video-tests)\//,
+    line: /occurrence_confirmed_requires_consultant_chk|consultant_fee_waiver_/,
+    why: "a name in the frozen SQL, before the migration that renames it",
+  },
+  {
+    file: /^\.claude\/skills\/(notifications\/SKILL|schema\/references\/live-data-playbook)\.md$/,
+    line: /consult(ant|ee)/i,
+    why: "guides that explain the stored old value",
+  },
+  {
+    file: /^\.claude\/skills\/finance\/references\/razorpay\/references\/not-used-here\//,
+    line: /SubscriptionPlan/,
+    why: "Razorpay's own subscriptions",
   },
 ];
 
@@ -45,6 +85,7 @@ const SCANNED = [
   ":(exclude)docs",
   ":(exclude)design",
   ":(exclude)prisma/migrations",
+  ":(exclude)prisma/sql",
   ":(exclude)__tests__/schema",
   ":(exclude)*.snap",
 ];

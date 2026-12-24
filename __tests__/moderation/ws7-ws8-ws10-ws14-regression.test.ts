@@ -320,7 +320,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Unfair review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      expertProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "expert-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
@@ -661,7 +661,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Long history review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      expertProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "expert-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
@@ -695,15 +695,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockRequireApiAuth.mockResolvedValue({
       session: {
         user: {
-          id: "consultee-user-1",
+          id: "learner-user-1",
           role: "LEARNER",
-          learnerProfileId: "consultee-profile-1",
+          learnerProfileId: "learner-profile-1",
         },
       },
     });
     mockExpertReview.findUnique.mockResolvedValue({
       id: "rev-1",
-      learnerProfileId: "consultee-profile-1",
+      learnerProfileId: "learner-profile-1",
       expertProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
@@ -719,15 +719,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(await delRes.json()).toEqual({ message: "Review withdrawn" });
     expect(mockApplyRateLimit).toHaveBeenCalledWith(
       { name: "reviewWriteLimiter" },
-      "reviews:consultee-user-1",
+      "reviews:learner-user-1",
     );
   });
 
   test("GET /api/user/reviews/reviewable-sessions?unreviewed=1 excludes already-reviewed sessions", async () => {
     mockGetSession.mockResolvedValue({
       user: {
-        id: "consultee-user-1",
-        learnerProfileId: "consultee-profile-1",
+        id: "learner-user-1",
+        learnerProfileId: "learner-profile-1",
       },
     });
     mockAppointment.findMany.mockResolvedValue([

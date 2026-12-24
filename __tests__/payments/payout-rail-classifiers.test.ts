@@ -64,7 +64,7 @@ vi.mock("../../lib/prisma", () => ({
         {
           id: "po_1",
           provider: "RAZORPAY",
-          providerPayoutId: "pout_consultant",
+          providerPayoutId: "pout_expert",
           status: "PROCESSING",
           retryCount: 0,
           netAmountPaise: 90_000,
@@ -171,7 +171,7 @@ it.each(ANSWERS)(
         : [
             [
               "RAZORPAY",
-              "pout_consultant",
+              "pout_expert",
               EXPERT_STATUS_FOR_READ[kind],
               undefined,
               kind === "COMPLETED" ? "UTR1" : undefined,

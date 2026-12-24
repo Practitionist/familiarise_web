@@ -12,10 +12,10 @@
 //        middle two are read off Supabase and Upstash while the run is live.
 //
 //   14c  Enterprise allocation races: N org admins auto-allocating against the
-//        same consultant pool at once. The CAS guards shipped with #825/#826
+//        same expert pool at once. The CAS guards shipped with #825/#826
 //        and are exercised at the service level, but never at the API level.
 //
-//   17   Flash-sale storm: M buyers on ONE consultant-minute, and M buyers on a
+//   17   Flash-sale storm: M buyers on ONE expert-minute, and M buyers on a
 //        nearly-full event. The invariants are exactly one confirmed
 //        consultation slot, never more confirmations than the event has seats,
 //        zero raw 502/504, and every non-winner receiving an honest 4xx.
@@ -202,7 +202,7 @@ function scenarioSet() {
 
   if (wants("14c") && ALLOCATE_EVENT_IDS.length > 0 && HAS_ORG_ADMINS) {
     // Every racer targets ALLOCATE_EVENT_IDS[0]: N admins auto-allocating
-    // against ONE consultant pool is the race. Spreading them across events
+    // against ONE expert pool is the race. Spreading them across events
     // would measure throughput instead.
     set.allocation_race = {
       executor: "per-vu-iterations",
@@ -314,7 +314,7 @@ export function search(data) {
   readDuration.add(res.timings.duration, { path: "read_search" });
   const verdict = record(res, { path_group: "search" });
   check(res, {
-    "consultant search answered": () =>
+    "expert search answered": () =>
       verdict === "win" || verdict === "rate_limited",
   });
 }
@@ -346,7 +346,7 @@ export function mutationMix(data) {
       path_group: "mutations",
     });
     sleep(1);
-    // Returns null and sends nothing when no consultant credential exists: the
+    // Returns null and sends nothing when no expert credential exists: the
     // respond route answers 404 to anyone but the counterparty.
     runRespond(data, appointmentId, "decline", { path_group: "mutations" });
   }

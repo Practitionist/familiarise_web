@@ -7,7 +7,7 @@
  *
  * NOT TO BE CONFUSED WITH
  * `/api/dashboard/expert/[expertId]/documents` which is the
- * pre-existing consultant-side review queue (different shape, accepts
+ * pre-existing expert-side review queue (different shape, accepts
  * its own `?orgScope=` since the B1-personal-retrofit). This endpoint
  * is the unified scope-aware list used by org dashboards.
  */

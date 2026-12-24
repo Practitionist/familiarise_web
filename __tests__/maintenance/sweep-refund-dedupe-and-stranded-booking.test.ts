@@ -90,7 +90,7 @@ vi.mock("../../lib/meetings/settle-attendance", () => ({
       kind: "settled",
       intervals: [
         {
-          userId: "user-consultee",
+          userId: "user-learner",
           joinedAt: new Date(Date.now() - 4 * 3_600_000),
           leftAt: new Date(Date.now() - 3 * 3_600_000),
         },
@@ -291,9 +291,9 @@ function noShowCandidate(paymentId: string) {
     consultationPlan: {
       title: "Career strategy",
       expertProfileId: "cp-1",
-      expertProfile: { userId: "user-consultant", user: { name: "C" } },
+      expertProfile: { userId: "user-expert", user: { name: "C" } },
     },
-    requestedBy: { userId: "user-consultee", user: { name: "K" } },
+    requestedBy: { userId: "user-learner", user: { name: "K" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -309,7 +309,7 @@ function noShowCandidate(paymentId: string) {
           seatsSettledAt: null,
           deletedAt: null,
           isTentative: false,
-          meeting: { presences: [{ userId: "user-consultee" }] },
+          meeting: { presences: [{ userId: "user-learner" }] },
         },
       ],
     },

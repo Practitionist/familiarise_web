@@ -185,7 +185,7 @@ export async function calculateAmountAndValidate(
           tx,
           validatedData,
           userId,
-          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass expert user ID to filter by expert
           organizationId,
           plan.expertProfile.id,
         );
@@ -218,7 +218,7 @@ export async function calculateAmountAndValidate(
           tx,
           validatedData,
           userId,
-          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass expert user ID to filter by expert
           organizationId,
           plan.expertProfile.id,
         );
@@ -500,7 +500,7 @@ export async function calculateAmountAndValidate(
       );
     }
     // Original plan price before any discounts/credits, used for expert
-    // earnings — discounts are platform-funded, not consultant-funded.
+    // earnings — discounts are platform-funded, not expert-funded.
     const { originalAmount, taxAmount, creditsApplied } = derived;
     amount = derived.amount;
 

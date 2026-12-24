@@ -321,7 +321,7 @@ export function useMentorshipCheckout(
       ) : null,
     detailRows: (
       <>
-        {/* Start + first cycle: the buyer picked a start; the consultant
+        {/* Start + first cycle: the buyer picked a start; the expert
             schedules one cycle at a time from it. */}
         {shownStartIso !== null && (
           <>

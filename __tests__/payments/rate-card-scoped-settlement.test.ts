@@ -26,7 +26,7 @@ import {
   vi,
   type Mock,
 } from "vitest";
-const EXPERT = "consultant-expert";
+const EXPERT = "expert-expert";
 const ORG = "org-host";
 const OTHER_ORG = "org-someone-else";
 const PAYMENT_ID = "pay-scoped-1";

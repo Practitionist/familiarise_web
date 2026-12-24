@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultant Name],
+Hi [Expert Name],
 
 I've sent you a few emails about **Familiarise** over the past two weeks. You haven't responded, and that's totally fine — I get it. Your inbox is probably drowning in pitches.
 
@@ -55,7 +55,7 @@ P.S. - If you know another expert who might benefit from this, I'd be grateful f
 
 ### Personalization Variables:
 
-- `[Consultant Name]` - Recipient's first name
+- `[Expert Name]` - Recipient's first name
 - `[PERSONALIZED REASON]` - Specific reason you reached out to them
 - `[Your Name]` - Sender's name
 

@@ -248,7 +248,7 @@ describe("checkSlotAvailability", () => {
       slots,
       "user-1",
       "cp-1",
-      "consultee-1",
+      "learner-1",
     );
     const detail = result.conflicts?.[0];
     expect(detail).toMatchObject({ onExpertCalendar: false });
@@ -350,7 +350,7 @@ describe("checkSlotAvailability", () => {
     await service.checkSlotAvailability(
       futureSlots(1),
       "user-1",
-      "consultant-profile-1",
+      "expert-profile-1",
     );
     const call = mockPrisma.appointment.findMany.mock.calls[0][0] as {
       where: Prisma.AppointmentWhereInput;
@@ -362,7 +362,7 @@ describe("checkSlotAvailability", () => {
             webinarPlan: {
               collaborators: {
                 some: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -374,7 +374,7 @@ describe("checkSlotAvailability", () => {
             classPlan: {
               collaborators: {
                 some: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -388,7 +388,7 @@ describe("checkSlotAvailability", () => {
                 classPlan: {
                   collaborators: {
                     some: {
-                      expertProfileId: "consultant-profile-1",
+                      expertProfileId: "expert-profile-1",
                       status: "ACCEPTED",
                     },
                   },
@@ -1190,7 +1190,7 @@ describe("validate: mentorship slot count modulo", () => {
   });
 });
 
-// ─── #676 AE-1: consultee-side conflict check ───────────────────────────────
+// ─── #676 AE-1: learner-side conflict check ───────────────────────────────
 
 describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () => {
   it("includes the learner in the conflict query when learnerUserId is set", async () => {
@@ -1201,12 +1201,12 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
       weeklyExpert,
       { durationInHours: 1 },
       undefined,
-      { learnerUserId: "consultee-ae1" },
+      { learnerUserId: "learner-ae1" },
     );
     // The single batched conflict query must scan the learner's calendar too.
     expect(
       JSON.stringify(mockPrisma.appointment.findMany.mock.calls),
-    ).toContain("consultee-ae1");
+    ).toContain("learner-ae1");
   });
 
   const validateFor = (learnerUserId: string) =>
@@ -1228,20 +1228,20 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
     mockPrisma.expertProfile.findUnique.mockResolvedValue({
       id: "cp-buyer",
     });
-    await validateFor("consultee-ae1");
+    await validateFor("learner-ae1");
 
     expect(mockPrisma.expertProfile.findUnique).toHaveBeenCalledWith({
-      where: { userId: "consultee-ae1" },
+      where: { userId: "learner-ae1" },
       select: { id: true },
     });
     // The same occupancy checkout and the grid read for an expert buyer.
     expect(conflictReach()).toContainEqual(
-      buildExpertOccupancyWhere("cp-buyer", "consultee-ae1", new Date()),
+      buildExpertOccupancyWhere("cp-buyer", "learner-ae1", new Date()),
     );
   });
 
   it("a buyer who is not an expert adds no calendar of their own", async () => {
-    await validateFor("consultee-ae1");
+    await validateFor("learner-ae1");
     expect(JSON.stringify(conflictReach())).not.toContain("collaborators");
   });
 
@@ -1256,6 +1256,6 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
     );
     expect(
       JSON.stringify(mockPrisma.appointment.findMany.mock.calls),
-    ).not.toContain("consultee-ae1");
+    ).not.toContain("learner-ae1");
   });
 });

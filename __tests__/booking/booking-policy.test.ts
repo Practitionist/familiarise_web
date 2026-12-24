@@ -5,7 +5,7 @@
 /**
  * D8/D9 — returning one mentorship session to the plan (24 h boundary, the
  * cap of 2 with a racing loser, the 7-day extension once, the allowance, the
- * consultee-only door) and D10 — the strike writer and the completion rate.
+ * learner-only door) and D10 — the strike writer and the completion rate.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

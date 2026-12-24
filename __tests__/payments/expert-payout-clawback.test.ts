@@ -140,7 +140,7 @@ beforeEach(() => {
 });
 
 describe("applyReversal — EXPERT_CLAWBACK: the posting itself", () => {
-  it("books the recovery as a consultant-scoped receivable, not a CASH debit", async () => {
+  it("books the recovery as an expert-scoped receivable, not a CASH debit", async () => {
     const tx = makeTx();
 
     const res = await applyReversal(asTx(tx), {
@@ -195,7 +195,7 @@ describe("applyReversal — EXPERT_CLAWBACK: the posting itself", () => {
     // nothing here re-derives a proration factor, so a partial dispute can
     // never round two ways. (The GROSS→NET scale is applied by the CALLER,
     // before this point — see the net-of-TDS cases in
-    // dispute-consultant-clawback.test.ts. Here the input is simply honoured.)
+    // dispute-expert-clawback.test.ts. Here the input is simply honoured.)
     const tx = makeTx();
     await applyReversal(asTx(tx), {
       source: SOURCE,
@@ -342,7 +342,7 @@ describe("applyReversal — EXPERT_CLAWBACK: failure handling", () => {
         category: "LEDGER",
         context: expect.objectContaining({
           expertPayoutId: "cpay-1",
-          consultantProfileId: "cp_xyz",
+          expertProfileId: "cp_xyz",
           refundId: "dispute:disp_1",
         }),
       }),

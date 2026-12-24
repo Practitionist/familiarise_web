@@ -59,7 +59,7 @@ beforeEach(() => {
   mockedMarker.mockResolvedValue(marker());
   mockedProfile.mockResolvedValue({
     id: EXPERT_ID,
-    userId: "user-consultant",
+    userId: "user-expert",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],

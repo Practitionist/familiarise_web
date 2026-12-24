@@ -21,7 +21,7 @@ export async function GET() {
     );
   } catch (error) {
     return apiError({
-      tag: "[Consultant.OfferingStats.GET]",
+      tag: "[Expert.OfferingStats.GET]",
       error,
       fallbackMessage: "Failed to load offering stats",
     });

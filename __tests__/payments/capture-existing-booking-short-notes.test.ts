@@ -112,7 +112,7 @@ const resolvePaymentForEarnings = vi.hoisted(() =>
     return {
       paymentForEarnings: { id: "pay1" },
       earningsAppointmentType: "MENTORSHIP",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
     };
   }),
 );
@@ -335,14 +335,14 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
       kind === "CONSULTATION"
         ? {
             id: "cons-1",
-            consultationPlan: { expertProfileId: "consultant-profile-1" },
+            consultationPlan: { expertProfileId: "expert-profile-1" },
           }
         : null,
     mentorship:
       kind === "MENTORSHIP"
         ? {
             id: "sub-1",
-            mentorshipPlan: { expertProfileId: "consultant-profile-1" },
+            mentorshipPlan: { expertProfileId: "expert-profile-1" },
           }
         : null,
     webinar: null,
@@ -653,7 +653,7 @@ describe("a capture on a booking that already exists", () => {
       resolvedPayment: {
         paymentForEarnings: { id: "pay1" },
         earningsAppointmentType: "CONSULTATION",
-        expertProfileId: "consultant-profile-1",
+        expertProfileId: "expert-profile-1",
       },
     });
 

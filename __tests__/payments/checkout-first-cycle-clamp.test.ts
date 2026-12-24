@@ -151,7 +151,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
         START.getTime() + 90 * DAY,
       ).toISOString(),
     } as unknown as CheckoutInput,
-    "consultee-profile-1",
+    "learner-profile-1",
     false,
     null,
     "policy-1",
@@ -202,7 +202,7 @@ function trialTx() {
   Object.assign(tx, { trial });
   Object.assign(tx.mentorship, {
     findUnique: vi.fn().mockResolvedValue({
-      requestedById: "consultee-profile-1",
+      requestedById: "learner-profile-1",
       mentorshipPlan: { expertProfileId: "cp-1" },
     }),
   });
@@ -217,7 +217,7 @@ const checkout = (tx: ReturnType<typeof makeTx>, skipPayment: boolean) =>
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
     } as unknown as CheckoutInput,
-    "consultee-profile-1",
+    "learner-profile-1",
     skipPayment,
     null,
     "policy-1",
@@ -270,7 +270,7 @@ describe("double-buy guard", () => {
         planId: "plan-1",
         schedulingPeriodStartsAt: START.toISOString(),
       } as unknown as CheckoutInput,
-      "consultee-profile-1",
+      "learner-profile-1",
       false,
       null,
       "policy-1",

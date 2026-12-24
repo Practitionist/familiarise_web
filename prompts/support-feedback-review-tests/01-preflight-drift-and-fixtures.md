@@ -67,7 +67,7 @@ from pg_trigger where not tgisinternal and tgname in (<every trigger name in pri
    Every sidecar trigger must be present with `tgenabled = 'O'` and a definition matching its sidecar file; a missing or disabled trigger is drift.
 
 5. `confdeltype` values: `a` no action, `r` restrict, `c` cascade, `n` set null. A foreign key that is `c` where the schema says `Restrict` is drift with data-loss implications; report it.
-6. Optionally run the read-only `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` when a `prisma` binary is available in the checkout. It always prints `DropIndex` lines for the sidecar unique indexes defined in `prisma/sql/check-constraints.sql` (`appointment_feedback_level_key`, `consultant_earnings_occurrence_key`, `organization_earnings_split_key`); these are expected and are not drift. Never run `db push`.
+6. Optionally run the read-only `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` when a `prisma` binary is available in the checkout. It always prints `DropIndex` lines for the sidecar unique indexes defined in `prisma/sql/check-constraints.sql` (`appointment_feedback_level_key`, `expert_earnings_occurrence_key`, `organization_earnings_split_key`); these are expected and are not drift. Never run `db push`.
 7. In the report, list: missing columns, missing indexes, missing sidecar objects, wrong delete rules, and the code paths that read them (search the PR head for the column name). State the blast radius in one paragraph and say which later cases become BLOCKED.
 
 ## Database assertions

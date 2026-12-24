@@ -653,7 +653,7 @@ export async function readExpertAppointmentsPage(
   });
 
   // Impossible session times on this page: one standing finding per row per day.
-  scheduleAnomalyReport(bookingAnomalies(sorted), "consultant-appointments");
+  scheduleAnomalyReport(bookingAnomalies(sorted), "expert-appointments");
 
   // toPlain — rows spread the money-extended plan/payment models (#780/#781
   // result extension carries an inspect symbol), so the payload must be

@@ -286,7 +286,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
         rescheduleRequestId: "req-1",
         eventType: "consultation",
         eventId: "cons-1",
-        resolvedById: "consultant-1",
+        resolvedById: "expert-1",
         heldAppointmentLock: { key: "lock" } as ApprovalLock,
       }),
     ).toEqual({ done: true });

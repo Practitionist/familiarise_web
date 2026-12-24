@@ -1007,6 +1007,6 @@ async function reconcileSeededIsIndependent(): Promise<void> {
   });
 
   console.log(
-    `[15a]   ✓ isIndependent reconciled for ${count} hosted consultant(s)`,
+    `[15a]   ✓ isIndependent reconciled for ${count} hosted expert(s)`,
   );
 }

@@ -72,13 +72,13 @@ Production and staging troubleshooting runbooks for our Razorpay + RazorpayX int
 
 ### Symptoms
 
-- `ConsultantPayout` or `OrganizationPayout` is stuck in `APPROVED` / `PROCESSING`, or `providerPayoutId` is `null` after a submission timeout.
+- `ExpertPayout` or `OrganizationPayout` is stuck in `APPROVED` / `PROCESSING`, or `providerPayoutId` is `null` after a submission timeout.
 
 ### Diagnosis Steps
 
 1. **Why didn't a timeout mark the payout `FAILED`? (`#1846 N1`)**:
    - In [`lib/payments/payouts/razorpay-payouts.ts`](../../../../../lib/payments/payouts/razorpay-payouts.ts), `isDefinitiveGatewayRejection(error)` returns `true` **only** for HTTP `4xx` responses other than `408`, `409`, and `429`.
-   - On a socket timeout, DNS error, `409`, `429`, or `5xx`, the payout may have been accepted by RazorpayX. Marking it `FAILED` immediately would release the earnings into the next batch under a new idempotency key and **pay the consultant twice**.
+   - On a socket timeout, DNS error, `409`, `429`, or `5xx`, the payout may have been accepted by RazorpayX. Marking it `FAILED` immediately would release the earnings into the next batch under a new idempotency key and **pay the expert twice**.
 2. **How the system recovers a lost submit reply**:
    - Every `createPayout` call passes our internal payout row ID as `reference_id` and `boundPayoutIdempotencyKey(idempotencyKey)` (4–36 chars) in `X-Payout-Idempotency`.
    - Either an inbound `payout.initiated` / `payout.processed` webhook matches via `reference_id`, or `findRazorpayPayoutByReference(payout.id)` (`GET /v1/payouts?account_number=...&reference_id=...`) in `scripts/payouts/handle-stuck-payouts.ts` links `providerPayoutId` (`pout_...`) and adopts its status.

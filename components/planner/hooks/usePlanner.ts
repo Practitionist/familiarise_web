@@ -32,7 +32,7 @@ export function invalidateOfferingQueries(
 ) {
   return Promise.all(
     [
-      ["consultant-planner", expertId],
+      ["expert-planner", expertId],
       ["consultationPlans", expertId],
       ["mentorshipPlans", expertId],
       offeringStatsQueryKey(expertId),
@@ -44,7 +44,7 @@ export function invalidateOfferingQueries(
 /**
  * The Offerings list's writes (#1494, #1527). The READ of webinar/class
  * instances lives in createExpertQueries(...).planner under
- * ["consultant-planner", expertId, scope]; every write here invalidates
+ * ["expert-planner", expertId, scope]; every write here invalidates
  * that prefix, the two 1:1 plan lists and the per-offering stats, so the card,
  * its counts and its Delete eligibility move together. Refusals are thrown for
  * the caller (the confirm dialog shows them inline), never toasted twice.

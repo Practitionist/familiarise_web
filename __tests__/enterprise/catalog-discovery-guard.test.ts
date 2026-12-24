@@ -70,7 +70,7 @@ describe("#726 — ORG_ONLY never reaches a public plan query", () => {
     // defaults, this is where it would show.
     const where = buildPlanWhereClause({
       ...NO_FILTERS,
-      expertId: "consultant-1",
+      expertId: "expert-1",
       language: "English",
       level: "Beginner",
       minPrice: 0,
@@ -81,7 +81,7 @@ describe("#726 — ORG_ONLY never reaches a public plan query", () => {
     });
 
     expect(where.visibility).toEqual({ in: PUBLIC_SET });
-    expect(where.expertProfileId).toBe("consultant-1");
+    expect(where.expertProfileId).toBe("expert-1");
   });
 
   it("search matches title, description, expert name and topic, beside the gate", () => {

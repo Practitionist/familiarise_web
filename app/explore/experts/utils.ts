@@ -56,7 +56,7 @@ export interface IExpertsMetaData {
       name: string;
       expertCount: number;
     }[];
-    /** Mean of the PUBLISHED per-consultant scores, 0 when none qualify. */
+    /** Mean of the PUBLISHED per-expert scores, 0 when none qualify. */
     averageRating: number;
     /** Denominator behind `averageRating` — published reviews across the
      *  directory. Gates whether the rating is shown at all (#1485). */

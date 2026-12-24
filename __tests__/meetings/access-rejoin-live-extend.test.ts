@@ -466,7 +466,7 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
 
   it("leaves 1:1 learner permissions untouched, since Stream rejects any name outside publish permissions", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "user-consultee", banned: false },
+      user: { id: "user-learner", banned: false },
     });
     mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     mockMeetingFindUnique.mockResolvedValue(

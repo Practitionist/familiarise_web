@@ -67,7 +67,7 @@ export interface PersonalDashboardExtrasCtx<P> {
 
 export interface PersonalDashboardCoreProps<P> {
   routeParam: string;
-  /** Pure nav from `lib/dashboard/nav/{consultant,learner}.ts`. */
+  /** Pure nav from `lib/dashboard/nav/{expert,learner}.ts`. */
   nav: DashboardNav;
   /** This tree's Settings sections, listed in Find for the owner. */
   settingsGroups?: FindSettingsGroup[];

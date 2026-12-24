@@ -48,7 +48,7 @@ const mockStageRemoved = vi.hoisted(() =>
 // The write rule has its own suite; here the fixtures' plan owner is the only writer.
 vi.mock("../../lib/stream/recording-write-access", () => ({
   resolveRecordingWriteAccess: async (user: { expertProfileId?: string }) =>
-    user.expertProfileId === "consultant-profile-1"
+    user.expertProfileId === "expert-profile-1"
       ? { allowed: true, via: "host" }
       : { allowed: false },
 }));
@@ -92,9 +92,9 @@ describe("Recording CRUD", () => {
     it("allows the host expert to rename a recording", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
+          id: "expert-user-1",
           role: "EXPERT",
-          expertProfileId: "consultant-profile-1",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -105,7 +105,7 @@ describe("Recording CRUD", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -147,7 +147,7 @@ describe("Recording CRUD", () => {
         user: {
           id: "other-user",
           role: "EXPERT",
-          expertProfileId: "other-consultant-profile",
+          expertProfileId: "other-expert-profile",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -158,7 +158,7 @@ describe("Recording CRUD", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -189,9 +189,9 @@ describe("Recording CRUD", () => {
     it("deletes storage objects and marks recording EXPIRED when authorized", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
+          id: "expert-user-1",
           role: "EXPERT",
-          expertProfileId: "consultant-profile-1",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -203,7 +203,7 @@ describe("Recording CRUD", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -263,9 +263,9 @@ describe("Recording CRUD", () => {
     it("refuses with 409 and deletes nothing when the row changed status mid-request", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
+          id: "expert-user-1",
           role: "EXPERT",
-          expertProfileId: "consultant-profile-1",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -277,7 +277,7 @@ describe("Recording CRUD", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,
@@ -305,9 +305,9 @@ describe("Recording CRUD", () => {
     it("keeps the deletion when the asset delete fails, leaving pointers for the expiry sweep", async () => {
       mockGetSession.mockResolvedValue({
         user: {
-          id: "consultant-user-1",
+          id: "expert-user-1",
           role: "EXPERT",
-          expertProfileId: "consultant-profile-1",
+          expertProfileId: "expert-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -319,7 +319,7 @@ describe("Recording CRUD", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                 },
               },
               mentorship: null,

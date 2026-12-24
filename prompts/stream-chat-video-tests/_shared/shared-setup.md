@@ -22,7 +22,7 @@
    - **Stream Video Call (`default:occurrence-<slotId>`):** `call.custom.organizationId` uses **camelCase**.
    - **Stream Chat Channel (`messaging:dm-...`, `team:webinar-...`, `team:class-...`):** `channel.data.organization_id` uses **snake_case**.
 5. **Non-Overlapping Time Windows (`occurrence_no_confirmed_overlap` GiST Constraint):**
-   - PostgreSQL enforces single-active-session concurrency across **all 5 appointment types** (`CONSULTATION`, `MENTORSHIP`, `WEBINAR`, `CLASS`, `TRIAL`) via GiST exclusion constraint `occurrence_no_confirmed_overlap` (`SQLSTATE 23P01`) and check constraint `occurrence_confirmed_requires_consultant_chk` (`SQLSTATE 23514`).
+   - PostgreSQL enforces single-active-session concurrency across **all 5 appointment types** (`CONSULTATION`, `MENTORSHIP`, `WEBINAR`, `CLASS`, `TRIAL`) via GiST exclusion constraint `occurrence_no_confirmed_overlap` (`SQLSTATE 23P01`) and check constraint `occurrence_confirmed_requires_expert_chk` (`SQLSTATE 23514`).
    - Whenever creating or shifting live test occurrences for an expert, allocate **sequential non-overlapping half-open windows** (`[T, T+30m)`, `[T+45m, T+105m)`, etc.) unless a case explicitly tests constraint rejection inside a `BEGIN ... ROLLBACK;` block.
 
 ---
@@ -62,7 +62,7 @@
 1. **Deterministic Suffix for Ephemeral Entities:**
    - Any ephemeral user, consultation, webinar, class, occurrence, or meeting created for destructive/impossible cases must use ID/slug prefix `qa-scv-<YYYYMMDD>-<caseId>-*`.
 2. **Isolated Constraint Testing (`BEGIN ... ROLLBACK`):**
-   - When verifying database check/exclusion constraints (`occurrence_no_confirmed_overlap`, `occurrence_confirmed_requires_consultant_chk`), hand the invalid `INSERT`/`UPDATE` to an operator to run inside an explicit `BEGIN; ... ROLLBACK;` block or catch the exact Postgres `SQLSTATE` (`23P01` / `23514`) without polluting persistent seed rows.
+   - When verifying database check/exclusion constraints (`occurrence_no_confirmed_overlap`, `occurrence_confirmed_requires_expert_chk`), hand the invalid `INSERT`/`UPDATE` to an operator to run inside an explicit `BEGIN; ... ROLLBACK;` block or catch the exact Postgres `SQLSTATE` (`23P01` / `23514`) without polluting persistent seed rows.
 3. **Mandatory Post-Case Cleanup:**
    - The operator deletes ephemeral rows in strict reverse foreign-key order:
      `"Recording"` -> `"Meeting"` -> `"AppointmentParticipant"` -> `"AppointmentOccurrence"` -> `"Appointment"` -> offering plan -> `"organizations"` (where `slug LIKE 'qa-scv-%'`).
@@ -92,7 +92,7 @@
    - All server-side background/webhook/cron upserts pass `{ serverTrusted: STREAM_SERVER_TRUSTED }` (`Symbol.for("familiarise.stream.serverTrusted")`).
    - Users lacking active `ConsentArtifact` (`STREAM_DATA_PROCESSING`) are fail-closed on Stream sync (`consent_required` / PII stripped).
 7. **INV-SCHED-01 — Single-Active-Session Expert Concurrency (`prisma/sql/check-constraints.sql`):**
-   - Every confirmed (`isTentative = false`, non-tombstoned) `AppointmentOccurrence` across `CONSULTATION`, `MENTORSHIP`, `WEBINAR`, `CLASS`, and `TRIAL` requires `expertProfileId IS NOT NULL` (`occurrence_confirmed_requires_consultant_chk`) and cannot overlap (`tstzrange("startsAt", "endsAt", '[)') WITH &&`) any other confirmed occurrence for the same `expertProfileId` (`occurrence_no_confirmed_overlap`).
+   - Every confirmed (`isTentative = false`, non-tombstoned) `AppointmentOccurrence` across `CONSULTATION`, `MENTORSHIP`, `WEBINAR`, `CLASS`, and `TRIAL` requires `expertProfileId IS NOT NULL` (`occurrence_confirmed_requires_expert_chk`) and cannot overlap (`tstzrange("startsAt", "endsAt", '[)') WITH &&`) any other confirmed occurrence for the same `expertProfileId` (`occurrence_no_confirmed_overlap`).
    - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `expertProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
 
 ---
@@ -107,4 +107,4 @@
 | **Dashboard Join Adapters** | `app/dashboard/learner/[learnerId]/(features)/appointments/LearnerAppointmentsAdapter.tsx`, `app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx` |
 | **Stream Chat Actions** | `actions/stream/chat/{user,channel,event-channel,dm}.action.ts`, `lib/stream/circuit-breaker.ts` |
 | **Stream Webhooks** | `app/api/webhooks/stream/route.ts` |
-| **DB Constraints & Scheduling** | `prisma/sql/check-constraints.sql`, `lib/scheduling/consultant-concurrency.ts`, `app/api/classes/[classId]/make-up/route.ts`, `app/api/appointments/[appointmentId]/route.ts` |
+| **DB Constraints & Scheduling** | `prisma/sql/check-constraints.sql`, `lib/scheduling/expert-concurrency.ts`, `app/api/classes/[classId]/make-up/route.ts`, `app/api/appointments/[appointmentId]/route.ts` |

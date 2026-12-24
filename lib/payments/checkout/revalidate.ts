@@ -335,7 +335,7 @@ export async function revalidateInsideLock(
           if (!consultationPlan) throw new Error("Consultation plan not found");
 
           // #1463 — the buyer's User id, and the self-held appointments it
-          // resolves are excluded from the consultee-side check below too.
+          // resolves are excluded from the learner-side check below too.
           const { selfHoldAppointmentIds } = await validateSlotAvailability(
             tx,
             data,
@@ -345,7 +345,7 @@ export async function revalidateInsideLock(
             consultationPlan.expertProfile.id,
           );
 
-          // Consultee-side conflict check.
+          // Learner-side conflict check.
           //
           // validateNoConflicts (ScheduleValidationService) is scoped to the
           // expert's User ID — it ensures the expert is not double-booked
@@ -353,7 +353,7 @@ export async function revalidateInsideLock(
           // a member of two orgs (e.g., Org A with SEAT_PACK and Org B with
           // PREPAID_UNLIMITED) faces zero cost friction on either side, making
           // it easy to accidentally book overlapping sessions with two different
-          // experts. Both would pass the consultant-side check because they
+          // experts. Both would pass the expert-side check because they
           // involve different experts, leaving the learner double-booked.
           //
           // The same scenario exists on the open marketplace — any learner can
@@ -396,7 +396,7 @@ export async function revalidateInsideLock(
             mentorshipPlan.expertProfile.id,
           );
 
-          // Consultee-side conflict check for direct-slot mentorships.
+          // Learner-side conflict check for direct-slot mentorships.
           // Same reasoning as the CONSULTATION case above — a mentorship
           // booked with an explicit slot window must not overlap an existing
           // learner appointment, regardless of which org or marketplace

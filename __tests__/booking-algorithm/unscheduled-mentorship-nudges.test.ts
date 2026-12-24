@@ -104,7 +104,7 @@ function waitingMentorship(ageHours: number) {
     requestedBy: { user: { name: "Olivia" } },
     mentorshipPlan: {
       title: "Mentorship",
-      expertProfile: { id: "cp_1", user: { id: "u_consultant" } },
+      expertProfile: { id: "cp_1", user: { id: "u_expert" } },
     },
     appointment: {
       id: "apt_1",
@@ -143,7 +143,7 @@ describe("nudgeUnscheduledMentorships", () => {
     expect(result.mentorshipNudgesSent).toBe(1);
     const dedupeKey = mentorshipNudgeDedupeKey("sub_1", 24);
     expect(mockNudgeBell).toHaveBeenCalledWith(
-      "u_consultant",
+      "u_expert",
       expect.objectContaining({
         learnerName: "Olivia",
         planTitle: "Mentorship",
@@ -165,7 +165,7 @@ describe("nudgeUnscheduledMentorships", () => {
       {
         transactionId: deriveTransactionId(
           "new-booking-request",
-          ["u_consultant"],
+          ["u_expert"],
           {},
           dedupeKey,
         ),

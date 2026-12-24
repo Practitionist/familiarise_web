@@ -913,7 +913,7 @@ export async function POST(
     // SCHEDULED/RESCHEDULED slot CANCELLED, and "which session is still owed"
     // is derived from exactly those two statuses. Resolved afterwards, the
     // booking always looks like it has no live session left, every
-    // consultee-initiated cancellation falls to the 0% tier, and the refund is
+    // learner-initiated cancellation falls to the 0% tier, and the refund is
     // silently skipped. Resolved before the lock, a reschedule or a capture
     // landing in the gap quoted the wrong tier against the wrong payment.
     const bookingRef = {
@@ -990,7 +990,7 @@ export async function POST(
 
     // Transaction for critical database operations only
     // #1319 — serialize lifecycle mutations per appointment (lock order:
-    // appointment first, before any consultee/slot key a future change adds).
+    // appointment first, before any learner/slot key a future change adds).
     // Whole-event cancel takes the event's checkout key first (event → appointment),
     // so no seat checkout commits a HELD seat under a cancel's participant sweep.
     const eventCheckoutKey =

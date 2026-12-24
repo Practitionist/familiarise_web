@@ -665,7 +665,7 @@ export class AllocationService {
      * `overlappingAppointments` tooltip metadata + "orphan booked slot"
      * synthesis. The route re-checks ownership server-side regardless of
      * this flag (it's an opt-in signal, not the authorization itself) — the
-     * consultee/trials calendars never pass it, so their response shape is
+     * learner/trials calendars never pass it, so their response shape is
      * unchanged.
      */
     includeAppointmentDetails?: boolean,

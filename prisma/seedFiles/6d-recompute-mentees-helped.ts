@@ -12,7 +12,7 @@ import { recomputeMenteesHelped } from "../../lib/profiles/mentees-helped";
  * a big number here would be the faker value the change removed.
  *
  * Runs here rather than in 1a because it needs the bookings, which Phase 6
- * creates. It is per-consultant and best-effort: one expert's failure must
+ * creates. It is per-expert and best-effort: one expert's failure must
  * not abort a seed that has already built eight phases of data.
  */
 export async function recomputeAllMenteesHelped(): Promise<void> {
@@ -35,7 +35,7 @@ export async function recomputeAllMenteesHelped(): Promise<void> {
     }
   }
   console.log(
-    `  Mentees helped: derived for ${written} consultant(s)${
+    `  Mentees helped: derived for ${written} expert(s)${
       failed ? `, ${failed} failed` : ""
     }`,
   );

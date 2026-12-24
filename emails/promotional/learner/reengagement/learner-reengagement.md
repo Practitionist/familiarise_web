@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultee Name],
+Hi [Learner Name],
 
 I've emailed you a few times about **Familiarise**, a platform for connecting with experts. You haven't responded, which tells me it's probably not what you're looking for right now.
 
@@ -70,7 +70,7 @@ P.S. - If you ever change your mind, we'll be here. And if you know someone who'
 
 ### Personalization Variables:
 
-- `[Consultee Name]` - Recipient's first name
+- `[Learner Name]` - Recipient's first name
 - `[Alternative Platform 1/2/3]` - Actual competitor/alternative recommendations
 - `[Course Platform]` - Udemy, Coursera, etc.
 - `[Your Name]` - Sender's name

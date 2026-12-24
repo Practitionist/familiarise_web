@@ -250,11 +250,11 @@ export function RequestsInbox({
     });
     // Home's strips count the same cohort (#1775 A-6).
     void queryClient.invalidateQueries({
-      queryKey: ["consultant-dashboard", expertProfileId],
+      queryKey: ["expert-dashboard", expertProfileId],
     });
     // The demand banner and the Settings counts read the same open requests.
     void queryClient.invalidateQueries({
-      queryKey: ["consultant-demand", expertProfileId],
+      queryKey: ["expert-demand", expertProfileId],
     });
   }, [expertProfileId, queryClient]);
 

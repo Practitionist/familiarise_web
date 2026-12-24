@@ -228,7 +228,7 @@ export function makeExpertData(overrides: Record<string, unknown> = {}): {
   timezone?: string;
 } {
   return {
-    userId: "consultant-user-1",
+    userId: "expert-user-1",
     scheduleType: ScheduleType.WEEKLY,
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],

@@ -68,7 +68,7 @@ interface PlannerData {
 interface Props {
   expertId: string;
   /**
-   * Planner payload from the page's ["consultant-planner", …] query — the
+   * Planner payload from the page's ["expert-planner", …] query — the
    * SINGLE source of truth for webinar/class instances. Mutations invalidate
    * that key (usePlanner.ts) and fresh data flows back down.
    */

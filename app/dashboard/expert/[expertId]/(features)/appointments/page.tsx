@@ -33,7 +33,7 @@ export default async function AppointmentsPage({
   // #890 — SSR prefetch the DEFAULT ("personal") appointments view so the
   // client useQuery hydrates without a fetch waterfall. Key MUST match
   // createExpertQueries(id, "personal").appointments:
-  //   ["consultant-appointments", id, "personal"].
+  //   ["expert-appointments", id, "personal"].
   // The scopeKey is part of the key, and the page's *resolved* default is
   // role/session-dependent (org members + admins default to "all" via
   // useOrgScope({ defaultForOrgMember: "all" }), B2C users to "personal").
@@ -46,7 +46,7 @@ export default async function AppointmentsPage({
   // than crashing the route.
   await Promise.allSettled([
     queryClient.prefetchQuery({
-      queryKey: ["consultant-appointments", expertId, "personal"],
+      queryKey: ["expert-appointments", expertId, "personal"],
       queryFn: async () => {
         const rows = await getExpertAppointments({
           expertProfileId: expertId,

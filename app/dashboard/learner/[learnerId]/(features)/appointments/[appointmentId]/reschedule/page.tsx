@@ -178,7 +178,7 @@ export default async function RescheduleAppointmentPage({
     <div className="flex flex-col gap-4">
       {/* The BOOKING now lives in the breadcrumb (RescheduleClient sets it via
           useSetBreadcrumbLabel); every reschedule page used to render an
-          identical "Reschedule" heading, so the consultee could not tell
+          identical "Reschedule" heading, so the learner could not tell
           which session they were moving (#1064). */}
       <div className="shrink-0">
         <PanelHeader

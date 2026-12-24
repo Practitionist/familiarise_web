@@ -24,7 +24,7 @@
  * fully covered by referral credits (`free_` intent, `Payment.amountPaise === 0`),
  * settles here: no gateway leg, and no card money to move — but not nothing.
  * The booking-time posting debited PLATFORM_PROMO for the credit funding and
- * credited the consultant/org payables, GST and the platform fee, and
+ * credited the expert/org payables, GST and the platform fee, and
  * ExpertEarnings accrued on the gross, so cancellation mirrors that
  * journal in-ledger (payables debited, earnings netted, PLATFORM_PROMO back
  * to credit), reverses BookingUtilization (a defensive no-op for personal

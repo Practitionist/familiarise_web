@@ -127,7 +127,7 @@ export default async function ExpertReschedulePage({
   return (
     <div className="flex flex-col gap-4">
       {/* The BOOKING now lives in the breadcrumb (RescheduleClient sets it
-          via useSetBreadcrumbLabel) — see the consultee's twin (#1064). */}
+          via useSetBreadcrumbLabel) — see the learner's twin (#1064). */}
       <div className="shrink-0">
         <PanelHeader
           description={

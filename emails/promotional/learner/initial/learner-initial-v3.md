@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultee Name],
+Hi [Learner Name],
 
 Here's the problem with most learning platforms:
 
@@ -64,7 +64,7 @@ P.S. - We believe learning shouldn't be a luxury. By connecting you directly wit
 
 ### Personalization Variables:
 
-- `[Consultee Name]` - Recipient's first name
+- `[Learner Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Platform URL
 

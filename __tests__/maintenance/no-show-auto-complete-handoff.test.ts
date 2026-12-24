@@ -149,8 +149,8 @@ import {
   isPastNoShowHandoff,
 } from "../../lib/booking/attendance";
 
-const EXPERT = "user-consultant";
-const LEARNER = "user-consultee";
+const EXPERT = "user-expert";
+const LEARNER = "user-learner";
 const HOURLY_MINUTES = 60;
 
 const db = prisma as unknown as Record<string, Record<string, Mock>> & {

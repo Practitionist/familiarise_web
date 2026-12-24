@@ -59,7 +59,7 @@ interface ExpertDetails {
   verificationStatus?: VerificationStatus;
 }
 
-// Verification state + reviewer feedback as shell extras. The consultant-data
+// Verification state + reviewer feedback as shell extras. The expert-data
 // payload carries the coarse status; the verification query adds the latest
 // submission's rejectionReason / feedbackDetails / per-document feedback so
 // the REJECTED gate can finally show WHY. ADMIN/STAFF inspecting someone's
@@ -141,7 +141,7 @@ function ExpertLayoutInner({ children, params }: Readonly<PageProps>) {
   const shareHref = useExpertShareHref(expertId);
   // The layout core reads this key too; the public page is live only once verified.
   const { data: profile } = useQuery({
-    queryKey: ["consultant-data", expertId],
+    queryKey: ["expert-data", expertId],
     queryFn: () => expertFetchers.details(expertId),
     staleTime: 5 * 60 * 1000,
   });
@@ -177,7 +177,7 @@ function ExpertLayoutInner({ children, params }: Readonly<PageProps>) {
       pageLabels={EXPERT_PAGE_LABELS}
       pathlessSegments={EXPERT_PATHLESS_SEGMENTS}
       offeringsConfig={OFFERINGS_CRUMBS}
-      profileQueryKey={["consultant-data", expertId]}
+      profileQueryKey={["expert-data", expertId]}
       fetchProfile={() =>
         expertFetchers.details(expertId) as Promise<ExpertDetails | null>
       }

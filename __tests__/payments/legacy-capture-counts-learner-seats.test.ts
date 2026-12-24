@@ -88,7 +88,7 @@ const payment = {
   organizationId: null,
   paymentMethod: "CARD",
   originalAmountPaise: 0,
-  user: { id: BUYER, learnerProfile: { id: "consultee-profile-1" } },
+  user: { id: BUYER, learnerProfile: { id: "learner-profile-1" } },
 } as unknown as Parameters<typeof createAppointmentFromWebhook>[2];
 
 describe("a recovery capture counts learner seats only", () => {

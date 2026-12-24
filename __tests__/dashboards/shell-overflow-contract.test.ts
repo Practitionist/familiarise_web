@@ -35,7 +35,7 @@ const PORTED_SHELLS = [
  * dead over-scroll the shells otherwise make impossible.
  */
 const GATE_STATE_SOURCES = [
-  // Batch C3: the consultant/consultee layouts delegate all gate/loading/error
+  // Batch C3: the expert/learner layouts delegate all gate/loading/error
   // states to the shared core, which is where the viewport classes live.
   "components/dashboard/PersonalDashboardLayoutCore.tsx",
   "app/dashboard/organization/[orgId]/OrgDashboardShell.tsx",
@@ -177,7 +177,7 @@ describe("dashboard shell overflow contract", () => {
   );
 
   it("dashboard loading skeleton never reintroduces a 100vh floor", () => {
-    // The consultant/consultee loading branches render
+    // The expert/learner loading branches render
     // DashboardShellSkeleton -> CollapsibleSidebarSkeleton. The
     // gate-state checks above only read the layout FILES, so a min-h-screen
     // inside the skeleton component would slip past them and re-open the

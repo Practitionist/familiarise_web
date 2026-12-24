@@ -69,7 +69,7 @@ export function SessionReviewCard({
         invalidateKeys={[
           queryKey,
           ["reviewable-sessions"],
-          ["reviewable-for-consultant"],
+          ["reviewable-for-expert"],
         ]}
       />
     </section>

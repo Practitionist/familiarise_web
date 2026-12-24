@@ -162,7 +162,7 @@ export function customWindowRefusalMessage(
 
 /** The query every settings section and the Requests page's paused banner share. */
 export const expertSettingsQueryKey = (expertId: string) =>
-  ["consultant-settings", expertId] as const;
+  ["expert-settings", expertId] as const;
 
 /** The "Booking mode" settings; a null cap means no limit. */
 export interface BookingRequestSettings {

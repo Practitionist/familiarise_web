@@ -1477,7 +1477,7 @@ enum OrgStatus {
 
 /// Explore-experts host taxonomy: what kind of org hosts agency experts.
 /// AGENCY = staffing/intermediary (e.g. LearnPro Agency), ENTERPRISE = buyer/host
-/// (e.g. IIT Madras HYBRID), SOLO_PRACTICE = single-consultant host entity.
+/// (e.g. IIT Madras HYBRID), SOLO_PRACTICE = single-expert host entity.
 enum OrgKind {
   AGENCY
   ENTERPRISE
@@ -2906,7 +2906,7 @@ enum LedgerAccountKind {
   // back — a lost dispute or a chargeback on an already-PAID earning. Distinct
   // from ORG_RECEIVABLE on purpose: that one is an org's invoice receivable,
   // and an expert balance parked in an org-scoped kind misreports both the
-  // org-receivables query and the chart of accounts. Always consultant-scoped.
+  // org-receivables query and the chart of accounts. Always expert-scoped.
   EXPERT_RECEIVABLE // clawback owed BY an expert (no inbound recovery path)
   TDS_PAYABLE // TDS withheld, owed to the government
   GST_PAYABLE // GST collected, owed to the government
@@ -3440,7 +3440,7 @@ model ExpertReview {
   // #1549 — the unique is the sidecar `expert_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
   @@index([expertProfileId, learnerProfileId])
-  // Serves the score recompute's per-consultant scan. No longer a groupBy: per-row
+  // Serves the score recompute's per-expert scan. No longer a groupBy: per-row
   // decay weights cannot be expressed as a Prisma aggregate.
   @@index([expertProfileId, deletedAt, ratingUnitId])
   @@index([appointmentId])
@@ -3974,7 +3974,7 @@ enum CancellationReason {
   PERSONAL_EMERGENCY
   NO_LONGER_NEEDED
 
-  // Consultant-initiated
+  // Expert-initiated
   EXPERT_UNAVAILABLE
   EXPERT_EMERGENCY
 
@@ -5378,7 +5378,7 @@ enum DocumentRemovalReason {
   ACCOUNT_ERASURE
 }
 
-// Plan Materials - Consultant-uploaded materials at plan level (shared across all instances)
+// Plan Materials - Expert-uploaded materials at plan level (shared across all instances)
 
 model PlanMaterial {
   id           String  @id @default(uuid(7)) @db.Uuid

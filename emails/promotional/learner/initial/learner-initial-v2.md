@@ -14,7 +14,7 @@
 
 ### Email Body:
 
-Hi [Consultee Name],
+Hi [Learner Name],
 
 Let me guess: you're using YouTube for some learning, Udemy for courses, paying for a mentor separately, and trying to coordinate calendars across three different platforms?
 
@@ -61,7 +61,7 @@ P.S. - Your learning journey is unique. That's why we built multiple ways to con
 
 ### Personalization Variables:
 
-- `[Consultee Name]` - Recipient's first name
+- `[Learner Name]` - Recipient's first name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Platform URL
 

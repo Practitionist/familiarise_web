@@ -170,8 +170,8 @@ vi.mock("../../utils/appointmentlock", () => ({
 import "../fixtures/no-open-dispute";
 import { withdrawRescheduleRequest } from "../../lib/booking/reschedule-withdraw";
 
-const INITIATOR = "user-consultee";
-const OTHER = "user-consultant";
+const INITIATOR = "user-learner";
+const OTHER = "user-expert";
 
 function seed(
   overrides: Partial<{

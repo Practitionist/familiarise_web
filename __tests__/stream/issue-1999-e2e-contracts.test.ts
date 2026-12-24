@@ -4,7 +4,7 @@
 
 /**
  * Issue #1999 — End-to-End Stream Video/Chat Contract, Stage Route,
- * Consultee-First Join, and Adjacent Defect Regression Suite.
+ * Learner-First Join, and Adjacent Defect Regression Suite.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

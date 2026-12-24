@@ -41,7 +41,7 @@ export interface CancellationPolicyTerms {
 export const EXPERT_INITIATED_PCT = 100;
 
 // Industry-standard defaults (Calendly/Cal.com-style): full refund a day out,
-// half inside the day, nothing inside two hours. Consultant-initiated is
+// half inside the day, nothing inside two hours. Expert-initiated is
 // always 100% — the buyer did nothing wrong.
 export const PLATFORM_DEFAULT_TIERS: RefundTier[] = [
   { hoursBefore: 24, refundPct: 100 },
@@ -141,7 +141,7 @@ export function validateTierLadder(tiers: RefundTier[]): string | null {
 /**
  * Percentage of the paid amount to refund for a cancellation `hoursUntilStart`
  * hours before the booking starts. Negative hours (already started/past)
- * refund nothing unless consultant-initiated.
+ * refund nothing unless expert-initiated.
  */
 export function computeRefundPct(
   terms: CancellationPolicyTerms | null | undefined,

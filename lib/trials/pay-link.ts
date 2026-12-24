@@ -8,7 +8,7 @@
  * mint whose persist failed left an AWAITING_PAYMENT trial with no link at
  * all, which the checkout page reads as "unavailable" until the sweep cancels
  * it. Both fixes live here: the persist is a CAS on the exact shape the link
- * belongs to, and a consultee-facing read can re-mint a lost link while the
+ * belongs to, and a learner-facing read can re-mint a lost link while the
  * pay window is still open.
  */
 

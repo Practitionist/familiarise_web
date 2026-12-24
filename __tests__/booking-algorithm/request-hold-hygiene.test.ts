@@ -167,12 +167,12 @@ describe("RFA active-request cap", () => {
     (prisma.consultation.count as Mock).mockResolvedValue(2);
     const n = await countActiveConsultationRequests(
       prisma as never,
-      "consultee-profile-1",
+      "learner-profile-1",
     );
     expect(n).toBe(2);
     expect(prisma.consultation.count).toHaveBeenCalledWith({
       where: {
-        requestedById: "consultee-profile-1",
+        requestedById: "learner-profile-1",
         status: "PENDING",
         bookingSource: "REQUEST_SUBMITTED",
         requestedAt: { gte: expect.any(Date) },

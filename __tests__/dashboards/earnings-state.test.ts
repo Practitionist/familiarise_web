@@ -7,7 +7,7 @@
  * tables cover every EarningStatus and every PayoutStatus so a new enum value
  * fails here before it reaches the page as a raw word; the flag pin keeps the
  * timing copy honest while disbursement is off; the source guard keeps
- * gateway internals out of the consultant-facing payout read.
+ * gateway internals out of the expert-facing payout read.
  */
 
 import { describe, expect, it } from "vitest";

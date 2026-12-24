@@ -86,9 +86,7 @@ describe("canDirectMessage", () => {
     mockPrisma.consultation.findFirst.mockResolvedValue({ id: "c-1" });
 
     const { canDirectMessage } = await load();
-    await expect(canDirectMessage("consultant-u", "consultee-u")).resolves.toBe(
-      true,
-    );
+    await expect(canDirectMessage("expert-u", "learner-u")).resolves.toBe(true);
   });
 
   it("permits a pair with a mentorship", async () => {
@@ -96,9 +94,7 @@ describe("canDirectMessage", () => {
     mockPrisma.mentorship.findFirst.mockResolvedValue({ id: "s-1" });
 
     const { canDirectMessage } = await load();
-    await expect(canDirectMessage("consultant-u", "consultee-u")).resolves.toBe(
-      true,
-    );
+    await expect(canDirectMessage("expert-u", "learner-u")).resolves.toBe(true);
   });
 
   it("refuses a pair sharing ONLY an event slot (no learner↔learner DMs)", async () => {
@@ -167,7 +163,7 @@ describe("the status set the gate queries", () => {
     bothUsersExist(EXPERT, LEARNER);
 
     const { canDirectMessage } = await load();
-    await canDirectMessage("consultant-u", "consultee-u");
+    await canDirectMessage("expert-u", "learner-u");
 
     expect(mockPrisma.consultation.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -193,7 +189,7 @@ describe("the status set the gate queries", () => {
     bothUsersExist(EXPERT, LEARNER);
 
     const { canDirectMessage } = await load();
-    await canDirectMessage("consultant-u", "consultee-u");
+    await canDirectMessage("expert-u", "learner-u");
 
     const where = mockPrisma.mentorship.findFirst.mock.calls[0][0].where;
     // A lapsed mentorship is still a relationship that happened. The window
@@ -214,9 +210,7 @@ describe("both directions are checked", () => {
     mockPrisma.consultation.findFirst.mockResolvedValue({ id: "c-1" });
 
     const { canDirectMessage } = await load();
-    await expect(canDirectMessage("consultee-u", "consultant-u")).resolves.toBe(
-      true,
-    );
+    await expect(canDirectMessage("learner-u", "expert-u")).resolves.toBe(true);
   });
 
   it("builds both direction clauses for a dual-profile pair", async () => {
@@ -244,7 +238,7 @@ describe("assertCanDirectMessage", () => {
 
     const { assertCanDirectMessage } = await load();
     await expect(
-      assertCanDirectMessage("consultant-u", "consultee-u"),
+      assertCanDirectMessage("expert-u", "learner-u"),
     ).resolves.toBeUndefined();
   });
 

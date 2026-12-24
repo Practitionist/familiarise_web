@@ -99,7 +99,7 @@ const UNSCHEDULED = `/dashboard/organization/${ORG}/appointments?tab=unscheduled
 describe("who may open the org Requests page", () => {
   it("an EXPERT member still gets the allocation surface", async () => {
     mockRequireOrgAccess.mockResolvedValue(
-      grant({ role: "EXPERT", expertProfileId: "consultant-1" }),
+      grant({ role: "EXPERT", expertProfileId: "expert-1" }),
     );
 
     const mounted = mountedComponents(await renderPage());

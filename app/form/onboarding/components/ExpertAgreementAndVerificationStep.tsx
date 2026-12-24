@@ -165,7 +165,7 @@ export default function ExpertAgreementAndVerificationStep({
   return (
     <form onSubmit={handleSubmit} className="space-y-8">
       {/* Payout eligibility comes before verification deliberately: a
-          consultant who cannot receive INR into an Indian account should learn
+          expert who cannot receive INR into an Indian account should learn
           that here, not after building a profile and earning money. */}
       <IndiaOnlyPayoutNotice />
 

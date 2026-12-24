@@ -55,7 +55,7 @@ export function orgQualitySignalWhere(
  * Whether a narrower TIME WINDOW may be published beside the wider one it sits
  * inside.
  *
- * `applyCohortSuppression` protects the per-consultant breakdown, and nothing
+ * `applyCohortSuppression` protects the per-expert breakdown, and nothing
  * protected the two windows — but they are the same attack. `last30` is a subset
  * of `overall`, so publishing both counts and both averages publishes the
  * complement: the respondents who answered EARLIER than 30 days ago, and their

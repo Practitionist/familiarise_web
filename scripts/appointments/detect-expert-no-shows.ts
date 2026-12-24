@@ -262,8 +262,8 @@ export async function settledJudgedAttendance(
 // or null to skip. The verdict is `classifySessionOutcome` over Stream's settled
 // record, the same one the end + 1 h sweep writes, so the two jobs cannot
 // disagree: every judged session is HOST_ABSENT and the expert was present in none.
-// A booking with a neither-showed, no-room or consultee-no-show session is excluded:
-// no automatic consultant-fault refund there.
+// A booking with a neither-showed, no-room or learner-no-show session is excluded:
+// no automatic expert-fault refund there.
 export function evaluateExpertNoShow(
   consultation: NoShowCandidate,
   outages: OutageWindow[],
@@ -405,7 +405,7 @@ interface NoShowTally {
   settleDeadlineAt: number;
 }
 
-/** One candidate through the consultant-fault pass; failures land in `tally.errors`. */
+/** One candidate through the expert-fault pass; failures land in `tally.errors`. */
 async function handleNoShowCandidate(
   consultation: NoShowCandidate,
   outages: OutageWindow[],

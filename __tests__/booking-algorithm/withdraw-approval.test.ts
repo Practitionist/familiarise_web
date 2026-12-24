@@ -93,7 +93,7 @@ describe("lapseApprovedRequest (B-1)", () => {
       kind: "mentorship",
       id: "s-1",
       reason: "WITHDRAWN_BY_EXPERT",
-      actorUserId: "u-consultant",
+      actorUserId: "u-expert",
     });
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
     const where = db.mentorship.updateMany.mock.calls[0][0].where;

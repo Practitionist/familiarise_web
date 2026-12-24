@@ -214,7 +214,7 @@ export const ExpertCard = memo(function ExpertCard({
       className="bg-card rounded-2xl border border-border hover:border-border hover:shadow-xl transition-all duration-300 overflow-hidden group"
     >
       <div className="p-6 md:p-8 lg:p-10 flex flex-col lg:flex-row gap-8 lg:gap-12">
-        {/* Left Section: Consultant Info. Clicking anywhere here (except
+        {/* Left Section: Expert Info. Clicking anywhere here (except
             nested links/buttons) opens the quick-view drawer; the primary
             CTA on the right navigates to the full profile page. No
             role="button" on the container — button semantics would flatten

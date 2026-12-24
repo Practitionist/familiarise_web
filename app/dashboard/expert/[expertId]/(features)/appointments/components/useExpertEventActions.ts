@@ -118,10 +118,10 @@ export function useExpertEventActions({
 
   const invalidateBookingData = () => {
     void queryClient.invalidateQueries({
-      queryKey: ["consultant-appointments", expertId],
+      queryKey: ["expert-appointments", expertId],
     });
     void queryClient.invalidateQueries({
-      queryKey: ["consultant-dashboard", expertId],
+      queryKey: ["expert-dashboard", expertId],
     });
     if (appointmentId) {
       void queryClient.invalidateQueries({

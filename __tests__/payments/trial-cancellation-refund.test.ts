@@ -14,7 +14,7 @@
  *  - the appointment is tombstoned, never deleted, and its slots go with it
  *  - a paid trial refunds through the shared policy engine
  *  - a free trial mints no refund at all
- *  - consultant-initiated cancellation uses the expert tier, not the
+ *  - expert-initiated cancellation uses the expert tier, not the
  *    time-based one the learner gets
  *  - a gateway failure leaves the cancellation standing rather than throwing
  */

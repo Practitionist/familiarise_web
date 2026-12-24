@@ -24,7 +24,7 @@ import type {
 export interface BucketInput {
   status: string | null | undefined;
   occurrences: OccurrenceVM[];
-  /** Consultant-side event with no Appointment rows yet — always needs scheduling. */
+  /** Expert-side event with no Appointment rows yet — always needs scheduling. */
   isUnscheduled?: boolean;
   /** A consultation is one agreed session, so losing it means re-timing it. */
   kind?: string;

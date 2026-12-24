@@ -11,7 +11,7 @@
  * dead. It was: resolving the booking context AFTER the cancel transaction
  * meant the transaction had already stamped every SCHEDULED/RESCHEDULED slot
  * CANCELLED, the "next undelivered session" came back empty, and every
- * consultee-initiated cancellation silently fell to the 0% tier.
+ * learner-initiated cancellation silently fell to the 0% tier.
  *
  * The prisma stub here models that ordering honestly: the wrapper read
  * answers with live slots before `$transaction` runs and with CANCELLED slots
@@ -241,8 +241,8 @@ import { notifyAppointmentCancelled } from "@/lib/novu";
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
-const EXPERT_USER = "consultant-1";
-const LEARNER_USER = "consultee-1";
+const EXPERT_USER = "expert-1";
+const LEARNER_USER = "learner-1";
 const EXPERT_PROFILE = "cp-1";
 const LEARNER_PROFILE = "ce-1";
 

@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
-      user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
+      user: { id: "user-1", role: "USER", learnerProfileId: "learner-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);
@@ -71,14 +71,14 @@ beforeEach(() => {
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
   (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
-    id: "consultee-1",
+    id: "learner-1",
     userId: "user-1",
   });
 });
 
 async function getPendingPayments() {
   const res = await GET(new Request("http://localhost/api"), {
-    params: Promise.resolve({ learnerId: "consultee-1" }),
+    params: Promise.resolve({ learnerId: "learner-1" }),
   });
   expect(res.status).toBe(200);
   return (await res.json()).pendingPayments as Array<{

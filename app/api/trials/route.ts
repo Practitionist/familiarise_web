@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
     // marketplace role is LEARNER) must see a trial whether they are its
     // learner OR its delivering expert. Trials stay B2C: this is a pure
     // ownership union, never org-scoped. When neither side is requested via an
-    // explicit `?consultant/learnerProfileId=`, we fall back to the union of
+    // explicit `?expert/learnerProfileId=`, we fall back to the union of
     // whichever profiles the caller holds (built below as an OR).
     let applyOwnershipOr = false;
     if (!isPrivileged) {

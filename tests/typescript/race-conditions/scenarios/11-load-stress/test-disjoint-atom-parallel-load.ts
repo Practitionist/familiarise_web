@@ -7,7 +7,7 @@
  * Expected: 40 bookings, 0 conflicts, and a wall clock nowhere near what
  * serialised bookings would cost.
  *
- * Atom keys are per-slot, not per-consultant, so an expert's day stays
+ * Atom keys are per-slot, not per-expert, so an expert's day stays
  * parallel (#1169). This is the guard against "fix the double-booking by
  * locking the whole expert": that passes every correctness test in this
  * suite and quietly turns a busy calendar into a queue.

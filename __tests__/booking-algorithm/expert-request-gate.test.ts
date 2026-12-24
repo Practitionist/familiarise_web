@@ -3,7 +3,7 @@
  */
 
 /**
- * #1703 D4 — the consultant-side gate on POST /api/scheduling/request-for-approval:
+ * #1703 D4 — the expert-side gate on POST /api/scheduling/request-for-approval:
  * a paused profile answers 409 EXPERT_PAUSED before any lock; a profile at
  * its open-request cap answers 409 EXPERT_AT_CAPACITY from a count taken
  * inside the slot lock; below the cap the request is created (201).
@@ -28,7 +28,7 @@ vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
 }));
 vi.mock("../../lib/auth-server", () => ({
   getSession: vi.fn(async function () {
-    return { user: { id: "user_consultee" } };
+    return { user: { id: "user_learner" } };
   }),
 }));
 vi.mock("../../lib/rate-limit", () => ({
@@ -325,7 +325,7 @@ describe("expert request gate", () => {
       mockProfile.maxOpenRequests = 1;
       return { key: "request-cap" };
     });
-    // The per-consultee count answers first (0), then the expert count.
+    // The per-learner count answers first (0), then the expert count.
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
     const res = await POST(request());
     expect(res.status).toBe(409);
@@ -335,7 +335,7 @@ describe("expert request gate", () => {
 
   it("at cap → 409 EXPERT_AT_CAPACITY, counted inside the slot lock", async () => {
     mockProfile.maxOpenRequests = 3;
-    // The per-consultee count answers first (0), then the expert count.
+    // The per-learner count answers first (0), then the expert count.
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
     mockMentorshipCount.mockResolvedValueOnce(1);
     const res = await POST(request());
@@ -431,7 +431,7 @@ describe("request-for-approval learner time", () => {
     expect(res.status).toBe(201);
     expect(lockHostTimeInTx.mock.calls[0][3]).toEqual([
       {
-        userId: "user_consultee",
+        userId: "user_learner",
         startsAt: "2030-01-01T10:00:00.000Z",
         endsAt: "2030-01-01T11:00:00.000Z",
       },
@@ -498,7 +498,7 @@ describe("request-for-approval slot edge (#1583)", () => {
       isValid: false,
       errors: ["[CONFLICT] Slot already booked"],
       warnings: [],
-      conflicts: [{ otherParty: { userId: "user_consultee" } }],
+      conflicts: [{ otherParty: { userId: "user_learner" } }],
     });
     const res = await POST(request());
     expect(res.status).toBe(409);
@@ -508,9 +508,9 @@ describe("request-for-approval slot edge (#1583)", () => {
     expect(body.details).toBeUndefined();
     expect(mockCheckSlotAvailability).toHaveBeenCalledWith(
       expect.any(Array),
-      "user_consultant",
+      "user_expert",
       "cp_1",
-      "user_consultee",
+      "user_learner",
     );
   });
 });
@@ -546,7 +546,7 @@ describe("request-for-approval expert notices", () => {
       transaction.mock.invocationCallOrder[0],
     );
     expect(mockPrepareNotices.mock.calls[0][0]).toMatchObject({
-      expertUserId: "user_consultant",
+      expertUserId: "user_expert",
       planTitle: "Plan",
       organizationId: null,
     });
@@ -580,7 +580,7 @@ describe("request-for-approval Idempotency-Key", () => {
   const original = () => ({
     id: "req_original",
     consultationPlanId: "plan_1",
-    requestedBy: { userId: "user_consultee", user: { name: "Sam" } },
+    requestedBy: { userId: "user_learner", user: { name: "Sam" } },
     appointment: {
       occurrences: [
         {

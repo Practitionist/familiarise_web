@@ -39,7 +39,7 @@ describe("cleanup registry metadata", () => {
   it("gives the console one plain sentence per job, on the registry entry itself", () => {
     const rows = new Map(systemJobRows().map((row) => [row.id, row]));
     const JARGON =
-      /\b(sweeps?|doors?|ladder|healers?|buckets?|outbox|lease|dead.?letter|novu|stream|cron|consultants?|consultees?)\b/i;
+      /\b(sweeps?|doors?|ladder|healers?|buckets?|outbox|lease|dead.?letter|novu|stream|cron|experts?|learners?)\b/i;
     for (const [slug, { meta }] of Object.entries(CLEANUP_JOB_BUILDERS)) {
       const sentence = meta.operatorDescription;
       // The row carries the registry's sentence, or null for the page to fall back to the name.

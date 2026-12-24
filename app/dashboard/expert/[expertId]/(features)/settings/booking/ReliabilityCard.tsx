@@ -18,7 +18,7 @@ const ownStrikesResponseSchema = z.object({ data: ownStrikesSchema });
 export function ReliabilityCard({ expertId }: Readonly<{ expertId: string }>) {
   const zoned = useZonedFormat();
   const record = useQuery({
-    queryKey: ["consultant-own-strikes", expertId] as const,
+    queryKey: ["expert-own-strikes", expertId] as const,
     queryFn: async () => {
       const res = await fetch(`/api/user/experts/${expertId}/strikes`, {
         cache: "no-store",

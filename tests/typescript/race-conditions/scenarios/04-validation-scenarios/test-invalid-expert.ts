@@ -65,7 +65,7 @@ async function runTest() {
   const startTime = Date.now();
 
   const results: BookingResult[] = await Promise.all([
-    simulateBookingAttempt(slot.start, "", generateUserId(1)), // Empty consultant ID
+    simulateBookingAttempt(slot.start, "", generateUserId(1)), // Empty expert ID
     simulateBookingAttempt(slot.start, "null", generateUserId(2)), // Null-like string
     simulateBookingAttempt(slot.start, "invalid-@#$%", generateUserId(3)), // Malformed ID
   ]);
@@ -80,7 +80,7 @@ async function runTest() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   await saveJsonReport(
     report,
-    `04-validation-scenarios/test-invalid-consultant-${timestamp}.json`,
+    `04-validation-scenarios/test-invalid-expert-${timestamp}.json`,
   );
 
   const summaryReport: SummaryReport = {
@@ -105,7 +105,7 @@ async function runTest() {
   const markdownContent = generateMarkdownReport(summaryReport);
   await saveMarkdownReport(
     markdownContent,
-    `test-invalid-consultant-${timestamp}.md`,
+    `test-invalid-expert-${timestamp}.md`,
   );
 
   process.exit(report.passed ? 0 : 1);

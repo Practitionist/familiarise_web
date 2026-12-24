@@ -164,7 +164,7 @@ describe("withdrawApproval re-grants it too", () => {
     await withdrawApproval({
       id: "consult-1",
       actor: {
-        userId: "consultant-1",
+        userId: "expert-1",
         expertProfileId: "cp-1",
         privileged: false,
       },

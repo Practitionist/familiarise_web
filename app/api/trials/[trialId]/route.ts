@@ -512,7 +512,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           );
         }
 
-        // Validate the mentorship exists and belongs to the same plan/consultee
+        // Validate the mentorship exists and belongs to the same plan/learner
         const mentorship = await prisma.mentorship.findUnique({
           where: { id: mentorshipId },
           select: {

@@ -54,7 +54,7 @@ export async function POST() {
       );
     }
     return apiError({
-      tag: "[Consultant.InstantPayout.POST]",
+      tag: "[Expert.InstantPayout.POST]",
       error,
       fallbackMessage: "Could not start the instant payout",
     });

@@ -35,10 +35,10 @@ import {
 } from "vitest";
 const ORG_LEARNPRO = "org-learnpro";
 const ORG_ANOTHER = "org-another-agency";
-const PRIMARY_PROFILE = "consultant-primary";
-const COLLAB_HOST_PROFILE = "consultant-collab-hosted";
-const COLLAB_INDEP_PROFILE = "consultant-collab-independent";
-const COLLAB_SAME_ORG_PROFILE = "consultant-collab-same-org";
+const PRIMARY_PROFILE = "expert-primary";
+const COLLAB_HOST_PROFILE = "expert-collab-hosted";
+const COLLAB_INDEP_PROFILE = "expert-collab-independent";
+const COLLAB_SAME_ORG_PROFILE = "expert-collab-same-org";
 const PLAN_ID = "plan-webinar-1";
 const PAYMENT_ID = "payment-1";
 

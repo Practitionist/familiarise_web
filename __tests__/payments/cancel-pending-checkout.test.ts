@@ -362,7 +362,7 @@ describe("cancelPendingCheckout — happy path (consultation)", () => {
 
   it("releases the 1:1 hold's HELD participant rows with its slots", async () => {
     seedConsultationPayment({});
-    for (const userId of ["consultant-1", "user-1"]) {
+    for (const userId of ["expert-1", "user-1"]) {
       state.seats.push({
         appointmentId: "appt-1",
         classId: null,

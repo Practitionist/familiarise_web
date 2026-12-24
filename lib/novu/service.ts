@@ -842,7 +842,7 @@ export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
   W.MENTORSHIP_RENEWED,
 );
 
-// Consultant-Specific
+// Expert-Specific
 export const notifyUnscheduledMentorshipNudge = defineZonedSingleNotifier<
   BookingRequestInput & { nudgeHours: number }
 >(W.NEW_BOOKING_REQUEST, bookingRequestWire);

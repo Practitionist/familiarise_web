@@ -233,8 +233,8 @@ import {
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
-const EXPERT_USER = "consultant-1";
-const LEARNER_USER = "consultee-1";
+const EXPERT_USER = "expert-1";
+const LEARNER_USER = "learner-1";
 const EXPERT_PROFILE = "cp-1";
 const LEARNER_PROFILE = "ce-1";
 const HOST_ORG = "org-host";
@@ -516,7 +516,7 @@ const CASES: Case[] = [
     actor: "learner",
   },
   {
-    name: "consultant-initiated inside the zero tier still refunds in full",
+    name: "expert-initiated inside the zero tier still refunds in full",
     kind: "consultation",
     policy: DEFAULT_POLICY,
     liveSlotHours: [1],

@@ -100,7 +100,7 @@ export async function useRequestedSlots(
   expectedTentativeSlotCount?: number,
   txOptions: AllocationTxOptions = {},
 ): Promise<AllocationResult> {
-  // #1692 Item 7 — group events (webinar, class) never have consultee-requested
+  // #1692 Item 7 — group events (webinar, class) never have learner-requested
   // slots; reject upfront before touching idempotency or locks.
   if (eventType === "webinar" || eventType === "class") {
     throw new AllocationValidationError(
@@ -134,8 +134,8 @@ export async function useRequestedSlots(
     allocatorLockWait(deadline),
   );
 
-  // Serialize on the learner too: the GiST overlap guard is consultant-keyed,
-  // so it cannot see a cross-consultant double-booking. The key is held from
+  // Serialize on the learner too: the GiST overlap guard is expert-keyed,
+  // so it cannot see a cross-expert double-booking. The key is held from
   // the batch to the commit, and the in-transaction recheck reads the
   // learner's calendar under it, so two allocations for one learner under
   // different experts never both commit; the reads and validation before

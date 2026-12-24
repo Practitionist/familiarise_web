@@ -11,7 +11,7 @@ const planClientsResponseSchema = z.object({ data: planClientsReadSchema });
 /** The expert's live 1:1 plan clients and limit, for "3 of 5 active plan clients". */
 export function usePlanClients(expertId: string) {
   return useQuery({
-    queryKey: ["consultant-plan-clients", expertId] as const,
+    queryKey: ["expert-plan-clients", expertId] as const,
     queryFn: async () => {
       const res = await fetch(`/api/user/experts/${expertId}/plan-clients`, {
         cache: "no-store",

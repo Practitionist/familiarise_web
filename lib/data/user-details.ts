@@ -79,7 +79,7 @@ function withProfileIds<T extends ProfileRows>(row: T): T & UserProfileIds {
  * is enough to open that gate, because the guard is
  * `(...loading) && !expertData && !userDetails`.
  *
- * Deliberately NOT the consultant-details query, which carries public/private
+ * Deliberately NOT the expert-details query, which carries public/private
  * access levels, #726 plan-visibility filtering and PII narrowing — replicating
  * that for a prefetch is how #946 happened. This one is the viewer's own row.
  *

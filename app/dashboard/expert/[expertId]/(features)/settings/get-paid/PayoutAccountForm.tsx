@@ -35,7 +35,7 @@ export function usePayoutSetupInvalidation(expertId: string) {
         queryKey: payoutSetupQueryKey(expertId),
       }),
       queryClient.invalidateQueries({
-        queryKey: ["consultant-earnings-analytics", expertId],
+        queryKey: ["expert-earnings-analytics", expertId],
       }),
     ]);
 }

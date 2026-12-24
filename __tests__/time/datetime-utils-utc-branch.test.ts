@@ -214,7 +214,7 @@ describe("an overnight end lands one day after its start", () => {
 
 describe("an expert whose zone did not resolve publishes their own hours", () => {
   it('the weekly row stores the typed minutes when the fallback is "UTC"', () => {
-    // `timezone || "UTC"` in `use-consultant-settings-form` and in the onboarding
+    // `timezone || "UTC"` in `use-expert-settings-form` and in the onboarding
     // wizard is the whole reason this branch was load-bearing, and a weekly row
     // carries nothing but this minute-of-day — so a host shift here is a
     // published availability nobody can book.

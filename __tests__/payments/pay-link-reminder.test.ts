@@ -96,7 +96,7 @@ const db = prisma as unknown as {
 const tx = db.__tx;
 
 const inSixHours = new Date(Date.now() + 6 * 60 * 60 * 1000);
-const learner = { id: "u_consultee", name: "Sam", email: "sam@x.test" };
+const learner = { id: "u_learner", name: "Sam", email: "sam@x.test" };
 const expertUser = { user: { name: "Olivia" } };
 
 function reminderCandidate(id = "cons_1", ageMs = 0) {
@@ -269,7 +269,7 @@ describe("the 24 h expiry tells the learner", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_1",
-        learnerUserId: "u_consultee",
+        learnerUserId: "u_learner",
         appointmentType: "CONSULTATION",
         reason: "lapsed",
       }),
@@ -363,7 +363,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
       paymentIntent: "order_1",
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
-      userId: "u_consultee",
+      userId: "u_learner",
       expiresAt: lapsed,
     };
     const consultation = {
@@ -427,7 +427,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_1",
-        learnerUserId: "u_consultee",
+        learnerUserId: "u_learner",
         appointmentType: "CONSULTATION",
         reason: "lapsed",
       }),

@@ -462,7 +462,7 @@ function loadReviewableAppointments(
         // Group arms — registration is a live AppointmentParticipant row on
         // the event's one wrapper (#1554). A paid seat is required as well, so
         // a cancelled or comped registration cannot buy a review.
-        // #1580 C-P0-2 — an ACCEPTED collaborator on the plan is a consultant-
+        // #1580 C-P0-2 — an ACCEPTED collaborator on the plan is an expert-
         // side party and cannot review the host as a learner of their own event.
         {
           webinarId: { not: null },

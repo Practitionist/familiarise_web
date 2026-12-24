@@ -255,7 +255,7 @@ export async function GET(
 
     // #997 Phase 2 — explicit opt-in for the expert Allocate-Slots
     // calendar's per-interval tooltip metadata (title/participant name).
-    // This route is otherwise PUBLIC (consultee/trials browsing, see
+    // This route is otherwise PUBLIC (learner/trials browsing, see
     // middleware.ts) so the richer include is gated behind BOTH the flag
     // AND session ownership — a learner's request never satisfies the
     // ownership check, so their response is byte-identical to before.
@@ -844,7 +844,7 @@ export async function GET(
     } as const;
 
     // #997 Phase 2 — two separate queries (rather than one conditionally-built
-    // `include`) so the PUBLIC path (majority of traffic — consultee/trials
+    // `include`) so the PUBLIC path (majority of traffic — learner/trials
     // browsing) never pays for the extra plan-title/participant-name joins.
     let rawSlotsOfAppointment: { id: string; startsAt: Date; endsAt: Date }[];
     let overlapMetaIndex: Map<number, OverlapAppointmentMeta[]> = new Map();
@@ -1200,7 +1200,7 @@ export async function GET(
     // #997 Phase 2 & #1691 Item 3 — synthesize "orphan" booked cells for ALL
     // callers (not only `includeAppointmentDetails=true`): a booked appointment
     // slot whose availability row was edited/removed after booking (or a
-    // consultee/co-host busy interval outside the host's published hours) must
+    // learner/co-host busy interval outside the host's published hours) must
     // still show as `isAllocated: true, bookingStatus: "fully-booked"`. Per-slot
     // `overlappingAppointments` tooltip metadata stays gated on
     // `includeAppointmentDetails` (ADR 20).

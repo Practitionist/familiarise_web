@@ -68,7 +68,7 @@ mcp__streamio__app_get_rate_limits   {}
 1. **One Human Pair = One Canonical DM Channel**:
    - **B2C Personal Scope**: `dm-<a>-<b>` (or `dmh-<sha256>` if $> 64$ chars).
    - **B2B Enterprise Org Scope**: `dmo-<orgHash>-<pairHash>` with `custom.organization_id = orgId`.
-   - Learner-to-consultee peer DMs are prohibited (`canDirectMessage` in `lib/stream/dm-eligibility.ts`).
+   - Learner-to-learner peer DMs are prohibited (`canDirectMessage` in `lib/stream/dm-eligibility.ts`).
 2. **Paid / Confirmed Gate (`DM_ELIGIBLE_STATUSES = ["APPROVED", "COMPLETED"]`)**:
    - A paid seat on a `SCHEDULED`/`COMPLETED` webinar or class (`OPENABLE_EVENT_STATUSES`) is in the `team` channel (`webinar-<id>` / `class-<id>`) and shares a DM with the host and each accepted presenter; an unpaid hold gets neither.
    - Event channel and call members = plan owner + `ACCEPTED` collaborators + `LEARNER` seats matching `paidParticipant()`. The chat roster is read only by `desiredChatChannelStates`; never build a roster from `SUCCEEDED` payments, which outlive a leave, removal or refund (`docs/decisions/2026-11-14-event-membership-follows-seats.md`).

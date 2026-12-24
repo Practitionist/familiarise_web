@@ -135,7 +135,7 @@ function validateInsideTransaction(): Promise<{
     validateSlotAvailability(
       tx as unknown as Tx,
       slotInput(),
-      "consultee-user",
+      "learner-user",
       "expert-user",
     ),
   );

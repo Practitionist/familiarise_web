@@ -68,7 +68,7 @@ export async function lockBuyerSeatAtoms(
 }
 
 /**
- * One expert's plan sales, on the consultant-tier `request-cap:` key: held from
+ * One expert's plan sales, on the expert-tier `request-cap:` key: held from
  * the sold-plan counts through the new hold's commit. Contention reads as a
  * busy plan checkout, which the client retries once.
  */

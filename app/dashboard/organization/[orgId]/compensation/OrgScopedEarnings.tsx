@@ -30,7 +30,7 @@ export function OrgScopedEarnings({
   orgName,
 }: Readonly<{ orgId: string; orgName: string }>) {
   const { data, isPending, isError, refetch } = useQuery({
-    queryKey: ["consultant-earnings-org", orgId],
+    queryKey: ["expert-earnings-org", orgId],
     queryFn: async (): Promise<EarningsTotals> => {
       const res = await fetch(
         `/api/expert/earnings?orgScope=${encodeURIComponent(orgId)}&limit=1`,

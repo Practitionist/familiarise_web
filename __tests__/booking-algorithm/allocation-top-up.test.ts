@@ -88,7 +88,7 @@ function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
     cancellationPolicyId: null,
     payments: [],
     // #1554 — the roster the delete branches harvest for the re-seat.
-    participants: [{ userId: "consultee-1" }],
+    participants: [{ userId: "learner-1" }],
     occurrences,
   };
 }
@@ -111,13 +111,13 @@ function makeMentorship(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
     schedulingTimezone: "UTC",
     mentorshipPlan: {
       title: "Weekly coaching",
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 2,
       sessionDurationInHours: 1,
       totalSessions: 4,
       expertProfile: {
-        user: { id: "consultant-1", name: "Expert", timezone: "UTC" },
+        user: { id: "expert-1", name: "Expert", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
           morningOn(DayOfWeek.MONDAY),
@@ -126,7 +126,7 @@ function makeMentorship(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1", name: "Learner" } },
+    requestedBy: { user: { id: "learner-1", name: "Learner" } },
     appointment: wrapperWith(occurrences),
   };
 }
@@ -145,7 +145,7 @@ function makeNoDeleteTx() {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     expertProfile: {
-      findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
     },
     appointment: {
       // #1569 — the earnings-hold recompute reads the wrapper; none paid here.
@@ -182,7 +182,7 @@ function makeNoDeleteTx() {
       createMany: vi.fn().mockResolvedValue({ count: 2 }),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       // #1554 — the top-up reads the surviving seats off the roster.
-      findMany: vi.fn().mockResolvedValue([{ userId: "consultee-1" }]),
+      findMany: vi.fn().mockResolvedValue([{ userId: "learner-1" }]),
     },
     bookingStatusHistory: {
       create: vi.fn().mockResolvedValue({}),

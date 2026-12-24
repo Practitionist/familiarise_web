@@ -15,7 +15,7 @@ import type { Tx } from "@/lib/prisma";
  * queries return the card that governed a given instant.
  *
  * Resolution order (most specific wins):
- *   1. `OrgMembership.rateCardOverride` — per-consultant override
+ *   1. `OrgMembership.rateCardOverride` — per-expert override
  *   2. Contract-scoped RateCard matching `plan` + time window
  *   3. Org-scoped RateCard matching `plan` + time window
  *   4. Org-scoped default RateCard (planType=null, planId=null) matching time window

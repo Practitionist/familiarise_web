@@ -78,16 +78,16 @@ function consultationWithRow(
   return {
     id: "consult-1",
     consultationPlan: {
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInHours: 1,
       expertProfile: {
-        user: { id: "consultant-user-1", timezone: "UTC" },
+        user: { id: "expert-user-1", timezone: "UTC" },
         scheduleType,
         availabilityWindowsWeekly: weekly ? [longWeeklyRow(hours)] : [],
         availabilityWindowsCustom: weekly ? [] : [customRow(hours)],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     appointment: null,
   };
 }
@@ -148,8 +148,8 @@ describe("#1194 — the candidate-start ceiling is no longer silent", () => {
     expect(warnings.length).toBeGreaterThan(0);
     expect(warnings[0][1]).toMatchObject({
       cap: 50,
-      expertUserId: "consultant-user-1",
-      expertProfileId: "consultant-profile-1",
+      expertUserId: "expert-user-1",
+      expertProfileId: "expert-profile-1",
       eventType: "consultation",
       eventId: "consult-1",
       rowStart: "2025-01-06T00:00:00.000Z",

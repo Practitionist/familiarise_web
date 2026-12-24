@@ -153,8 +153,8 @@ export async function findAvailableSlots(
   eventOwnAppointments: AppointmentWithSlots[] = [],
   // #898 follow-up — when set, the LEARNER's existing bookings (across ANY
   // expert) are also treated as occupied, so auto-allocate picks
-  // mutually-free slots instead of consultant-free ones that then fail the
-  // consultee-conflict validation.
+  // mutually-free slots instead of expert-free ones that then fail the
+  // learner-conflict validation.
   learnerUserId?: string,
   // Lets the occupancy predicate include appointments delivered under this
   // expert's own plans, matching what the availability grid counts.
@@ -272,7 +272,7 @@ export async function findAvailableSlots(
   // #898 follow-up — also fold the LEARNER's existing bookings into
   // bookedSlots so auto-allocate avoids slots where the learner is already
   // busy with ANOTHER expert. Without this, selection picks
-  // consultant-free slots that then fail validateNoConflicts' learner check
+  // expert-free slots that then fail validateNoConflicts' learner check
   // (a graceful 400, but no placement and no retry). Mirrors the expert
   // query above, scoped to the learner's seats — bounded to
   // live intervals for the same reason.

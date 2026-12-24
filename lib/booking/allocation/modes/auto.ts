@@ -156,7 +156,7 @@ export async function autoAllocate(
     };
   }
 
-  // Acquire consultant-level distributed lock before the transaction
+  // Acquire expert-level distributed lock before the transaction
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
@@ -456,7 +456,7 @@ export async function autoAllocate(
           config,
           appointmentIdsToExclude,
           existingAppointments,
-          learnerUserId, // #898 — pick slots free for the consultee too
+          learnerUserId, // #898 — pick slots free for the learner too
           expertProfileId,
           preference,
           eventId, // #1194 — names the event in the row-truncation warning

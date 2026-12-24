@@ -94,7 +94,7 @@ export interface AvailabilityGridWindow {
 }
 
 /**
- * One statement, one round trip. Every consultant-scoped arm is an index probe
+ * One statement, one round trip. Every expert-scoped arm is an index probe
  * (`AppointmentOccurrence_expertProfileId_startsAt_endsAt_idx`,
  * `AppointmentOccurrence_appointmentId_idx`, `AppointmentParticipant_userId_status_idx`,
  * the four `*Plan_expertProfileId_idx`, `Payment_expiresAt_paymentStatus_idx`).

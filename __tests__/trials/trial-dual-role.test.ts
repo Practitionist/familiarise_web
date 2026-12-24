@@ -245,7 +245,7 @@ beforeEach(() => {
   lock.events = [];
 });
 
-it("a CONSULTANT-role user with a learner profile can request a trial from another expert", async () => {
+it("an EXPERT-role user with a learner profile can request a trial from another expert", async () => {
   const res = await post();
   expect(res.status).toBe(201);
   expect(trialCreate).toHaveBeenCalled();

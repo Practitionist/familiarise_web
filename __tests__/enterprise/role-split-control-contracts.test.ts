@@ -73,7 +73,7 @@ describe("controls send what the routes parse", () => {
     expect(Object.keys(step0)).toContain("path");
     expect(Object.keys(step0)).not.toContain("role");
     expect(step0.path.safeParse("ORGANISATION").success).toBe(true);
-    expect(step0.path.safeParse("CONSULTANT").success).toBe(false);
+    expect(step0.path.safeParse("EXPERT").success).toBe(false);
     expect(
       OnboardingDataSchema.options.map((o) => o.shape.path.value).sort(),
     ).toEqual(["EXPERT", "LEARNER"]);
