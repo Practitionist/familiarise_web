@@ -9,7 +9,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("@/lib/booking/plan-session-notices", () => ({
   stagePlanSessionNotices: vi.fn(async (_tx: unknown, args: unknown) => args),
 }));
