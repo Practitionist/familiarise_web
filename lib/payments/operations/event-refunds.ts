@@ -55,10 +55,12 @@ import {
   unsentSessionsOwedPaiseFrom,
   incidentReturnsUndeliveredPaise,
   sessionReturnsBeyondSharePaise,
-  classEndRefundPaise,
+  sessionPrices,
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
   storedSessionsSold,
+  deliveredOccurrenceIds,
+  type OwedMarker,
   type SeatLedger,
   type SessionRefund,
 } from "@/lib/booking/class-series";
@@ -857,11 +859,11 @@ type ReleasedSeatArgs = {
   returnAbsorbedPaise?: number;
   /** The door's own refund key: a re-run replays its own refund instead of counting it against itself. */
   ownKey?: string;
-  /** The door's own price of the sessions not delivered (a learner's leave prices them at notice); absent, each session not ended by `releasedAt` at its unit. */
+  /** The door's own price of the sessions not delivered (a learner's leave prices them at notice); absent, each session not ended by `releasedAt` at its full price. */
   undeliveredPaise?: number;
   /** The door's own count of sessions delivered, given with `undeliveredPaise`; absent, the sessions ended by `releasedAt`. */
   deliveredHeld?: number;
-  /** With `undeliveredPaise`, the price of each session number it holds under its unit. */
+  /** With `undeliveredPaise`, what each session number it pays under its price is paid. */
   sessionPrices?: ReadonlyMap<number, number>;
   /** The caller already holds the payment row `FOR UPDATE`, so the share does not lock it again. */
   paymentLocked?: true;
@@ -950,6 +952,8 @@ export async function releasedSeatSharesTx(
           appointmentId: seat.appointmentId,
           cause: seat.cause,
           undeliveredPaise: sized.undeliveredPaise,
+          returnedPaise: sized.returnedPaise,
+          deliveredOccurrenceIds: sized.deliveredOccurrenceIds,
           bankFigurePaise: sized.bankFigurePaise,
           balancePaise: sized.balancePaise,
         },
@@ -1091,6 +1095,8 @@ type SeatSizing =
       kind: "unrecorded";
       refunds: RowRefund[];
       undeliveredPaise: number;
+      returnedPaise: number;
+      deliveredOccurrenceIds: string[];
       bankFigurePaise: number;
       balancePaise: number;
       includes: SettlingSeat["includes"];
@@ -1125,7 +1131,7 @@ function sizeReleasedSeatFrom(
     occurrences: [],
   };
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
-  const { refundPaise: unitsPaise, deliveredHeld } = releasedSeatRefundPaise({
+  const { refundPaise: heldPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,
     amountPaise: payment.amountPaise,
     joinedAt,
@@ -1133,7 +1139,7 @@ function sizeReleasedSeatFrom(
     sessionsSold: seat?.sessionsSold,
     releasedAt: args.releasedAt,
   });
-  const refundPaise = args.undeliveredPaise ?? Number(unitsPaise);
+  const refundPaise = args.undeliveredPaise ?? heldPaise;
   const delivered = args.deliveredHeld ?? deliveredHeld;
   if (isFreeCreditIntent(payment.paymentIntent)) {
     return { kind: "credit", deliveredHeld: delivered };
@@ -1166,18 +1172,18 @@ function sizeReleasedSeatFrom(
     : null;
   const sold = sessions.isClass ? storedSessionsSold(seat ?? {}) : null;
   /** What `sent` refunds and the marker already returned of the sessions this release counts as undelivered. */
-  const alreadyReturned = (sent: readonly SessionRefund[]) => {
+  const alreadyReturned = (
+    sent: readonly SessionRefund[],
+    marker: OwedMarker | null = sessionMarker,
+  ) => {
     // A session the learner took back was not given to them, so its refund never pays for another session.
     const beyondShare = sold
       ? sessionReturnsBeyondSharePaise({
           paymentId: payment.id,
           refunds: sent,
-          marker: sessionMarker,
+          marker,
           occurrences: sessions.occurrences,
-          sessionsSold: sold,
-          unitPaise: Math.floor(
-            Number(payment.amountPaise) / Math.max(sold.length, 1),
-          ),
+          prices: sessionPrices(payment.amountPaise, sold),
           releasedAt: args.releasedAt,
           forfeitsInProgress: args.deliveredHeld !== undefined,
           sessionPrices: args.sessionPrices,
@@ -1187,7 +1193,7 @@ function sizeReleasedSeatFrom(
     const incident = incidentReturnsUndeliveredPaise({
       paymentId: payment.id,
       refunds: sent,
-      marker: sessionMarker,
+      marker,
       occurrences: sessions.occurrences,
       joinedAt,
       sessionsSold: sold,
@@ -1195,7 +1201,7 @@ function sizeReleasedSeatFrom(
     });
     return {
       paise:
-        sessionsOwedPaiseFrom(payment.id, sent, sessionMarker) -
+        sessionsOwedPaiseFrom(payment.id, sent, marker) -
         beyondShare +
         incident.paise,
       incidentUnsentPaise: incident.unsentMarkerPaise,
@@ -1229,6 +1235,13 @@ function sizeReleasedSeatFrom(
       kind: "unrecorded",
       refunds,
       undeliveredPaise: refundPaise,
+      // The owed refund still unsent comes off once it is sent.
+      returnedPaise: alreadyReturned(sessionRefunds, null).paise,
+      deliveredOccurrenceIds: deliveredOccurrenceIds(
+        sessions.occurrences,
+        sold ?? [],
+        args.releasedAt,
+      ),
       bankFigurePaise,
       balancePaise,
       includes,
@@ -1316,7 +1329,7 @@ async function classEndSharesTx(
       0,
     );
     const owedPaise = Math.min(
-      Number(classEndRefundPaise(ledger, payment.amountPaise)) - paid,
+      ledger.unplacedPaise - paid,
       owedBalancePaise(Number(payment.amountPaise), balances),
     );
     if (owedPaise <= 0) {
@@ -1391,9 +1404,8 @@ export type ClassEndSettlement = {
 
 /**
  * Class-end settlement, on the completing transaction: every live paid seat is
- * stamped owed floor(paid × unplaced / sessions sold) for the sessions it was
- * sold but no row ever placed, net of any class-end refund already paid, and a
- * credit seat owed part of its value is queued for a human in the same commit.
+ * stamped owed what the sessions it was sold but no row ever placed are worth,
+ * net of any class-end refund already paid, and a credit seat owed part of its value is queued for a human in the same commit.
  * Nothing is driven here: the retry-auto-refunds sweep drives the markers, and
  * each marker holds its payment's earnings until the refund settles. A seat
  * whose payment owes another door's refund refuses, so the completion commits nothing;

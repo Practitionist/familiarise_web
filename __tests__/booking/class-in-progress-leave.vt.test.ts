@@ -189,6 +189,6 @@ describe("the ledger names the session under way", () => {
       isClass: true,
       sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
     });
-    expect(refundPaise).toBe(BigInt(500_000));
+    expect(refundPaise).toBe(500_000);
   });
 });

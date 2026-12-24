@@ -44,7 +44,7 @@ import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { storedSessionsSold } from "./class-series";
+import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import {
   lateOutageShortfall,
@@ -53,6 +53,7 @@ import {
 } from "./late-outage";
 import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
 import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
+import { settleCancelledClassMissTx } from "./cancelled-class-miss";
 import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
 import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
@@ -616,7 +617,10 @@ async function answeredSeats(
   if (occ.completionStatus !== "VOIDED") return new Set();
   if (occ.seatsSettledAt) return "every-seat";
   const { classId, webinarId } = occ.appointment;
-  if (classId) return paymentsRefundedForSession(tx, occ.id);
+  // A part of the session's price a person returned leaves the rest of the session owed.
+  if (classId) {
+    return paymentsRefundedForSession(tx, occ.id, refundSettlesPaise);
+  }
   // A webinar seat is refunded its remaining balance, so what it already got back counts there.
   if (webinarId) return new Set();
   return (await voidRefundExists(tx, occ.id)) ? "every-seat" : new Set();
@@ -811,6 +815,9 @@ async function commitIncidentVoid(
         });
         if (count === 0) throw new IncidentVoidLost();
         outcome = "relabelled";
+        if (occ.appointment.classId) {
+          await settleCancelledClassMissTx(tx, occ.id);
+        }
       }
       const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };

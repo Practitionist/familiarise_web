@@ -9,6 +9,7 @@ import {
 } from "@/lib/payments/operations/top-up-record";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   namesKnownObligation,
   PARTIAL_CREDIT_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -38,7 +39,9 @@ import {
   SESSION_REFUND_FAILED_PREFIX,
 } from "@/lib/payments/operations/owed-refund-failure";
 import {
+  paidSessionPart,
   paymentReturnsSession,
+  sessionOutstandingPaise,
   SESSION_RETURNS_SELECT,
 } from "@/lib/booking/session-number-refunds";
 import {
@@ -63,9 +66,13 @@ import { DISPUTE_LOST_KEY_PREFIX } from "@/lib/booking/class-series";
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
 
-/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; three reads. */
+/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; one a hand refund paid a part of asks for no more than it still owes. Three reads, and the seats' once a part was paid. */
 export async function dropRefundedSessions<
-  T extends { paymentId: string | null; occurrenceId: string | null },
+  T extends {
+    paymentId: string | null;
+    occurrenceId: string | null;
+    unitPaise: number | null;
+  },
 >(items: T[]): Promise<T[]> {
   const occurrenceIds = [
     ...new Set(items.flatMap((i) => (i.occurrenceId ? [i.occurrenceId] : []))),
@@ -79,33 +86,46 @@ export async function dropRefundedSessions<
     select: { id: true, appointmentId: true, ordinal: true },
   });
   if (named.length === 0) return items;
+  const appointmentIds = [...new Set(named.map((o) => o.appointmentId))];
   const carriers = await prisma.appointmentOccurrence.findMany({
-    where: {
-      OR: named.map((o) => ({
-        appointmentId: o.appointmentId,
-        ordinal: o.ordinal,
-      })),
-    },
+    where: { appointmentId: { in: appointmentIds } },
     select: { id: true, appointmentId: true, ordinal: true },
   });
   const payments = await prisma.payment.findMany({
     where: { id: { in: paymentIds } },
-    select: { id: true, ...SESSION_RETURNS_SELECT },
+    select: { id: true, amountPaise: true, ...SESSION_RETURNS_SELECT },
   });
-  return items.filter((item) => {
+  const open = items.flatMap((item) => {
     const occurrence = named.find((o) => o.id === item.occurrenceId);
     const payment = payments.find((p) => p.id === item.paymentId);
-    if (!occurrence || !payment) return true;
+    if (!occurrence || !payment) return [{ item, partOf: null }];
+    const { appointmentId, ordinal } = occurrence;
+    const own = carriers.filter((c) => c.appointmentId === appointmentId);
     const carried = new Set(
-      carriers
-        .filter(
-          (c) =>
-            c.appointmentId === occurrence.appointmentId &&
-            c.ordinal === occurrence.ordinal,
-        )
-        .map((c) => c.id),
+      own.filter((c) => c.ordinal === ordinal).map((c) => c.id),
     );
-    return !paymentReturnsSession(payment, carried);
+    if (paymentReturnsSession(payment, carried)) return [];
+    const partOf = paidSessionPart(payment, carried)
+      ? { payment, ordinal, carriers: own }
+      : null;
+    return [{ item, partOf }];
+  });
+  const partlyPaid = open.flatMap((o) => o.partOf?.payment.id ?? []);
+  const seats =
+    partlyPaid.length > 0
+      ? await prisma.appointmentParticipant.findMany({
+          where: { paymentId: { in: partlyPaid } },
+          select: { paymentId: true, sessionsSold: true },
+        })
+      : [];
+  return open.map(({ item, partOf }) => {
+    const seat = seats.find((s) => s.paymentId === partOf?.payment.id);
+    if (!partOf || !seat || item.unitPaise === null) return item;
+    const left = sessionOutstandingPaise({
+      ...partOf,
+      sessionsSold: seat.sessionsSold,
+    });
+    return { ...item, unitPaise: Math.min(item.unitPaise, left) };
   });
 }
 
@@ -425,8 +445,8 @@ function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {
 
 /**
  * What a refund paid toward top-ups: none of a holding refund, and none of a
- * hand refund's share that settled one; a hand refund that names the top-up it
- * pays (`paysTopUps`) pays that one. A class seat's figure settles what it
+ * hand refund's share that settled one; a hand refund that names the top-up or
+ * the session it pays (`paysTopUps`, `paysSession`) pays that one. A class seat's figure settles what it
  * includes of a top-up when it is sized, so on a class payment a refund that
  * names its obligation pays that one alone.
  */
@@ -450,11 +470,18 @@ function topUpPartsOf(
     return [{ forKey: owedKeyBase(refund.dedupeKey), paise }];
   }
   const meta = handRefundPaidSchema.safeParse(refund.metadata);
-  const { settledOwed, paysTopUps = [] } = meta.success ? meta.data : {};
+  const {
+    settledOwed,
+    paysTopUps = [],
+    paysSession,
+  } = meta.success ? meta.data : {};
   const named: TopUpPart[] = paysTopUps.flatMap(({ ref, paise: named }) => {
     const forKey = topUpDoorKey(ref, refund.paymentId);
     return forKey ? [{ forKey, paise: named }] : [];
   });
+  if (paysSession) {
+    named.push({ forKey: paysSession.key, paise: paysSession.paise });
+  }
   const settled = settledOwed?.settledPaise ?? 0;
   const holding = !!settledOwed && isHoldingKey(settledOwed.key, heldKeys);
   if (settledOwed && onClassSeat && !holding) {
@@ -952,11 +979,12 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age until a person answers it, since nothing else records that money.
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose, or a session a cancelled class's expert missed; listed at any age until a person answers it, since nothing else records that money.
   const unrecordedEvents: EventRow[] = [];
   for (const prefix of [
     SEAT_SHARE_UNRECORDED_PREFIX,
     CLASS_END_UNRECORDED_PREFIX,
+    MISSED_SESSION_UNDECIDED_PREFIX,
   ]) {
     unrecordedEvents.push(
       ...(await prisma.systemEvent.findMany({
