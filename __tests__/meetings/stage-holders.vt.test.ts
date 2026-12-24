@@ -5,8 +5,9 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  markStageHolder,
+  addStageHolder,
   readStageHolders,
+  removeStageHolder,
 } from "../../lib/meetings/stage-holders";
 import { STAGE_QUESTION_TTL_MS } from "../../lib/meetings/stage-qa";
 import { getMockRedis } from "../../lib/redis-mock";
@@ -21,7 +22,7 @@ afterEach(() => {
 
 it("never holds a person without an expiry", async () => {
   vi.spyOn(redis, "pexpire").mockRejectedValue(new Error("redis is away"));
-  await markStageHolder("call-1", "learner-1", true);
+  await addStageHolder("call-1", "learner-1").catch(() => undefined);
 
   const held = await readStageHolders("call-1");
   const ttl = await redis.pttl(KEY);
@@ -29,9 +30,9 @@ it("never holds a person without an expiry", async () => {
 });
 
 it("lists who is on stage, and each grant renews the day", async () => {
-  await markStageHolder("call-1", "learner-1", true);
-  await markStageHolder("call-1", "learner-2", true);
-  await markStageHolder("call-1", "learner-1", false);
+  await addStageHolder("call-1", "learner-1");
+  await addStageHolder("call-1", "learner-2");
+  await removeStageHolder("call-1", "learner-1");
 
   await expect(readStageHolders("call-1")).resolves.toEqual(["learner-2"]);
   const ttl = await redis.pttl(KEY);

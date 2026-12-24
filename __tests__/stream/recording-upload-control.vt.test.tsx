@@ -37,7 +37,7 @@ import { audio, concat, ftyp, moov, video } from "../fixtures/mp4";
 const slot = (over: Partial<UploadSlot> = {}): UploadSlot => ({
   ordinal: 1,
   occurrenceId: "occ-1",
-  regime: "ACKNOWLEDGE",
+  regime: "GROUP",
   refusal: null,
   hasRecording: false,
   liveUploadId: null,
@@ -237,7 +237,7 @@ describe("RecordingUploadControl", () => {
 
   it("refuses an HEVC file in the browser before opening an upload", async () => {
     mockApi(0);
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -290,7 +290,7 @@ describe("RecordingUploadControl", () => {
         sizeBytes: file.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -344,7 +344,7 @@ describe("RecordingUploadControl", () => {
         sizeBytes: file.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -428,7 +428,7 @@ describe("RecordingUploadControl", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -464,7 +464,7 @@ describe("RecordingUploadControl", () => {
         sizeBytes: other.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -522,7 +522,7 @@ describe("RecordingUploadControl", () => {
   it("Cancel during a new upload's check stops it and opens nothing", async () => {
     mockApi(0);
     const release = holdDigests();
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -553,7 +553,7 @@ describe("RecordingUploadControl", () => {
       if (url.endsWith("/uploads")) await opened;
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -573,13 +573,15 @@ describe("RecordingUploadControl", () => {
   it("replaces the button with a reason that names nobody when the learner has not consented", () => {
     mockApi(0);
     renderControl(
-      slot({ regime: "OPT_OUT", refusal: "RECORDING_CONSENT_MISSING" }),
+      slot({ regime: "ONE_TO_ONE", refusal: "RECORDING_CONSENT_MISSING" }),
     );
     expect(
       screen.queryByRole("button", { name: /upload a recording/i }),
     ).toBeNull();
     expect(
-      screen.getByText(/agreed to recording in the session lobby/i),
+      screen.getByText(
+        /only when the learner, and any other host who took part, allowed/i,
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -598,7 +600,7 @@ function countDigests() {
 
 describe("local checks run before the fingerprint", () => {
   const pick = (file: File) => {
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     fireEvent.click(
       screen.getByRole("button", { name: /upload a recording/i }),
     );
@@ -675,7 +677,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    const view = renderControl(slot({ regime: "OPT_OUT" }));
+    const view = renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() => expect(putSignal).toBeDefined());
     view.unmount();
@@ -699,7 +701,7 @@ describe("upload row ownership", () => {
       if (method === "PUT") return new Promise<Response>(() => undefined);
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    renderControl(slot({ regime: "ONE_TO_ONE", liveUploadId: "s-1" }));
     startUpload(file);
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
@@ -761,7 +763,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT", liveUploadId: "s-1" }));
+    renderControl(slot({ regime: "ONE_TO_ONE", liveUploadId: "s-1" }));
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(/Paused at 0%/),
     );
@@ -811,7 +813,7 @@ describe("upload row ownership", () => {
   it("a finished row can be dismissed, and another part uploaded", async () => {
     const file = mp4();
     mockApi(file.size);
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent("Uploaded"),
@@ -837,7 +839,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: /cancel talk\.mp4/i }));
@@ -892,7 +894,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await waitFor(() =>
       expect(screen.getByRole("status")).toHaveTextContent(/^0% · /),
@@ -922,7 +924,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     const remove = await screen.findByRole("button", {
       name: /remove talk\.mp4/i,
@@ -940,7 +942,7 @@ describe("upload row ownership", () => {
       if (init.method === "PUT") return json(null, 400);
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     await screen.findByRole("button", { name: /remove talk\.mp4/i });
     expect(
@@ -971,7 +973,7 @@ describe("upload row ownership", () => {
         sizeBytes: file.size,
       });
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     const remove = await screen.findByRole("button", {
       name: /remove talk\.mp4/i,
@@ -1132,7 +1134,7 @@ describe("upload row ownership", () => {
       }
       return api(url, init);
     }) as unknown as typeof fetch;
-    renderControl(slot({ regime: "OPT_OUT" }));
+    renderControl(slot({ regime: "ONE_TO_ONE" }));
     startUpload(file);
     const retry = await screen.findByRole(
       "button",

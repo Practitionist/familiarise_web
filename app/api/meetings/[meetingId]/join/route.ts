@@ -21,12 +21,14 @@ import {
   VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
 import { callRoleFor } from "@/lib/meetings/call-roles";
-import { markStageHolder } from "@/lib/meetings/stage-holders";
+import { removeStageHolder } from "@/lib/meetings/stage-holders";
 import {
   STREAM_PUBLISH_PERMISSIONS,
   assertValidUpdateCallMembers,
   assertValidUpdateUserPermissions,
 } from "@/lib/stream/video-contracts";
+import { settleVoice } from "@/lib/stream/recording-stop";
+import { hostProfileIds } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   fenceCollaboratorGrant,
@@ -98,6 +100,13 @@ export async function POST(
     );
     const role = callRoleFor(access, isOneToMany);
 
+    // Whoever is heard here by role and can be recorded by someone else: their voice follows their answer.
+    const voiceFollowsAnswer = isOneToMany
+      ? role !== VIEWER_CALL_ROLE
+      : access.role === "host" &&
+        hostProfileIds(access.appointment, access.occurrence?.expertProfileId)
+          .length > 1;
+
     await upsertUsersToStream([userId]);
     // An extra session is fenced on the seat of its class or mentorship.
     const appointmentId = (access.appointment?.extraOf ?? access.appointment)
@@ -132,7 +141,7 @@ export async function POST(
           };
           assertValidUpdateUserPermissions(revokePayload);
           await call.updateUserPermissions(revokePayload);
-          await markStageHolder(resolvedCallId, userId, false);
+          await removeStageHolder(resolvedCallId, userId);
         }
         if (heldRole !== role) {
           await addMember(role).catch(async (error: unknown) => {
@@ -157,20 +166,14 @@ export async function POST(
         throw error;
       }
 
-      // A revoke outlives the role it was written under, so a publishing role is granted publish again on joining.
-      if (isOneToMany && role !== VIEWER_CALL_ROLE) {
-        const grantPayload = {
-          user_id: userId,
-          grant_permissions: [...PUBLISH_PERMISSIONS],
-        };
-        assertValidUpdateUserPermissions(grantPayload);
-        await call.updateUserPermissions(grantPayload);
-      }
       return true;
     });
     let admitted: boolean;
     try {
       admitted = await grant;
+      if (admitted && voiceFollowsAnswer) {
+        await settleVoice(access.meetingId, resolvedCallId, userId);
+      }
     } catch (error) {
       // A membership that landed before a later write threw is re-checked like any other grant.
       if (appointmentId) await fenceSeatGrants(appointmentId, [userId]);

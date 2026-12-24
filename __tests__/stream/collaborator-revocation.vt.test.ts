@@ -58,6 +58,8 @@ const mockDb = vi.hoisted(() => ({
     findMany: vi.fn(),
   },
   appointmentOccurrence: { findMany: vi.fn() },
+  // No recording runs, so nobody's answer to one decides their voice.
+  meeting: { findUnique: async () => ({ isRecording: false }) },
 }));
 
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
@@ -72,6 +74,7 @@ vi.mock("../../lib/stream-client", () => ({
     },
   }),
   isStreamConfigured: () => true,
+  withStreamCircuitBreaker: (op: () => unknown) => op(),
   isExpectedStreamError: () => false,
 }));
 vi.mock("../../lib/stream/dm-eligibility", () => ({}));

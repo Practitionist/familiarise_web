@@ -36,7 +36,11 @@ vi.mock("../../app/meetings/[id]/session-info", () => ({
   useSessionClock: () => ({ phase: "in-progress", status: null }),
 }));
 vi.mock("../../app/meetings/[id]/components/RecordingConsentNotice", () => ({
-  useRecordingConsent: () => ({ loading: false, satisfied: true, node: null }),
+  RecordingConsentNotice: () => null,
+  silentLobbyText: () => "",
+}));
+vi.mock("../../app/meetings/[id]/hooks/useRecordingNotice", () => ({
+  useRecordingNotice: () => ({ notice: null }),
 }));
 vi.mock("@stream-io/video-react-sdk", async () => ({
   ...(await vi.importActual<typeof import("@stream-io/video-react-sdk")>(

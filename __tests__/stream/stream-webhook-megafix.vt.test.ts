@@ -20,9 +20,13 @@ vi.mock("../../lib/prisma", () => {
     $executeRaw: vi.fn(),
     meeting: {
       findUnique: vi.fn(),
+      count: vi.fn(async () => 0),
       update: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
+    streamRevocationOutbox: { updateMany: vi.fn() },
     appointmentOccurrence: {
       update: vi.fn(),
     },
@@ -569,10 +573,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         call_cid: "default:call-rec",
         created_at: "2026-10-10T10:05:00Z",
       });
-      expect(prisma.meeting.updateMany).toHaveBeenLastCalledWith({
-        where: { id: "mtg-rec", streamCallId: "call-rec", endedAt: null },
-        data: { isRecording: true },
-      });
+      expect(prisma.meeting.updateMany).not.toHaveBeenCalled();
 
       // Newer started timestamp advances recordingStartedAt
       await handleRecordingStarted({
@@ -581,9 +582,8 @@ describe("Stream Webhook Megafix Regression Suite", () => {
         created_at: "2026-10-10T10:15:00Z",
       });
       expect(prisma.meeting.updateMany).toHaveBeenLastCalledWith({
-        where: { id: "mtg-rec", streamCallId: "call-rec", endedAt: null },
+        where: { id: "mtg-rec" },
         data: {
-          isRecording: true,
           recordingStartedAt: new Date("2026-10-10T10:15:00Z"),
         },
       });

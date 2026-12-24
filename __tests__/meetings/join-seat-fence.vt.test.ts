@@ -86,6 +86,9 @@ const mockPrisma = vi.hoisted(() => ({
   meeting: {
     findMany: vi.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
     findFirst: vi.fn(async () => null),
+    findUnique: vi.fn(async function () {
+      return { isRecording: false };
+    }),
   },
   streamRevocationOutbox: {
     updateMany: vi.fn(async function () {

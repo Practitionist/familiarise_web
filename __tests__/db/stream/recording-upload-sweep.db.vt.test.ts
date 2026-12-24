@@ -119,6 +119,7 @@ async function seedUploadableSession() {
       userId: room.learnerId,
       decision: "GRANTED",
       decidedAt: new Date(),
+      noticeVersion: 2,
     },
   });
   return room;

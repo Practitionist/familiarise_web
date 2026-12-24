@@ -384,9 +384,13 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
         id: "m-1",
         isRecording: false,
         endedAt: endsAt,
+        attendanceSettledAt: endsAt,
+        presences: [],
         recordings: [],
         _count: { recordings: 0 },
-        recordingConsents: [{ userId: "learner-1", decision: "GRANTED" }],
+        recordingConsents: [
+          { userId: "learner-1", decision: "GRANTED", noticeVersion: 2 },
+        ],
       },
     });
     state.rows = [
