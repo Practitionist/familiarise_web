@@ -39,7 +39,7 @@ beforeAll(() => {
 beforeEach(() => {
   observed.length = 0;
   panel = document.createElement("div");
-  panel.id = "sessions";
+  panel.id = "booking-card";
   panel.scrollIntoView = vi.fn();
   panel.innerHTML = `
     <h3 id="booking-panel-heading" tabindex="-1">Book a Session</h3>

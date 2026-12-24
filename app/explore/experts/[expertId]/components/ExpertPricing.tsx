@@ -19,7 +19,9 @@ import { useRef, type MutableRefObject } from "react";
 import { useStickyPanelTop } from "../hooks/useStickyPanelTop";
 
 import { PricingOption } from "../defaults";
-import { BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
+import { BOOKING_CARD_ID, BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
+import { PROFILE_SECTION_SCROLL_MARGIN } from "./ProfileAnchorTabs";
+import { cn } from "@/utils/tailwind";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
@@ -129,9 +131,13 @@ export function ExpertPricing({
           last button stays on screen however tall it is. */}
       <section
         ref={panelRef}
+        id={BOOKING_CARD_ID}
         aria-labelledby={BOOKING_PANEL_HEADING_ID}
         style={stickyTop === undefined ? undefined : { top: stickyTop }}
-        className="bg-zinc-950/90 backdrop-blur-xl rounded-3xl p-5 shadow-2xl shadow-black/40 border border-white/[0.07] ring-1 ring-white/[0.04] xl:sticky xl:top-24"
+        className={cn(
+          PROFILE_SECTION_SCROLL_MARGIN,
+          "bg-zinc-950/90 backdrop-blur-xl rounded-3xl p-5 shadow-2xl shadow-black/40 border border-white/[0.07] ring-1 ring-white/[0.04] xl:sticky xl:top-24",
+        )}
       >
         {/* Header */}
         <div className="text-center mb-4">

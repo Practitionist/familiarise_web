@@ -1,5 +1,8 @@
-import type { PlanLevel } from "@prisma/client";
-import { planLevelLabel } from "@/lib/labels/plan-labels";
+import type { PlanEmailSupport, PlanLevel } from "@prisma/client";
+import {
+  PLAN_EMAIL_SUPPORT_TEXT,
+  planLevelLabel,
+} from "@/lib/labels/plan-labels";
 import {
   planDurationText,
   type PlanLengthCopyInput,
@@ -12,6 +15,7 @@ export type PlanFactLabel =
   | "Length"
   | "Sessions"
   | "Cadence"
+  | "Support"
   | "Level"
   | "Language";
 
@@ -34,6 +38,7 @@ export interface MentorshipFactsInput
   totalSessions: number;
   sessionsPerWeek: number;
   sessionDurationInHours: number;
+  emailSupport?: PlanEmailSupport | null;
 }
 
 /** A consultation is always a one-to-one video call. */
@@ -71,7 +76,7 @@ export function consultationFacts(plan: ConsultationFactsInput): PlanFact[] {
   ];
 }
 
-/** Length · Sessions · Cadence · Level · Language. */
+/** Length · Sessions · Cadence · Support · Level · Language. */
 export function mentorshipFacts(plan: MentorshipFactsInput): PlanFact[] {
   const totalHours = plan.totalSessions * plan.sessionDurationInHours;
   return [
@@ -84,6 +89,14 @@ export function mentorshipFacts(plan: MentorshipFactsInput): PlanFact[] {
       label: "Cadence",
       value: `${plural(plan.sessionsPerWeek, "session")} a week · ${hoursShort(plan.sessionDurationInHours)} each`,
     },
+    ...(plan.emailSupport
+      ? [
+          {
+            label: "Support" as const,
+            value: PLAN_EMAIL_SUPPORT_TEXT[plan.emailSupport],
+          },
+        ]
+      : []),
     ...sharedFacts(plan),
   ];
 }

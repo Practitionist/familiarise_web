@@ -2,6 +2,7 @@ import {
   CalendarDays,
   Clock,
   Globe,
+  Mail,
   GraduationCap,
   Repeat,
   Users,
@@ -19,6 +20,7 @@ const FACT_ICON: Record<PlanFactLabel, ReactNode> = {
   Length: <CalendarDays className={ICON_CLASS} />,
   Sessions: <Users className={ICON_CLASS} />,
   Cadence: <Repeat className={ICON_CLASS} />,
+  Support: <Mail className={ICON_CLASS} />,
   Level: <GraduationCap className={ICON_CLASS} />,
   Language: <Globe className={ICON_CLASS} />,
 };

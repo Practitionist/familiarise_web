@@ -3,16 +3,19 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-/** The booking panel's anchor on the profile. */
+/** The profile's Sessions section: the portrait, then the booking card. */
 export const BOOKING_PANEL_ID = "sessions";
+
+/** The booking card itself, where Book lands: the portrait above it fills a phone's screen. */
+export const BOOKING_CARD_ID = "booking-card";
 
 /** The booking panel's heading, focused when Book has nowhere better to land. */
 export const BOOKING_PANEL_HEADING_ID = "booking-panel-heading";
 
 /**
  * Below `xl`, a bar fixed to the bottom of the screen naming the selected plan
- * and its price. Book scrolls to the booking panel and moves focus into it.
- * Hidden while the panel, or the site footer it would cover, is on screen.
+ * and its price. Book scrolls to the booking card and moves focus into it.
+ * Hidden while the card, or the site footer it would cover, is on screen.
  */
 export function BookingBottomBar({
   plan,
@@ -24,7 +27,7 @@ export function BookingBottomBar({
   useEffect(() => {
     if (!hasPlan) return;
     const targets = [
-      document.getElementById(BOOKING_PANEL_ID),
+      document.getElementById(BOOKING_CARD_ID),
       document.querySelector("footer"),
     ].filter((el): el is HTMLElement => el !== null);
     if (targets.length === 0) return;
@@ -43,12 +46,11 @@ export function BookingBottomBar({
   if (!plan || covered) return null;
 
   const book = () => {
-    const panel = document.getElementById(BOOKING_PANEL_ID);
-    panel?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const card = document.getElementById(BOOKING_CARD_ID);
+    card?.scrollIntoView({ behavior: "smooth", block: "start" });
     const target =
-      panel?.querySelector<HTMLElement>(
-        '[role="radio"][aria-checked="true"]',
-      ) ?? document.getElementById(BOOKING_PANEL_HEADING_ID);
+      card?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+      document.getElementById(BOOKING_PANEL_HEADING_ID);
     target?.focus({ preventScroll: true });
   };
 

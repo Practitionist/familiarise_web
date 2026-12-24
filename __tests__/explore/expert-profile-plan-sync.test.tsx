@@ -19,6 +19,7 @@ const mockUrl = vi.hoisted(() => ({
   },
 }));
 const mockPush = vi.hoisted(() => vi.fn());
+const mockSession = vi.hoisted(() => ({ data: null as unknown }));
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } =
     await vi.importActual<typeof import("react")>("react");
@@ -44,7 +45,7 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
 }));
 vi.mock("@/lib/auth-client", () => ({
-  useSession: () => ({ data: null, isPending: false }),
+  useSession: () => ({ data: mockSession.data, isPending: false }),
 }));
 vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
@@ -302,7 +303,10 @@ beforeAll(() => {
       removeListener: () => undefined,
     }) as unknown as MediaQueryList;
 });
-beforeEach(() => visit());
+beforeEach(() => {
+  visit();
+  mockSession.data = null;
+});
 
 describe("the booking panel drives the Plans section", () => {
   it("adds a Plans tab for an expert with 1:1 plans", () => {
@@ -341,6 +345,15 @@ describe("the booking panel drives the Plans section", () => {
     expect(
       screen.getByRole("button", { name: "Book" }).parentElement,
     ).toHaveTextContent("Deep dive");
+  });
+
+  it.each([
+    ["the expert's own profile", { role: "MEMBER", expertProfileId: "cp-1" }],
+    ["a back-office account", { role: "ADMIN" }],
+  ])("the phone bar offers no booking to %s", (_who, user) => {
+    mockSession.data = { user: { id: "u-viewer", ...user } };
+    renderProfile();
+    expect(screen.queryByRole("button", { name: "Book" })).toBeNull();
   });
 });
 

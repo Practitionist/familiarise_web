@@ -630,32 +630,39 @@ export default function ConsultationPricingToggle({
     );
   }
 
+  const picker = (
+    <PlanPicker
+      label="Consultation plan"
+      choices={consultationOptions.map((option) => ({
+        id: option.id,
+        name: option.title,
+        length: hoursShort(option.durationInHours ?? 1),
+        pricePaise: option.pricePaise,
+      }))}
+      value={activeConsultationOption}
+      onChange={choosePlan}
+    />
+  );
+
   const bookingBlock = bookingBlockFor(session?.user, expertDetails.id);
   if (bookingBlock) {
     const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
-      <div className="w-full p-8 text-center space-y-3">
-        <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          {copy.title}
-        </h3>
-        <p className="text-zinc-500">{copy.body}</p>
+      <div className="w-full space-y-4">
+        {picker}
+        <div className="p-8 text-center space-y-3">
+          <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
+            {copy.title}
+          </h3>
+          <p className="text-zinc-500">{copy.body}</p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="w-full space-y-4">
-      <PlanPicker
-        label="Consultation plan"
-        choices={consultationOptions.map((option) => ({
-          id: option.id,
-          name: option.title,
-          length: hoursShort(option.durationInHours ?? 1),
-          pricePaise: option.pricePaise,
-        }))}
-        value={activeConsultationOption}
-        onChange={choosePlan}
-      />
+      {picker}
 
       <div className="grid grid-cols-1 gap-4">
         {consultationOptions.map((option) => {

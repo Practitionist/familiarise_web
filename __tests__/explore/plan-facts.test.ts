@@ -58,13 +58,14 @@ describe("consultationFacts", () => {
 });
 
 describe("mentorshipFacts", () => {
-  it("is Length · Sessions · Cadence · Level · Language", () => {
+  it("is Length · Sessions · Cadence · Support · Level · Language", () => {
     expect(
       mentorshipFacts({
         durationInMonths: 1,
         totalSessions: 4,
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
+        emailSupport: "PRIORITY",
         level: "BEGINNER",
         language: "German",
       }),
@@ -72,6 +73,7 @@ describe("mentorshipFacts", () => {
       { label: "Length", value: "1 month" },
       { label: "Sessions", value: "4 · 4 h total" },
       { label: "Cadence", value: "1 session a week · 1 h each" },
+      { label: "Support", value: "Priority email support" },
       { label: "Level", value: "Beginner" },
       { label: "Language", value: "German" },
     ]);

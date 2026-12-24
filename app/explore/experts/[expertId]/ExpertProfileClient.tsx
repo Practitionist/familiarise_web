@@ -29,6 +29,7 @@ import {
   BookingBottomBar,
   BOOKING_PANEL_ID,
 } from "./components/BookingBottomBar";
+import { bookingBlockFor } from "./components/booking-access";
 import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
 import {
   planSelection,
@@ -428,7 +429,7 @@ export function ExpertProfileClient({
 
       <BookingBottomBar
         plan={
-          selectedPlan
+          selectedPlan && !bookingBlockFor(session?.user, expertDetails.id)
             ? { title: selectedPlan.title, pricePaise: selectedPlan.pricePaise }
             : null
         }

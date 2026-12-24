@@ -90,7 +90,7 @@ export function PlanPicker({
               <span
                 title={choice.name}
                 className={cn(
-                  "block truncate text-sm font-semibold",
+                  "line-clamp-2 text-sm font-semibold",
                   checked ? "text-white" : "text-zinc-200",
                 )}
               >
