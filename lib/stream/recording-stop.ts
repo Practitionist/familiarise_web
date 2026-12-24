@@ -14,7 +14,11 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
+import {
+  RECORDING_TYPE,
+  STREAM_CALL_TYPE,
+  toCallId,
+} from "@/lib/stream/call-cid";
 import { setPublishRights, silenceMembers } from "@/lib/stream/live-voices";
 import {
   checkRecordingConsent,
@@ -46,9 +50,17 @@ const callState = async (streamCallId: string) => {
 
 /** True once Stream took the stop, or says that the call is over, gone or not being recorded. */
 async function stoppedAtStream(streamCallId: string): Promise<boolean> {
-  // Lazy: the recording service reaches this module through the webhook handlers.
-  const { RecordingService } = await import("@/lib/stream/recording-service");
-  if ((await RecordingService.stopRecording(streamCallId)).success) return true;
+  try {
+    await withStreamCircuitBreaker(() =>
+      getStreamVideoClient()
+        .video.call(STREAM_CALL_TYPE, toCallId(streamCallId))
+        .stopRecording({ recording_type: RECORDING_TYPE }),
+    );
+    streamLogger.info("Recording stopped via API", { streamCallId });
+    return true;
+  } catch (error) {
+    streamLogger.error("Failed to stop recording", error, { streamCallId });
+  }
   try {
     const call = await callState(streamCallId);
     return Boolean(call.ended_at) || !call.recording;

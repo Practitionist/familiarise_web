@@ -292,7 +292,7 @@ sequenceDiagram
     participant C as Consultant
     participant UI as Meeting UI
     participant API as POST /api/stream/recordings/stop
-    participant Service as RecordingService
+    participant Service as stopRecordingNow
     participant Stream as Stream API
     participant Webhook as Webhook Handler
     participant DB as Database
@@ -301,7 +301,7 @@ sequenceDiagram
     UI->>API: POST {streamCallId, meetingId}
 
     API->>API: Verify consultant & ownership
-    API->>Service: stopRecording(streamCallId)
+    API->>Service: stopRecordingNow(meetingId)
     Service->>Stream: call.stopRecording()
     Stream-->>Service: OK
 

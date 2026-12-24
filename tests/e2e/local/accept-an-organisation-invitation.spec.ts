@@ -73,7 +73,7 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   const invite = invitationScreen(theirPage);
   await invite.open(sent!.token);
   await expect(invite.heading(ORGANISATION.name)).toBeVisible();
-  await expect(invite.invitedAs).toContainText("Member");
+  await expect(invite.invitedAs).toContainText("as a Learner");
   await invite.signInToAccept();
   await signInScreen(theirPage).signIn(INVITEE.email, PASSWORD);
 

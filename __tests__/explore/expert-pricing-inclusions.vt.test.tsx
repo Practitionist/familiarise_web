@@ -34,7 +34,12 @@ vi.mock(
 );
 vi.mock(
   "@/app/explore/experts/[consultantId]/components/SubscriptionPricingToggle",
-  () => ({ __esModule: true, default: () => null }),
+  () => ({
+    __esModule: true,
+    default: ({ autoOpenTrial }: { autoOpenTrial?: boolean }) => (
+      <p>{autoOpenTrial ? "trial asked for" : "no trial asked for"}</p>
+    ),
+  }),
 );
 
 import { ExpertPricing } from "@/app/explore/experts/[consultantId]/components/ExpertPricing";
@@ -58,10 +63,27 @@ const plan = (
   level: "BEGINNER",
 });
 
-function panel(plans: ReturnType<typeof plan>[]) {
+const mentorship = {
+  id: "m1",
+  title: "Mentorship",
+  subtitle: null,
+  pricePaise: 500_000,
+  durationInMonths: 1,
+  durationInWeeks: 4,
+  totalSessions: 4,
+  sessionsPerWeek: 1,
+  sessionDurationInHours: 1,
+  emailSupport: "WEEKLY",
+};
+
+function panel(
+  plans: ReturnType<typeof plan>[],
+  mentorshipPlans: (typeof mentorship)[] = [],
+  autoOpenTrial?: boolean,
+) {
   const details = {
     consultationPlans: plans,
-    mentorshipPlans: [],
+    mentorshipPlans,
     isAcceptingRequests: true,
     bookingMode: "INSTANT",
   } as unknown as ConsultantDetailData;
@@ -77,9 +99,12 @@ function panel(plans: ReturnType<typeof plan>[]) {
         canSwitch: false,
         toggle: () => undefined,
       }}
-      activeServiceTab="consultation"
+      autoOpenTrial={autoOpenTrial}
+      activeServiceTab={
+        mentorshipPlans.length > 0 ? "mentorship" : "consultation"
+      }
       onServiceTabChange={vi.fn()}
-      selectedConsultationPlanId={plans[0].id}
+      selectedConsultationPlanId={plans[0]?.id ?? ""}
       onSelectConsultationPlanId={vi.fn()}
       selectedMentorshipPlanId=""
       onSelectMentorshipPlanId={vi.fn()}
@@ -130,3 +155,14 @@ it("names two plans of one length by their titles, with the length under each", 
     "1 Hour · Bring your CV",
   );
 });
+
+it.each([
+  ["mentorship only", []],
+  ["both kinds of plan", [plan("one", 1, [])]],
+])(
+  "a trial link reaches the mentorship panel of an expert with %s",
+  (_what, plans) => {
+    panel(plans, [mentorship], true);
+    expect(screen.getByText("trial asked for")).toBeTruthy();
+  },
+);

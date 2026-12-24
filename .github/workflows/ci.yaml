@@ -333,7 +333,7 @@ jobs:
       - uses: ./.github/actions/setup-app
 
       - name: Unit Tests
-        run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false
+        run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false --passWithNoTests
 
       # Both runners until the last Jest file has moved (docs/testing/jest-to-vitest.md).
       - name: Unit Tests (Vitest)
