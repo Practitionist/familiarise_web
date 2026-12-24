@@ -533,8 +533,8 @@ describe("each door behind the wrapper declares whether a second run is safe", (
       "app/api/appointments/[appointmentId]/extra-sessions/[extraId]/move/route.ts",
       true,
     ],
-    // A second run moves the sessions onto the times they hold and renews the free-leave window.
-    ["app/api/appointments/[appointmentId]/retime-series/route.ts", false],
+    // A second run finds the sessions already at those times and refuses.
+    ["app/api/appointments/[appointmentId]/retime-series/route.ts", true],
   ];
 
   function sourceFiles(dir: string): string[] {
