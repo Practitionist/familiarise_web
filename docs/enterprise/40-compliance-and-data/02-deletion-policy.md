@@ -47,7 +47,7 @@ A wallet top-up that was never paid is not one: `cleanup-abandoned-org-top-ups` 
 | `billing-account/purchase-orders/[poId]`    | Removed                                                                     | A contract or invoice references it (409). Cancel it instead                     |
 | `catalog`                                   | The offering is archived, never removed, and `?restore=true` brings it back | Restoring an offering whose expert is no longer active here                      |
 | `webhooks/[endpointId]`                     | Removed (`webhooks.delete`, `OWNER`)                                        |                                                                                  |
-| `domain-claims/[domain]`                    | Removed, and that domain's providers lose approval                          | SSO is enforced and this would revoke the last approved provider                 |
+| `domain-claims/[domain]`                    | Removed, and that domain's providers lose approval and proof                | SSO is enforced and no approved, proven provider would remain                    |
 | `sso/providers/[providerId]`                | Removed                                                                     | SSO is enforced and this is the last approved, proven provider                   |
 
 The organisation delete needs `org.delete` (`OWNER` only) and runs Serializable, so an invoice or a purchase order arriving mid-way aborts one side.

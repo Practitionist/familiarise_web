@@ -22,6 +22,7 @@ Who can export an organisation's data, what is in the file, and how is the file 
 Every bundle also has `organizationId`, `generatedAt`, `schemaVersion` (1), `kinds` and the `organization` row. The keys of the other kind are absent.
 
 - **Consent.** A member who has not given core-processing consent is left out of `members`, and their name and email are blanked in `memberships`. `excludedForConsent` counts them.
+- **Audit log.** `auditLog` holds the rows the requester's role reads on the Audit page (`auditRowScope`), with the same sanitising.
 - **Retention.** The bundle holds the rows that still exist. It cannot bring back what was pruned.
 - **Size.** The whole organisation is read and built in memory. One job a run bounds the count of jobs, not the size or time of one.
 
