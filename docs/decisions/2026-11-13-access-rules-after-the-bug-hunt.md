@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-13). Decisions 1 to 4 and 6 are **built** on the branch that carries this record. Decision 5 records two findings that were **not built**: one deferred, one not reachable. Decision 6 also records the one deliberate exception to the reduced staff read.
 - **Date**: 2026-11-13
 - **Author**: Platform engineering
-- **Related**: [The booking bug hunt](2026-11-12-bug-hunt-booking.md), [The money doors after the bug hunt](2026-11-12-bug-hunt-money-doors.md), [Cancellation flow](../booking/08-cancellation-flow.md), [Money remedies](../support/05-money-remedies.md), [Rescheduling flow](../booking/07-rescheduling-flow.md)
+- **Related**: [a booking from purchase to completion](../booking/06-booking-lifecycle.md), [The money doors after the bug hunt](2026-11-12-bug-hunt-money-doors.md), [Cancellation flow](../booking/08-cancellation-flow.md), [Money remedies](../support/05-money-remedies.md), [Rescheduling flow](../booking/07-rescheduling-flow.md)
 
 ## Context
 

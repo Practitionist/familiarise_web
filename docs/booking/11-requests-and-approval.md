@@ -182,6 +182,17 @@ A request gate answers "do I want this client", not "have I too many". Plans and
 
 **Example.** Hannah turns on review-first while Charlotte's checkout is open. Charlotte's commit refuses with `REQUEST_APPROVAL_REQUIRED`, no booking is written and she is not charged.
 
+### Why only the job ends an unanswered request
+
+**Decided** 15 November 2026. **Enforced by** `expireStaleRequests()`.
+
+| Considered                                        | Why not                                                                                                           |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Work out the ending when a page reads the request | It would repeat the 48-hour rule in a second place. A lapsed move differs, because its deadline is the whole rule |
+| End it when someone opens the page                | A read would write, and could start a refund                                                                      |
+
+A request sent again with the same key replays the first answer even after the expert placed another time. Answering 422 was rejected, because the learner did nothing wrong; one stored fingerprint was chosen over two timestamps.
+
 ### Why a paused expert and a cap, and no platform default
 
 **Decided** 18 September 2026. **Enforced by** `pausedRefusal()` and `capacityRefusal()`.

@@ -112,7 +112,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-43b — A sold series moves twice
 
-**Docs under test:** `docs/decisions/2026-12-23-how-often-a-host-may-move-an-event.md`.
+**Docs under test:** `docs/booking/07-rescheduling-flow.md`.
 
 **Setup:** a sold copy with B2 seated and never moved. For the webinar half, `qa-WE-05`'s copy with B1 seated.
 
@@ -209,7 +209,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-50b — The host moves one session of a sold class
 
-**Docs under test:** `docs/decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md`; `lib/booking/class-session-move.ts`.
+**Docs under test:** `docs/booking/07-rescheduling-flow.md`; `lib/booking/class-session-move.ts`.
 
 **Setup:** `qa-CL-38` with B1 and B2 seated and one free seat (B3, 100 % code); H3 an accepted co-host. Note session 3's id, room and time.
 
@@ -259,7 +259,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-50d — The host adds and cancels a free extra session
 
-**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`.
+**Docs under test:** `docs/booking/28-extra-sessions.md`; `lib/booking/extra-session-doors.ts`.
 
 **Setup:** a published class of eight one-hour sessions with B1 (paid) and B3 (free) seated; H3 an accepted co-host.
 
