@@ -1,5 +1,5 @@
 /**
- * POST /api/expert/payout-accounts/reverse-penny-drop (#1675 PR-Y2).
+ * POST /api/expert/payout-accounts/reverse-penny-drop.
  * Mints the ₹1 UPI intent; nothing is persisted until the poll step settles.
  */
 

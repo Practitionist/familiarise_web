@@ -1,5 +1,5 @@
 /**
- * GET /api/expert/payout-setup — the Get-paid page's refetch (#1675 PR-Y2).
+ * GET /api/expert/payout-setup — the Get-paid page's refetch.
  * Thin: the session, the profile, then the same lib/data read the RSC page seeds.
  */
 

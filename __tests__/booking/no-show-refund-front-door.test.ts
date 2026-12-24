@@ -52,7 +52,7 @@ vi.mock("../../lib/novu/service", () => ({
   notifyRefundProcessed: vi.fn(async () => undefined),
 }));
 
-// #1493 — claimExpertNoShow now runs the cancel through
+// claimExpertNoShow now runs the cancel through
 // transitionConsultationRequest inside prisma.$transaction, so the mock needs
 // $transaction (running its callback against this same client),
 // consultation.findUnique (the helper's pre-read of the from-status), and
