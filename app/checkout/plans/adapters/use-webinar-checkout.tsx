@@ -38,6 +38,8 @@ import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
+import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
+import { useBuyerClashes } from "../useBuyerClashes";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import {
   eventMockErrorCopy,
@@ -279,6 +281,20 @@ export function useWebinarCheckout(
     [validatedSearchParams, planDetails],
   );
 
+  const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
+  const onCheckoutRefusal = useCallback(() => {
+    readAgain();
+    return false;
+  }, [readAgain]);
+  const hasOtherDate = planDetails?.webinars?.some((w) => {
+    const session = w.id === targetWebinar?.id ? undefined : sessionOnSale(w);
+    return (
+      w.status === "SCHEDULED" &&
+      session &&
+      !webinarSaleClosed(session.startsAt)
+    );
+  });
+
   const complete = planData && planDetails && expertDetails && userDetails;
 
   return {
@@ -316,6 +332,18 @@ export function useWebinarCheckout(
                 { named: true },
               )}
             </CheckoutDetailRow>
+            <BuyerBusyNotice
+              clashes={clashes}
+              zone={viewer.zone}
+              another={
+                hasOtherDate
+                  ? {
+                      label: "See other dates",
+                      href: `/explore/programs/plans/webinars/${planId}`,
+                    }
+                  : null
+              }
+            />
           </>
         )}
         <CheckoutDetailRow label="Duration">
@@ -375,6 +403,7 @@ export function useWebinarCheckout(
       </>
     ),
     checkoutPlanFields,
+    onCheckoutRefusal,
     soldOut: isSoldOut,
     beforePay: revalidateSeatsBeforePayment,
     mockFlow: { kind: "unified", type: "WEBINAR" },

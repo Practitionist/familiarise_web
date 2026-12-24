@@ -184,11 +184,24 @@ A webinar or class shares one appointment among all attendees, so each buyer has
 
 The buyer-side rules, with examples, are in [late joiners](../../booking/24-late-joiners.md).
 
+### What a buyer who is already busy is told
+
+Checkout refuses a time that overlaps another booking the buyer holds or hosts: "You already have a session booked during this time." The page says so before they confirm, beside the date and time, with their own booking's time in their zone and a link to it.
+
+- **The read.** `POST /api/checkout/buyer-clashes` takes the checkout body and answers for the signed-in buyer only (`readBuyerClashes`, `lib/payments/checkout/buyer-clashes.ts`). It uses the commit's own rules: `findLearnerClashes` for what counts as busy, and `seatSessionsToClear` for the sessions a webinar or class seat is sold now. A late joiner is not warned about a session that has run. An unpaid order of theirs for the same consultation plan is left out.
+- **The way out.** A consultation offers "Choose another time". A webinar or class offers its other dates or batches when one is on sale. The trial page links only to the other booking, because its time is already held and can't be moved while a payment is open.
+- **After a refusal** the page reads again, so a booking made while it was open shows in the same place.
+
+#### Why it only warns
+
+The read can be out of date a second later, so it never disables the button, and a failed read leaves the page as it was. The check inside the commit is the one that refuses. The read runs in the browser after the page loads, so it is never part of a cached page. The trial page is rendered per request and reads it on the server.
+
 ## Where in code
 
 - `app/api/checkout/route.ts`, `lib/payments/checkout/orchestrate.ts` (`handleCheckout`), `pricing.ts`, `shown-total.ts`, `commit/`.
 - `lib/payments/pricing/`, `lib/payments/tax/tax-engine.ts`, `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`.
 - `lib/payments/checkout/seats.ts`, `lib/booking/class-enrolment.ts`.
+- `app/api/checkout/buyer-clashes/route.ts`, `lib/payments/checkout/buyer-clashes.ts`, `app/checkout/plans/useBuyerClashes.ts`, `app/checkout/plans/components/BuyerBusyNotice.tsx`.
 - Tests: `__tests__/payments/pricing-levers-invariants.test.ts`, `checkout-shown-total.test.ts`, `class-checkout-planned-sessions.test.ts`.
 
 ## Deprecated & Superseded Approaches
