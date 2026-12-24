@@ -1037,8 +1037,12 @@ describe("a learner's recordings reads are joined, with nested lists ordered", (
       ]);
     }
     expect(sessions.select.meeting.select.recordingConsents).toMatchObject({
+      where: {
+        meeting: {
+          occurrence: { appointment: { webinarId: null, classId: null } },
+        },
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 1,
     });
     for (const read of occurrenceReads) {
       expect(read.select.appointment.select.occurrences).toMatchObject({

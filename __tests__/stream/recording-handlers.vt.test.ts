@@ -29,12 +29,35 @@ const mockPrismaTx = vi.hoisted(() => ({
     createManyAndReturn: async ({ data }: { data: { userId: string }[] }) =>
       data.map(({ userId }) => ({ userId })),
   },
+  meeting: {
+    updateMany: (...args: unknown[]) => mockMeetingUpdateMany(...args),
+  },
+  streamRevocationOutbox: {
+    updateMany: (...args: unknown[]) => mockSettleOrders(...args),
+  },
+}));
+const mockSettleOrders = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { count: 0 };
+  }),
+);
+const mockOrderStop = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
+);
+vi.mock("../../lib/stream/recording-stop", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream/recording-stop")>(
+    "../../lib/stream/recording-stop",
+  )),
+  orderRecordingStop: (...args: unknown[]) => mockOrderStop(...args),
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => Promise<unknown>) => run(mockPrismaTx),
     meeting: {
+      findUniqueOrThrow: async () => ({
+        occurrence: { expertProfileId: null, appointment: {} },
+      }),
       count: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
@@ -49,7 +72,7 @@ vi.mock("../../lib/prisma", () => ({
       updateMany: vi.fn(),
       updateManyAndReturn: vi.fn(),
     },
-    recordingConsent: { count: vi.fn() },
+    recordingConsent: { findMany: vi.fn() },
   },
 }));
 
@@ -64,6 +87,7 @@ vi.mock("../../lib/stream-logger", () => ({
 
 vi.mock("../../lib/stream/recording-utils", async () => ({
   generateRecordingTitle: vi.fn().mockReturnValue("Session Recording"),
+  hostProfileIds: () => [],
   getEventAttendeeIds: vi.fn().mockResolvedValue([]),
   getConsultantUserId: vi.fn().mockResolvedValue(null),
   streamCopyExpiresAt: (
@@ -117,9 +141,12 @@ import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 const mockMeetingFindUnique = prisma.meeting.findUnique as Mock;
-/** Meetings of this id whose learner or expert has been erased. */
-const mockErasedPartyCount = prisma.meeting.count as Mock;
-const mockMeetingUpdateMany = prisma.meeting.updateMany as Mock;
+/** Every meeting count: a decided discard, an erased party, a recording nobody claimed. */
+const mockMeetingCount = prisma.meeting.count as Mock;
+const mockMeetingUpdateMany = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma.meeting.updateMany as Mock;
+});
 const mockRecordingFindFirst = prisma.recording.findFirst as Mock;
 const mockRecordingFindUnique = prisma.recording.findUnique as Mock;
 const mockRecordingCreate = prisma.recording.create as Mock;
@@ -128,7 +155,7 @@ const mockRecordingFindMany = prisma.recording.findMany as Mock;
 const mockRecordingUpdateManyAndReturn = prisma.recording
   .updateManyAndReturn as Mock;
 const mockDeleteRecordingAssets = deleteRecordingAssets as Mock;
-const mockConsentCount = prisma.recordingConsent.count as Mock;
+const mockDeclines = prisma.recordingConsent.findMany as Mock;
 const mockGetEventAttendeeIds = getEventAttendeeIds as Mock;
 
 describe("Stream recording webhook handlers & syncSessionRecordings", () => {
@@ -139,8 +166,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     global.fetch = vi.fn() as unknown as typeof fetch;
     mockGetEventAttendeeIds.mockResolvedValue([]);
     mockNotifyRecordingAvailable.mockResolvedValue([]);
-    mockConsentCount.mockResolvedValue(0);
-    mockErasedPartyCount.mockResolvedValue(0);
+    mockDeclines.mockResolvedValue([]);
+    mockMeetingCount.mockResolvedValue(0);
     mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateManyAndReturn.mockImplementation(
@@ -177,9 +204,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       where: { streamCallId: "slot-1" },
     });
     expect(mockMeetingUpdateMany).toHaveBeenCalledWith({
-      where: { id: "m-1", streamCallId: "slot-1", endedAt: null },
+      where: { id: "m-1" },
       data: {
-        isRecording: true,
         recordingStartedAt: new Date("2026-10-03T10:00:00.000Z"),
         recordingStartedBy: "user-1",
       },
@@ -304,7 +330,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
   });
 
   it("stores nothing and deletes Stream's copy when the session's learner or expert has been erased", async () => {
-    mockErasedPartyCount.mockResolvedValue(1);
+    mockMeetingCount.mockResolvedValue(1);
     mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([]);
     mockMeetingFindUnique.mockResolvedValue({
       id: "m-1",
@@ -510,7 +536,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    mockConsentCount.mockResolvedValue(1);
+    mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
     // No row carries the file yet, so nothing is expired.
     mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([]);
 
@@ -527,12 +553,13 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       created_at: "2026-10-03T10:31:00.000Z",
     });
 
-    expect(mockConsentCount).toHaveBeenCalledWith({
+    expect(mockDeclines).toHaveBeenCalledWith({
       where: {
         meetingId: "m-4",
         decision: "DECLINED",
         decidedAt: { lte: new Date("2026-10-03T10:30:00.000Z") },
       },
+      select: { userId: true },
     });
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledTimes(1);
     expect(mockRecordingUpdateManyAndReturn).toHaveBeenCalledWith(
@@ -574,7 +601,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
       },
     });
-    mockConsentCount.mockResolvedValue(1);
+    mockDeclines.mockResolvedValue([{ userId: "learner-1" }]);
     mockRecordingFindMany.mockResolvedValue([
       {
         id: "rec-copied",
@@ -687,43 +714,36 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     });
   });
 
-  it("does not re-arm isRecording when call.ended raced ahead before write time (CAS count === 0)", async () => {
+  it("a started event never arms the room, and stops only a recording nobody claimed in an open one", async () => {
     mockMeetingFindUnique.mockResolvedValue({
-      id: "m-ended",
-      streamCallId: "slot-ended",
-      endedAt: null,
+      id: "m-1",
+      streamCallId: "slot-1",
       recordingStartedAt: null,
-      recordingStartedBy: null,
+      recordingStartedBy: "host-1",
     });
-    mockMeetingUpdateMany
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 });
-
-    await handleRecordingStarted({
-      type: "call.recording_started",
-      call_cid: "default:slot-ended",
-      user: { id: "host-1" },
+    const started = {
+      type: "call.recording_started" as const,
+      call_cid: "default:slot-1",
       created_at: "2026-10-03T10:00:00.000Z",
-    });
+    };
 
-    expect(mockMeetingUpdateMany).toHaveBeenNthCalledWith(1, {
-      where: { id: "m-ended", streamCallId: "slot-ended", endedAt: null },
-      data: {
-        isRecording: true,
-        recordingStartedAt: new Date("2026-10-03T10:00:00.000Z"),
-        recordingStartedBy: "host-1",
+    await handleRecordingStarted(started);
+    expect(mockOrderStop).not.toHaveBeenCalled();
+
+    mockMeetingCount.mockResolvedValueOnce(1);
+    await handleRecordingStarted(started);
+    expect(mockMeetingCount).toHaveBeenLastCalledWith({
+      where: {
+        id: "m-1",
+        streamCallId: "slot-1",
+        endedAt: null,
+        isRecording: false,
       },
     });
-    expect(mockMeetingUpdateMany).toHaveBeenNthCalledWith(2, {
-      where: { id: "m-ended" },
-      data: {
-        recordingStartedAt: new Date("2026-10-03T10:00:00.000Z"),
-        recordingStartedBy: "host-1",
-      },
-    });
-    expect(mockMeetingUpdateMany.mock.calls[1][0].data).not.toHaveProperty(
-      "isRecording",
-    );
+    expect(mockOrderStop).toHaveBeenCalledWith("m-1", "host-1");
+    for (const [{ data }] of mockMeetingUpdateMany.mock.calls) {
+      expect(data).not.toHaveProperty("isRecording");
+    }
   });
 
   it("dead-letters a recording_ready for an unknown meeting instead of retrying it", async () => {
@@ -932,7 +952,8 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         },
         data: { isRecording: false },
       });
-      expect(prisma.meeting.update).not.toHaveBeenCalled();
+      // Nothing was cleared, so nothing owed for the live segment is settled.
+      expect(mockSettleOrders).not.toHaveBeenCalled();
       expect(mockRecordingUpdateMany).not.toHaveBeenCalled();
     });
 
@@ -976,27 +997,6 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         where: { appointmentOccurrenceId: "1" },
       });
       expect(mockMeetingUpdateMany).not.toHaveBeenCalled();
-    });
-
-    it("a started event for the current call arms the flag after the occurrence lookup", async () => {
-      mockMeetingFindUnique.mockResolvedValueOnce({
-        ...liveMeeting("occurrence-1"),
-        recordingStartedAt: null,
-        recordingStartedBy: null,
-      });
-
-      await handleRecordingStarted({
-        type: "call.recording_started",
-        call_cid: "default:occurrence-1",
-        created_at: "2026-10-03T10:00:00.000Z",
-      });
-
-      expect(mockMeetingUpdateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "m-seg", streamCallId: "occurrence-1", endedAt: null },
-          data: expect.objectContaining({ isRecording: true }),
-        }),
-      );
     });
   });
 

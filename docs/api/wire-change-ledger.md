@@ -945,6 +945,18 @@ The event ids (`subscription-started` and the other three), the payload keys and
 | Novu inbox, the workflow id of the four mentorship bells | res | `subscription`                         | `mentorship`                       |
 | Novu bell payloads, `appointmentType`                    | res | `subscription`, `subscription session` | `mentorship`, `mentorship session` |
 
+### 6.33 Recording consent is opt-in (`claude/comms-recording-consent`)
+
+A client that records or asks for consent must change: no answer now means no ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)).
+
+| Route or reader                                    | Dir | Old                                           | New                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------- | --- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/meetings/[meetingId]/recording-consent`  | res | `regime` `OPT_OUT` or `ACKNOWLEDGE`           | `regime` `ONE_TO_ONE` or `GROUP`; adds `audience` (`LEARNER`, `HOST`, `SPEAKER`, `VIEWER`) `canChange` and `stopPending`; `noticeVersion` is 2; `required` is true for a host someone else could record                                                               |
+| `POST /api/meetings/[meetingId]/recording-consent` | res | 409 for a group `DECLINED`; 403 for a host    | 200 for both where the person is asked, 400 where they are not; 409 when `canChange` is false. The body adds `noticeVersion`: a yes without the current one is a 409 `RECORDING_NOTICE_CHANGED` that carries `notice`; a no needs none. The answer adds `stopPending` |
+| `POST /api/stream/recordings/start`                | res | 409 `RECORDING_DECLINED`                      | also 409 `RECORDING_CONSENT_MISSING`; both carry `waiting`, a count of people in the room (and 1:1 learners) without a yes; 502 `VENDOR_UNAVAILABLE` when Stream cannot say who is in the room, or a start is not confirmed and was stopped                           |
+| `POST /api/meetings/[meetingId]/stage`             | res | grants without a question                     | 409 with `reason: "target_not_ready"` when the plan may be recorded and the person has not said yes                                                                                                                                                                   |
+| `GET /api/appointments/[appointmentId]/recordings` | res | `uploads[].regime` `OPT_OUT` or `ACKNOWLEDGE` | `ONE_TO_ONE` or `GROUP`                                                                                                                                                                                                                                               |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

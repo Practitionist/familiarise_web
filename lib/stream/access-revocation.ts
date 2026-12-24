@@ -24,7 +24,7 @@ import {
   liveParticipant,
   paidParticipant,
 } from "@/lib/booking/participants";
-import { mayHostSession } from "@/lib/enterprise/membership-guards";
+import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
@@ -36,6 +36,10 @@ import {
 import { isDmContextEligible } from "@/lib/stream/dm-eligibility";
 import { removeUsersFromEventChannel } from "@/lib/stream/event-channel-service";
 import { driveConductCallBlock } from "@/lib/stream/conduct-call-block";
+import {
+  stopRecordingNow,
+  verifyRecordingStart,
+} from "@/lib/stream/recording-stop";
 import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
@@ -341,14 +345,8 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
     ctx.class?.classPlan ??
     ctx.consultation?.consultationPlan ??
     ctx.mentorship?.mentorshipPlan;
-  if (plan?.organizationId) {
-    const profiles = await prisma.expertProfile.findMany({
-      where: { userId: { in: [...staff] } },
-      select: { id: true, userId: true },
-    });
-    for (const { id, userId } of profiles) {
-      if (!(await mayHostSession(prisma, plan, id))) staff.delete(userId);
-    }
+  for (const id of await barredFromHosting(prisma, plan, [...staff])) {
+    staff.delete(id);
   }
   return staff;
 }
@@ -1593,6 +1591,14 @@ export async function redriveAccessRevocation(
       return driveConductCallBlock(row.planId, row.userId, deadlineMs, () =>
         rearmConductBlock(row.planId, row.userId),
       );
+    case "RECORDING_STOP":
+      return (await stopRecordingNow(row.planId, deadlineMs))
+        ? null
+        : "Stream has not confirmed that the recording stopped";
+    case "RECORDING_START_CHECK":
+      // What it cannot confirm it orders to stop, and that order carries on from here.
+      await verifyRecordingStart(row.planId, row.userId);
+      return null;
   }
 }
 

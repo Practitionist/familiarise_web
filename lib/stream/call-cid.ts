@@ -26,6 +26,9 @@ export const STREAM_CALL_TYPE = "default";
 /** The call role of a 1:1 learner and of speaking crew: join, watch and publish. */
 export const CALL_MEMBER_ROLE = "call_member";
 
+/** One composite file per call, the shape every reader of `Recording` expects. */
+export const RECORDING_TYPE = "composite";
+
 /** Custom call role on `default` that adds mute, pin and backstage to the publish grants; never end or permission changes. */
 export const CO_PRESENTER_CALL_ROLE = "co_presenter";
 

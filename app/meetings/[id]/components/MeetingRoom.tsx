@@ -49,6 +49,7 @@ import { ConnectionStateScreen } from "./ConnectionStateScreen";
 import { IncomingVideoQualityMenu } from "./IncomingVideoQualityMenu";
 import { afterCallHref } from "../after-call-href";
 import { useMeetingRecording } from "../hooks/useMeetingRecording";
+import { useRecordingNotice } from "../hooks/useRecordingNotice";
 import {
   sessionHeading,
   useSessionClock,
@@ -155,6 +156,17 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     callStateHooks.useCallCustomData ?? useDefaultUndefined;
 
   const { meetingId, recordingEnabled } = useMeetingRecording(call?.id);
+  const recordingChoice = useRecordingNotice(
+    recordingEnabled ? call?.id : undefined,
+  );
+  const mayRecord =
+    role === "host" && recordingChoice.notice?.required === true;
+  const reloadRecordingChoice = recordingChoice.reload;
+  // Pressing Record saves that host's yes on the server, so a host who is asked reads it back.
+  useEffect(() => {
+    if (!call || !mayRecord) return;
+    return call.on("call.recording_started", reloadRecordingChoice);
+  }, [call, mayRecord, reloadRecordingChoice]);
 
   const callingState = useCallCallingState();
   const callEndedAt = useCallEndedAt();
@@ -626,7 +638,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
                 )}
               </button>
 
-              {isHost && meetingId && recordingEnabled && (
+              {meetingId && recordingEnabled && (
                 <>
                   <div className="w-px h-8 bg-zinc-700 mx-1" />
                   <RecordingControls
@@ -634,18 +646,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
                     recordingEnabled={recordingEnabled}
                     showOnlyIndicator={true}
                     isHost={isHost}
-                  />
-                </>
-              )}
-
-              {!isHost && meetingId && recordingEnabled && (
-                <>
-                  <div className="w-px h-8 bg-zinc-700 mx-1" />
-                  <RecordingControls
-                    meetingId={meetingId}
-                    recordingEnabled={recordingEnabled}
-                    showOnlyIndicator={true}
-                    isHost={false}
+                    choice={recordingChoice}
                   />
                 </>
               )}
@@ -688,6 +689,7 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
           <StageControls
             appointmentType={info.appointmentType}
             isHost={isHost}
+            recordingChoice={recordingEnabled ? recordingChoice : undefined}
           />
           <ConnectionQualityNotice />
         </div>
