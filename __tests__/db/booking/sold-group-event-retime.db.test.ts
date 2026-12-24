@@ -148,8 +148,8 @@ describe("sold group events", () => {
       onGrid(5 + i * 2, 7).toISOString(),
     );
     const key = `retime-${cls.classId}`;
-    const send = () =>
-      retimeSeries(
+    const send = async () => {
+      const answer = await retimeSeries(
         new NextRequest("http://localhost/api/retime-series", {
           method: "POST",
           headers: { "Idempotency-Key": key },
@@ -157,6 +157,9 @@ describe("sold group events", () => {
         }),
         { params: Promise.resolve({ appointmentId: cls.appointmentId }) },
       );
+      if (!answer) throw new Error("the route answered nothing");
+      return answer;
+    };
     const stored = async () => ({
       sessions: await prisma.appointmentOccurrence.findMany({
         where: { appointmentId: cls.appointmentId },
