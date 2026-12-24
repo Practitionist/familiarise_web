@@ -373,6 +373,35 @@ describe("an unpaid trial past its pay deadline", () => {
     expect(refundPayment).not.toHaveBeenCalled();
   });
 
+  it("ends when a late payment lands on its expired order, and its time stays free", async () => {
+    const host = await seedHost();
+    const held = await seedTrialHold(host);
+    await lapse(held);
+    await prisma.payment.update({
+      where: { id: held.payment.id },
+      data: { paymentStatus: "EXPIRED" },
+    });
+
+    await capture(held);
+
+    await expectCancelledAndOwed(held, /^Auto-refund pending: capture landed/);
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+    expect((await pickSameTime(host, held)).status).toBe("AWAITING_PAYMENT");
+  });
+
+  it("keeps a trial whose deadline is still ahead when an old order's payment lands", async () => {
+    const held = await seedTrialHold(await seedHost());
+    await prisma.payment.update({
+      where: { id: held.payment.id },
+      data: { paymentStatus: "EXPIRED" },
+    });
+
+    await capture(held);
+
+    expect((await readTrial(held)).status).toBe("AWAITING_PAYMENT");
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+
   it("holds its time while it carries no deadline", async () => {
     const host = await seedHost();
     const held = await seedTrialHold(host);
@@ -415,6 +444,46 @@ describe("a captured payment that lost its booking link", () => {
         occurrences: [expect.objectContaining({ isTentative: false })],
       },
     });
+  });
+
+  it.each([
+    [
+      "of another amount",
+      async (held: Held) => {
+        await prisma.payment.update({
+          where: { id: held.payment.id },
+          data: { originalAmountPaise: BigInt(50_000) },
+        });
+      },
+    ],
+    [
+      "made by the trial's expert",
+      async (held: Held, host: SeededHost) => {
+        await prisma.payment.update({
+          where: { id: held.payment.id },
+          data: { userId: host.userId },
+        });
+      },
+    ],
+  ])("never pays for a trial with a payment %s", async (_name, change) => {
+    const host = await seedHost();
+    const held = await seedTrialHold(host);
+    await orphan(held);
+    await change(held, host);
+
+    await reconcileOrphanedPayments();
+
+    expect(await readTrial(held)).toMatchObject({
+      status: "AWAITING_PAYMENT",
+      paymentId: null,
+    });
+    expect(
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: held.payment.id },
+        select: { appointmentId: true },
+      }),
+    ).toEqual({ appointmentId: null });
+    expect(refundPayment).not.toHaveBeenCalled();
   });
 
   it("is refunded when the lapsed trial's time is another buyer's live hold", async () => {
