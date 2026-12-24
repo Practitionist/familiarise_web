@@ -43,7 +43,7 @@ Follow where a non-INR code can enter and where it stops.
 ```mermaid
 flowchart TB
   accTitle: Currency guards
-  accDescr: Orders are refused unless INR. A foreign capture is parked for an admin. A foreign refund, dispute or payout event is dead-lettered.
+  accDescr: Orders are refused unless INR. A foreign capture is parked for an admin. A foreign refund of a payment the order did not settle is deferred, and other foreign refund, dispute and payout events are dead-lettered.
   A["Order creation<br/>assertInrSettlement"] --> RZP["Razorpay"]
   RZP --> K{"what comes<br/>back?"}
   K -->|"capture"| C{"INR?"}
@@ -53,16 +53,17 @@ flowchart TB
   C -->|"not a code"| N["nothing settled<br/>or parked"]
   E -->|"yes"| W["apply"]
   E -->|"no"| X["dead-letter<br/>permanent:"]
+  E -->|"no, refund of an<br/>unsettled payment"| D["defer"]
 ```
 
-| Where                     | Rule                                                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Order creation            | `createRazorpayOrder` throws `NON_INR_SETTLEMENT` (422) before calling Razorpay                               |
-| Capture, on every rail    | A foreign capture is parked with its own code and minor units, confirms nothing and posts no gateway fee      |
-| Refund and dispute events | `toSettlementCurrency` runs before the first write; a parked capture's refund must instead match that capture |
-| Refund read or created    | `refundResultOf` throws, so the reservation stays pending, because money may have moved                       |
-| Payouts                   | A foreign `payout.*` event is dead-lettered, and a foreign status read holds the payout                       |
-| Settlement report         | A non-INR line books no fee, and its settlement stays open until a person posts the journal                   |
+| Where                     | Rule                                                                                                                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Order creation            | `createRazorpayOrder` throws `NON_INR_SETTLEMENT` (422) before calling Razorpay                                                                                                     |
+| Capture, on every rail    | A foreign capture is parked with its own code and minor units, confirms nothing and posts no gateway fee                                                                            |
+| Refund and dispute events | `toSettlementCurrency` runs before the first write. A parked capture's refund must instead match that capture, and a foreign refund of a payment the row did not settle is deferred |
+| Refund read or created    | `refundResultOf` throws, so the reservation stays pending, because money may have moved                                                                                             |
+| Payouts                   | A foreign `payout.*` event is dead-lettered, and a foreign status read holds the payout                                                                                             |
+| Settlement report         | A non-INR line books no fee, and its settlement stays open until a person posts the journal                                                                                         |
 
 A dead-lettered event is never retried by the sweep. The guards exist because an organisation could once be created with a USD billing currency, and its paise would have gone to Razorpay as cents, a charge about a hundred times too large.
 

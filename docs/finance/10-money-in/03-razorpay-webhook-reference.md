@@ -35,7 +35,7 @@ Any other event is stored, logged and ignored (`processRazorpayWebhookEvent`), s
 - **Disputes carry no comment field.** Their text is `reason_code` and `reason_description`. Refund `speed_requested` is `normal` or `optimum`, and `speed_processed` may also be `instant`.
 - **Payout failure text** moves around, so the dispatcher reads `failure_reason`, then `status_details.description` and `.reason`, then `error.description` and `.reason`.
 - **A shape we cannot read** does not fail the delivery: it is stored and answered 200. A money event (`payment.`, `order.`, `refund.`, `payout.`, `fund_account.validation.`) is retried for 24 hours, so a fix deployed in that time picks it up, and is then marked `permanent:`.
-- **A non-INR code** on a refund, dispute or payout event is permanent at once ([currency guards](04-razorpay-gateway-and-currency.md#2-the-currency-guards)).
+- **A non-INR code** on a dispute or payout event is permanent at once, and so is a refund's, except that a refund of a gateway payment the order's row did not settle is deferred (`foreign_refund_before_capture`), so a capture parked later can claim it ([currency guards](04-razorpay-gateway-and-currency.md#2-the-currency-guards)).
 
 ## 3. Events out of order
 

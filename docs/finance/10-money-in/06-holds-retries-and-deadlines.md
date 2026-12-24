@@ -102,7 +102,7 @@ flowchart TB
   J -->|"no"| X["expire old,<br/>then new order"]
 ```
 
-**The key.** `Payment.clientIdempotencyKey` is unique, and the route makes one if the client sent none. It belongs to one set of priced inputs (`requestFingerprint`), so a changed input is a new attempt. Two concurrent requests with one key produce one row, and the loser is given the winner's answer.
+**The key.** `Payment.clientIdempotencyKey` is unique, and the route makes one if the client sent none. It belongs to one set of priced inputs (`requestFingerprint`), so a changed input is a new attempt. The tombstone of an aborted order carries no key, so a retry with the same key can still book once (`tombstoneAbortedGatewayOrder`). Two concurrent requests with one key produce one row, and the loser is given the winner's answer.
 
 | Stored payment                | Answer                                                          |
 | ----------------------------- | --------------------------------------------------------------- |
@@ -118,16 +118,16 @@ A `SUCCEEDED` row is read, not assumed: an auto-refund marker speaks first, then
 **The same item** is the same buyer, organisation and gateway, plus:
 
 - a consultation: the same plan and exactly the same window;
-- a subscription: the same plan and first cycle, or both starting "now";
+- a subscription: the same plan and first cycle, or both starting "now". A renewal always needs exactly the same first cycle, and only a non-renewal stored as starting at most 60 s after `createdAt` counts as "now" (`startedNow`);
 - a webinar or class: the same event, with the buyer's seat still held.
 
-A live order for another time is another booking and is left alone. A resumed order must also match the amount, the discount code and, for a class, the session numbers (`findReusablePendingOrderPayment`).
+A trial is never matched. A live order for another time is another booking and is left alone. A resumed order must also match the amount, the discount code and, for a class, the session numbers (`findReusablePendingOrderPayment`).
 
 **Why the old order is judged last.** Releasing it commits on its own. A second tab that released first and was then refused, for a full plan or a started webinar, would have cost the buyer the order they could still pay (`assertNewSaleStands`). A failure after the release, such as a silent gateway, still leaves the old order `EXPIRED`.
 
 ### What a reload or second tab counts
 
-An open order already holds the buyer's referral credit and one use of their code. Pricing therefore prices as if that order were released: it adds the held credit to the balance and ignores the buyer's own use of the code (`ownOpenOrderHolds`). The page asks `POST /api/checkout/own-open-order` so that it shows the same figure, and a buyer whose chosen time is taken by their own open order is sent to its pay page. The time check likewise ignores the buyer's own live hold on exactly that window.
+An open order already holds the buyer's referral credit and one use of their code. Pricing therefore prices as if that order were released: it adds back the held credit that is still vested, unreversed and unexpired (`releasableHeldCreditsPaise`) and ignores the buyer's own use of the code (`ownOpenOrderHolds`). The page asks `POST /api/checkout/own-open-order` so that it shows the same figure, and a buyer whose chosen time is taken by their own open order is sent to its pay page. The time check likewise ignores the buyer's own live hold on exactly that window.
 
 **Example.** Charlotte opens a plan priced ₹2,990.47 (299,047 paise) with ₹200.00 of credit, so the order is ₹2,790.47. She reloads. Without this rule the credit would look spent and she would be asked ₹2,990.47. With it, the price is ₹2,790.47 again and the same order resumes. If she pays the first order in another tab meanwhile, the commit's credit check refuses the new one (`CREDIT_SHORTFALL`).
 
@@ -139,7 +139,7 @@ An open order already holds the buyer's referral credit and one use of their cod
 | Webinar or class seat          | 15 minutes; the payment sheet closes after 12, for late UPI |
 | Approval or trial              | See [approval payments](05-approval-payments.md)            |
 
-The same deadline is given to Razorpay as the order's capture window (`holdCaptureSettings`). A 1:1 time or a seat stops counting as taken once its payment is dead, even before a job releases the row (`buildDeadHoldFilter`, `seatHoldingParticipant`).
+The deadline also sets Razorpay's capture window, in whole minutes clamped to between 12 and 7,200 (`holdCaptureSettings`), so the two can differ. A 1:1 time or a seat stops counting as taken once its payment is dead, even before a job releases the row (`buildDeadHoldFilter`, `seatHoldingParticipant`).
 
 ```mermaid
 flowchart TB
@@ -181,7 +181,7 @@ Checkout spends referral credit, a code use and sometimes an organisation's prog
 
 **Decided** 20 November 2026 by the owner. **Enforced by** `closeOrderForRequestAgain` (`lib/booking/request-again.ts`).
 
-A booking whose window has closed while its order is still `PENDING` can still be confirmed by a late capture, yet it is listed as cancelled and offers "Book again". Following it could leave two confirmed bookings. So the button warns, closes the old order, and only then opens the new request.
+A booking whose window has closed while its order is still `PENDING` can still be confirmed by a late capture, yet it is listed as cancelled and offers "Book again". Following it could leave two confirmed bookings. So the button warns, closes the old order, and only then opens the new request. While any order is `PENDING` it has no `href`, so opening it in a new tab cannot skip the close.
 
 | Considered                                        | Why not                                                       |
 | ------------------------------------------------- | ------------------------------------------------------------- |
@@ -195,6 +195,7 @@ The rules:
 - A window still open is refused (`PAY_WINDOW_OPEN`), as is a booking that has moved on (`NOT_CLOSABLE`).
 - The booking takes the same end state its sweep would give it: a request or hold `EXPIRED`, a trial `CANCELLED`, a seat released.
 - If a capture committed first, everything rolls back and the answer is `ALREADY_PAID`.
+- With no `PENDING` order, a kept capture that is not fully refunded also answers `ALREADY_PAID`, even after a partial goodwill refund. A refunded late capture does not count (`keptCaptureWhere`).
 - Each closed order is read once more after the commit, and a capture found there is refunded. `reconcile-payment-status` also re-reads orders closed in the last 72 hours. A re-read that fails is reported once with the order ids (`REQUEST_AGAIN_RECHECK_FAILED`), which a hand refund needs while the jobs are paused.
 - A busy booking lock changes nothing and asks the buyer to retry. The learner gets no notice, and the Home lapsed-link list stops nudging that request.
 

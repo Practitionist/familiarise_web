@@ -55,7 +55,7 @@ sequenceDiagram
     M->>D: fill order id (CAS)
     alt row already taken
       M->>D: tombstone this order
-      M-->>A: 409, retry
+      M-->>A: 409 PAYMENT_ALREADY_EXISTS
     else filled
       M-->>A: order id, expiry
       A->>D: store the link, send it
@@ -104,7 +104,7 @@ The window is 24 hours (`APPROVAL_PAYMENT_EXPIRATION_HOURS`) but ends at least 1
 
 A lapse (`lapseApprovedRequest`) moves the request by compare-and-set with "no successful payment" in its `WHERE`, releases the held times and expires the open order. A link re-created since the job read the row makes it miss. The lapse does **not** ask Razorpay first, even though the checkout pass of the same job does. A payment captured but not yet delivered to us therefore lands on an `EXPIRED` row and is refunded.
 
-For a consultation, the 24 hours are enforced by the job, not by the pay page: until the job lapses the request, opening the page creates a fresh order with a fresh window. An expert who is merely not yet verified keeps a live order until its window ends.
+For a consultation, the 24 hours are enforced by the job, not by the pay page: until the job lapses the request, opening the page creates a fresh order with a fresh window. An expert who is merely not yet verified keeps a live order until its window ends, and pausing bookings does not affect an approved link.
 
 **Example.** Grace Anderson approves Olivia Anderson's ₹1,500.00 consultation on Monday 11 January 2027 at 11:00 IST. With GST the link is ₹1,770.00 (177,000 paise), payable until Tuesday 11:00 IST. A reminder follows around 23:00 IST on Monday. A payment at 10:59 IST confirms the session. If Olivia does not pay, the next run after 11:00 releases the time and marks the request `EXPIRED`, and money arriving after that is refunded.
 
@@ -124,7 +124,7 @@ A learner can pay partly with credit or a code at checkout and be approved while
 The rules:
 
 - Each give-back happens once, only for the order whose compare-and-set moved.
-- The re-created order returns credit and code use and clears the welcome discount, which frees the buyer's one welcome slot. Programme engagement is returned when the request lapses.
+- The re-created order returns credit and code use and clears the welcome discount, which frees the buyer's one welcome slot. It keeps the referral attribution, so paying it still counts as the first purchase (`claimRowForRemint`). Programme engagement is returned when the request lapses.
 - A credit that had already expired stays spent. A refund the platform raises for a late capture restores it; one the buyer asks for, or one made in the Razorpay dashboard, does not ([credit refund rules](../20-ledger/07-referral-credits.md#5-refunds-and-restoring-credits)).
 - Orders that lapsed before this rule were not repaired.
 
