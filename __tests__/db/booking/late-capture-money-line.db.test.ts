@@ -3,6 +3,7 @@
  * order still PENDING past its window confirms the booking while the time is
  * free, and an order the expiry sweep claimed is refunded.
  */
+import "./harness-empty-orders";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {

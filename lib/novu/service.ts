@@ -37,6 +37,7 @@ import {
   type AppointmentPartiallyScheduledInput,
   type AppointmentPartiallyScheduledPayload,
   type AppointmentPayload,
+  type AppointmentCompletedInput,
   type AppointmentPayloadInput,
   type AppointmentRescheduledInput,
   type AppointmentRescheduledPayload,
@@ -667,7 +668,8 @@ export const notifyAppointmentRescheduled = defineZonedMultiNotifier(
 );
 export const notifyAppointmentCompleted = defineZonedMultiNotifier(
   W.APPOINTMENT_COMPLETED,
-  appointmentWire,
+  (input: AppointmentCompletedInput, timezone) =>
+    appointmentWire(input, timezone),
 );
 export const notifyAppointmentReminder = defineZonedMultiNotifier(
   W.APPOINTMENT_REMINDER,

@@ -101,6 +101,45 @@ describe("orgEventMove", () => {
   });
 });
 
+describe("a webinar its expert missed", () => {
+  const missed = (confirmedAt: string, edit = {}) => ({
+    ...webinar("2099-02-28T06:00:00.000Z"),
+    occurrences: [
+      {
+        ...session(1, "2099-02-28T06:00:00.000Z"),
+        completionStatus: "VOIDED",
+        outcome: "HOST_ABSENT",
+        outcomeConfirmedAt: confirmedAt,
+        ...edit,
+      },
+    ],
+  });
+
+  it("can get one new date for 3 days after the absence is confirmed, keeping its length", () => {
+    expect(orgEventMove(missed("2099-02-28T12:00:00.000Z"), NOW)).toEqual({
+      kind: "WEBINAR",
+      webinarId: "w-1",
+      sessionMinutes: 90,
+      blockedBecause: null,
+      newDate: {
+        offerBy: new Date("2099-03-03T12:00:00.000Z"),
+        latestStart: new Date("2099-03-14T12:00:00.000Z"),
+      },
+    });
+  });
+  it.each([
+    ["the 3 days have passed", missed("2099-02-26T05:00:00.000Z")],
+    [
+      "the buyers were refunded",
+      missed("2099-02-28T12:00:00.000Z", {
+        seatsSettledAt: "2099-03-01T00:00:00.000Z",
+      }),
+    ],
+  ])("gets none once %s", (_label, booking) => {
+    expect(orgEventMove(booking, NOW)).toBeNull();
+  });
+});
+
 describe("the organisation's Move", () => {
   const show = (move: ReturnType<typeof orgEventMove>) =>
     move &&
@@ -146,6 +185,23 @@ describe("the organisation's Move", () => {
     expect(JSON.parse(posted()[0][1].body)).toEqual({
       startsAt: "2099-03-20T06:00:00.000Z",
     });
+  });
+
+  it("sets a new date after a missed webinar, inside the expert's hours", async () => {
+    show({
+      kind: "WEBINAR",
+      webinarId: "w-1",
+      sessionMinutes: 60,
+      blockedBecause: null,
+      newDate: { offerBy: new Date(LATER), latestStart: new Date(LATER) },
+    });
+    expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Set a new date" }));
+    fireEvent.click(await screen.findByText("pick"));
+    expect(picker.ownHoursOnly).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Set the new date" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(posted()[0][0]).toBe("/api/appointments/apt-1/retime");
   });
 
   it("greys Move with the reason when it is too late", () => {

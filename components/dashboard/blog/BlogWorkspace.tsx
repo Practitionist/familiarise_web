@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { TableSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { EmptyState } from "@/components/dashboard/EmptyState";
@@ -37,10 +37,28 @@ export function BlogWorkspace() {
   const { toast } = useToast();
   const [revising, setRevising] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
+  const [withdrawn, setWithdrawn] = useState<string | null>(null);
+  const top = useRef<HTMLDivElement>(null);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: readMine,
   });
+
+  // Sending, cancelling and withdrawing remove the pressed button, and focus with it.
+  const focusTop = () => {
+    top.current?.scrollIntoView({ block: "start" });
+    top.current?.focus({ preventScroll: true });
+  };
+  const withdrawnIsGone =
+    withdrawn !== null &&
+    data !== undefined &&
+    !data.submissions.some((entry) => entry.id === withdrawn);
+  useEffect(() => {
+    if (!withdrawnIsGone) return;
+    // After the closing dialog has tried to give focus back to its button.
+    const timer = setTimeout(focusTop);
+    return () => clearTimeout(timer);
+  }, [withdrawnIsGone]);
 
   const reload = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
 
@@ -56,6 +74,7 @@ export function BlogWorkspace() {
     setRevising(null);
     setFormKey((key) => key + 1);
     await reload();
+    focusTop();
   };
 
   const withdraw = async (id: string) => {
@@ -70,11 +89,18 @@ export function BlogWorkspace() {
       );
     }
     toast({ title: "Article withdrawn" });
+    setWithdrawn(id);
     await reload();
   };
 
   return (
-    <div className="space-y-6">
+    <div
+      ref={top}
+      role="region"
+      aria-label="Write for the blog"
+      tabIndex={-1}
+      className="scroll-mt-20 space-y-6 outline-none"
+    >
       {revised ? (
         <Section variant="card" title={`New version of "${revised.title}"`}>
           {revised.feedback && (
@@ -88,7 +114,10 @@ export function BlogWorkspace() {
             pendingFiles={data.pendingFiles}
             onFilesChanged={reload}
             onSent={() => sent("New version sent")}
-            onCancel={() => setRevising(null)}
+            onCancel={() => {
+              setRevising(null);
+              focusTop();
+            }}
           />
         </Section>
       ) : (
@@ -124,7 +153,7 @@ export function BlogWorkspace() {
                 submission={submission}
                 onNewVersion={() => {
                   setRevising(submission.id);
-                  window.scrollTo({ top: 0 });
+                  focusTop();
                 }}
                 onWithdraw={() => withdraw(submission.id)}
               />

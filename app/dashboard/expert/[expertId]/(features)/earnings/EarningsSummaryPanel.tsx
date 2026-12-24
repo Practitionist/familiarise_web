@@ -29,7 +29,8 @@ import { EarningsSchedule } from "./EarningsSchedule";
  * The query container behind the Summary and Activity tabs. One read, no
  * server-side status filter — the list buckets rows client-side through
  * `lib/dashboard/earnings-state.ts`, so the tiles and the badges can never
- * disagree. Both tabs share the one cached query.
+ * disagree. Both tabs share the one cached query; Activity fetches the rows
+ * past its cap itself.
  */
 export function EarningsSummaryPanel({
   expertId,
@@ -116,6 +117,7 @@ export function EarningsSummaryPanel({
         <EarningsActivity
           expertId={expertId}
           data={data}
+          isOwnDashboard={isOwnDashboard}
           isStale={isPlaceholderData}
         />
       </DashboardContent>
