@@ -3,6 +3,7 @@
  * route, the consent route, the join route and the stage route read the rows the app
  * reads, and the fake Stream answers who can be heard and whether a recording runs.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
@@ -18,6 +19,10 @@ import {
   redriveAccessRevocation,
   revokeCollaboratorAccess,
 } from "../../../lib/stream/access-revocation";
+import {
+  learnerRefusal,
+  meetingHostIds,
+} from "../../../lib/stream/recording-consent";
 import { recordingDiscardReason } from "../../../lib/stream/recording-decline";
 import { handleRecordingStarted } from "../../../lib/stream/recording-handlers";
 import { getMockRedis } from "../../../lib/redis-mock";
@@ -28,35 +33,47 @@ import {
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
+import { seedClassUnderWay } from "../booking/harness-class-series.vt";
 import { seedWebinar } from "../booking/harness-seats";
 import { seedUser } from "../seed";
 import { seedOrgWithExpert } from "../enterprise/harness-org";
 import { fakeRooms } from "./harness-call-roles";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () => jest.requireActual("./harness-call-roles").fakeRoomsClient,
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-call-roles")>(
+        "./harness-call-roles",
+      )
+    ).fakeRoomsClient,
 );
-const mockCaller: { user: Record<string, unknown> | null } = { user: null };
-jest.mock("../../../lib/auth-server", () => ({
+const mockCaller: { user: Record<string, unknown> | null } = vi.hoisted(() => ({
+  user: null,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => (mockCaller.user ? { user: mockCaller.user } : null),
 }));
-jest.mock("../../../lib/auth-helpers", () => ({
+vi.mock("../../../lib/auth-helpers", () => ({
   isPrivileged: () => false,
   requireApiAuth: async () => ({ session: { user: mockCaller.user } }),
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-jest.mock("../../../lib/maintenance", () => ({
+vi.mock("../../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  ...jest.requireActual("../../../lib/compliance/dpdp"),
+vi.mock("../../../lib/compliance/dpdp", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/compliance/dpdp")>(
+    "../../../lib/compliance/dpdp",
+  )),
   checkConsent: async () => true,
 }));
-jest.mock("../../../actions/stream/chat/user.action", () => ({
+vi.mock("../../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
 }));
 
@@ -615,6 +632,86 @@ it("the second host of a 1:1 is asked, and their no mutes them without discardin
   await expect(landed()).resolves.toBe("DECLINED");
 });
 
+/** An extra session of a sold class or mentorship that starts in five minutes; it copies no seat. */
+async function extraOf(parentAppointmentId: string, expertProfileId: string) {
+  const startsAt = inFiveMinutes();
+  const { id } = await prisma.appointment.create({
+    data: {
+      appointmentType: "EXTRA_SESSION",
+      extraOfAppointmentId: parentAppointmentId,
+      occurrences: {
+        create: {
+          ordinal: 1,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + HOUR_MS),
+          isTentative: false,
+          expertProfileId,
+        },
+      },
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+it("an extra session of a recorded class is not recorded, so nobody is asked and a learner comes on stage without an answer", async () => {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, {
+    price: 8_000,
+    sessions: 4,
+    delivered: 2,
+  });
+  await prisma.class.update({
+    where: { id: cls.classId },
+    data: { classPlan: { update: { recordingEnabled: true } } },
+  });
+  const learner = await learnerOn(cls.appointmentId);
+  const extraId = await extraOf(cls.appointmentId, host.expertProfileId);
+  const room = await openRoom(extraId, host.userId);
+  await room.enter(host.userId);
+  await room.enter(learner);
+
+  expect((await room.notice(learner)).required).toBe(false);
+  expect((await room.decide(learner, "GRANTED")).status).toBe(400);
+  expect((await room.stage(learner, "grant")).status).toBe(200);
+  expect(room.call.publishes(learner)).toBe(true);
+  expect(await room.record()).toMatchObject({ code: "RECORDING_NOT_ENABLED" });
+  expect(room.call.recording).toBe(false);
+});
+
+it("whose yes an extra session of a mentorship would need is read from the mentorship", async () => {
+  const [host, client] = [await seedHost(), await seedConsultee()];
+  const startsAt = new Date(Date.now() + 48 * HOUR_MS);
+  const { appointmentId } = await seedOneToOne(
+    "subscription",
+    host,
+    client,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    { status: "APPROVED", isTentative: false },
+  );
+  const second = await seedHost();
+  const extraId = await extraOf(appointmentId, second.expertProfileId);
+  const { meetingId } = await openRoom(extraId, host.userId);
+
+  expect(await meetingHostIds(meetingId)).toEqual(
+    new Set([host.userId, second.userId]),
+  );
+  expect(await learnerRefusal(meetingId)).toEqual({
+    code: "RECORDING_CONSENT_MISSING",
+    waiting: 1,
+  });
+  await prisma.recordingConsent.create({
+    data: {
+      meetingId,
+      userId: client.userId,
+      decision: "GRANTED",
+      decidedAt: new Date(),
+      noticeVersion: 2,
+    },
+  });
+  expect(await learnerRefusal(meetingId)).toBeNull();
+});
+
 it("a co-host or speaker the organisation has suspended holds up no recording, is never heard in it, and starts none", async () => {
   const { appointmentId, planId, host } = await recordableWebinar();
   const { orgId } = await seedOrgWithExpert(host);
@@ -871,7 +968,7 @@ describe("a recording goes on only while everyone in it is confirmed to agree", 
     await room.enter(learner);
     await room.decide(learner, "GRANTED");
 
-    const list = jest
+    const list = vi
       .spyOn(getMockRedis(), "eval")
       .mockRejectedValue(new Error("redis is away"));
     expect((await room.stage(learner, "grant")).status).toBe(500);

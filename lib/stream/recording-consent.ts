@@ -5,7 +5,7 @@
  * room; out of it, they are silenced until they say yes. A viewer is not in the recording.
  */
 
-import { RecordingConsentDecision } from "@prisma/client";
+import { type Prisma, RecordingConsentDecision } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { liveLearnerSeat } from "@/lib/booking/participants";
@@ -115,8 +115,16 @@ const groupPlanSelect = {
   },
 };
 
-function loadConsentRoom(meetingId: string) {
-  return prisma.meeting.findUniqueOrThrow({
+/** What an extra session takes from the class or mentorship it follows. */
+const governedSelect = {
+  participants: { where: liveLearnerSeat(), select: { userId: true } },
+  mentorship: { select: { mentorshipPlan: planSelect } },
+  class: { select: { classPlan: groupPlanSelect } },
+} satisfies Prisma.AppointmentSelect;
+
+/** The room with its answers, learners and plan; an extra session's learners and plan are its class's or mentorship's. */
+async function loadConsentRoom(meetingId: string) {
+  const { occurrence, ...room } = await prisma.meeting.findUniqueOrThrow({
     relationLoadStrategy: "join",
     where: { id: meetingId },
     select: {
@@ -129,23 +137,27 @@ function loadConsentRoom(meetingId: string) {
           expertProfileId: true,
           appointment: {
             select: {
-              participants: {
-                where: liveLearnerSeat(),
-                select: { userId: true },
-              },
+              ...governedSelect,
               consultation: { select: { consultationPlan: planSelect } },
-              mentorship: { select: { mentorshipPlan: planSelect } },
               trial: {
                 select: { expertProfileId: true, mentorshipPlan: planSelect },
               },
               webinar: { select: { webinarPlan: groupPlanSelect } },
-              class: { select: { classPlan: groupPlanSelect } },
+              extraOf: { select: governedSelect },
             },
           },
         },
       },
     },
   });
+  const { extraOf, ...own } = occurrence.appointment;
+  return {
+    ...room,
+    occurrence: {
+      expertProfileId: occurrence.expertProfileId,
+      appointment: { ...own, ...extraOf },
+    },
+  };
 }
 
 type ConsentRoom = Awaited<ReturnType<typeof loadConsentRoom>>;

@@ -3,7 +3,7 @@
  *
  * The consent rule shared by a live start and an upload. Who must say yes, and what each
  * route does with the answer, is proven on real rows in
- * `__tests__/db/stream/recording-consent.db.test.ts`.
+ * `__tests__/db/stream/recording-consent.db.vt.test.ts`.
  */
 import {
   consentRefusal,

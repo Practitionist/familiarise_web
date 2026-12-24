@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  *
  * The recording question in the lobby and in the call: what each person is shown, and that
  * what every control sends is what the consent route parses.
  */
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -18,19 +19,20 @@ import {
   type RecordingNotice,
 } from "@/lib/stream/recording-consent-contract";
 
-const toast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
-jest.mock("@/lib/auth-client", () => ({
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "me" } } }),
 }));
-const mockCall = {
+const mockCall = vi.hoisted(() => ({
   id: "call-1",
-  on: jest.fn(() => () => {}),
-  requestPermissions: jest.fn(async () => undefined),
+  on: vi.fn(() => () => {}),
+  requestPermissions: vi.fn(async () => undefined),
+  microphone: { disable: vi.fn(async () => undefined) },
   state: { recording: true },
-};
-let mockCapabilities: string[] = [];
-jest.mock("@stream-io/video-react-sdk", () => ({
+}));
+let mockCapabilities: string[] = vi.hoisted(() => []);
+vi.mock("@stream-io/video-react-sdk", () => ({
   OwnCapability: { SEND_AUDIO: "send-audio", SEND_VIDEO: "send-video" },
   useCall: () => mockCall,
   useCallStateHooks: () => ({
@@ -41,7 +43,10 @@ jest.mock("@stream-io/video-react-sdk", () => ({
   }),
 }));
 
-import { RecordingConsentNotice } from "@/app/meetings/[id]/components/RecordingConsentNotice";
+import {
+  RecordingConsentNotice,
+  silentLobbyText,
+} from "@/app/meetings/[id]/components/RecordingConsentNotice";
 import RecordingControls from "@/app/meetings/[id]/components/RecordingControls";
 import { StageControls } from "@/app/meetings/[id]/components/StageControls";
 import {
@@ -74,7 +79,7 @@ let current: RecordingNotice | null;
 const posted: unknown[] = [];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCall.state.recording = true;
   mockCapabilities = [];
   server = null;
@@ -82,7 +87,7 @@ beforeEach(() => {
   unconfirmed = false;
   current = null;
   posted.length = 0;
-  global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+  global.fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
     if (init?.method !== "POST") {
       return { ok: server !== null, json: async () => server };
     }
@@ -127,7 +132,27 @@ describe("in the lobby", () => {
   beforeEach(() => {
     mockCall.state.recording = false;
   });
-  const lobby = () => render(<RecordingConsentNotice meetingId="call-1" />);
+  const Lobby = () => {
+    const choice = useRecordingNotice("call-1");
+    return (
+      <>
+        <RecordingConsentNotice choice={choice} />
+        <p data-testid="silent-lobby">{silentLobbyText(choice.notice)}</p>
+      </>
+    );
+  };
+  const lobby = () => render(<Lobby />);
+
+  it("tells a host or speaker a recording keeps silent how to be heard, and a viewer to raise a hand", async () => {
+    server = SPEAKER;
+    lobby();
+    await screen.findByRole("button", { name: "Allow recording" });
+    const silent = screen.getByTestId("silent-lobby");
+    expect(silent).toHaveTextContent("until you allow recording");
+    await press("Allow recording");
+    expect(silent).toHaveTextContent("turn on your microphone once you join");
+    expect(silentLobbyText(VIEWER)).toMatch(/Raise your hand/);
+  });
 
   it("offers a yes and a no that look the same, and saves either", async () => {
     server = LEARNER;
@@ -169,9 +194,11 @@ describe("in the lobby", () => {
 
   it("asks nothing where nothing is recorded", async () => {
     server = { ...LEARNER, required: false };
-    const { container } = lobby();
+    lobby();
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
+    await act(async () => undefined);
+    expect(screen.queryByText("This session may be recorded")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
 
@@ -263,7 +290,7 @@ describe("in the call", () => {
     await waitFor(() => expect(choice.status).toBe("ready"));
 
     let answerRead!: (value: unknown) => void;
-    (global.fetch as jest.Mock).mockImplementationOnce(
+    (global.fetch as Mock).mockImplementationOnce(
       () => new Promise((resolve) => (answerRead = resolve)),
     );
     const before = server;
@@ -278,7 +305,7 @@ describe("in the call", () => {
     unconfirmed = true;
     render(<Room />);
     fireEvent.click(await screen.findByText("Stop recording me"));
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       await press("Stop and discard");
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -287,16 +314,16 @@ describe("in the call", () => {
       expect(screen.queryByText(NOT_RECORDED)).toBeNull();
       expect(toast).not.toHaveBeenCalled();
 
-      await act(async () => jest.advanceTimersByTimeAsync(STOP_RETRY_MS));
+      await act(async () => vi.advanceTimersByTimeAsync(STOP_RETRY_MS));
       expect(posted).toHaveLength(2);
       unconfirmed = false;
-      await act(async () => jest.advanceTimersByTimeAsync(STOP_RETRY_MS));
+      await act(async () => vi.advanceTimersByTimeAsync(STOP_RETRY_MS));
       expect(posted).toEqual(["DECLINED", "DECLINED", "DECLINED"]);
       expect(screen.queryByRole("alert")).toBeNull();
-      await act(async () => jest.advanceTimersByTimeAsync(3 * STOP_RETRY_MS));
+      await act(async () => vi.advanceTimersByTimeAsync(3 * STOP_RETRY_MS));
       expect(posted).toHaveLength(3);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -304,7 +331,7 @@ describe("in the call", () => {
     server = { ...LEARNER, decision: "GRANTED" };
     render(<Room />);
     fireEvent.click(await screen.findByText("Stop recording me"));
-    (global.fetch as jest.Mock).mockImplementationOnce(async () => {
+    (global.fetch as Mock).mockImplementationOnce(async () => {
       server = {
         ...LEARNER,
         decision: "DECLINED",
@@ -325,6 +352,22 @@ describe("in the call", () => {
     await press("Allow recording");
     expect(posted).toEqual(["GRANTED"]);
     expect(screen.queryByText(NOT_RECORDED)).toBeNull();
+  });
+
+  it("switches the microphone off when a silent host or speaker gets their voice back", async () => {
+    server = SPEAKER;
+    const { rerender } = render(<Room isHost />);
+    await screen.findByText("Allow recording");
+    expect(mockCall.microphone.disable).not.toHaveBeenCalled();
+
+    mockCapabilities = ["send-audio", "send-video"];
+    rerender(<Room isHost />);
+
+    expect(mockCall.microphone.disable).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith({
+      title: "You can be heard now.",
+      description: "Turn on your microphone to speak.",
+    });
   });
 
   it("a silent speaker is offered the recording choice, not a raised hand", async () => {

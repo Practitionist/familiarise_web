@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import type {
   ConsentAudience,
   ConsentDecision,
+  RecordingNotice,
 } from "@/lib/stream/recording-consent-contract";
 import { cn } from "@/utils/tailwind";
 
-import { useRecordingNotice } from "../hooks/useRecordingNotice";
+import type { RecordingChoice } from "../hooks/useRecordingNotice";
 
 /** What saying yes or no means for each person; the in-call choice shows the same words. */
 export const CONSENT_COPY: Record<ConsentAudience, string> = {
@@ -33,11 +34,21 @@ const CHOICES: { decision: ConsentDecision; label: string }[] = [
   { decision: "DECLINED", label: "Don't record me" },
 ];
 
+/** What the lobby says to someone who can't be heard: a viewer, or a host or speaker a running recording keeps silent. */
+export function silentLobbyText(notice: RecordingNotice | null): string {
+  if (!notice?.required || notice.audience === "VIEWER") {
+    return "You'll join to listen and watch. Raise your hand in the room to ask to speak.";
+  }
+  return notice.decision === "GRANTED"
+    ? "You allowed recording, so you can turn on your microphone once you join."
+    : "This session is being recorded, so you'll join without being heard until you allow recording.";
+}
+
 /** The lobby's recording question. It never blocks joining: no answer means not recorded. */
 export function RecordingConsentNotice({
-  meetingId,
-}: Readonly<{ meetingId: string }>) {
-  const { status, notice, saving, decide } = useRecordingNotice(meetingId);
+  choice,
+}: Readonly<{ choice: RecordingChoice }>) {
+  const { status, notice, saving, decide } = choice;
   const [error, setError] = useState<string | null>(null);
 
   if (status === "failed") {

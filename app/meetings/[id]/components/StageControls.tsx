@@ -102,6 +102,7 @@ export function StageControls({
   );
   // A speaker who has not allowed a running recording is silent, not off the stage: their yes brings the voice back.
   const isSpeaker = recordingChoice?.notice?.audience === "SPEAKER";
+  const runsTheRoom = isHost || isSpeaker || !isOneToMany;
   const needsStageRequest =
     isOneToMany &&
     !isHost &&
@@ -115,19 +116,20 @@ export function StageControls({
     }
   }, [canSendAudio, canSendVideo]);
 
-  // A grant that lands mid-session publishes nothing, so a microphone left on would only look live.
+  // A voice given mid-session, on stage or to a host or speaker who allowed the recording, publishes nothing by
+  // itself, so a microphone left on would only look live.
   const couldSpeak = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (ownCapabilities === undefined) return;
     const granted = couldSpeak.current === false && canSendAudio;
     couldSpeak.current = canSendAudio;
-    if (!granted || !isOneToMany || isHost) return;
+    if (!granted) return;
     void call?.microphone.disable();
     toast({
-      title: "You're on stage.",
+      title: runsTheRoom ? "You can be heard now." : "You're on stage.",
       description: "Turn on your microphone to speak.",
     });
-  }, [ownCapabilities, canSendAudio, isOneToMany, isHost, call, toast]);
+  }, [ownCapabilities, canSendAudio, runsTheRoom, call, toast]);
 
   // An attendee publishes only while on stage, so losing the right means a host took them off.
   const isOnStage = isOneToMany && !isHost && (canSendAudio || canSendVideo);

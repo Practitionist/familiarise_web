@@ -45,6 +45,8 @@ export interface AppointmentWithOwnership {
     expertProfileId?: string | null;
     mentorshipPlan?: OwnedPlan | null;
   } | null;
+  /** The class or mentorship an extra session follows. */
+  extraOf?: unknown;
 }
 
 /**
@@ -110,16 +112,14 @@ export function isAppointmentOwner(
   );
 }
 
-/**
- * Check if recording is enabled for an appointment
- *
- * @param appointment - The appointment with webinar/class plan relations
- * @returns true if recording is enabled for this appointment's plan
- */
+/** Whether the session's room can be recorded: its plan allows it, and it is not an extra session, which nothing records. */
 export function isRecordingEnabledForAppointment(
   appointment: AppointmentWithOwnership | null | undefined,
 ): boolean {
-  return resolveAppointmentPlan(appointment)?.recordingEnabled === true;
+  return (
+    !appointment?.extraOf &&
+    resolveAppointmentPlan(appointment)?.recordingEnabled === true
+  );
 }
 
 /**

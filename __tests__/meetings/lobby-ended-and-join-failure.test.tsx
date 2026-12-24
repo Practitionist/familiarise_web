@@ -36,6 +36,10 @@ jest.mock("../../app/meetings/[id]/session-info", () => ({
 }));
 jest.mock("../../app/meetings/[id]/components/RecordingConsentNotice", () => ({
   RecordingConsentNotice: () => null,
+  silentLobbyText: () => "",
+}));
+jest.mock("../../app/meetings/[id]/hooks/useRecordingNotice", () => ({
+  useRecordingNotice: () => ({ notice: null }),
 }));
 jest.mock("@stream-io/video-react-sdk", () => ({
   ...jest.requireActual("@stream-io/video-react-sdk"),

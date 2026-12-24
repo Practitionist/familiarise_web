@@ -69,7 +69,7 @@ A started event for a recording nobody claimed is stopped at once: only the star
 
 ## Where in code
 
-`lib/stream/recording-consent.ts` holds the rule (`consentRefusal`, `checkRecordingConsent`, `mustStaySilent`), `lib/stream/recording-stop.ts` the stop rule (`claimRecording`, `confirmRecordingStart`, `stopRecordingNow`, `settleVoice`, `silenceOrStop`, `verifyRecordingStart`), `lib/stream/recording-consent-contract.ts` the wire shapes, and `lib/stream/live-voices.ts` everything asked of Stream: who is in the room, and the write that gives or takes a person's voice. The start, consent, stage and join routes and the upload gate call them. `__tests__/db/stream/recording-consent.db.test.ts` proves the rule on real rows, with a co-host, a guest speaker, an organisation-funded learner and a second host, and with someone arriving at each step of a start.
+`lib/stream/recording-consent.ts` holds the rule (`consentRefusal`, `checkRecordingConsent`, `mustStaySilent`), `lib/stream/recording-stop.ts` the stop rule (`claimRecording`, `confirmRecordingStart`, `stopRecordingNow`, `settleVoice`, `silenceOrStop`, `verifyRecordingStart`), `lib/stream/recording-consent-contract.ts` the wire shapes, and `lib/stream/live-voices.ts` everything asked of Stream: who is in the room, and the write that gives or takes a person's voice. The start, consent, stage and join routes and the upload gate call them. `__tests__/db/stream/recording-consent.db.vt.test.ts` proves the rule on real rows, with a co-host, a guest speaker, an organisation-funded learner and a second host, and with someone arriving at each step of a start.
 
 ## Alternatives considered
 

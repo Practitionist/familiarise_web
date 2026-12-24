@@ -37,8 +37,8 @@ vi.mock("@/app/meetings/[id]/session-info", () => ({
   }),
   useSessionClock: () => ({ phase: "in-progress", status: null }),
 }));
-vi.mock("@/app/meetings/[id]/components/RecordingConsentNotice", () => ({
-  useRecordingConsent: () => ({ loading: false, satisfied: true, node: null }),
+vi.mock("@/app/meetings/[id]/hooks/useRecordingNotice", () => ({
+  useRecordingNotice: () => ({ status: "loading", notice: null }),
 }));
 vi.mock("@/app/meetings/[id]/host-live-ping", () => ({
   pingHostLive: vi.fn(),

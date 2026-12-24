@@ -53,7 +53,11 @@ import { toJoinFailure, type JoinFailure } from "../join-failure";
 import { ExitMeetingButton } from "./ExitMeetingButton";
 import { JoinFailureCard } from "./JoinFailureCard";
 import { LobbyEndedPanel } from "./LobbyEndedPanel";
-import { RecordingConsentNotice } from "./RecordingConsentNotice";
+import {
+  RecordingConsentNotice,
+  silentLobbyText,
+} from "./RecordingConsentNotice";
+import { useRecordingNotice } from "../hooks/useRecordingNotice";
 
 interface MeetingSetupProps {
   setIsSetupComplete: (value: boolean) => void;
@@ -216,6 +220,8 @@ const MeetingSetup = ({
   const [joinFailure, setJoinFailure] = useState<JoinFailure | null>(null);
   // One automatic check per ended call id, so a room the server still admits cannot loop.
   const checkedEndedCid = useRef<string | null>(null);
+
+  const recordingChoice = useRecordingNotice(meetingId);
 
   const info = useSessionInfo(role);
   const clock = useSessionClock(info.startsAt, info.endsAt);
@@ -520,7 +526,7 @@ const MeetingSetup = ({
               </div>
             )}
 
-            <RecordingConsentNotice meetingId={meetingId} />
+            <RecordingConsentNotice choice={recordingChoice} />
 
             {callEndedAt ? (
               <LobbyEndedPanel
@@ -560,8 +566,7 @@ const MeetingSetup = ({
                 the person would otherwise be surprised by. */}
             {listenOnly ? (
               <p className="mt-3 text-center text-xs text-muted-foreground">
-                You&apos;ll join to listen and watch. Raise your hand in the
-                room to ask to speak.
+                {silentLobbyText(recordingChoice.notice)}
               </p>
             ) : (
               (!micState.hasBrowserPermission || !isCameraOn) && (
