@@ -370,8 +370,6 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [infrastructure/08-jobs-runtime-and-cold-start-review.md](./infrastructure/08-jobs-runtime-and-cold-start-review.md) - The 2026-11-13 review of the job runtime, the app and database layout and cold starts (research, not a decision)
 - [infrastructure/09-platform-operations-audit-2026-11.md](./infrastructure/09-platform-operations-audit-2026-11.md) - The November 2026 operations audit (HLD, job LLD, failure modes, findings and the P0 to P3 plan) with each finding's resolution status
 - [infrastructure/10-subsystem-obligations-sweep-2026-11.md](./infrastructure/10-subsystem-obligations-sweep-2026-11.md) - Every deferred obligation in the 28 subsystems, its enforcer and the gaps, with the sweep's resolution status
-- [2026-12-08-no-message-broker.md](./decisions/2026-12-08-no-message-broker.md) - No Kafka, RabbitMQ, BullMQ, SQS or QStash: the outbox tables and the single ticker do the broker's job, with the triggers that would reopen it
-- [2026-12-08-outbox-status-unification.md](./decisions/2026-12-08-outbox-status-unification.md) - Accepted rename D2, implemented in #3332 on the cutover baseline: one `OutboxStatus` for the six outbox tables, the old-to-new map per table, the sidecar and code changes, the red-first test and the owner decisions
 - [2026-10-31-job-runtime-experiments.md](./decisions/2026-10-31-job-runtime-experiments.md) - Evidence and the launch runtime decision (ticker plus Background Functions, then a choice between Vercel `bom1` and a Mumbai VM)
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
 - [2026-10-26-launch-sweep-observability-and-money-holds.md](./decisions/2026-10-26-launch-sweep-observability-and-money-holds.md) - ADR-01 to ADR-12: money holds, invoice healing, tax identity, auth abuse controls, the three observability layers, ticker escalation and the Sentry quota posture
@@ -384,17 +382,18 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 
 How scheduled jobs run, what they record, how a failure is traced, and how the platform is taken into DEGRADED or OFFLINE maintenance and back. The job pages are numbered 01 to 10; the maintenance runbooks are numbered 00 to 09.
 
-- [jobs/README.md](./jobs/README.md) - The index of the job pages: runtime model, reading order and how to regenerate the inventory
+- [jobs/README.md](./jobs/README.md) - The index of the job pages, the reading order and how to regenerate the inventory
 - [jobs/01-cron-jobs-reference.md](./jobs/01-cron-jobs-reference.md) - The generated roster of every registered job, its schedule, bounds and lease policy
-- [jobs/02-cron-and-reconciliation-reference.md](./jobs/02-cron-and-reconciliation-reference.md) - Dispatch and status contracts, sidecars, ledger checkpoints and host concerns
-- [jobs/03-job-machinery-catalog.md](./jobs/03-job-machinery-catalog.md) - How every scheduled job runs, what each run records and reports, the observability gaps, and the operations dashboard spec
-- [jobs/04-worker-recovery.md](./jobs/04-worker-recovery.md) - Export attempt ownership, expiry refunds and retained-order recovery
-- [jobs/05-readiness-and-operating-gates.md](./jobs/05-readiness-and-operating-gates.md) - The evidence required before a job capability counts as ready
+- [jobs/02-cron-and-reconciliation-reference.md](./jobs/02-cron-and-reconciliation-reference.md) - From a tick to a job: which targets are due, what can refuse one, what each answer means, and how to add a job
+- [jobs/03-job-machinery-catalog.md](./jobs/03-job-machinery-catalog.md) - What a run records, the lease that stops two runs, configuration skips and manual runs
+- [jobs/04-worker-recovery.md](./jobs/04-worker-recovery.md) - How unfinished work is found again, with one recovery row for each job
+- [jobs/05-outboxes-and-owed-work.md](./jobs/05-outboxes-and-owed-work.md) - Why Postgres rows are the queue, the outbox statuses, retries, erasure steps and owed refunds
 - [jobs/06-background-job-runtime-options.md](./jobs/06-background-job-runtime-options.md) - Comparison matrix, request-flow and state diagrams, worked example, official sources and the owner's Q&A for Netlify, Inngest, QStash, Upstash Workflow, Trigger.dev, pg-boss, DBOS and Vercel `bom1`
 - [jobs/07-job-runtime-layer-matrix.md](./jobs/07-job-runtime-layer-matrix.md) - The eight layers of the jobs subsystem, the five compatibility rules and the eleven coherent stacks, with an HLD and a decision flowchart
 - [jobs/08-job-machinery-and-portability.md](./jobs/08-job-machinery-and-portability.md) - Job machinery line counts, what a host move removes, the Netlify-specific surface and portability as ports and adapters
 - [jobs/09-target-architecture-and-roadmap.md](./jobs/09-target-architecture-and-roadmap.md) - Executive summary, the greenfield target design (a proposal), the path from today and the Netlify billing status
-- [jobs/10-monitoring-and-tracing-failures.md](./jobs/10-monitoring-and-tracing-failures.md) - The four monitoring layers, the one-user-or-a-group flowchart, how each failure mode is handled and the filed gaps
+- [jobs/10-monitoring-and-tracing-failures.md](./jobs/10-monitoring-and-tracing-failures.md) - From a signal to the cause of a failed job, what counts as ready, and how to pause or resume the fleet
+- [jobs/housekeeping-bounds.md](./jobs/housekeeping-bounds.md) - What the retention and alerting jobs delete or send, and their limits
 - [jobs/experiments/2026-10-31-job-runtime/README.md](./jobs/experiments/2026-10-31-job-runtime/README.md) - Index of the raw experiment reports, the method, the honesty labels, the dashboards to browse and the cleanup log
 - [maintenance/README.md](./maintenance/README.md) - The index of the maintenance-window runbooks and the DEGRADED and OFFLINE policy
 - [maintenance/09-secret-rotation-runbook.md](./maintenance/09-secret-rotation-runbook.md) - Secret inventory, the pre-launch rotation plan and ordered rotation procedures for the database password, API keys, `CRON_SECRET` and the seeded operators

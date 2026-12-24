@@ -194,13 +194,13 @@ A table with a row for every item of every run grows without bound, at about 91,
 
 ## 7. The pre-launch pause
 
-### Why the production job fleet is paused until launch
+### Why the production job fleet was paused before launch
 
 **Decided** 6 November 2026 by the owner, and applied from 5 November 2026 at 22:41 UTC (6 November, 04:11 IST). **Enforced by** the Upstash key `ops:active_cron_platform`, which `netlify/functions/cron-tick.mts` reads on every tick.
 
-Before launch the production database holds seeded and QA data only, so the ticker processed made-up rows while its calls counted against the function invocation allowance. It accounted for about 57,000 invocations a month, and two monitors polling `/api/health/jobs` for about 17,000 more (billing: value kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend). The saving is partial: the scheduled function still fires to read the key, and deploy previews make their own calls.
+The production database then held seeded and QA data only, so the ticker processed made-up rows while its calls counted against the function invocation allowance. It accounted for about 57,000 invocations a month, and two monitors polling `/api/health/jobs` for about 17,000 more (billing: value kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend). The saving is partial: the scheduled function still fires to read the key, and deploy previews make their own calls.
 
-While the key says `paused-prelaunch`, no job runs on schedule, including retention, token cleanup and the Sentry canary. Jobs can still be run by hand. Most of the backlog drains in bounded slices after resuming, but some items need a person, for example refund obligations that `expire-stale-requests` leaves behind.
+While the key says `paused-prelaunch` (or anything but `netlify`), no job runs on schedule, including retention, token cleanup and the Sentry canary. Jobs can still be run by hand. Most of the backlog drains in bounded slices after resuming, but some items need a person, for example refund obligations that `expire-stale-requests` leaves behind.
 
 | Considered                    | Why not                                                                                   |
 | ----------------------------- | ----------------------------------------------------------------------------------------- |
@@ -211,7 +211,7 @@ While the key says `paused-prelaunch`, no job runs on schedule, including retent
 
 **Example.** While paused, a tick at 10:00 IST reads `paused-prelaunch` and returns before claiming its slot, so it writes no `cron-tick` row and pings no heartbeat.
 
-**Look again when** the platform launches, or a job must run on a schedule before then.
+**Since then.** On 24 December 2026 the fleet was running again: `/api/health` showed a job completing every five minutes, and the ticker heartbeat, the digest heartbeat and the fleet probe at Better Stack were up. Pause it again the same way, for example around a database cutover.
 
 ### Reading, pausing and resuming
 
@@ -230,6 +230,7 @@ While the key says `paused-prelaunch`, no job runs on schedule, including retent
 
 ## Not built
 
+- The full operations console: its panels, their queries and the order to build them ([issue 2424](https://github.com/Practitionist/familiarise_web/issues/2424)). The detailed specification is section 5 of [the old job machinery catalog](https://github.com/Practitionist/familiarise_web/blob/de8b5b331/docs/jobs/03-job-machinery-catalog.md#5-dashboard-spec).
 - Retry buttons for payouts in the Backlog tab (planned).
 - Batched per-item events to Better Stack, and a link to them from the trace (planned).
 - Charts beyond a job's run figures on System health (planned). Every run is a row, so a query answers until then.

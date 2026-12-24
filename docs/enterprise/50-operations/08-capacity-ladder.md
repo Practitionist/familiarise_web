@@ -65,7 +65,7 @@ swap stays mechanical.
 No hosted queue (Inngest, QStash) is planned before the persistent-compute move:
 background work is the Netlify ticker plus the state-as-outbox tables, and the
 decided next step is a Postgres `Job` table claimed with `SKIP LOCKED`
-(`docs/decisions/2026-12-08-no-message-broker.md`). BullMQ becomes the
+(`docs/jobs/05-outboxes-and-owed-work.md`). BullMQ becomes the
 default at the persistent-compute rung. Kafka is not a conversation worth
 having for this product before sustained six-figure events per second with
 multiple independent consumer groups; revisit thresholds live in ADR 13.

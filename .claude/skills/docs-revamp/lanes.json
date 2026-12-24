@@ -238,24 +238,13 @@
       "notes": "`experiments/` holds almost 7,000 lines of pasted source: keep the conclusions and the measured numbers.",
       "files": ["docs/jobs/"],
       "decisions": [
-        "docs/enterprise/70-design-decisions/05-github-actions-crons.md",
         "docs/enterprise/70-design-decisions/14-async-queue-posture.md",
-        "docs/enterprise/70-design-decisions/22-queue-posture-revisited-with-measurements.md",
         "docs/enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md",
         "docs/enterprise/70-design-decisions/37-owed-refund-backoff-and-the-job-queue.md",
         "docs/decisions/2026-10-31-gpt-issue-triage.md",
         "docs/decisions/2026-10-31-job-runtime-experiments.md",
         "docs/decisions/2026-10-31-ticker-scale-path-and-queue.md",
-        "docs/decisions/2026-11-01-admin-run-requests.md",
-        "docs/decisions/2026-11-01-ticker-skip-idle-targets.md",
-        "docs/decisions/2026-11-02-job-freshness-from-schedule.md",
-        "docs/decisions/2026-11-02-reliable-jobs-digest-and-release-lag.md",
-        "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md",
-        "docs/decisions/2026-12-07-lease-abort-and-tick-evidence.md",
-        "docs/decisions/2026-12-07-redrives-page-once-per-failure.md",
-        "docs/decisions/2026-12-08-no-message-broker.md",
-        "docs/decisions/2026-12-08-outbox-and-drainer-renames.md",
-        "docs/decisions/2026-12-08-outbox-status-unification.md"
+        "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md"
       ]
     },
     {

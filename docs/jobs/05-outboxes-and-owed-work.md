@@ -144,14 +144,14 @@ A webhook endpoint is switched off after 25 deliveries in a row that end `FAILED
 
 ### Where a parked row is put right
 
-| Parked work              | Operator's way out                                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Email dead letter        | Replay in the console (`compliance.manage`). Refused for held, suppressed, credential or possibly-sent mail    |
-| Bell dead letter         | No replay button. Fix the cause; the source event is not re-sent                                               |
-| Webhook delivery         | The organisation redelivers it, if the endpoint is active                                                      |
-| Vendor erasure step      | Process the erasure request again, which re-arms its dead-lettered steps                                       |
-| Inbound webhook given up | Requeue it from the Backlog tab                                                                                |
-| Owed refund              | Refund by hand ([refunds](../finance/30-refunds-disputes/01-refunds.md#a-hand-refund-settles-the-owed-refund)) |
+| Parked work              | Operator's way out                                                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Email dead letter        | Replay in the console (`compliance.manage`). Refused for held, suppressed, credential or possibly-sent mail                            |
+| Bell dead letter         | No replay button. Fix the cause; the source event is not re-sent                                                                       |
+| Webhook delivery         | The organisation redelivers it, if the endpoint is active                                                                              |
+| Vendor erasure step      | Process the erasure request again, which re-arms its dead-lettered steps                                                               |
+| Inbound webhook given up | Requeue it from the Backlog tab                                                                                                        |
+| Owed refund              | Refund by hand ([refunds](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#a-hand-refund-settles-the-owed-refund)) |
 
 How long sent and dead rows are kept is on [retention and alerting jobs](housekeeping-bounds.md).
 
@@ -298,7 +298,7 @@ The closing pass does not check two other places. An organisation's data export 
 
 A booking door that owes a refund stamps `refundOwedKey`, the amount, the reason and the time on the `Payment` row in the commit that ends the booking. The door then tries at once. `retry-auto-refunds` drives whatever is left: ten rows a run, only once a marker is 15 minutes old, so that the door's own attempt can finish.
 
-A payment carries one owed refund at a time. What a second door does, how a hand refund settles a marker and what alerts fire are on [the refunds page](../finance/30-refunds-disputes/01-refunds.md#a-hand-refund-settles-the-owed-refund).
+A payment carries one owed refund at a time. What a second door does, how a hand refund settles a marker and what alerts fire are on [the owed refunds page](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#a-hand-refund-settles-the-owed-refund).
 
 ### Why an owed refund backs off, and the queue that comes next
 

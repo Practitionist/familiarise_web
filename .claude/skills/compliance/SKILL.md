@@ -194,7 +194,7 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   visited by `retryErasedUserStoredFiles`. The closing pass lists each location
   itself; never prove a file gone from a row, a timestamp or one page of rows,
   and fail when the runtime cannot read a location. The list of locations is
-  decision 11 of `docs/decisions/2026-12-08-outbox-status-unification.md`; add
+  decision 11 of `docs/jobs/05-outboxes-and-owed-work.md`; add
   a new one there.
 - Write a vendor step's outcome only through `recordVendorStep`
   (`lib/compliance/erasure/vendor-step.ts`): it compares the status and attempt
@@ -233,7 +233,7 @@ sequentially with budget checks; keep email and notification obligations on the
 supplied transaction client. Aggregate errors before deciding completion, including
 an invalid officer configuration that must still allow eligible admins to stage.
 
-Retention and deadline workers preserve the original caller `startedAt` across maintenance checks, lease admission and batch slices. Check the budget after awaited selection/officer/chat work before admitting another write; timeouts leave continuation visible. Keep the existing consent-delete gate and stored retention deadlines. [Worker contracts and verification](../../../docs/jobs/compliance-retention-workers.md) also document the ticker owner and operator recovery.
+Retention and deadline workers preserve the original caller `startedAt` across maintenance checks, lease admission and batch slices. Check the budget after awaited selection/officer/chat work before admitting another write; timeouts leave continuation visible. Keep the existing consent-delete gate and stored retention deadlines. [Worker contracts and verification](../../../docs/jobs/housekeeping-bounds.md) also document the ticker owner and operator recovery.
 
 ## Which database each environment uses
 
