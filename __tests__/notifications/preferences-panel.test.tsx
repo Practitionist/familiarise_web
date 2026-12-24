@@ -99,13 +99,13 @@ it("saves optimistically, locks only the pending switch, and rolls back on a 500
 
 it.each([
   [
-    "consultee",
+    "learner",
     { role: "LEARNER" },
     ["Bookings & sessions"],
     ["Hold planning reminders", "Billing & payouts"],
   ],
   [
-    "consultant",
+    "expert",
     { role: "USER", expertProfileId: "cp1" },
     ["Bookings & sessions", "Hold planning reminders"],
     ["Billing & payouts"],
@@ -142,7 +142,7 @@ it("has no marketing switch and points marketing to the consent section", async 
     screen.getByRole("link", { name: "Data consent & privacy rights" }),
   ).toHaveAttribute(
     "href",
-    "/dashboard/consultee/ce1/settings/account#data-consent",
+    "/dashboard/learner/ce1/settings/account#data-consent",
   );
 });
 

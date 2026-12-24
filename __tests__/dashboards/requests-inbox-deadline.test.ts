@@ -41,7 +41,7 @@ import {
 type MockPrisma = Parameters<typeof serveInboxFixture>[0];
 const m = prisma as unknown as MockPrisma;
 
-const consultant = {
+const expert = {
   id: CP,
   user: { id: `u-${CP}`, name: "Asha Rao", image: null },
 };
@@ -96,7 +96,7 @@ function wrapper(
   };
 }
 
-const subscriptionPlan = {
+const mentorshipPlan = {
   id: "plan-s",
   title: "Weekly coaching",
   sessionsPerWeek: 2,
@@ -105,10 +105,10 @@ const subscriptionPlan = {
   totalSessions: 24,
   pricePaise: 2400000,
   priceCurrency: "INR",
-  expertProfile: consultant,
+  expertProfile: expert,
 };
 
-function subscription(
+function mentorship(
   id: string,
   status: string,
   requestedAt: Date,
@@ -126,7 +126,7 @@ function subscription(
     sessionsTotal: 24,
     sessionsRefunded: 0,
     planEndsAt: null,
-    mentorshipPlan: subscriptionPlan,
+    mentorshipPlan,
     requestedBy: learner(`ce-${id}`),
     appointment,
   };
@@ -151,7 +151,7 @@ function consultation(
       durationInHours: 1,
       pricePaise: 150000,
       priceCurrency: "INR",
-      expertProfile: consultant,
+      expertProfile: expert,
     },
     requestedBy: learner(`ce-${id}`),
     appointment,
@@ -177,7 +177,7 @@ function trial(
       trialDurationMinutes: 30,
       trialPricePaise: 50000,
       priceCurrency: "INR",
-      expertProfile: consultant,
+      expertProfile: expert,
     },
     appointment: null,
   };
@@ -219,13 +219,13 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     // Older: asked 10 days ago for a session in 10 days. Newer: asked
     // yesterday for a session in 2 days.
     only("mentorship", [
-      subscription(
+      mentorship(
         "s-old",
         "PENDING",
         hoursAgo(24 * 10),
         wrapper("a-old", { starts: [hoursAhead(24 * 10)] }),
       ),
-      subscription(
+      mentorship(
         "s-new",
         "PENDING",
         hoursAgo(24),
@@ -234,7 +234,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     ]);
     const page = await readRequestsInbox({
       expertProfileId: CP,
-      type: "subscription",
+      type: "mentorship",
       chip: "answer-today",
       sort: "deadline",
       page: 1,
@@ -281,7 +281,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     // The shared fixture: a next cycle due NOW (asked 20 days ago); a plan never awaits payment.
     const page = await readRequestsInbox({
       expertProfileId: CP,
-      type: "subscription",
+      type: "mentorship",
       sort: "deadline",
       page: 1,
       now: NOW,

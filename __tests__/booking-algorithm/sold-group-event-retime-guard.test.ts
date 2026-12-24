@@ -55,7 +55,7 @@ describe("assertGroupEventUnsoldInTx", () => {
     ).resolves.toBeUndefined();
   });
 
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "never reads seats for a %s",
     async (eventType) => {
       const { tx, count } = txWithSeats(5);

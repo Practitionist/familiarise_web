@@ -230,7 +230,7 @@ describe("Novu workflow templates", () => {
       {
         planTitle: "Systems",
         dateTime: "6 Sep",
-        consultantName: "Asha",
+        expertName: "Asha",
         makeUpBy: "20 Sep",
       },
       "A class session was cancelled",

@@ -156,7 +156,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     expect(mockTx.opsActionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: "referrals.founding-waiver.grant",
-        targetKind: "ConsultantFeeWaiver",
+        targetKind: "ExpertFeeWaiver",
         targetId: "w_1",
         reason: validBody.reason,
       }),
@@ -193,7 +193,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     });
     const res = await post(validBody);
     expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("CONSULTANT_NOT_VERIFIED");
+    expect((await res.json()).code).toBe("EXPERT_NOT_VERIFIED");
     expect(mockTx.expertFeeWaiver.create).not.toHaveBeenCalled();
   });
 });
@@ -267,12 +267,12 @@ describe("founding waiver consumption", () => {
   it("spends this expert's live waiver that expires first, founding or referral", async () => {
     const waiver = (
       id: string,
-      consultantProfileId: string,
+      expertProfileId: string,
       sessionsRemaining: number,
       expiresInDays: number,
     ): Row => ({
       id,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       reason: id === "w_founding" ? "FOUNDING_EXPERT" : "REFERRED_EXPERT",
       sessionsRemaining,
       expiresAt: day(expiresInDays),

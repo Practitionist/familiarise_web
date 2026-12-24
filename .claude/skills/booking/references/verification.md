@@ -126,7 +126,7 @@ last-seat storm, and webhook bulk-replay and out-of-order. They restore their
 fixtures and move no gateway money, but they are not money-free: the last-seat
 storm posts `isMockPayment: true`, which by §5 writes a real `Payment` row and
 real earnings, and it then deletes the `Payment`, `PaymentLeg`,
-`ConsultantEarnings`, `OrganizationEarnings` and `BookingUtilization` rows again
+`ExpertEarnings`, `OrganizationEarnings` and `BookingUtilization` rows again
 in a fenced `finally`
 (`tests/typescript/race-conditions/scenarios/07-real-api-booking/test-last-seat-storm.ts`)
 that logs a warning and leaves them in place when the teardown fails. A local run
@@ -161,8 +161,8 @@ money CHECKs, the ledger triggers) are in the history, so a database built by
 Five previews in a row (#1702, #1717, #1720, #1721, #1724) were QA'd with the
 same recipe, which is worth writing down once rather than re-deriving per PR.
 
-**Accounts.** Two seeded users carried the whole train: consultant
-`ethan.anderson@gmail.com` and consultee `olivia.anderson@gmail.com`, both at
+**Accounts.** Two seeded users carried the whole train: expert
+`ethan.anderson@gmail.com` and learner `olivia.anderson@gmail.com`, both at
 the seed password (`SEED_PASSWORD`, defaulted in
 `prisma/seedFiles/1a-create-users.ts`; §5). These are faker-generated seed
 accounts on the dev project; never reuse the recipe against a customer account
@@ -182,9 +182,9 @@ _after_ the route created it, not instead of the route.
 to a seeded or customer row, and never to any row a real `Payment` points at
 (doctrine rule 2). Delete children before parents: appointment participants and
 occurrences, then the booking-status-history rows, then the appointment
-wrapper, then the consultation/subscription/plan row. A fixture that carried a
+wrapper, then the consultation/mentorship/plan row. A fixture that carried a
 mock payment deletes its own payment graph first (legs, and any
-`ConsultantEarnings` row the healer created against it), because
+`ExpertEarnings` row the healer created against it), because
 `Payment.appointment` is `onDelete: Restrict`, so the appointment cannot be
 deleted while a Payment points at it. The mock booking fixture
 (`aaaaaaaa-…-aa01`) is never touched by any QA cleanup — it is a fixed,
@@ -207,7 +207,7 @@ designed, not a defect) or a finding to send back to the builder.
 ## 9. The agent-run E2E corpus
 
 `prompts/booking-qa/` holds the agent-run QA suite: folders `01-setup-and-smoke/`
-through `13-copy-a11y-responsive/`, one per area (consultations, subscriptions,
+through `13-copy-a11y-responsive/`, one per area (consultations, mentorships,
 webinars, classes, trials, money, concurrency, time zones, dashboards, sweeps,
 copy and accessibility). An agent drives the UI through the Chrome DevTools MCP
 (one browser, one tab, the `/tmp/fw-browser.lock` lock) and reads and seeds data
@@ -310,7 +310,7 @@ invariant (no two time-holding rows overlap per host profile or per buyer):
 | Suite                                    | What it pins                                                          |
 | ---------------------------------------- | --------------------------------------------------------------------- |
 | `allocator-races.db.test.ts`             | The allocator against checkout, webinar publish and itself            |
-| `subscription-period-races.db.test.ts`   | Subscription-period allocation against concurrent buyer checkouts     |
+| `subscription-period-races.db.test.ts`   | Mentorship-period allocation against concurrent buyer checkouts       |
 | `host-time-races.db.test.ts`             | Host-time writers against the allocator and the request door          |
 | `makeup-vs-holds.db.test.ts`             | A class make-up against every hold kind                               |
 | `event-retime.db.test.ts`                | Webinar re-time, attendee clashes and the free leave                  |

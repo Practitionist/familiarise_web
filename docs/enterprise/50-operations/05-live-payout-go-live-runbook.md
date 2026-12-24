@@ -30,7 +30,7 @@ path between them:
 ```mermaid
 flowchart TD
   START["ENABLE_LIVE_PAYOUTS<br/>(lib/feature-flags.ts —<br/>OFF by default, redeploy to change)"]
-  START -->|"false (today)"| FREEZE["process-payouts runs:<br/>posts Dr *_PAYABLE / Cr CASH,<br/>submittedToGateway = false,<br/>approved consultant and org payouts<br/>stay APPROVED (#785, #1860)<br/>(no money leaves)"]
+  START -->|"false (today)"| FREEZE["process-payouts runs:<br/>posts Dr *_PAYABLE / Cr CASH,<br/>submittedToGateway = false,<br/>approved expert and org payouts<br/>stay APPROVED (#785, #1860)<br/>(no money leaves)"]
   FREEZE --> PROVE["Sandbox proof:<br/>org-payout-sandbox-smoke.ts asserts<br/>gated behaviour + manual RazorpayX<br/>sandbox submit lands payout.processed"]
   PROVE --> CHECK{"Pre-flip checklist<br/>all green?<br/>KYB · secrets · VERIFIED accounts ·<br/>TDS/MSME · idempotency keys ·<br/>reconcile ok:true · telemetry on"}
   CHECK -->|"no"| FREEZE
@@ -57,17 +57,17 @@ is real money on the first run — so the prerequisites below are hard gates.
       `RAZORPAY_SECRET` (RazorpayX-enabled), `RAZORPAYX_WEBHOOK_SECRET`.
       `RAZORPAY_SECRET` is the only secret name any code reads, including the
       reconciliation scripts; `RAZORPAY_KEY_SECRET` is not accepted.
-- [ ] **Payout accounts VERIFIED** for every org/consultant in the first batch
+- [ ] **Payout accounts VERIFIED** for every org/expert in the first batch
       (`OrganizationPayoutAccount.status === "VERIFIED"`; the contact +
-      fund-account side-channel finished provisioning). Consultants onboard
-      themselves at `/dashboard/consultant/[consultantId]/settings/get-paid`
+      fund-account side-channel finished provisioning). Experts onboard
+      themselves at `/dashboard/expert/[expertId]/settings/get-paid`
       (PR-Y2, #1675): the page offers the reverse penny drop (₹1 paid from
       their own UPI app, account details returned by RazorpayX and persisted
       reference-only) or manual bank/UPI entry with the standard penny drop,
       and the same page takes the PAN and entity type that Section 194-O
       withholding reads. Neither validation runs in RazorpayX test mode, so a
-      consultant verified on a preview is a consultant verified by hand.
-- [ ] Every payable consultant has a verified PAN (admin Verify PAN door);
+      expert verified on a preview is an expert verified by hand.
+- [ ] Every payable expert has a verified PAN (admin Verify PAN door);
       unverified PANs withhold at the no-PAN rate.
 - [ ] **TDS + MSME fields populated** on the payouts (`tdsAmountPaise`,
       `mustPayByAt` — both payout paths stamp these as of #776).
@@ -97,8 +97,8 @@ fires a `payout.reversed` webhook. This is now handled (#812): `PayoutStatus`
 carries a dedicated `REVERSED` value, and `markOrgPayoutReversed` claims a
 `COMPLETED` row into `REVERSED`, posts the exact inverse `ORG_PAYOUT`
 journal, re-opens the linked earnings to `READY`, and writes the
-`PAYOUT_REVERSED` audit entry in one transaction (the consultant rail
-mirrors this via `markConsultantPayoutReversed`). The one remaining caveat
+`PAYOUT_REVERSED` audit entry in one transaction (the expert rail
+mirrors this via `markExpertPayoutReversed`). The one remaining caveat
 is that the gateway **poller** still only re-polls `PENDING`/`PROCESSING`
 and `mapPayoutStatus` collapses a polled `reversed` to `FAILED`, so a
 post-completion reversal is caught by the **webhook** path rather than the

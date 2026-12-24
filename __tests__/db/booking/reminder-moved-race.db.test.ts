@@ -5,7 +5,7 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 
 const novuTrigger = vi.hoisted(() => vi.fn());
 vi.mock("../../../lib/novu/client", () => ({
@@ -36,7 +36,7 @@ const MINUTE = 60_000;
 /** A confirmed 1:1 session inside the 1h reminder window. */
 async function sessionIn(minutes: number) {
   const startsAt = new Date(Date.now() + minutes * MINUTE);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     await seedHost(),

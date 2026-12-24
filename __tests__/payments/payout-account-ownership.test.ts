@@ -30,8 +30,8 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/payments/payouts/payout-account-change", () => ({
-  consultantDefaultSwitchStamp: vi.fn(),
-  consultantPayoutFreezeUrl: vi.fn(),
+  expertDefaultSwitchStamp: vi.fn(),
+  expertPayoutFreezeUrl: vi.fn(),
   prepareAccountChangedNotice: vi.fn(),
 }));
 vi.mock("@/lib/payments/payouts/razorpay-payouts", () => ({
@@ -42,12 +42,12 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { DELETE, PATCH } from "@/app/api/consultant/payout-accounts/[id]/route";
+import { DELETE, PATCH } from "@/app/api/expert/payout-accounts/[id]/route";
 
 const params = { params: Promise.resolve({ id: "pa-1" }) };
 const patch = () =>
   PATCH(
-    new NextRequest("http://localhost/api/consultant/payout-accounts/pa-1", {
+    new NextRequest("http://localhost/api/expert/payout-accounts/pa-1", {
       method: "PATCH",
       body: JSON.stringify({ isDefault: true }),
     }),
@@ -55,7 +55,7 @@ const patch = () =>
   );
 const del = () =>
   DELETE(
-    new NextRequest("http://localhost/api/consultant/payout-accounts/pa-1", {
+    new NextRequest("http://localhost/api/expert/payout-accounts/pa-1", {
       method: "DELETE",
     }),
     params,
@@ -82,7 +82,7 @@ describe.each([
     const res = await call();
 
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "Consultant profile not found" });
+    expect(await res.json()).toEqual({ error: "Expert profile not found" });
     expect(mockFindAccount).not.toHaveBeenCalled();
   });
 

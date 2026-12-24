@@ -58,9 +58,9 @@ vi.mock("@sentry/nextjs", () => ({
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as Sentry from "@sentry/nextjs";
-import { postConsultantPayoutClawback as postRefundClawback } from "@/lib/payments/payouts/paid-consultant-clawback";
+import { postExpertPayoutClawback as postRefundClawback } from "@/lib/payments/payouts/paid-expert-clawback";
 import {
-  postConsultantPayoutClawback as postDisputeClawback,
+  postExpertPayoutClawback as postDisputeClawback,
   postPayoutClawback,
 } from "@/lib/payments/operations/reversal-engine";
 import {
@@ -114,9 +114,9 @@ function makeTx(extra: Record<string, unknown> = {}) {
   } as never;
 }
 
-const consultantClawback = {
+const expertClawback = {
   refundId: "refund",
-  consultantPayoutId: "payout",
+  expertPayoutId: "payout",
   expertProfileId: "profile",
   amountPaise: 15_000,
   reason: "refund",
@@ -140,7 +140,7 @@ it.each([
   "%s clawback: a throwing template still commits the journal, rings the payee once and leaves a render_failed trace",
   async (_door, post) => {
     const tx = makeTx();
-    await expect(post(tx, consultantClawback)).resolves.toBeUndefined();
+    await expect(post(tx, expertClawback)).resolves.toBeUndefined();
 
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(bells).toEqual([
@@ -169,7 +169,7 @@ it.each([
       transactionId: "journal",
       created: false,
     });
-    await post(tx, consultantClawback);
+    await post(tx, expertClawback);
     expect(bells).toHaveLength(1);
     expect(emails).toHaveLength(1);
   },
@@ -216,7 +216,7 @@ it("recovery and release ring the payee as bells only, once per new journal", as
     },
   });
   mockBalance.mockResolvedValue(20_000);
-  const payee = { rail: "CONSULTANT", expertProfileId: "profile" } as const;
+  const payee = { rail: "EXPERT", expertProfileId: "profile" } as const;
 
   await recoverClawbackOnPayout(tx, {
     payee,

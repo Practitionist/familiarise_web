@@ -18,12 +18,12 @@ it.each([
   [
     "host",
     { expertProfile: { id: "cp-1" }, learnerProfile: null },
-    "/dashboard/consultant/cp-1/support/requests/b_appt-1",
+    "/dashboard/expert/cp-1/support/requests/b_appt-1",
   ],
   [
     "participant",
     { expertProfile: null, learnerProfile: { id: "ce-1" } },
-    "/dashboard/consultee/ce-1/support/requests/b_appt-1",
+    "/dashboard/learner/ce-1/support/requests/b_appt-1",
   ],
 ])(
   "sends the %s to a booking support page that accepts booking keys",

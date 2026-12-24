@@ -2,11 +2,11 @@
 
 import { memo, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import ExpertMiniCard from "./ExpertMiniCard";
 
 interface ExpertRowProps {
-  experts: IConsultantCardData[];
+  experts: IExpertCardData[];
   badge?: "trending" | "new";
   isLoading?: boolean;
 }

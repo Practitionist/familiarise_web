@@ -12,8 +12,8 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   bookingEntitlement,
@@ -21,11 +21,11 @@ import {
 } from "@/lib/appointments/presentation-input";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
-const CONSULTANT = "cp-1";
+const EXPERT = "cp-1";
 
 function session(
   id: string,
@@ -56,16 +56,16 @@ const offGrid = session(
 const plan = {
   id: "plan-1",
   title: "Career call",
-  expertProfileId: CONSULTANT,
-  expertProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
+  expertProfileId: EXPERT,
+  expertProfile: { id: EXPERT, user: { name: "Coach", image: null } },
 };
-const consultee = { user: { name: "Buyer", image: null } };
+const learner = { user: { name: "Buyer", image: null } };
 
 const bigClass = Array.from({ length: 10_000 }, (_, i) =>
   session(`class-${i}`, inFuture(i * 24), inFuture(i * 24 + 1)),
 );
 
-const consultantRows = [
+const expertRows = [
   {
     id: "appt-inverted",
     appointmentType: "CONSULTATION",
@@ -73,7 +73,7 @@ const consultantRows = [
     consultation: {
       status: "APPROVED",
       consultationPlan: plan,
-      requestedBy: consultee,
+      requestedBy: learner,
     },
   },
   // An orphan: the type says consultation, the relation is gone.
@@ -91,7 +91,7 @@ const consultantRows = [
     mentorship: {
       status: "APPROVED",
       mentorshipPlan: { ...plan, title: "Weekly coaching" },
-      requestedBy: consultee,
+      requestedBy: learner,
     },
   },
   {
@@ -101,7 +101,7 @@ const consultantRows = [
     consultation: {
       status: "APPROVED",
       consultationPlan: plan,
-      requestedBy: consultee,
+      requestedBy: learner,
     },
   },
   {
@@ -116,10 +116,10 @@ const consultantRows = [
   },
 ] as unknown as TAppointment[];
 
-describe("consultant list mapper", () => {
+describe("expert list mapper", () => {
   it("maps impossible rows without throwing and draws only real sessions", () => {
-    const vms = mapConsultantAppointments(
-      { appointments: consultantRows, consultantId: CONSULTANT },
+    const vms = mapExpertAppointments(
+      { appointments: expertRows, expertId: EXPERT },
       NOW,
     );
     const byId = new Map(vms.map((vm) => [vm.appointmentId ?? vm.id, vm]));
@@ -140,7 +140,7 @@ describe("consultant list mapper", () => {
   }, 15_000);
 });
 
-describe("consultee list mapper", () => {
+describe("learner list mapper", () => {
   it("maps impossible rows without throwing", () => {
     const data = {
       consultations: [
@@ -151,7 +151,7 @@ describe("consultee list mapper", () => {
           appointment: { id: "appt-c1", occurrences: [inverted, offGrid] },
         },
       ],
-      subscriptions: [
+      mentorships: [
         {
           id: "s-1",
           status: "APPROVED",
@@ -162,17 +162,17 @@ describe("consultee list mapper", () => {
       webinars: [],
       classes: [],
       trials: [],
-    } as unknown as TConsulteeEventsResponse;
+    } as unknown as TLearnerEventsResponse;
 
-    const [consultation, subscription] = mapConsulteeEvents(data, NOW);
+    const [consultation, mentorship] = mapLearnerEvents(data, NOW);
     expect(consultation.occurrences.map((o) => o.occurrenceId)).toEqual([
       "off-grid",
     ]);
     expect(consultation.raw.rawOccurrences?.map((o) => o.id)).toEqual([
       "off-grid",
     ]);
-    expect(subscription.needsActionReason).toBe("AWAITING_SCHEDULING");
-    expect(subscription.occurrences).toEqual([]);
+    expect(mentorship.needsActionReason).toBe("AWAITING_SCHEDULING");
+    expect(mentorship.occurrences).toEqual([]);
   });
 });
 
@@ -195,7 +195,7 @@ function detailOf(appointment: Record<string, unknown>): TAppointmentDetail {
 }
 
 describe("detail mapper and presentation input", () => {
-  const names = { payer: "Buyer", consultant: "Coach" };
+  const names = { payer: "Buyer", expert: "Coach" };
 
   it("an approved consultation that lost its session says so and never throws", () => {
     const detail = detailOf({
@@ -211,10 +211,10 @@ describe("detail mapper and presentation input", () => {
           pricePaise: 100_000,
           priceCurrency: "INR",
         },
-        requestedBy: consultee,
+        requestedBy: learner,
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+    const { vm } = mapAppointmentDetail(detail, "learner", NOW);
     expect(vm.needsActionReason).toBe("NEEDS_RESCHEDULING");
     expect(() =>
       toPresentationInput(detail, {
@@ -239,10 +239,10 @@ describe("detail mapper and presentation input", () => {
           pricePaise: 100_000,
           priceCurrency: "INR",
         },
-        requestedBy: consultee,
+        requestedBy: learner,
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultant", NOW);
+    const { vm } = mapAppointmentDetail(detail, "expert", NOW);
     expect(vm.occurrences.map((o) => o.occurrenceId)).toEqual(["off-grid"]);
     expect(vm.raw.rawOccurrences?.map((o) => o.id)).toEqual(["off-grid"]);
     const input = toPresentationInput(detail, {
@@ -255,7 +255,7 @@ describe("detail mapper and presentation input", () => {
     ]);
   });
 
-  it("a subscription with no plan and no sessions maps to a placeholder", () => {
+  it("a mentorship with no plan and no sessions maps to a placeholder", () => {
     const detail = detailOf({
       id: "appt-planless",
       appointmentType: "MENTORSHIP",
@@ -265,11 +265,11 @@ describe("detail mapper and presentation input", () => {
         requestedAt: NOW,
         pendingPaymentUrl: null,
         mentorshipPlan: null,
-        requestedBy: consultee,
+        requestedBy: learner,
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
-    expect(vm.title).toBe("Subscription");
+    const { vm } = mapAppointmentDetail(detail, "learner", NOW);
+    expect(vm.title).toBe("Mentorship");
     expect(vm.needsActionReason).toBe("AWAITING_SCHEDULING");
     expect(bookingEntitlement(detail.appointment, NOW)).toBeNull();
     const input = toPresentationInput(detail, {
@@ -286,7 +286,7 @@ describe("detail mapper and presentation input", () => {
       appointmentType: "MENTORSHIP",
       occurrences: [],
     });
-    expect(() => mapAppointmentDetail(detail, "consultant", NOW)).not.toThrow();
+    expect(() => mapAppointmentDetail(detail, "expert", NOW)).not.toThrow();
     expect(() =>
       toPresentationInput(detail, {
         viewerId: null,
@@ -313,7 +313,7 @@ describe("detail mapper and presentation input", () => {
         },
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+    const { vm } = mapAppointmentDetail(detail, "learner", NOW);
     const input = toPresentationInput(detail, {
       viewerId: null,
       names,

@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { deriveBucket, noSessionLabel } from "@/lib/appointments/bucket";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
 import type { TAppointment } from "@/types/appointment";
 
@@ -32,7 +32,7 @@ describe("bookings with no live session", () => {
     expect(
       deriveBucket(
         { status: "APPROVED", occurrences: [], kind: "MENTORSHIP", now: NOW },
-        "consultant",
+        "expert",
       ),
     ).toEqual({
       bucket: "needsAction",
@@ -49,7 +49,7 @@ describe("bookings with no live session", () => {
           kind: "CONSULTATION",
           now: NOW,
         },
-        "consultee",
+        "learner",
       ),
     ).toEqual({
       bucket: "needsAction",
@@ -58,7 +58,7 @@ describe("bookings with no live session", () => {
     expect(
       deriveBucket(
         { status: "APPROVED", occurrences: [], kind: "CONSULTATION", now: NOW },
-        "consultee",
+        "learner",
       ).needsActionReason,
     ).toBe("NEEDS_RESCHEDULING");
   });
@@ -69,7 +69,7 @@ describe("bookings with no live session", () => {
     expect(noSessionLabel(null)).toBe("Not scheduled");
   });
 
-  it("the consultant list maps a slot-less subscription wrapper without crashing", () => {
+  it("the expert list maps a slot-less mentorship wrapper without crashing", () => {
     const wrapper = {
       id: "a-sub",
       appointmentType: "MENTORSHIP",
@@ -98,8 +98,8 @@ describe("bookings with no live session", () => {
         sessionsTotal: 8,
       },
     } as unknown as TAppointment;
-    const [vm] = mapConsultantAppointments(
-      { appointments: [wrapper], consultantId: "cp-1" },
+    const [vm] = mapExpertAppointments(
+      { appointments: [wrapper], expertId: "cp-1" },
       NOW,
     );
     expect(vm.bucket).toBe("needsAction");

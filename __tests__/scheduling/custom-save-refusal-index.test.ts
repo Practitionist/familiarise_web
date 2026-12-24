@@ -25,7 +25,7 @@ vi.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { PUT } from "@/app/api/user/consultants/[id]/route";
+import { PUT } from "@/app/api/user/experts/[id]/route";
 import { availabilityDigest } from "@/lib/scheduling/availability-digest";
 
 const ID = "0190a000-0000-7000-8000-000000000001";
@@ -51,7 +51,7 @@ const stored = [STORED_ENDED, STORED_UPCOMING];
 
 const save = (windows: { startsAt: Date; endsAt: Date }[]) =>
   PUT(
-    new NextRequest(`http://localhost/api/user/consultants/${ID}`, {
+    new NextRequest(`http://localhost/api/user/experts/${ID}`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

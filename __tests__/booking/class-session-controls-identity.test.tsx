@@ -59,7 +59,7 @@ function Harness({ sessions }: Readonly<{ sessions: ClassSessionRow[] }>) {
     appointmentId: "apt-1",
     classId: "class-1",
     expertProfileId: "profile-1",
-    role: "consultant",
+    role: "expert",
     liveSeats: 1,
     schedulingZone: "Asia/Kolkata",
     seatPriceFree: false,

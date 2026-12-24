@@ -65,7 +65,7 @@ describe("payWindowEnd", () => {
 });
 
 describe("validator lead time", () => {
-  const consultant = {
+  const expert = {
     userId: "u-1",
     scheduleType: ScheduleType.CUSTOM,
     availabilityWindowsWeekly: [],
@@ -86,7 +86,7 @@ describe("validator lead time", () => {
       "consultation",
       "c-1",
       [new Date("2030-01-01T11:00:00Z")],
-      consultant,
+      expert,
       { durationInHours: 0.5 },
       [],
       { overrideAvailabilityWindow: true, leadTimeMs: 2 * HOUR },
@@ -100,7 +100,7 @@ describe("validator lead time", () => {
       "consultation",
       "c-1",
       [new Date("2030-01-01T10:00:10Z")],
-      consultant,
+      expert,
       { durationInHours: 0.5 },
       [],
       { overrideAvailabilityWindow: true },
@@ -118,7 +118,7 @@ describe("single-session search", () => {
 
   it("starts no sooner than the lead-shifted clock it is handed", () => {
     // 10:05 now + 2 h lead: the search clock is 12:05, so 12:30 is first.
-    const consultant = {
+    const expert = {
       userId: "u-1",
       scheduleType: ScheduleType.CUSTOM,
       availabilityWindowsWeekly: [],
@@ -128,18 +128,18 @@ describe("single-session search", () => {
     };
     const block = bestBlockForSingleSession(
       "consultation",
-      consultant,
+      expert,
       2,
       new Set(),
       new Date("2030-01-01T12:05:00Z"),
       [],
-      consultant.availabilityWindowsCustom,
+      expert.availabilityWindowsCustom,
     );
     expect(block?.[0].toISOString()).toBe("2030-01-01T12:30:00.000Z");
   });
 
   it("keeps the rest of today's running weekly row (earliest fit)", () => {
-    const consultant = {
+    const expert = {
       userId: "u-1",
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [
@@ -157,11 +157,11 @@ describe("single-session search", () => {
     // 2030-01-01 is a Tuesday; 10:20 is inside the 09:00–17:00 row.
     const block = bestBlockForSingleSession(
       "consultation",
-      consultant as never,
+      expert as never,
       2,
       new Set(),
       new Date("2030-01-01T10:20:00Z"),
-      consultant.availabilityWindowsWeekly as never,
+      expert.availabilityWindowsWeekly as never,
       [],
     );
     expect(block?.[0].toISOString()).toBe("2030-01-01T10:30:00.000Z");

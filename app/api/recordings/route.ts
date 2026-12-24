@@ -6,7 +6,7 @@
  * `/api/organizations/[orgId]/recordings`.
  *
  * No pre-existing dashboard route for recordings — this IS the
- * canonical list endpoint. Per-consultant recordings page consumes
+ * canonical list endpoint. Per-expert recordings page consumes
  * this with `?orgScope=personal`.
  */
 

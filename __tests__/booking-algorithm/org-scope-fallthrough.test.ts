@@ -84,7 +84,7 @@ describe("fall-through 1 — the chat sidebar's Stream filter", () => {
   });
 });
 
-describe("fall-through 2 — the consultee events read", () => {
+describe("fall-through 2 — the learner events read", () => {
   it("pins every booking model to the org for an orgMember", async () => {
     vi.resetModules();
     // Typed as Mock so `.mock.calls[n][0]` is readable — the inferred
@@ -105,10 +105,10 @@ describe("fall-through 2 — the consultee events read", () => {
         trial: { findMany },
       },
     }));
-    const { readConsulteeEvents } =
-      await import("../../lib/data/consultee-events-read");
+    const { readLearnerEvents } =
+      await import("../../lib/data/learner-events-read");
 
-    await readConsulteeEvents("consultee-1", resolveAsLearner());
+    await readLearnerEvents("learner-1", resolveAsLearner());
 
     // Five reads, every one carrying the org pin somewhere in its where.
     expect(findMany).toHaveBeenCalledTimes(5);
@@ -139,7 +139,7 @@ describe("fall-through 3 — the trial list", () => {
           user: {
             id: USER,
             role: "LEARNER",
-            learnerProfileId: "consultee-1",
+            learnerProfileId: "learner-1",
           },
         };
       }),
@@ -159,7 +159,7 @@ describe("fall-through 3 — the trial list", () => {
     // The learner's own trials are pinned to the org's tag.
     const where = trialFindMany.mock.calls[0][0].where;
     expect(JSON.stringify(where)).toContain(`"organizationId":"${ORG}"`);
-    expect(JSON.stringify(where)).toContain('"learnerProfileId":"consultee-1"');
+    expect(JSON.stringify(where)).toContain('"learnerProfileId":"learner-1"');
   });
 });
 
@@ -185,7 +185,7 @@ describe("fall-through 4 — the consultation request list", () => {
             user: {
               id: USER,
               role: "LEARNER",
-              learnerProfileId: "consultee-1",
+              learnerProfileId: "learner-1",
             },
           },
         };
@@ -208,10 +208,10 @@ describe("fall-through 4 — the consultation request list", () => {
   });
 });
 
-describe("fall-through 5 — the consultant appointments list", () => {
+describe("fall-through 5 — the expert appointments list", () => {
   it("hands the resolved Scope down whole rather than a hand-rolled filter", async () => {
     vi.resetModules();
-    const readConsultantAppointmentsPage: Mock = vi.fn(async function () {
+    const readExpertAppointmentsPage: Mock = vi.fn(async function () {
       return {
         rows: [],
         nextCursor: null,
@@ -231,27 +231,27 @@ describe("fall-through 5 — the consultant appointments list", () => {
             user: {
               id: USER,
               role: "LEARNER",
-              learnerProfileId: "consultee-1",
+              learnerProfileId: "learner-1",
             },
           },
         };
       }),
       isPrivileged: () => false,
     }));
-    vi.doMock("../../lib/data/consultant-appointments", () => ({
+    vi.doMock("../../lib/data/expert-appointments", () => ({
       __esModule: true,
-      readConsultantAppointmentsPage,
+      readExpertAppointmentsPage,
     }));
     const { GET } = await import("../../app/api/scheduling/appointments/route");
 
     const res = await GET(
       new Request(
-        `http://localhost/api/scheduling/appointments?learnerProfileId=consultee-1&orgScope=${ORG}`,
+        `http://localhost/api/scheduling/appointments?learnerProfileId=learner-1&orgScope=${ORG}`,
       ) as never,
     );
 
     expect(res.status).toBe(200);
-    const args = readConsultantAppointmentsPage.mock.calls[0][0];
+    const args = readExpertAppointmentsPage.mock.calls[0][0];
     expect(args.scope).toEqual({
       kind: "orgMember",
       orgId: ORG,

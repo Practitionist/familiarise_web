@@ -51,7 +51,7 @@ describe("requested-slot verdicts", () => {
     expect(verdictFor(requested[2], null)).toEqual({ kind: "checking" });
   });
 
-  it("links the consultant's own conflicting booking and never names a party", () => {
+  it("links the expert's own conflicting booking and never names a party", () => {
     const own = {
       ...result,
       conflicts: [
@@ -110,11 +110,11 @@ describe("requested-slot verdicts", () => {
   it("pins the allocate page on the blocked slot and names the primary's reason", () => {
     expect(
       allocateHrefAt(
-        "/dashboard/consultant/c1/requests/r1/allocate?type=consultation",
+        "/dashboard/expert/c1/requests/r1/allocate?type=consultation",
         "2026-09-24T08:30:00",
       ),
     ).toBe(
-      "/dashboard/consultant/c1/requests/r1/allocate?type=consultation&at=2026-09-24T08%3A30%3A00.000Z",
+      "/dashboard/expert/c1/requests/r1/allocate?type=consultation&at=2026-09-24T08%3A30%3A00.000Z",
     );
     expect(resolvePrimaryTitle({ blocked: true, outsideHours: 0 })).toMatch(
       /pick another time/,

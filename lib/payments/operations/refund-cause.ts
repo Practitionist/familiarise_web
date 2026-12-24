@@ -7,9 +7,9 @@ import type {
  * Refund reasons keep the cancellation cause, which every later refund notice reads back.
  * `organisation` is the one that owns the plan, cancelling for the host's side.
  */
-export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
+export type CancelSide = "expert" | "learner" | "organisation" | "staff";
 
-const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
+const HOST_SIDE_CANCEL = /, (expert|organisation)-initiated\)$/;
 
 /**
  * Names the sessions a platform problem took beside the whole refund that returns them, so a smaller payment can
@@ -100,7 +100,7 @@ export function seatRemovalRefundReason(
 }
 
 export function rejectionRefundReason(kind: string, refundPct: number): string {
-  return `${kind} request rejected by consultant (${refundPct}%)`;
+  return `${kind} request rejected by expert (${refundPct}%)`;
 }
 
 /** The refund reasons of the staff doors that end bookings: moderation and a maintenance freeze. */
@@ -120,7 +120,7 @@ export const CLASS_SESSION_REFUND_REASON = {
 
 const SEAT_REMOVED_BY_ORGANISER =
   /^removed from (class|webinar) \S+ by the organiser /;
-const REQUEST_REJECTED = / request rejected by consultant \(\d+(\.\d+)?%\)$/;
+const REQUEST_REJECTED = / request rejected by expert \(\d+(\.\d+)?%\)$/;
 
 /** The required notice kind a refund with this reason announces, or null when it stays optional. */
 export function refundNoticeKind(

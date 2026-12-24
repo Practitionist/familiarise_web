@@ -31,7 +31,7 @@ import {
   type Mock,
   type MockedFunction,
 } from "vitest";
-const EXPERT = "consultant-expert";
+const EXPERT = "expert-expert";
 const ORG_SELLER = "org-seller-b";
 const ORG_OLDEST = "org-oldest-a";
 const PAYMENT_ID = "pay-catalog-1";

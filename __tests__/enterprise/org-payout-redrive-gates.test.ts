@@ -111,8 +111,8 @@ const mockAuditCreate = vi.hoisted(() =>
     return {};
   }),
 );
-/** No consultant payout carries the gateway id an operator names, unless a test says so. */
-const mockConsultantPayoutFindFirst = vi.hoisted(() =>
+/** No expert payout carries the gateway id an operator names, unless a test says so. */
+const mockExpertPayoutFindFirst = vi.hoisted(() =>
   vi.fn(async (_a: { where: Where }): Promise<Row | null> => null),
 );
 const mockDb = await vi.hoisted(async () => {
@@ -130,7 +130,7 @@ const mockDb = await vi.hoisted(async () => {
       findUnique: async () => OPEN_CONTROLS_ROW,
     }),
     expertPayout: strict("prisma.expertPayout", {
-      findFirst: (a: { where: Where }) => mockConsultantPayoutFindFirst(a),
+      findFirst: (a: { where: Where }) => mockExpertPayoutFindFirst(a),
     }),
     organizationPayout: strict("prisma.organizationPayout", {
       // Copies, as Prisma returns: a later write never changes what a reader saw.
@@ -893,7 +893,7 @@ describe("an operator resolves a parked organisation payout", () => {
     },
   );
 
-  it("paid: refuses a gateway payout already bound to a consultant payout, and writes nothing", async () => {
+  it("paid: refuses a gateway payout already bound to an expert payout, and writes nothing", async () => {
     const payout = await parked();
     process.env.RAZORPAYX_KEY_ID = "kx";
     process.env.RAZORPAYX_KEY_SECRET = "sx";
@@ -906,7 +906,7 @@ describe("an operator resolves a parked organisation payout", () => {
       reference_id: "op_1",
       fund_account_id: "fa_org",
     });
-    mockConsultantPayoutFindFirst.mockResolvedValueOnce({ id: "po_9" });
+    mockExpertPayoutFindFirst.mockResolvedValueOnce({ id: "po_9" });
 
     await expect(
       resolveParkedOrgPayout("op_1", {
@@ -917,7 +917,7 @@ describe("an operator resolves a parked organisation payout", () => {
     ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_ALREADY_BOUND" });
 
     expect(payout).toEqual(before);
-    expect(mockConsultantPayoutFindFirst).toHaveBeenCalledWith(
+    expect(mockExpertPayoutFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { providerPayoutId: "pout_real" } }),
     );
   });

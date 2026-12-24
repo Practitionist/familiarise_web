@@ -196,16 +196,16 @@ export async function readSlotForCaller(slotId: string) {
   const appointment = own.extraOf
     ? { ...withParentPlan(own), participants: own.extraOf.participants }
     : own;
-  const consultantProfileId = session.user.expertProfileId;
+  const expertProfileId = session.user.expertProfileId;
   const entitled =
     appointment.participants.length > 0 ||
-    (!!consultantProfileId &&
-      (slot.expertProfileId === consultantProfileId ||
-        resolvePlanOwnerIds(appointment).includes(consultantProfileId)) &&
+    (!!expertProfileId &&
+      (slot.expertProfileId === expertProfileId ||
+        resolvePlanOwnerIds(appointment).includes(expertProfileId)) &&
       (await mayHostSession(
         prisma,
         hostedPlanOf(appointment),
-        consultantProfileId,
+        expertProfileId,
       ))) ||
     isPrivileged(session.user.role);
 
@@ -217,7 +217,7 @@ export async function readSlotForCaller(slotId: string) {
     return null;
   }
 
-  return { slot, appointment, userId, expertProfileId: consultantProfileId };
+  return { slot, appointment, userId, expertProfileId };
 }
 
 type SessionCallMember = { user_id: string; role: string };
@@ -285,14 +285,14 @@ function collectAppointmentProfiles(
 
 async function ensureOccurrenceProfileMapped(args: {
   occurrenceProfileId: string | null;
-  callerConsultantProfileId: string | null | undefined;
+  callerExpertProfileId: string | null | undefined;
   callerUserId: string;
   profileToUser: Map<string, string>;
   userToName: Map<string, string>;
 }): Promise<void> {
   const { occurrenceProfileId, profileToUser, userToName } = args;
   if (!occurrenceProfileId || profileToUser.has(occurrenceProfileId)) return;
-  if (args.callerConsultantProfileId === occurrenceProfileId) {
+  if (args.callerExpertProfileId === occurrenceProfileId) {
     profileToUser.set(occurrenceProfileId, args.callerUserId);
     return;
   }
@@ -426,7 +426,7 @@ async function resolveSessionCallProfile(
       slot: anchor,
       appointment,
       userId: callerUserId,
-      expertProfileId: callerConsultantProfileId,
+      expertProfileId: callerExpertProfileId,
     } = authorized;
     if (!anchor.appointmentId || isDeadOccurrence(anchor)) return null;
 
@@ -436,7 +436,7 @@ async function resolveSessionCallProfile(
     collectAppointmentProfiles(appointment, profileToUser, userToName);
     await ensureOccurrenceProfileMapped({
       occurrenceProfileId: anchor.expertProfileId,
-      callerConsultantProfileId,
+      callerExpertProfileId,
       callerUserId,
       profileToUser,
       userToName,
@@ -632,8 +632,8 @@ function buildCallCustom(args: {
     profile,
   );
 
-  const consultantUserId = profile?.hostUserIds[0] ?? null;
-  const consulteeUserId = profile?.guestUserIds[0] ?? null;
+  const expertUserId = profile?.hostUserIds[0] ?? null;
+  const learnerUserId = profile?.guestUserIds[0] ?? null;
   const hostUserIds = profile?.hostControlUserIds ?? [];
 
   return {
@@ -653,9 +653,9 @@ function buildCallCustom(args: {
           organization_id: args.organizationId,
         }
       : {}),
-    ...(consultantUserId ? { consultantUserId } : {}),
+    ...(expertUserId ? { consultantUserId: expertUserId } : {}),
     ...(hostUserIds.length > 0 ? { hostUserIds } : {}),
-    ...(consulteeUserId ? { consulteeUserId } : {}),
+    ...(learnerUserId ? { learnerUserId } : {}),
     ...(profile
       ? {
           sessionStartsAt: profile.startsAt.toISOString(),

@@ -789,7 +789,7 @@ any other write.
 // Verify user has correct Stream role
 import { mapRoleToStream } from "@/lib/user";
 
-const userRole = userDetails.role; // "CONSULTANT", "LEARNER", etc.
+const userRole = userDetails.role; // "EXPERT", "LEARNER", etc.
 const streamRole = mapRoleToStream(userRole);
 
 console.log("User role:", userRole);
@@ -1215,7 +1215,7 @@ curl -X GET "http://localhost:3000/api/stream/debug?userId=USER_ID"
 
 - User details
 - All channels user is member of
-- Consultations, subscriptions, webinars, classes
+- Consultations, mentorships, webinars, classes
 - Channel member counts
 - Message counts
 
@@ -1228,7 +1228,7 @@ curl -X GET "http://localhost:3000/api/stream/debug?userId=USER_ID"
     "id": "user_123",
     "name": "John Doe",
     "email": "john@example.com",
-    "role": "CONSULTANT"
+    "role": "EXPERT"
   },
   "channels": [
     {
@@ -1241,7 +1241,7 @@ curl -X GET "http://localhost:3000/api/stream/debug?userId=USER_ID"
     }
   ],
   "consultations": [],
-  "subscriptions": []
+  "mentorships": []
 }
 ```
 

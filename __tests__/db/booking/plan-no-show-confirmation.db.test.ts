@@ -68,7 +68,7 @@ import {
   confirmSessionOutcome,
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import {
   confirmedAt,
   fileReport,
@@ -128,7 +128,7 @@ const DOORS: Record<string, Door> = {
     overturnSessionOutcome({
       occurrenceId,
       outcome: "HOST_ABSENT",
-      actorUserId: (await seedConsultee()).userId,
+      actorUserId: (await seedLearner()).userId,
     }),
 };
 
@@ -139,7 +139,7 @@ it.each(Object.keys(DOORS))(
     const once = {
       extendedDays: 7,
       dropped: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     };
 
@@ -173,7 +173,7 @@ it("reaches both sides with their bells and appointment emails switched off: bot
   expect(await planAfter(plan)).toEqual({
     extendedDays: 7,
     dropped: 0,
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
     ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
   });
   const bells = await prisma.notificationOutbox.findMany({
@@ -205,7 +205,7 @@ it("a window-close pass whose notice emails fail to render reports them once for
   for (const { plan } of [first, second]) {
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 7,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
   }
   const perRecipient = vi
@@ -248,7 +248,7 @@ it("the learner's agreeing report confirms the miss before the window closes: on
   const once = {
     extendedDays: 7,
     dropped: 0,
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
     ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
   };
 
@@ -267,7 +267,7 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
   await overturnSessionOutcome({
     occurrenceId: missed,
     outcome: "HELD",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
   expect(
@@ -278,7 +278,7 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
   ).toEqual({ completionStatus: "COMPLETED", outcome: "HELD" });
   expect(await planAfter(plan)).toMatchObject({
     extendedDays: 7,
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
   });
 });
 
@@ -315,7 +315,7 @@ it("confirmed a day after the plan's end, the plan reopens until 7 days after th
     new Date(at.getTime() + 7 * DAY_MS),
   );
   expect(await planAfter(plan)).toMatchObject({
-    strikes: ["CONSULTANT_NO_SHOW"],
+    strikes: ["EXPERT_NO_SHOW"],
     ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
   });
 });
@@ -379,7 +379,7 @@ describe.each([
       expect(await planAfter(plan)).toEqual({
         extendedDays: 0,
         dropped: 0,
-        strikes: ["CONSULTANT_NO_SHOW"],
+        strikes: ["EXPERT_NO_SHOW"],
         ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
       });
       const bells = await bellsFor(plan);

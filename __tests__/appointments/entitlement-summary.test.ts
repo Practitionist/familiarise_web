@@ -4,7 +4,7 @@
  */
 import { expect, it } from "vitest";
 import { entitlementSummary } from "@/lib/appointments/presentation-input";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 
 const DAY = 24 * 3_600_000;
 const START = new Date("2026-01-05T00:00:00.000Z");
@@ -19,7 +19,7 @@ const session = (day: number, completionStatus: string) => ({
 });
 
 it("counts only never-placed sessions as not held once the plan ended", () => {
-  const e = subscriptionEntitlement({
+  const e = mentorshipEntitlement({
     sessionsTotal: 4,
     sessionsRefunded: 0,
     sessionsPerWeek: 1,

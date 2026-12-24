@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
-import { seedConsultee, seedHost, seedPaidSubscription } from "./harness";
+import { seedLearner, seedHost, seedPaidMentorship } from "./harness";
 
 vi.mock("../../../lib/feature-flags", async () => {
   const state = { live: true };
@@ -59,8 +59,8 @@ afterEach(() => vi.useRealTimers());
 /** A mentorship whose ₹800 weekly parts are added one by one, each dated at `holdUntilAt`. */
 async function seedPlan() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const { appointmentId } = await seedPaidSubscription(
+  const buyer = await seedLearner();
+  const { appointmentId } = await seedPaidMentorship(
     host,
     buyer,
     new Date("2027-01-01T00:00:00.000Z"),

@@ -180,10 +180,10 @@ const HELD_KEY = "occ:occ-1:pay:pay-1";
 const MARKER: RefundOwedMarker = {
   paymentId: "pay-1",
   amountPaise: 25_000,
-  key: "consultant-no-show:pay-1",
+  key: "expert-no-show:pay-1",
   reason: "the expert did not join",
 };
-const CORRELATION = "owed-already-held:pay-1:consultant-no-show:pay-1";
+const CORRELATION = "owed-already-held:pay-1:expert-no-show:pay-1";
 
 function txWith(opts: {
   heldKey: string | null;
@@ -237,7 +237,7 @@ beforeEach(() => {
 });
 
 describe("stampOwedOrHeld when another door's marker holds the payment", () => {
-  it("records one strict event and holds the consultant and organisation earnings under OPERATOR, keyed on it", async () => {
+  it("records one strict event and holds the expert and organisation earnings under OPERATOR, keyed on it", async () => {
     const held = await stampOwedOrHeld(txWith({ heldKey: HELD_KEY }), MARKER);
     expect(held).toMatchObject({ heldKey: HELD_KEY, heldPaise: 1_000 });
     expect(mockRecordSystemEvent).toHaveBeenCalledWith(
@@ -253,7 +253,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
     };
     expect(mockPlaceHolds).toHaveBeenCalledWith(
       expect.anything(),
-      "consultant",
+      "expert",
       new Map([["ce-1", hold]]),
       "OPERATOR",
     );
@@ -276,7 +276,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
 
   it("an earning that keeps moving rolls the door back with a plain retryable 409", async () => {
     mockPlaceHolds.mockRejectedValueOnce(
-      new EarningsHoldRaceError("consultant", ["ce-1"]),
+      new EarningsHoldRaceError("expert", ["ce-1"]),
     );
     await expect(
       stampOwedOrHeld(txWith({ heldKey: HELD_KEY }), MARKER),

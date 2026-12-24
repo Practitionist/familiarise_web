@@ -27,7 +27,7 @@ vi.mock("../../../../../utils/appointmentlock", () => ({
   CHECKOUT_LOCK_TTL_MS: {},
   EventFullError: class extends Error {},
   EventCheckoutBusyError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
+  LearnerBookingBusyError: class extends Error {},
   lockSlotBooking: vi.fn(async function () {
     return { key: "k" };
   }),
@@ -40,10 +40,10 @@ vi.mock("../../../../../utils/appointmentlock", () => ({
     return { key: "k" };
   }),
   unlockEventCheckout: vi.fn(),
-  lockConsulteeBooking: vi.fn(async function () {
+  lockLearnerBooking: vi.fn(async function () {
     return { key: "k" };
   }),
-  unlockConsulteeBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
   RequestCapBusyError: class extends Error {},
   lockRequestCap: vi.fn(async function () {
     return { key: "cap" };

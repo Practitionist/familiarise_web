@@ -9,7 +9,7 @@ import prisma from "@/lib/prisma";
 import { setSentryIdentityFromSession } from "@/lib/observability/identity";
 import { ensureOrgWorkspaceProfile } from "@/lib/profiles/ensure-org-workspace-profile";
 import {
-  canAddConsultantIdentity,
+  canAddExpertIdentity,
   isFullyOnboarded,
 } from "@/utils/onboarding-shared";
 import { canUseOnboardingGate } from "@/utils/onboarding-completion";
@@ -204,7 +204,7 @@ export async function requireNotOnboarded() {
       : "";
     const wantsAdd =
       new URLSearchParams(query).get("add") === "EXPERT" &&
-      canAddConsultantIdentity(session.user);
+      canAddExpertIdentity(session.user);
     if (!wantsAdd) redirect("/dashboard");
   }
   return session;

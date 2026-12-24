@@ -121,7 +121,7 @@ describe("cleanup registry metadata", () => {
       "advance-program-cycles",
       "auto-renew-contracts",
       "create-payout-batch",
-      "detect-consultant-no-shows",
+      "detect-expert-no-shows",
       "dunning",
       "expire-contracts",
       "expire-referral-credits",

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** `/dashboard/consultee/<id>/appointments/<appointmentId>`: one booking. */
+/** `/dashboard/learner/<id>/appointments/<appointmentId>`: one booking. */
 export function appointmentDetailScreen(page: Page) {
   return {
     heading: (title: string) =>

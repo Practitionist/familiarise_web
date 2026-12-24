@@ -120,7 +120,7 @@ describe.each([
     } as unknown as Parameters<typeof preparePaymentFailedEmail>[1]);
     expect(mockRender.mock.calls[0][0]).toMatchObject({
       appointmentType: word,
-      consultantName: "Asha Rao",
+      expertName: "Asha Rao",
       retryUrl: expect.stringContaining(retryPath),
     });
   });
@@ -136,7 +136,7 @@ describe.each([
     );
     expect(mockRender.mock.calls[0][0]).toMatchObject({
       appointmentType: word,
-      consultantName: "Asha Rao",
+      expertName: "Asha Rao",
     });
   });
 });

@@ -4,7 +4,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 
-import { ProfileAnchorTabs } from "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs";
+import { ProfileAnchorTabs } from "@/app/explore/experts/[expertId]/components/ProfileAnchorTabs";
 
 type Entry = { target: Element; isIntersecting: boolean };
 

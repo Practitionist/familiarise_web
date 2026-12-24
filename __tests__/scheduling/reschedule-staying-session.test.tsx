@@ -113,7 +113,7 @@ function calendarData() {
     cell(STAYING + HOUR, "available"),
   ];
   return {
-    consultantDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
     serverCells: new Map(cells.map((c) => [c.startMs, c])),
     cellsWindow: {
       startMs: Date.UTC(2026, 10, 21, 18, 30),
@@ -123,7 +123,7 @@ function calendarData() {
     eventSlots: [MOVING, MOVING + ATOM, STAYING, STAYING + ATOM].map(atom),
     eventTentativeSlots: [],
     eventOccurrences: OCCURRENCES,
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     leadMs: null,
     loading: false,
@@ -140,8 +140,8 @@ function calendarData() {
 function renderReschedule() {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
-      eventType="subscription"
+      expertId="c1"
+      eventType="mentorship"
       eventId="sub-1"
       sessionDurationInHours={1}
       mode="select"

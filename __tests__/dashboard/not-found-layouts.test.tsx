@@ -13,8 +13,8 @@ const mockNotFound = vi.hoisted(() =>
   }),
 );
 const mockRequireOnboarded = vi.hoisted(() => vi.fn());
-const mockConsultantProfile = vi.hoisted(() => vi.fn());
-const mockConsulteeProfile = vi.hoisted(() => vi.fn());
+const mockExpertProfile = vi.hoisted(() => vi.fn());
+const mockLearnerProfile = vi.hoisted(() => vi.fn());
 const mockOrgDetails = vi.hoisted(() => vi.fn());
 const mockWorkspaceCount = vi.hoisted(() => vi.fn());
 
@@ -34,10 +34,10 @@ vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
-      findUnique: (args: unknown) => mockConsultantProfile(args),
+      findUnique: (args: unknown) => mockExpertProfile(args),
     },
     learnerProfile: {
-      findUnique: (args: unknown) => mockConsulteeProfile(args),
+      findUnique: (args: unknown) => mockLearnerProfile(args),
     },
     orgMembership: { count: () => mockWorkspaceCount() },
   },
@@ -48,14 +48,14 @@ vi.mock("@/lib/data/org-details-server", () => ({
 vi.mock("@/lib/dashboard/account-href", () => ({
   accountSettingsHref: () => "/account",
 }));
-vi.mock(
-  "@/app/dashboard/consultant/[consultantId]/ConsultantDashboardLayout",
-  () => ({ __esModule: true, default: () => null }),
-);
-vi.mock(
-  "@/app/dashboard/consultee/[consulteeId]/ConsulteeDashboardLayout",
-  () => ({ __esModule: true, default: () => null }),
-);
+vi.mock("@/app/dashboard/expert/[expertId]/ExpertDashboardLayout", () => ({
+  __esModule: true,
+  default: () => null,
+}));
+vi.mock("@/app/dashboard/learner/[learnerId]/LearnerDashboardLayout", () => ({
+  __esModule: true,
+  default: () => null,
+}));
 vi.mock("@/app/dashboard/organization/[orgId]/OrgDashboardShell", () => ({
   __esModule: true,
   default: () => null,
@@ -79,11 +79,11 @@ const OWNER = { id: "u1", role: "LEARNER", orgWorkspaceProfileId: "w1" };
 
 const SEGMENTS = [
   {
-    dir: "app/dashboard/consultant/[consultantId]",
-    param: "consultantId",
+    dir: "app/dashboard/expert/[expertId]",
+    param: "expertId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, role: "CONSULTANT", expertProfileId: "real" },
+        user: { ...OWNER, role: "EXPERT", expertProfileId: "real" },
       });
     },
     arrangeForeign: () => {
@@ -93,8 +93,8 @@ const SEGMENTS = [
     },
   },
   {
-    dir: "app/dashboard/consultee/[consulteeId]",
-    param: "consulteeId",
+    dir: "app/dashboard/learner/[learnerId]",
+    param: "learnerId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
         user: { ...OWNER, learnerProfileId: "real" },
@@ -181,12 +181,12 @@ describe("dashboard role roots 404 from their layout", () => {
     mockRequireOnboarded.mockResolvedValue({
       user: { id: "admin", role: "ADMIN" },
     });
-    mockConsultantProfile.mockResolvedValue({ id: "c1" });
-    const Layout = await load("app/dashboard/consultant/[consultantId]");
+    mockExpertProfile.mockResolvedValue({ id: "c1" });
+    const Layout = await load("app/dashboard/expert/[expertId]");
     await expect(
       Layout({
         children: "kids",
-        params: Promise.resolve({ consultantId: "c1" }),
+        params: Promise.resolve({ expertId: "c1" }),
       }),
     ).resolves.toBeTruthy();
   });
@@ -195,19 +195,19 @@ describe("dashboard role roots 404 from their layout", () => {
     mockRequireOnboarded.mockResolvedValue({
       user: { id: "admin", role: "STAFF" },
     });
-    mockConsulteeProfile.mockResolvedValue(null);
-    const Layout = await load("app/dashboard/consultee/[consulteeId]");
+    mockLearnerProfile.mockResolvedValue(null);
+    const Layout = await load("app/dashboard/learner/[learnerId]");
     await expect(
       Layout({
         children: "kids",
-        params: Promise.resolve({ consulteeId: "nope" }),
+        params: Promise.resolve({ learnerId: "nope" }),
       }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it.each([
-    ["app/dashboard/consultant/[consultantId]", "consultantId"],
-    ["app/dashboard/consultee/[consulteeId]", "consulteeId"],
+    ["app/dashboard/expert/[expertId]", "expertId"],
+    ["app/dashboard/learner/[learnerId]", "learnerId"],
   ])("%s answers an owner from the session alone", async (dir, param) => {
     mockRequireOnboarded.mockResolvedValue({
       user: { ...OWNER, expertProfileId: "c1", learnerProfileId: "e1" },
@@ -217,12 +217,12 @@ describe("dashboard role roots 404 from their layout", () => {
       Layout({
         children: "kids",
         params: Promise.resolve({
-          [param]: param === "consultantId" ? "c1" : "e1",
+          [param]: param === "expertId" ? "c1" : "e1",
         }),
       }),
     ).resolves.toBeTruthy();
-    expect(mockConsultantProfile).not.toHaveBeenCalled();
-    expect(mockConsulteeProfile).not.toHaveBeenCalled();
+    expect(mockExpertProfile).not.toHaveBeenCalled();
+    expect(mockLearnerProfile).not.toHaveBeenCalled();
   });
 });
 

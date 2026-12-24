@@ -76,7 +76,7 @@ export function createEarningsHoldStore<
   C extends FakeEarning = FakeEarning,
   O extends FakeEarning = FakeEarning,
 >() {
-  const consultant: C[] = [];
+  const expert: C[] = [];
   const org: O[] = [];
   const holds: FakeHold[] = [];
   let seq = 0;
@@ -191,14 +191,14 @@ export function createEarningsHoldStore<
   };
 
   return {
-    consultant,
+    expert,
     org,
     holds,
     db: {
-      expertEarnings: earningsTable(consultant, "expertEarningsId"),
+      expertEarnings: earningsTable(expert, "expertEarningsId"),
       organizationEarnings: earningsTable(org, "organizationEarningsId"),
       earningsHold,
-      // The reversal writer's row for each consultant earning it reverses.
+      // The reversal writer's row for each expert earning it reverses.
       expertEarningsReversal: {
         create: vi.fn(async function () {
           return {};

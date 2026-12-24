@@ -101,7 +101,7 @@ vi.mock("../../lib/prisma", () => {
           mockRaceWinner = null;
           throw Object.assign(new Error("unique"), {
             code: "P2002",
-            meta: { target: ["consultantProfileId", "tdsCatchUpFy"] },
+            meta: { target: ["expertProfileId", "tdsCatchUpFy"] },
           });
         }
         return { count: 1 };

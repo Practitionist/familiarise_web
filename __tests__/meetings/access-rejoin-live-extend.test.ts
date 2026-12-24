@@ -464,9 +464,9 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
     }
   });
 
-  it("leaves 1:1 consultee permissions untouched, since Stream rejects any name outside publish permissions", async () => {
+  it("leaves 1:1 learner permissions untouched, since Stream rejects any name outside publish permissions", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "user-consultee", banned: false },
+      user: { id: "user-learner", banned: false },
     });
     mockUserFindUnique.mockResolvedValue({ expertProfile: null });
     mockMeetingFindUnique.mockResolvedValue(
@@ -715,7 +715,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
       "cutShort",
     );
     expect(
-      slotStatus({ ...baseVm, outcome: "CONSULTANT_NO_SHOW" }, 15 * MINUTE),
+      slotStatus({ ...baseVm, outcome: "EXPERT_NO_SHOW" }, 15 * MINUTE),
     ).toBe("noShow");
     expect(
       slotStatus({ ...baseVm, outcome: "INCONCLUSIVE" }, 15 * MINUTE),

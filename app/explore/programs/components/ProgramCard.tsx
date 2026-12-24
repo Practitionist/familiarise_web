@@ -83,7 +83,7 @@ function ProgramScoreLine({
   );
 }
 
-/** Extract consultant headline from plan data if available. */
+/** Extract expert headline from plan data if available. */
 function getProgramInstructor(program: Program): { headline: string } | null {
   const headline = program.expertProfile?.headline;
   if (headline) return { headline };

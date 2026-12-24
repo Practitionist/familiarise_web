@@ -3,14 +3,14 @@
  */
 
 /**
- * A CREDIT_POOL subscription meters every allocation batch per session, each
+ * A CREDIT_POOL mentorship meters every allocation batch per session, each
  * over-cap batch carries its own OverageEvent, and a re-bought seat's refund
  * reverses only that sale. Runs the real metering, settlement and reversal
  * code against an in-memory stand-in for the rows they touch.
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { recordSubscriptionAllocationCap } from "@/lib/booking/allocation/commit/subscription-cap";
+import { recordMentorshipAllocationCap } from "@/lib/booking/allocation/commit/mentorship-cap";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
@@ -115,9 +115,9 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       s.meter[k] = stepped(s.meter[k], data[k]);
   };
 
-  // The parent payment's one consultant earning, waiting out its hold.
+  // The parent payment's one expert earning, waiting out its hold.
   const holds = createEarningsHoldStore();
-  holds.consultant.push({
+  holds.expert.push({
     id: "ce-1",
     paymentId: "pay-1",
     status: "PENDING",
@@ -363,12 +363,12 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   /** One allocation batch; `replace` re-places the whole plan with these sessions. */
   const allocate = (ids: string[], replace = false) => {
     s.live = replace ? [...ids] : [...s.live, ...ids];
-    return recordSubscriptionAllocationCap(tx, "sub-1", "consultee-1", ids);
+    return recordMentorshipAllocationCap(tx, "sub-1", "learner-1", ids);
   };
   return { s, tx, allocate, holds };
 }
 
-describe("a CREDIT_POOL subscription meters each batch per session", () => {
+describe("a CREDIT_POOL mentorship meters each batch per session", () => {
   it("meters one session on the first allocation and passes a per-session cap", async () => {
     const w = world(
       {
@@ -460,7 +460,7 @@ describe("a LICENSED_SEAT subscription that charges the member", () => {
     expect(w.s.intents.size).toBe(2);
     // The parent's earning waits on the unpaid member charges: one OVERAGE
     // hold keyed on the parent, however many batches went over the cap.
-    expect(w.holds.consultant[0]).toMatchObject({
+    expect(w.holds.expert[0]).toMatchObject({
       status: "HELD",
       preHoldStatus: "PENDING",
     });

@@ -107,7 +107,7 @@ The four call roles hold exactly these lists (`CALL_ROLE_GRANTS` in `lib/stream/
 The live app still holds eight more grants, listed by role in `PLANNED_GRANT_REMOVALS` in the same file. The one that matters is `mute-users-owner` on `call_member`: in a call created before calls were system-owned, it is how its creator mutes others until they rejoin as `host`. They go in one owner-approved run once every person-created call has ended (a room lives at most 12 hours); see [setup, section 1](./02-setup-configuration.md#1-app-settings-call-type-hardening--webhook-subscription-scriptsstreamensurets).
 
 - **Chat Channel Topology**:
-  - `dm-<a>-<b>` (`dmh-<sha256>` when exceeding 64 bytes): Canonical 1:1 personal thread between a consultant and consultee across consultations, subscriptions, webinars, and classes.
+  - `dm-<a>-<b>` (`dmh-<sha256>` when exceeding 64 bytes): Canonical 1:1 personal thread between an expert and learner across consultations, mentorships, webinars, and classes.
   - `dmo-<orgHash>-<pairHash>`: Enterprise tenant-isolated 1:1 thread carrying `custom.organization_id = orgId`.
   - `webinar-<id>` / `class-<id>`: Moderated `team` cohort channels with host, `ACCEPTED` collaborators, and enrolled participants.
   - `collab-webinar-<planId>` / `collab-class-<planId>`: Private back-channel thread between plan owner and `ACCEPTED` co-hosts.
@@ -265,7 +265,7 @@ To prevent pulling Stream's heavy WebRTC and Chat bundles into initial server-re
 | Capability / Pattern                                         | Current Architectural Rule & Guardrail                                                                                                                                    |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Guest or Magic-Link Call Entry**                           | `guest_user_creation_disabled: true` enforced; every attendee must hold an authenticated session and grant DPDP `STREAM_DATA_PROCESSING` consent.                         |
-| **Consultee-to-Consultee Peer DMs**                          | `canDirectMessage` (`lib/stream/dm-eligibility.ts`) enforces strict consultant ↔ consultee eligibility (`APPROVED`, `SCHEDULED`, `COMPLETED`).                            |
+| **Learner-to-Learner Peer DMs**                              | `canDirectMessage` (`lib/stream/dm-eligibility.ts`) enforces strict expert ↔ learner eligibility (`APPROVED`, `SCHEDULED`, `COMPLETED`).                                  |
 | **Per-Call Scoped JWTs on `StreamVideoClient`**              | Video tokens are user-scoped (`generateUserToken` with `iat` + `exp`) for the tab-wide singleton client; admission is gated server-side by `/join` + `call_member` role.  |
 | **`livestream` Call Type + HLS Egress for Webinars/Classes** | All sessions up to ~100 seats run on `default` with Backstage + muted defaults; Stream Dynascale bills view-only WebRTC peers at viewer rates without 10–15s HLS latency. |
 

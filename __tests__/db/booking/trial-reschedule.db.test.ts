@@ -1,7 +1,7 @@
 /**
  * A trial reschedule through its real doors: each side moves a trial once, at
- * least 24 hours out, to one named window. The consultee's time inside open
- * hours confirms at once and moves the session in place; the consultant's
+ * least 24 hours out, to one named window. The learner's time inside open
+ * hours confirms at once and moves the session in place; the expert's
  * waits for the learner's Accept; a decline restores the original time and
  * costs no move; the second move by the same side is refused with the cap
  * codes.
@@ -72,7 +72,7 @@ async function scheduledTrial() {
   const asExpert = () => {
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Expert",

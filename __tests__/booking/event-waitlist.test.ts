@@ -341,7 +341,7 @@ describe("joinEventWaitlist", () => {
   const join = (over: Record<string, unknown> = {}) =>
     joinEventWaitlist({
       userId: "u-1",
-      viewerConsultantProfileId: null,
+      viewerExpertProfileId: null,
       session: null,
       kind: "WEBINAR",
       eventId: "web-1",
@@ -390,7 +390,7 @@ describe("joinEventWaitlist", () => {
     [
       "the caller hosts it",
       {},
-      { viewerConsultantProfileId: "cp-host" },
+      { viewerExpertProfileId: "cp-host" },
       "SELF_BOOKING",
     ],
     ["the caller holds a seat", {}, { userId: "seat-0" }, "ALREADY_REGISTERED"],
@@ -577,7 +577,7 @@ describe("availability is re-read inside the join transaction", () => {
     await expect(
       joinEventWaitlist({
         userId: "u-1",
-        viewerConsultantProfileId: null,
+        viewerExpertProfileId: null,
         session: null,
         kind: "WEBINAR",
         eventId: "web-1",
@@ -593,7 +593,7 @@ describe("a running class with late join open counts as on sale", () => {
   const joinClass = () =>
     joinEventWaitlist({
       userId: "u-1",
-      viewerConsultantProfileId: null,
+      viewerExpertProfileId: null,
       session: null,
       kind: "CLASS",
       eventId: "cls-1",
@@ -665,7 +665,7 @@ describe("a published class whose dates are not all set", () => {
   const join = () =>
     joinEventWaitlist({
       userId: "u-1",
-      viewerConsultantProfileId: null,
+      viewerExpertProfileId: null,
       session: null,
       kind: "CLASS",
       eventId: "cls-1",

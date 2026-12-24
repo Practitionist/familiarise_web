@@ -123,7 +123,7 @@ describe("leaving the lobby releases the camera and microphone", () => {
 describe("where it goes back to", () => {
   it("routes through the go resolver, which picks the viewer's own side", async () => {
     // #1527 — one URL for every viewer; /dashboard/go/auto resolves the
-    // consultant or consultee tree server-side.
+    // expert or learner tree server-side.
     await click(render());
     expect(push).toHaveBeenCalledWith("/dashboard/go/auto/appointments");
   });

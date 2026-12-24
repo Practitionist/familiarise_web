@@ -37,7 +37,7 @@ import { seedHost } from "./booking/harness";
 import { POST as publishRoute } from "../../app/api/digital-products/[productId]/publish/route";
 import { writeListingEditTx } from "../../lib/digital-products/price-history";
 import {
-  getConsultantDigitalProducts,
+  getExpertDigitalProducts,
   getPublicDigitalProductBySlug,
   listPublicDigitalProducts,
 } from "../../lib/data/digital-products-public";
@@ -135,7 +135,7 @@ it("strikes the publication price through on the cards and the page after a cut"
     550_000, 200_000,
   ]);
 
-  const [card] = await getConsultantDigitalProducts(product.expertProfileId);
+  const [card] = await getExpertDigitalProducts(product.expertProfileId);
   const cutAt = (await history(product.id))[1].effectiveFrom.getTime();
   expect(card).toMatchObject({
     id: product.id,
@@ -213,7 +213,7 @@ it("shows a product published before price history no earlier price until its re
       writeListingEditTx(tx, product.id, { pricePaise }, new Date()),
     );
   const shown = async () => {
-    const [card] = await getConsultantDigitalProducts(product.expertProfileId);
+    const [card] = await getExpertDigitalProducts(product.expertProfileId);
     const page = await getPublicDigitalProductBySlug(product.slug);
     return [card.struckPricePaise, page?.struckPricePaise];
   };

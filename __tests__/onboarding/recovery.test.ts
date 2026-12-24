@@ -56,7 +56,7 @@ const mockTransaction = prisma.$transaction as unknown as Mock;
 const mockFindUnique = prisma.user.findUnique as unknown as Mock;
 const mockEnsureConsent = ensureConsentPurposes as unknown as Mock;
 
-const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
+const learnerBody = (overrides: Record<string, unknown> = {}) => ({
   path: "LEARNER",
   name: "Ada Lovelace",
   email: "ada@example.com",
@@ -108,7 +108,7 @@ describe("processOnboardingData claim-first CAS", () => {
 
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ marketingConsent: true }),
+      learnerBody({ marketingConsent: true }),
       PROVENANCE,
     );
 
@@ -136,7 +136,7 @@ describe("processOnboardingData claim-first CAS", () => {
   it("refuses a payload without consent before opening a transaction", async () => {
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ termsAccepted: undefined }),
+      learnerBody({ termsAccepted: undefined }),
       PROVENANCE,
     );
     expect(result).toMatchObject({
@@ -152,7 +152,7 @@ describe("processOnboardingData claim-first CAS", () => {
     minor.setUTCFullYear(minor.getUTCFullYear() - 16);
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ dateOfBirth: minor.toISOString().slice(0, 10) }),
+      learnerBody({ dateOfBirth: minor.toISOString().slice(0, 10) }),
       PROVENANCE,
     );
     expect(result).toMatchObject({
@@ -169,8 +169,8 @@ describe("processOnboardingData claim-first CAS", () => {
       .mockResolvedValueOnce({ count: 0 });
 
     const [first, second] = await Promise.all([
-      processOnboardingData(USER_ID, consulteeBody(), PROVENANCE),
-      processOnboardingData(USER_ID, consulteeBody(), PROVENANCE),
+      processOnboardingData(USER_ID, learnerBody(), PROVENANCE),
+      processOnboardingData(USER_ID, learnerBody(), PROVENANCE),
     ]);
 
     expect(first.success).toBe(true);
@@ -188,7 +188,7 @@ describe("processOnboardingData claim-first CAS", () => {
 
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody(),
+      learnerBody(),
       PROVENANCE,
     );
 
@@ -203,7 +203,7 @@ describe("processOnboardingData claim-first CAS", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ path: "LEARNER" }),
+      learnerBody({ path: "LEARNER" }),
       PROVENANCE,
     );
     expect(result).toMatchObject({ success: false, code: "ALREADY_ONBOARDED" });
@@ -219,7 +219,7 @@ describe("processOnboardingData claim-first CAS", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody(),
+      learnerBody(),
       PROVENANCE,
     );
     expect(result.success).toBe(true);
@@ -235,7 +235,7 @@ describe("processOnboardingData claim-first CAS", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ phone: "+919876543210" }),
+      learnerBody({ phone: "+919876543210" }),
       PROVENANCE,
     );
     expect(result).toMatchObject({
@@ -248,7 +248,7 @@ describe("processOnboardingData claim-first CAS", () => {
   it("refuses an invalid professional-background entry instead of dropping it", async () => {
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ workExperiences: [{ company: "" }] }),
+      learnerBody({ workExperiences: [{ company: "" }] }),
       PROVENANCE,
     );
     expect(result).toMatchObject({
@@ -273,7 +273,7 @@ describe("processOnboardingData result handed to the browser", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody(),
+      learnerBody(),
       PROVENANCE,
     );
     expect(result.success).toBe(true);
@@ -284,8 +284,8 @@ describe("processOnboardingData result handed to the browser", () => {
     });
   });
 
-  it("reads the consultant profile through an id-only select", async () => {
-    await processOnboardingData(USER_ID, consulteeBody(), PROVENANCE);
+  it("reads the expert profile through an id-only select", async () => {
+    await processOnboardingData(USER_ID, learnerBody(), PROVENANCE);
     const read = tx.user.findUniqueOrThrow.mock.calls.find(
       ([args]: { include?: { expertProfile?: unknown } }[]) => args.include,
     );

@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { removePlanSessions } from "../../../lib/booking/plan-refund";
-import { seedConsultee, seedHost, seedPaidSubscription } from "./harness";
+import { seedLearner, seedHost, seedPaidMentorship } from "./harness";
 import { refundDoor, sessionUser } from "./harness-edges";
 
 vi.mock("../../../lib/auth-helpers", async () =>
@@ -72,13 +72,12 @@ const postCancel = (appointmentId: string, body: unknown) =>
 
 it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(
-      host,
-      buyer,
-      new Date(Date.now() + 2 * 86_400_000),
-    );
+  const buyer = await seedLearner();
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    new Date(Date.now() + 2 * 86_400_000),
+  );
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
   });
@@ -115,7 +114,7 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   expect(await raced.json()).toMatchObject({ code: "REFUND_QUOTE_CHANGED" });
   expect(refundDoor.refundBookingPayment).not.toHaveBeenCalled();
   const still = await prisma.mentorship.findUniqueOrThrow({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
   });
   expect(still.status).not.toBe("CANCELLED");
 

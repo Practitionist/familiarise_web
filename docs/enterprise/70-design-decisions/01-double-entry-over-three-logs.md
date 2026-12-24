@@ -24,7 +24,7 @@ with each other. Reconciliation meant joining all three across JSON
 columns and date heuristics and _hoping_ the answer they produced for "how
 much money is where" was the same. There was no structural guarantee, only
 the accident of three writers having stayed in step. For a B2B platform
-that owes real money to host organizations, consultants, and the tax
+that owes real money to host organizations, experts, and the tax
 authority simultaneously, "the three logs probably agree" is not an
 acceptable invariant for the books.
 
@@ -35,7 +35,7 @@ We replaced the three logs with a single double-entry journal:
 `idempotencyKey` and a typed `LedgerTransactionKind`), `LedgerEntry` (one
 leg of a transaction, a `direction` plus a positive `amountPaise`), and
 `LedgerAccount` (the bucket money sits in, scoped to platform, org, or
-consultant). The posting helper `postLedgerTxn` in
+expert). The posting helper `postLedgerTxn` in
 `lib/payments/ledger/post.ts` is the only sanctioned money writer. It
 computes `Σ(DEBIT)` and `Σ(CREDIT)` over the postings and refuses to write
 a single row unless they are equal, throwing `LedgerImbalanceError`
@@ -43,7 +43,7 @@ otherwise (`lib/payments/ledger/post.ts`, the balance check before any
 `create`). Sign is carried by `direction`, never by a negative amount —
 every `LedgerEntry.amountPaise` is a positive `BigInt`. Balances are
 derived by summing the journal (`ledgerBalancePaise`), so "what do we owe
-this org / this consultant / the government?" is a `SUM`, not a stored
+this org / this expert / the government?" is a `SUM`, not a stored
 authoritative column. The single commit `2911f450` re-pointed every money
 writer — booking, top-up, invoice-paid, both payout paths, refunds — at
 the journal in one move and deleted `FundingLedgerEntry`, `WalletEntry`,

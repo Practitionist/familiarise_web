@@ -17,8 +17,7 @@
 
 import type { LucideIcon } from "lucide-react";
 
-export type OfferingType =
-  "consultation" | "subscription" | "webinar" | "class";
+export type OfferingType = "consultation" | "mentorship" | "webinar" | "class";
 
 /** Every type the editor shell lays out; a digital product is not a plan. */
 export type EditorOfferingType = OfferingType | "digital-product";

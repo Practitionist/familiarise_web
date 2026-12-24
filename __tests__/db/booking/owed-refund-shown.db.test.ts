@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
-import { readConsulteePayments } from "../../../lib/data/consultee-payments";
+import { readLearnerPayments } from "../../../lib/data/learner-payments";
 import { toPresentationInput } from "../../../lib/appointments/presentation-input";
 import {
   deriveBookingPresentation,
@@ -15,7 +15,7 @@ import {
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -23,7 +23,7 @@ import {
 const zone = { viewerZone: "Asia/Kolkata" };
 
 async function cancelledWithOwed(owedPaise: number | null) {
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(4, 13);
   const booking = await seedOneToOne(
     "consultation",
@@ -50,8 +50,8 @@ async function cancelledWithOwed(owedPaise: number | null) {
 async function shown(s: Awaited<ReturnType<typeof cancelledWithOwed>>) {
   const detail = await readAppointmentDetail(s.booking.appointmentId);
   const billing = (status: "paid" | "refunded" | null) =>
-    readConsulteePayments({
-      consulteeId: s.learner.learnerProfileId,
+    readLearnerPayments({
+      learnerId: s.learner.learnerProfileId,
       userId: s.learner.userId,
       orgScope: { kind: "personal" },
       query: { status },
@@ -65,7 +65,7 @@ async function shown(s: Awaited<ReturnType<typeof cancelledWithOwed>>) {
     page: deriveBookingPresentation(
       toPresentationInput(detail!, {
         viewerId: s.learner.userId,
-        names: { payer: "you", consultant: "Asha" },
+        names: { payer: "you", expert: "Asha" },
         sponsorOrgName: null,
       }),
       "LEARNER",

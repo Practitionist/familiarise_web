@@ -17,5 +17,5 @@ vi.mock("../../lib/collaborators/availability", async () => ({
     typeof import("../../lib/collaborators/availability")
   >("../../lib/collaborators/availability")),
   assertCollaboratorsAvailableForWindows: async () => {},
-  assertConsultantAvailableForWindows: async () => {},
+  assertExpertAvailableForWindows: async () => {},
 }));

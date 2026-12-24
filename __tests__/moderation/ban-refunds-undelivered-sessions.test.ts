@@ -19,7 +19,7 @@ type Where = Record<string, unknown> & {
 type Marker = { paymentId: string; amountPaise: number | null; key: string };
 
 const mockUserFindUnique = vi.hoisted(() => vi.fn());
-const mockSubscriptionFindMany = vi.hoisted(() =>
+const mockMentorshipFindMany = vi.hoisted(() =>
   vi.fn(async (_args: { where: Where }): Promise<{ id: string }[]> => []),
 );
 const mockConsultationFindMany = vi.hoisted(() =>
@@ -33,7 +33,7 @@ const mockDrive = vi.hoisted(() => vi.fn());
 const mockStampTranches = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => 0),
 );
-const mockTransitionSubscription = vi.hoisted(() =>
+const mockTransitionMentorship = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => {}),
 );
 const mockTransitionConsultation = vi.hoisted(() =>
@@ -192,7 +192,7 @@ vi.mock("@/lib/prisma", () => ({
   default: {
     user: { findUnique: (...a: unknown[]) => mockUserFindUnique(...a) },
     mentorship: {
-      findMany: (a: { where: Where }) => mockSubscriptionFindMany(a),
+      findMany: (a: { where: Where }) => mockMentorshipFindMany(a),
       findUnique: async () => ({ ...ENGAGEMENT, mentorshipPlan: PLAN_ROW }),
     },
     consultation: {
@@ -219,8 +219,8 @@ vi.mock("@/lib/booking/transitions", async () => ({
   ...(await vi.importActual<typeof import("@/lib/booking/transitions")>(
     "@/lib/booking/transitions",
   )),
-  transitionSubscriptionRequest: (...a: unknown[]) =>
-    mockTransitionSubscription(...a),
+  transitionMentorshipRequest: (...a: unknown[]) =>
+    mockTransitionMentorship(...a),
   transitionConsultationRequest: (...a: unknown[]) =>
     mockTransitionConsultation(...a),
   transitionWebinarEvent: (...a: unknown[]) => mockTransitionWebinar(...a),
@@ -239,7 +239,7 @@ vi.mock("@/lib/booking/class-sessions", () => ({
 vi.mock("@/lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: (...a: unknown[]) => mockContext(...a),
 }));
-vi.mock("@/lib/booking/subscription-cycle", () => ({
+vi.mock("@/lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => mockStampTranches(...a),
 }));
 vi.mock("@/lib/booking/reschedule-decline", () => ({
@@ -351,7 +351,7 @@ const expertIsBanned = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   mockSeat.events = [];
-  mockSubscriptionFindMany.mockResolvedValue([{ id: "sub-1" }]);
+  mockMentorshipFindMany.mockResolvedValue([{ id: "sub-1" }]);
   mockConsultationFindMany.mockResolvedValue([]);
   // The front door refunds the stamped amount; a null amount is the whole balance.
   mockDrive.mockImplementation(async function (marker: Marker) {
@@ -406,7 +406,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
     const summary = await ban("learner-user");
 
-    expect(mockSubscriptionFindMany).toHaveBeenCalledWith(
+    expect(mockMentorshipFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ requestedById: "learner-profile" }),
       }),
@@ -456,7 +456,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
     expect(summary.refundedPaise).toBe(2_100_000);
     // The cancel is pinned to the removed-session count the quote read.
-    expect(mockTransitionSubscription).toHaveBeenCalledWith(
+    expect(mockTransitionMentorship).toHaveBeenCalledWith(
       mockTx,
       expect.objectContaining({ where: { id: "sub-1", sessionsRefunded: 2 } }),
     );
@@ -465,7 +465,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
   it("collects a live plan with nothing placed ahead", async () => {
     expertIsBanned();
     // The database's answer for a plan with no future session.
-    mockSubscriptionFindMany.mockImplementation(async ({ where }) =>
+    mockMentorshipFindMany.mockImplementation(async ({ where }) =>
       where.appointment?.occurrences ? [] : [{ id: "sub-1" }],
     );
     mockContext.mockResolvedValue(
@@ -486,7 +486,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
     const summary = await ban("expert-user");
 
-    expect(mockTransitionSubscription).not.toHaveBeenCalled();
+    expect(mockTransitionMentorship).not.toHaveBeenCalled();
     expect(summary.engagementsCancelled).toBe(0);
     expect(mockDrive).not.toHaveBeenCalled();
   });
@@ -496,8 +496,8 @@ describe("a ban refunds a plan for what was not delivered", () => {
     mockContext.mockResolvedValue(
       planContext({ delivered: 8, placedAhead: 2 }),
     );
-    mockTransitionSubscription.mockRejectedValueOnce(
-      new IllegalTransitionError("Subscription", "CANCELLED"),
+    mockTransitionMentorship.mockRejectedValueOnce(
+      new IllegalTransitionError("Mentorship", "CANCELLED"),
     );
     mockPlanNow.mockResolvedValue({ status: "APPROVED", sessionsRefunded: 2 });
 
@@ -507,7 +507,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
     expect(mockDrive).not.toHaveBeenCalled();
     expect(summary.failures).toEqual([
       expect.objectContaining({
-        kind: "subscription",
+        kind: "mentorship",
         id: "sub-1",
         error: expect.stringContaining("re-run"),
       }),
@@ -532,7 +532,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 describe("a ban on a single-session consultation", () => {
   it("not yet held: still refunds in full", async () => {
     expertIsBanned();
-    mockSubscriptionFindMany.mockResolvedValue([]);
+    mockMentorshipFindMany.mockResolvedValue([]);
     mockConsultationFindMany.mockResolvedValue([{ id: "con-1" }]);
     const session = planContext({ delivered: 0, placedAhead: 1 });
     balancePaise = 150_000;
@@ -584,7 +584,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       learnerProfile: { id: "learner-profile" },
       expertProfile: null,
     });
-    mockSubscriptionFindMany.mockResolvedValue([]);
+    mockMentorshipFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {
       events: [{ webinarId: null, classId: "cls-1" }],
       upcoming: 1,
@@ -728,7 +728,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
 describe("a banned host's extra sessions still ahead", () => {
   it("are cancelled as staff when their class has no cancel of its own coming", async () => {
     expertIsBanned();
-    mockSubscriptionFindMany.mockResolvedValueOnce([]);
+    mockMentorshipFindMany.mockResolvedValueOnce([]);
     mockHostedExtras.mockResolvedValueOnce([
       { id: "extra-1", extraOfAppointmentId: "class-appointment" },
     ]);
@@ -748,7 +748,7 @@ describe("a banned host's extra sessions still ahead", () => {
 
   it("are looked for on the classes this expert owns, never on ones they co-host or that the ban cancels whole", async () => {
     expertIsBanned();
-    mockSubscriptionFindMany.mockResolvedValueOnce([]);
+    mockMentorshipFindMany.mockResolvedValueOnce([]);
     await ban("expert-user");
 
     const [{ where }] = mockHostedExtras.mock.calls[0];
@@ -812,7 +812,7 @@ describe("a ban's transactions run under the allocation limits, not the 5-second
       learnerProfile: { id: "learner-profile" },
       expertProfile: null,
     });
-    mockSubscriptionFindMany.mockResolvedValue([]);
+    mockMentorshipFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {
       events: [{ webinarId: "web-1", classId: null }],
       upcoming: 1,

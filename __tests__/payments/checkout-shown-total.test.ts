@@ -16,7 +16,7 @@ vi.mock("../../lib/prisma", async () =>
     )
   ).prismaOnPricingTx(),
 );
-vi.mock("../../lib/profiles/ensure-consultee-profile", async () =>
+vi.mock("../../lib/profiles/ensure-learner-profile", async () =>
   (
     await vi.importActual<typeof import("../fixtures/noop-module")>(
       "../fixtures/noop-module",
@@ -37,7 +37,7 @@ import { classifyError } from "@/lib/errors/classification/payment-error-classif
 import { checkoutSchema, type CheckoutInput } from "@/schemas/checkout";
 import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-replay";
 import {
-  arrangeMarketplaceSubscription,
+  arrangeMarketplaceMentorship,
   pricingTx as tx,
 } from "../fixtures/checkout-pricing-world";
 
@@ -72,7 +72,7 @@ let stored: typeof tenOff = tenOff;
 beforeEach(() => {
   stored = tenOff;
   tx.discountCode.findUnique.mockImplementation(async () => stored);
-  arrangeMarketplaceSubscription(LIST_PAISE);
+  arrangeMarketplaceMentorship(LIST_PAISE);
 });
 
 /** Prices the checkout now and judges it against `shownTotalPaise`; null is a page that sent none. */

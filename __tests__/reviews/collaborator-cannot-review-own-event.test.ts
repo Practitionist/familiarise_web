@@ -5,7 +5,7 @@
 /**
  * #1580 C-P0-2 — an ACCEPTED collaborator who bought a seat on their own event
  * satisfied every group-arm predicate (registered, held, paid) and could review
- * the host as a "consultee" of an event they are paid a share of. The webinar
+ * the host as a "learner" of an event they are paid a share of. The webinar
  * and class arms now carry a NOT clause on the plan's ACCEPTED collaborators,
  * keyed on the reviewing user, so their own event never reaches the list.
  */
@@ -39,7 +39,7 @@ const collaboratorExclusion = {
 
 describe("a collaborator's own event is not reviewable", () => {
   it("excludes webinar and class appointments whose plan lists the user as an ACCEPTED collaborator", async () => {
-    await listReviewableSessions("consultee-1", "user-1");
+    await listReviewableSessions("learner-1", "user-1");
 
     const findMany = prisma.appointment.findMany as Mock;
     expect(findMany).toHaveBeenCalledTimes(1);

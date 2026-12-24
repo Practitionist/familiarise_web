@@ -87,7 +87,7 @@ vi.mock("../../lib/moderation/side-effects", () => ({
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({
     profilesUnverified: 1,
-    unverifiedConsultantProfileId: "cp-9",
+    unverifiedExpertProfileId: "cp-9",
   }),
   applyBestEffortEffects: async (_input: unknown, t: unknown) => t,
   persistActionSideEffects: vi.fn(),

@@ -93,7 +93,7 @@ describe("file error copy is keyed on the code, never the server message", () =>
     });
     const theirs = await friendlyErrorFromResponse(jsonResponse(404, body), {
       isUploader: false,
-      role: "consultee",
+      role: "learner",
     });
     expect(own.description).toBe(
       "This file didn't finish saving. Upload it again.",

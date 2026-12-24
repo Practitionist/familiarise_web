@@ -502,7 +502,7 @@ export const sendOrgOverageDueEmail =
     NOTHING_SENT,
   );
 
-// ── Payout status (B2C consultant & Org) ────────────────────────────────────
+// ── Payout status (B2C expert & Org) ────────────────────────────────────
 
 function sentenceCase(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);

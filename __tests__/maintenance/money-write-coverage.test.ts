@@ -62,7 +62,7 @@ const EXEMPT: Record<string, string> = {
   "POST /api/meetings/[meetingId]/remove": REMOVAL,
   "POST /api/participants/class/[classId]/remove": REMOVAL,
   "POST /api/participants/webinar/[webinarId]/remove": REMOVAL,
-  "PUT /api/consultant/tax-info":
+  "PUT /api/expert/tax-info":
     "Saves the expert's PAN and the name on it, which returns their payout accounts to waiting; moves no money, and the payout jobs DEGRADED holds read the result later.",
   "POST /api/admin/users/[userId]/tax-info/verify-pan":
     "Verifies or rejects a PAN and re-checks the payout accounts' names against it; moves no money, and the payout jobs DEGRADED holds read the result later.",

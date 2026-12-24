@@ -90,7 +90,7 @@ function occurrence(
   };
 }
 
-const subscriptionRow = {
+const mentorshipRow = {
   sessionsTotal: null,
   mentorshipPlan: {
     expertProfileId: "cp-1",
@@ -103,13 +103,13 @@ const subscriptionRow = {
     // BEFORE the guard under test — so a fixture without it makes every
     // assertion in this file pass or fail for the wrong reason.
     expertProfile: {
-      user: { id: "consultant-user-1", name: "Consultant", timezone: "UTC" },
+      user: { id: "expert-user-1", name: "Expert", timezone: "UTC" },
       scheduleType: ScheduleType.CUSTOM,
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],
     },
   },
-  requestedBy: { user: { id: "user-1", name: "Consultee" } },
+  requestedBy: { user: { id: "user-1", name: "Learner" } },
   appointment: { occurrences: [], payments: [] },
   schedulingPeriodStartsAt: new Date("2026-08-02T00:00:00.000Z"),
   schedulingPeriodEndsAt: new Date("2026-08-29T23:59:59.000Z"),
@@ -119,7 +119,7 @@ const subscriptionRow = {
 const mockTx = {
   mentorship: {
     findUnique: vi.fn(),
-    // `updateEventStatus` ends a subscription's allocation through this CAS, and
+    // `updateEventStatus` ends a mentorship's allocation through this CAS, and
     // a count-less `updateMany` returns undefined, so `res.count` throws and the
     // run answers 500 instead of the result its own assertions are about. One
     // matched row = the request really was APPROVED_PENDING_PAYMENT.
@@ -164,7 +164,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 
   existingAppointments = [];
-  mockPrisma.mentorship.findUnique.mockResolvedValue(subscriptionRow);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(mentorshipRow);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockImplementation(
     async () => existingAppointments,
@@ -193,7 +193,7 @@ afterEach(() => {
 
 const allocateManual = (expectedTentativeSlotCount: number) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "sub-1",
     mode: "manual",
     slots: ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"],
@@ -202,10 +202,10 @@ const allocateManual = (expectedTentativeSlotCount: number) =>
 
 describe("a tombstoned tentative row is not a session the event carries", () => {
   it("does not trip the stale-tab guard", async () => {
-    // What the consultant's page saw: one live tentative row. What the database
+    // What the expert's page saw: one live tentative row. What the database
     // holds: that row, tombstoned by a cancellation the page has since seen.
     // Bare `isTentative` counted two and answered 409 RESCHEDULE_STATE_CHANGED
-    // — a refusal the consultant could do nothing with.
+    // — a refusal the expert could do nothing with.
     existingAppointments = [
       existingAppointment([
         occurrence({ id: "s1", isTentative: true }),
@@ -269,7 +269,7 @@ describe("assertNoConfirmedSlots counts only live confirmed rows", () => {
     // `assertHeldSessionCountInTx` spreads, so a confirmed-but-voided row can no
     // longer block a fresh initialAllocation the way a deleted one does not.
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       initialAllocation: true,
@@ -288,7 +288,7 @@ describe("assertNoConfirmedSlots counts only live confirmed rows", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(1);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       initialAllocation: true,

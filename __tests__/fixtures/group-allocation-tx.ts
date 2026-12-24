@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import { allocationTx } from "./allocation-tx";
 import type { DayOfWeek } from "@prisma/client";
 
-/** One weekly availability row, in the shape ConsultantAllocationData wants. */
+/** One weekly availability row, in the shape ExpertAllocationData wants. */
 export const weeklyRow = (
   day: DayOfWeek,
   startHourUtc: number,

@@ -3,11 +3,11 @@
  */
 
 /**
- * `lapseApprovedRequest` serves BOTH the lapsed window and the consultant's
+ * `lapseApprovedRequest` serves BOTH the lapsed window and the expert's
  * Withdraw through one body, so the terminal word has to be threaded through
  * rather than hardcoded.
  *
- * A window that ran out is EXPIRED. A consultant deliberately taking back a live,
+ * A window that ran out is EXPIRED. An expert deliberately taking back a live,
  * still-payable approval is a party with standing ending a booking — CANCELLED.
  * Reporting the second as EXPIRED put the badge "Expired" on the buyer's request
  * while the notice it had just sent said "The expert withdrew the approval", which
@@ -65,7 +65,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
 
     const out = await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -83,8 +83,8 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     const out = await lapseApprovedRequest(prisma, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
-      actorUserId: "u-consultant",
+      reason: "WITHDRAWN_BY_EXPERT",
+      actorUserId: "u-expert",
     });
 
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
@@ -101,12 +101,12 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     await lapseApprovedRequest(prisma, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
-      actorUserId: "u-consultant",
+      reason: "WITHDRAWN_BY_EXPERT",
+      actorUserId: "u-expert",
     });
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -131,8 +131,8 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     const out = await lapseApprovedRequest(prisma, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
-      actorUserId: "u-consultant",
+      reason: "WITHDRAWN_BY_EXPERT",
+      actorUserId: "u-expert",
     });
 
     expect(out).toEqual({ moved: 0, appointmentId: null });
@@ -178,7 +178,7 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
-        consulteeUserId: "u-buyer",
+        learnerUserId: "u-buyer",
         reason: expect.stringContaining("withdrew the approval"),
       }),
     );

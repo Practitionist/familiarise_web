@@ -2,7 +2,7 @@
 //
 // A booking storm is not graded by error rate alone. Most requests in a
 // hot-slot race are SUPPOSED to fail: exactly one buyer may win a
-// consultant-minute and the rest must be turned away. What separates a pass
+// expert-minute and the rest must be turned away. What separates a pass
 // from a failure is HOW they are turned away.
 //
 //   409 / 4xx structured  → PASS. The guard did its job and told the caller so.
@@ -47,7 +47,7 @@ export const readDuration = new Trend("path_read_duration", true);
 /** The structured errorType strings the write routes emit under contention. */
 const BUSY_CODES = [
   "EVENT_CHECKOUT_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   "APPOINTMENT_BUSY",
   "BOOKING_BUSY",
 ];

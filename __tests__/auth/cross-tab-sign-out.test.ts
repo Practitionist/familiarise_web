@@ -101,9 +101,9 @@ describe("cross-tab sign-out", () => {
 
 describe("signInHref", () => {
   it("returns to the current page after a revocation", () => {
-    window.history.pushState({}, "", "/dashboard/consultant/c1/home?tab=2");
+    window.history.pushState({}, "", "/dashboard/expert/c1/home?tab=2");
     expect(signInHref("session-revoked")).toBe(
-      "/auth/signin?reason=session-revoked&callbackUrl=%2Fdashboard%2Fconsultant%2Fc1%2Fhome%3Ftab%3D2",
+      "/auth/signin?reason=session-revoked&callbackUrl=%2Fdashboard%2Fexpert%2Fc1%2Fhome%3Ftab%3D2",
     );
   });
 

@@ -7,7 +7,7 @@ import type { Tx } from "@/lib/prisma";
 export const TRIAL_CONVERSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * A completed trial converts when a subscription to any plan of the same
+ * A completed trial converts when a mentorship to any plan of the same
  * expert is PAID within 30 days of the trial's completion: at capture, or at a
  * checkout that settles with no gateway. Never at checkout start, so an
  * abandoned checkout leaves the trial COMPLETED. CAS on COMPLETED → CONVERTED;
@@ -15,11 +15,11 @@ export const TRIAL_CONVERSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
  */
 export async function convertCompletedTrial(
   tx: Tx,
-  subscriptionId: string,
+  mentorshipId: string,
   now: Date = new Date(),
 ): Promise<string | null> {
-  const subscription = await tx.mentorship.findUnique({
-    where: { id: subscriptionId },
+  const mentorship = await tx.mentorship.findUnique({
+    where: { id: mentorshipId },
     select: {
       requestedById: true,
       mentorshipPlan: { select: { expertProfileId: true } },
@@ -35,13 +35,13 @@ export async function convertCompletedTrial(
       },
     },
   });
-  if (!subscription?.mentorshipPlan) return null;
+  if (!mentorship?.mentorshipPlan) return null;
   // Judged at the capture, not when a reconcile sweep got round to it.
-  const paidAt = subscription.appointment?.payments[0]?.capturedAt ?? now;
+  const paidAt = mentorship.appointment?.payments[0]?.capturedAt ?? now;
   const trial = await tx.trial.findFirst({
     where: {
-      learnerProfileId: subscription.requestedById,
-      expertProfileId: subscription.mentorshipPlan.expertProfileId,
+      learnerProfileId: mentorship.requestedById,
+      expertProfileId: mentorship.mentorshipPlan.expertProfileId,
       status: TrialStatus.COMPLETED,
       convertedToMentorshipId: null,
       // A trial completed after the payment did not lead to it.
@@ -59,7 +59,7 @@ export async function convertCompletedTrial(
     await transitionTrial(tx, {
       where: { id: trial.id },
       to: TrialStatus.CONVERTED,
-      data: { convertedToMentorshipId: subscriptionId },
+      data: { convertedToMentorshipId: mentorshipId },
     });
   } catch (err) {
     if (err instanceof IllegalTransitionError) return null;
@@ -69,7 +69,7 @@ export async function convertCompletedTrial(
     JSON.stringify({
       event: "trial_converted",
       trialId: trial.id,
-      mentorshipId: subscriptionId,
+      mentorshipId,
       timestamp: new Date().toISOString(),
     }),
   );

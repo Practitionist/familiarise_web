@@ -11,7 +11,7 @@ const sessionUser = (
   learnerProfileId: string | undefined,
 ) => ({
   id: "u1",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId,
   learnerProfileId,
   staffProfileId: undefined,

@@ -132,7 +132,7 @@ import {
   payoutNoticeReason,
 } from "../../lib/dashboard/earnings-state";
 import { payoutAccountHold } from "../../lib/payments/payouts/payout-requirements";
-import { markConsultantPayoutReversed } from "../../lib/payments/payouts/payout-service";
+import { markExpertPayoutReversed } from "../../lib/payments/payouts/payout-service";
 
 const { notifyPayoutFailed } =
   (await import("../../lib/novu/service")) as unknown as {
@@ -169,7 +169,7 @@ beforeEach(() => {
 });
 
 it("freezes the account the returned payout was sent to, and no other account of the expert", async () => {
-  await markConsultantPayoutReversed("pout_1", "beneficiary account closed");
+  await markExpertPayoutReversed("pout_1", "beneficiary account closed");
 
   expect(mockPayout).toMatchObject({
     status: "REVERSED",
@@ -185,7 +185,7 @@ it("freezes the account the returned payout was sent to, and no other account of
 });
 
 it("tells the expert the account is paused and how to resume, never the bank's words", async () => {
-  await markConsultantPayoutReversed("pout_1", "beneficiary account closed");
+  await markExpertPayoutReversed("pout_1", "beneficiary account closed");
 
   expect(notifyPayoutFailed).toHaveBeenCalledWith(
     "user_1",
@@ -193,23 +193,23 @@ it("tells the expert the account is paused and how to resume, never the bank's w
       payoutId: "po_1",
       kind: "REVERSED",
       accountPaused: true,
-      reason: PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT,
+      reason: PAYOUT_ACCOUNT_PAUSED_NOTICE.EXPERT,
     }),
     expect.anything(),
   );
   expect(
-    payoutNoticeReason("REVERSED", PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT),
-  ).toBe(PAYOUT_ACCOUNT_PAUSED_NOTICE.CONSULTANT);
+    payoutNoticeReason("REVERSED", PAYOUT_ACCOUNT_PAUSED_NOTICE.EXPERT),
+  ).toBe(PAYOUT_ACCOUNT_PAUSED_NOTICE.EXPERT);
   expect(payoutNoticeReason("REVERSED", "beneficiary account closed")).toBe(
     "the amount is back in your balance",
   );
 });
 
 it("a second reversal event for the same payout changes nothing", async () => {
-  await markConsultantPayoutReversed("pout_1", "beneficiary account closed");
+  await markExpertPayoutReversed("pout_1", "beneficiary account closed");
   const frozenAt = mockAccounts[0].payoutsFrozenAt;
 
-  const again = await markConsultantPayoutReversed("pout_1", "duplicate");
+  const again = await markExpertPayoutReversed("pout_1", "duplicate");
 
   expect(again.wasNoOp).toBe(true);
   expect(mockAccounts[0].payoutsFrozenAt).toBe(frozenAt);

@@ -3,7 +3,7 @@
  */
 
 /**
- * P0 — a reschedule long enough to need more than one atom, and a decline that
+ * A reschedule long enough to need more than one atom, and a decline that
  * no longer strands a paid booking in the refunding sweeps' cohort.
  *
  * Two production defects with the same shape: a count in one unit compared
@@ -18,9 +18,9 @@
  *   in atoms on both sides.
  *
  * - A decline was a status transition and nothing else, which left the parent
- *   in the PENDING that `expireUnallocatedPaidSubscriptions` selects: paid,
+ *   in the PENDING that `expireUnallocatedPaidMentorships` selects: paid,
  *   zero live sessions, no open proposal. The decline is what removed the
- *   proposal from that cohort, so a consultant saying "no, not that time" ended
+ *   proposal from that cohort, so an expert saying "no, not that time" ended
  *   with the platform refunding the buyer in full 48 hours later.
  *
  * State-based prisma mock (the `reschedule-withdraw-behavior` idiom): the tx
@@ -285,8 +285,8 @@ import { declineProposal } from "../../lib/booking/reschedule-respond";
 import { notifyAppointmentRescheduled } from "../../lib/novu";
 
 const ATOM = 30 * 60 * 1000;
-const INITIATOR = "user-consultee";
-const CONSULTANT = "user-consultant";
+const INITIATOR = "user-learner";
+const EXPERT = "user-expert";
 const FIRST_SESSION = "2026-10-01T09:00:00.000Z";
 
 const at = (iso: string) => new Date(iso);
@@ -316,10 +316,10 @@ function atomRows(count: number) {
 /** The two 1:1 sides, as the notification readers see them. */
 function consultationSide() {
   return {
-    requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
+    requestedBy: { user: { id: INITIATOR, name: "Learner" } },
     consultationPlan: {
       title: "Plan",
-      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: EXPERT, name: "Expert" } },
     },
   };
 }
@@ -330,7 +330,7 @@ function seed(
     consultationId: string | null;
     mentorshipId: string | null;
     consultationStatus: string;
-    subscriptionStatus: string;
+    mentorshipStatus: string;
     origin: string;
     requestStatus: string;
   }> = {},
@@ -340,7 +340,7 @@ function seed(
     overrides.consultationId === undefined
       ? "cons-1"
       : overrides.consultationId;
-  const subscriptionId = overrides.mentorshipId ?? null;
+  const mentorshipId = overrides.mentorshipId ?? null;
   const releasedOccurrenceIds = slots.map((s) => s.id);
 
   state = {
@@ -352,7 +352,7 @@ function seed(
       appointmentId: "appt-1",
       openForAppointmentId: "appt-1",
       createdAt: at("2026-09-19T10:00:00Z"),
-      appointment: { consultationId, mentorshipId: subscriptionId },
+      appointment: { consultationId, mentorshipId },
     },
     slots,
     // The common case: the request was APPROVED when the reschedule opened.
@@ -363,10 +363,10 @@ function seed(
           status: overrides.consultationStatus ?? "PENDING",
         }
       : null,
-    mentorship: subscriptionId
+    mentorship: mentorshipId
       ? {
-          id: subscriptionId,
-          status: overrides.subscriptionStatus ?? "PENDING",
+          id: mentorshipId,
+          status: overrides.mentorshipStatus ?? "PENDING",
         }
       : null,
     notify: {
@@ -375,13 +375,13 @@ function seed(
         organizationId: null,
         appointmentType: consultationId ? "CONSULTATION" : "MENTORSHIP",
         consultation: consultationId ? consultationSide() : null,
-        mentorship: subscriptionId
+        mentorship: mentorshipId
           ? {
-              requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
+              requestedBy: { user: { id: INITIATOR, name: "Learner" } },
               mentorshipPlan: {
                 title: "Plan",
                 expertProfile: {
-                  user: { id: CONSULTANT, name: "Consultant" },
+                  user: { id: EXPERT, name: "Expert" },
                 },
               },
             }
@@ -399,7 +399,7 @@ function seed(
         ...state.request,
         appointment: {
           consultationId,
-          mentorshipId: subscriptionId,
+          mentorshipId,
           ...state.notify.appointment,
         },
       };
@@ -448,7 +448,7 @@ function partialRestoreReports() {
 function decline() {
   return declineProposal({
     rescheduleRequestId: "req-1",
-    resolvedById: CONSULTANT,
+    resolvedById: EXPERT,
   });
 }
 
@@ -546,20 +546,20 @@ describe("the propose response's outcome code", () => {
     ).toEqual({ code: "RELEASED", message: base.releaseMessage });
   });
 
-  it("keeps the consultant sentence for a consultant's own proposal", () => {
-    // Auto-confirm is asymmetric on purpose: a consultant-initiated proposal
-    // NEVER confirms without the consultee, so this is "waiting", not a failure
+  it("keeps the expert sentence for an expert's own proposal", () => {
+    // Auto-confirm is asymmetric on purpose: an expert-initiated proposal
+    // NEVER confirms without the learner, so this is "waiting", not a failure
     // to place the times.
     expect(
       rescheduleProposeOutcome({
         ...base,
         autoConfirmed: false,
-        autoConfirmReason: "CONSULTANT_INITIATED",
+        autoConfirmReason: "EXPERT_INITIATED",
       }).code,
     ).toBe("AWAITING_ANSWER");
   });
 
-  it("keeps the consultant sentence when the attempt never got to decide", () => {
+  it("keeps the expert sentence when the attempt never got to decide", () => {
     for (const reason of [
       "APPOINTMENT_BUSY",
       "BOOKING_LOCK_UNAVAILABLE",
@@ -583,11 +583,11 @@ describe("the propose response's outcome code", () => {
     ).toBe("AWAITING_ANSWER");
   });
 
-  it("does not claim the consultant will confirm a time we already refused", () => {
+  it("does not claim the expert will confirm a time we already refused", () => {
     // The fixed sentence asserted a human action for a refusal the server had
     // just detected — a taken slot, no availability, a stale tentative count.
     // SLOT_TAKEN withdraws the request before an outcome is worded, and a
-    // stale read keeps the proposal for the consultant.
+    // stale read keeps the proposal for the expert.
     for (const reason of [
       "NO_AVAILABILITY",
       "SLOT_SHORTAGE",
@@ -599,7 +599,7 @@ describe("the propose response's outcome code", () => {
         autoConfirmReason: reason,
       });
       expect(out.code).toBe("NOT_PLACEABLE");
-      expect(out.message).not.toContain("sent to the consultant");
+      expect(out.message).not.toContain("sent to the expert");
     }
   });
 
@@ -652,7 +652,7 @@ describe("a decline restores the booking it declined to move", () => {
     expect(recordSystemErrorSafe).not.toHaveBeenCalled();
   });
 
-  it("restores a whole subscription's released sessions too", async () => {
+  it("restores a whole mentorship's released sessions too", async () => {
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
@@ -673,7 +673,7 @@ describe("a decline restores the booking it declined to move", () => {
     await decline();
 
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([INITIATOR, CONSULTANT]),
+      expect.arrayContaining([INITIATOR, EXPERT]),
       expect.objectContaining({
         outcome: "DECLINED",
         oldDateTime: at(FIRST_SESSION).toISOString(),
@@ -707,7 +707,7 @@ describe("a decline restores the booking it declined to move", () => {
 
 describe("a decline whose original time is gone parks instead of failing", () => {
   /**
-   * The exclusion violation the real restore meets: the consultant's original
+   * The exclusion violation the real restore meets: the expert's original
    * time was booked by someone else while the proposal was open, so flipping
    * the released row back to confirmed hits `occurrence_no_confirmed_overlap`.
    * Installed on the transaction stub, which is rebuilt per transaction, rather
@@ -745,7 +745,7 @@ describe("a decline whose original time is gone parks instead of failing", () =>
 
   it("takes the parent out of the shape the refunding sweep selects", async () => {
     // THE money bug. PENDING + zero live sessions + no open proposal + a
-    // payment captured over 48h ago is `expireUnallocatedPaidSubscriptions`,
+    // payment captured over 48h ago is `expireUnallocatedPaidMentorships`,
     // which refunds the plan in full. A DECLINED proposal is no longer open, so
     // the decline is exactly what made the booking match that cohort.
     await seedWithOverlappingClaim();

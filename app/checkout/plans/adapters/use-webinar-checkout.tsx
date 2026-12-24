@@ -157,8 +157,8 @@ export function useWebinarCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -273,7 +273,7 @@ export function useWebinarCheckout(
     [validatedSearchParams, planDetails],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const complete = planData && planDetails && expertDetails && userDetails;
 
   return {
     appointmentType: "WEBINAR",
@@ -282,13 +282,11 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Webinar",
       title: planDetails?.title || "Online Session",
     },

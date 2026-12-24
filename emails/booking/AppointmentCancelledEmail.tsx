@@ -12,7 +12,7 @@ export interface AppointmentCancelledEmailProps {
   recipientName: string;
   /** Pre-formatted in the recipient's zone; absent when the booking held no time yet. */
   startsAtText?: string;
-  /** Who cancelled, as a name or a role ("The consultant", "Familiarise"). */
+  /** Who cancelled, as a name or a role ("The expert", "Familiarise"). */
   cancelledBy: string;
   reason?: string;
   /** For the payer only, e.g. "A refund of ₹1,200 is on its way". */

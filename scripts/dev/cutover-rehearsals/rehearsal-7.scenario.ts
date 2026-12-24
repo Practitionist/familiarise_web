@@ -16,7 +16,7 @@ import { sessionUser } from "../../../__tests__/db/booking/harness-session";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../../../__tests__/db/booking/harness";
@@ -152,7 +152,7 @@ async function ledgerFor(where: { paymentId?: string; payoutId?: string }) {
 describe("rehearsal 7", () => {
   it("one booking: capture, then a full-notice cancel that refunds it", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(6, 9);
     const booking = await seedOneToOne(
       "consultation",
@@ -231,7 +231,7 @@ describe("rehearsal 7", () => {
 
   it("one payout: batched, sent with the bank call stubbed, settled by the webhook", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(7, 9);
     const booking = await seedOneToOne(
       "consultation",
@@ -286,7 +286,7 @@ describe("rehearsal 7", () => {
       holdGates: payout.holdGates,
     });
     expect(payout.status).toBe("PENDING");
-    await approvePayout(payout.id, (await seedConsultee()).userId);
+    await approvePayout(payout.id, (await seedLearner()).userId);
     bankCreatePayout.mockResolvedValue({
       id: `pout_rehearsal_${newId()}`,
       status: "processing",

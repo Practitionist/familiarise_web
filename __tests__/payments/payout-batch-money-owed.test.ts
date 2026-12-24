@@ -33,11 +33,11 @@ vi.mock("../../lib/prisma", async () => {
     );
   const sum = (rows: Row[], key: string) =>
     rows.reduce((s, r) => s + Number(r[key] ?? 0), 0);
-  const consultantRows: Row[] = [];
+  const expertRows: Row[] = [];
   const hits = (where: Where) =>
-    consultantRows.filter((r) => mem.matchesWhere(r, where));
+    expertRows.filter((r) => mem.matchesWhere(r, where));
   const expertEarnings = {
-    ...mem.memTable(consultantRows, "ce"),
+    ...mem.memTable(expertRows, "ce"),
     groupBy: vi.fn(async ({ where }: { where: Where }) =>
       hits(where).length
         ? [
@@ -155,12 +155,12 @@ import {
 } from "@/scripts/earnings/release-earnings";
 
 type Table = ReturnType<typeof memTable>;
-const consultantRows = await vi.hoisted(async () => {
+const expertRows = await vi.hoisted(async () => {
   const { default: prisma } = await import("@/lib/prisma");
   return (prisma.expertEarnings as unknown as Table).rows;
 });
 const orgRows = (prisma.organizationEarnings as unknown as Table).rows;
-const consultantPayoutCreate = prisma.expertPayout.create as Mock;
+const expertPayoutCreate = prisma.expertPayout.create as Mock;
 const orgPayoutUpdate = prisma.organizationPayout.update as Mock;
 
 const clean = { refundOwedKey: null, refunds: [], disputes: [] };
@@ -183,9 +183,9 @@ const GATED = ["marker", "dispute", "refund"] as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  consultantRows.splice(
+  expertRows.splice(
     0,
-    consultantRows.length,
+    expertRows.length,
     ...Object.entries(payments).map(([key, payment]) => ({
       id: `ce_${key}`,
       expertProfileId: CP,
@@ -216,12 +216,12 @@ beforeEach(() => {
   );
 });
 
-it("the consultant batch pays the clean earning and leaves each money-owed one READY", async () => {
+it("the expert batch pays the clean earning and leaves each money-owed one READY", async () => {
   const run = await createPayoutBatch();
 
   expect(run).toMatchObject({ minted: 1, failed: 0 });
-  expect(consultantPayoutCreate.mock.calls[0][0].data.amountPaise).toBe(40_000);
-  const byId = Object.fromEntries(consultantRows.map((r) => [r.id, r]));
+  expect(expertPayoutCreate.mock.calls[0][0].data.amountPaise).toBe(40_000);
+  const byId = Object.fromEntries(expertRows.map((r) => [r.id, r]));
   expect(byId.ce_ok).toMatchObject({ status: "BATCHED", payoutId: "po_1" });
   for (const key of GATED) {
     expect(byId[`ce_${key}`]).toMatchObject({

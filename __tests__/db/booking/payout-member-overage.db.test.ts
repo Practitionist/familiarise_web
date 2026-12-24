@@ -19,7 +19,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { seedLicensedMember } from "./harness-overage";
 
@@ -335,10 +335,10 @@ async function loseFirstSendThenRetryInPlace(
   expect(mockAfterGate).toBeNull();
 }
 
-describe("the consultant rail", () => {
+describe("the expert rail", () => {
   async function seedBatched() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await prisma.payoutAccount.create({
       data: {
         expertProfileId: host.expertProfileId,
@@ -512,7 +512,7 @@ describe("the consultant rail", () => {
 
 describe("the organisation rail", () => {
   async function seedBatched() {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const org = await prisma.organization.create({
       data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
       select: { id: true },

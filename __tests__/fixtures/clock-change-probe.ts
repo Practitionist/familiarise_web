@@ -8,7 +8,7 @@ import {
   firstCycleWindow,
   planEndOf,
   planWeekStartsAt,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
   weeksPlanEndOf,
 } from "@/lib/booking/entitlement";
 import {
@@ -54,7 +54,7 @@ export function santiagoWeek() {
     schedulingTimezone: zone,
     planEndsAt: weeksPlanEndOf(start, 2, zone),
   };
-  const { cycle } = subscriptionEntitlement({
+  const { cycle } = mentorshipEntitlement({
     ...input,
     now: new Date("2026-09-06T03:15:00.000Z"),
   });

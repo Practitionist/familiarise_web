@@ -259,7 +259,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
         title: "Test Plan",
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-1", name: "Dr. Smith" },
+          user: { id: "expert-1", name: "Dr. Smith" },
         },
       },
       requestedBy: {
@@ -273,7 +273,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
+function makeMentorshipAppointment(overrides: Record<string, unknown> = {}) {
   return {
     id: "apt-1",
     appointmentType: "MENTORSHIP",
@@ -290,7 +290,7 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
         title: "Monthly Plan",
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-1", name: "Dr. Smith" },
+          user: { id: "expert-1", name: "Dr. Smith" },
         },
       },
       requestedBy: {
@@ -640,7 +640,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it("should enforce 24-hour restriction even if only one of multiple slots is near", async () => {
-    const appointment = makeSubscriptionAppointment({
+    const appointment = makeMentorshipAppointment({
       occurrences: [
         makeSlot("slot-1", FUTURE_DATE), // 48h ahead — OK
         makeSlot("slot-2", NEAR_DATE), // 12h ahead — too close
@@ -874,7 +874,7 @@ describe("Reschedule Route Handler - POST", () => {
 
     it("refuses an expert's third reschedule, proposal or not", async () => {
       (getSession as Mock).mockResolvedValue({
-        user: { id: "consultant-1", expertProfileId: "cp-1" },
+        user: { id: "expert-1", expertProfileId: "cp-1" },
       });
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment(),
@@ -906,10 +906,10 @@ describe("Reschedule Route Handler - POST", () => {
       "counts an expert's moves per session on a plan: moved $moved, moving $target answers $status",
       async ({ moved, target, status, code }) => {
         (getSession as Mock).mockResolvedValue({
-          user: { id: "consultant-1", expertProfileId: "cp-1" },
+          user: { id: "expert-1", expertProfileId: "cp-1" },
         });
         mockTx.appointment.findUnique.mockResolvedValue(
-          makeSubscriptionAppointment({
+          makeMentorshipAppointment({
             occurrences: [
               makeSlot(`slot-${target}`, FUTURE_DATE, { ordinal: target }),
             ],
@@ -935,7 +935,7 @@ describe("Reschedule Route Handler - POST", () => {
       },
     );
 
-    it("holds the consultee cap per session across accept → reschedule again (replaced rows are gone)", async () => {
+    it("holds the learner cap per session across accept → reschedule again (replaced rows are gone)", async () => {
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment({
           occurrences: [makeSlot("slot-3", FUTURE_DATE)],
@@ -978,9 +978,9 @@ describe("Reschedule Route Handler - POST", () => {
   // ─── MENTORSHIP Reschedule ────────────────────────────────────────────
 
   describe("MENTORSHIP", () => {
-    it("should mark ALL subscription slots tentative when no slotIds provided", async () => {
-      // #1554 — the subscription is ONE wrapper; every session is a row on it.
-      const appointment = makeSubscriptionAppointment();
+    it("should mark ALL mentorship slots tentative when no slotIds provided", async () => {
+      // the mentorship is ONE wrapper; every session is a row on it.
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
@@ -1005,7 +1005,7 @@ describe("Reschedule Route Handler - POST", () => {
         }),
       );
 
-      // Should update subscription status
+      // Should update mentorship status
       expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: {
           id: "sub-1",
@@ -1021,7 +1021,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should mark only specified slots when slotIds provided (individual)", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1052,7 +1052,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should return 'multiple_sessions' type when slotIds span multiple sessions", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       // #448 / #1554 — multiple_sessions means several occurrence rows: each
@@ -1072,7 +1072,7 @@ describe("Reschedule Route Handler - POST", () => {
     it("answers 409 when the partial path's locking touch matches no live parent", async () => {
       // #1583 A-P0-03 — the touch is an updateMany so the row lock is held
       // to commit; a zero count means a sweep terminalised the parent first.
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
@@ -1088,8 +1088,8 @@ describe("Reschedule Route Handler - POST", () => {
       });
     });
 
-    it("should return 404 when requested slotIds not found in subscription", async () => {
-      const appointment = makeSubscriptionAppointment();
+    it("should return 404 when requested slotIds not found in mentorship", async () => {
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1103,7 +1103,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("names the open request, not a missing session, to the side that lost the race for it", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       appointment.occurrences[0].completionStatus = "RESCHEDULED";
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.rescheduleRequest.findFirst.mockResolvedValueOnce({ id: "rr-1" });
@@ -1118,7 +1118,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should support legacy single slotId parameter", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1180,7 +1180,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it("should return session(s) message for partial reschedule", async () => {
-    const appointment = makeSubscriptionAppointment();
+    const appointment = makeMentorshipAppointment();
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
     const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1228,7 +1228,7 @@ describe("Reschedule Route Handler - POST", () => {
 
   it("refuses a malformed session list rather than releasing the whole booking", async () => {
     mockTx.appointment.findUnique.mockResolvedValue(
-      makeSubscriptionAppointment(),
+      makeMentorshipAppointment(),
     );
 
     const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1488,8 +1488,8 @@ describe("Cancel Route Handler - POST", () => {
   // ─── MENTORSHIP Cancellation ──────────────────────────────────────────
 
   describe("MENTORSHIP", () => {
-    it("should update subscription with cancellation data", async () => {
-      const appointment = makeSubscriptionAppointment();
+    it("should update mentorship with cancellation data", async () => {
+      const appointment = makeMentorshipAppointment();
       (prisma.appointment.findUnique as Mock).mockResolvedValue(appointment);
 
       const req = makeCancelRequest("apt-1", {
@@ -1647,7 +1647,7 @@ describe("Cancel Route Handler - POST", () => {
 
   // ─── Notifications ─────────────────────────────────────────────────────
 
-  it("should fire notification to consultant and consultee", async () => {
+  it("should fire notification to expert and learner", async () => {
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
     );
@@ -1656,7 +1656,7 @@ describe("Cancel Route Handler - POST", () => {
     await cancelHandler(req, makeParams("apt-1"));
 
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
-      expect.arrayContaining(["consultant-1", "user-1"]),
+      expect.arrayContaining(["expert-1", "user-1"]),
       expect.objectContaining({
         appointmentType: "CONSULTATION",
         reason: "OTHER",
@@ -1678,7 +1678,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Intro to X",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1702,7 +1702,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(bellRecipients().sort()).toEqual([
       "attendee-1",
       "attendee-2",
-      "consultant-1",
+      "expert-1",
     ]);
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.any(Array),
@@ -1724,7 +1724,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Weekly Cohort",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1740,7 +1740,7 @@ describe("Cancel Route Handler - POST", () => {
     const req = makeCancelRequest("apt-1");
     await cancelHandler(req, makeParams("apt-1"));
 
-    expect(bellRecipients().sort()).toEqual(["attendee-9", "consultant-1"]);
+    expect(bellRecipients().sort()).toEqual(["attendee-9", "expert-1"]);
   });
 
   it("revokes the seats its own commit released, never a seat that ended earlier", async () => {
@@ -1753,7 +1753,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Weekly Cohort",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1774,7 +1774,7 @@ describe("Cancel Route Handler - POST", () => {
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
       { userId: "attendee-9", role: "LEARNER" },
       { userId: "attendee-late", role: "LEARNER" },
-      { userId: "consultant-1", role: "EXPERT" },
+      { userId: "expert-1", role: "EXPERT" },
     ]);
 
     await cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
@@ -1795,7 +1795,7 @@ describe("Cancel Route Handler - POST", () => {
     );
   });
 
-  it("writes a 1:1 consultee's seat row in the cancel commit and settles that generation", async () => {
+  it("writes a 1:1 learner's seat row in the cancel commit and settles that generation", async () => {
     const res = await cancelHandler(
       makeCancelRequest("apt-1"),
       makeParams("apt-1"),
@@ -1813,7 +1813,7 @@ describe("Cancel Route Handler - POST", () => {
     );
   });
 
-  it("a replayed 1:1 cancel runs no transaction write and persists its consultee's row itself", async () => {
+  it("a replayed 1:1 cancel runs no transaction write and persists its learner's row itself", async () => {
     mockTx.consultation.updateMany.mockResolvedValue({ count: 0 });
     (
       prisma as unknown as { consultation: { findUnique: Mock } }
@@ -1850,7 +1850,7 @@ describe("Cancel Route Handler - POST", () => {
             title: "Weekly Cohort",
             expertProfileId: "cp-1",
             expertProfile: {
-              user: { id: "consultant-1", name: "Dr Who" },
+              user: { id: "expert-1", name: "Dr Who" },
             },
           },
         },
@@ -1899,11 +1899,11 @@ describe("Cancel Route Handler - POST", () => {
     expect(body.error).toBe("Failed to cancel appointment");
   });
 
-  it("should identify canceller as consultant when consultant cancels", async () => {
-    // Session user is the consultant
+  it("should identify canceller as expert when expert cancels", async () => {
+    // Session user is the expert
     (getSession as Mock).mockResolvedValue({
       user: {
-        id: "consultant-1",
+        id: "expert-1",
         name: "Dr. Smith",
         expertProfileId: "cp-1",
       },
@@ -1918,15 +1918,15 @@ describe("Cancel Route Handler - POST", () => {
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({
-        cancelledBy: "consultant",
+        cancelledBy: "expert",
       }),
       // The host side cancelled: the buyer hears it whatever their switches say.
       { required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] } },
     );
   });
 
-  it("should identify canceller as consultee when consultee cancels", async () => {
-    // Session user is the consultee (user-1)
+  it("should identify canceller as learner when learner cancels", async () => {
+    // Session user is the learner (user-1)
     (getSession as Mock).mockResolvedValue({
       user: {
         id: "user-1",
@@ -1944,7 +1944,7 @@ describe("Cancel Route Handler - POST", () => {
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({
-        cancelledBy: "consultee",
+        cancelledBy: "learner",
       }),
       undefined,
     );

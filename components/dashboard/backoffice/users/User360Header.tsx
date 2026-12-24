@@ -34,12 +34,9 @@ import { postDoor } from "./post-door";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 
 /** The personal dashboard a persona opens, as the view-dashboard action names it. */
-const FACET: Record<
-  Persona,
-  { facet: "consultant" | "consultee"; label: string }
-> = {
-  EXPERT: { facet: "consultant", label: "View expert dashboard" },
-  LEARNER: { facet: "consultee", label: "View learner dashboard" },
+const FACET: Record<Persona, { facet: "expert" | "learner"; label: string }> = {
+  EXPERT: { facet: "expert", label: "View expert dashboard" },
+  LEARNER: { facet: "learner", label: "View learner dashboard" },
 };
 
 /**

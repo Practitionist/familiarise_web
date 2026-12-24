@@ -82,7 +82,7 @@ describe("User Actions", () => {
         name: "Test User",
         email: "test@example.com",
         image: "https://example.com/avatar.jpg",
-        role: "CONSULTANT",
+        role: "EXPERT",
       };
 
       mockUserCache.isUserSynced.mockReturnValue(false);
@@ -148,7 +148,7 @@ describe("User Actions", () => {
         name: "Deactivated",
         email: "d@example.com",
         image: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       });
       const deactivated = Object.assign(
         new Error(
@@ -216,7 +216,7 @@ describe("User Actions", () => {
           name: "User 1",
           email: "u1@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
         },
         {
           id: "user-2",
@@ -309,7 +309,7 @@ describe("User Actions", () => {
           name: "User 1",
           email: "u1@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
         },
       ]);
       mockStreamClient.upsertUsers.mockRejectedValue(
@@ -348,7 +348,7 @@ describe("User Actions", () => {
           id,
           name: id,
           image: null,
-          role: "CONSULTEE",
+          role: "LEARNER",
         })),
       );
       const { upsertUsersToStream } =
@@ -397,7 +397,7 @@ describe("User Actions", () => {
 
   it("leaves a server sweep's failure to its run reporter, not a Sentry event per call", async () => {
     mockPrisma.user.findMany.mockResolvedValue([
-      { id: "user-1", name: "User 1", image: null, role: "CONSULTANT" },
+      { id: "user-1", name: "User 1", image: null, role: "EXPERT" },
     ]);
     mockStreamClient.upsertUsers.mockRejectedValue(new Error("Stream 500"));
     const failures = { add: vi.fn(), flush: vi.fn() };
@@ -430,7 +430,7 @@ describe("User Actions", () => {
           name: "Alice",
           email: "alice@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-1",
           learnerProfileId: null,
           expertProfile: { id: "cp-1" },
@@ -508,7 +508,7 @@ describe("User Actions", () => {
           name: "Adam",
           email: "adam@test.com",
           image: null,
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-1",
           learnerProfileId: null,
           expertProfile: { id: "cp-1" },
@@ -523,7 +523,7 @@ describe("User Actions", () => {
         learnerProfile: { id: "ce-current" },
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
-      // Batched consultation query returns a match for user-with-rel (consultant cp-1)
+      // Batched consultation query returns a match for user-with-rel (expert cp-1)
       mockPrisma.consultation.findMany.mockResolvedValue([
         {
           consultationPlan: {

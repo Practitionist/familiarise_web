@@ -52,12 +52,12 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutFailed: (...a: unknown[]) => markOrgPayoutFailed(...a),
   applyOrgGatewayStatus: vi.fn(async () => false),
 }));
-// The consultant park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
+// The expert park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
 vi.mock("../../lib/payments/payouts/payout-service", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/payout-service")
   >("../../lib/payments/payouts/payout-service")),
-  parkConsultantPayoutForOperator: vi.fn(async () => "parked"),
+  parkExpertPayoutForOperator: vi.fn(async () => "parked"),
 }));
 
 // A held payout is reported once per run through the run failure reporter.

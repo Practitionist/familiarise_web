@@ -70,7 +70,7 @@ export interface AppointmentRow {
   _count?: { payments?: number };
   /** Sessions parked for ops (stamped by the list read). */
   parkedSessions?: number;
-  /** A subscription's plan end has passed (stamped by the list read). */
+  /** A mentorship's plan end has passed (stamped by the list read). */
   planEnded?: boolean;
   rescheduleRequests?: {
     initiatorRole: string;
@@ -190,7 +190,7 @@ function openMove(row: AppointmentRow): OpenRescheduleInput | null {
   const open = row.rescheduleRequests?.[0];
   if (!open) return null;
   return {
-    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
     proposedStartsAt: null,
     originalStartsAt: null,
     expiresAt: open.expiresAt,

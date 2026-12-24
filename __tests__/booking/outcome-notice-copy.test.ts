@@ -91,7 +91,7 @@ it.each([
   (outcome, side, planReopens, plan, strike) => {
     const text = proposedNoticeCopy({
       ...base,
-      booking: "subscription",
+      booking: "mentorship",
       outcome,
       side,
       refund: null,

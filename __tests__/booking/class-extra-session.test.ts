@@ -300,7 +300,7 @@ describe("cancelling an extra session", () => {
       expect.objectContaining({
         appointmentType: "EXTRA_SESSION",
         appointmentId: "class",
-        cancelledBy: "consultant",
+        cancelledBy: "expert",
         reason: expect.stringContaining("class itself"),
       }),
       expect.objectContaining({

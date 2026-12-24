@@ -15,7 +15,7 @@ import { breachSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/Bre
 import { pageOf } from "@/app/dashboard/(backoffice)/[tree]/compliance/compliance-list";
 import { erasureSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/ErasureTab";
 import { systemBacklogSchema } from "@/schemas/backoffice/system-backlog";
-import { consultantsPageSchema } from "@/components/dashboard/backoffice/tds/year-summary-export";
+import { expertsPageSchema } from "@/components/dashboard/backoffice/tds/year-summary-export";
 import { opsLogPageSchema } from "@/components/dashboard/backoffice/money/AuditTab";
 import { incidentsPageSchema } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
 import {
@@ -60,10 +60,10 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
     { queues: [{ key: "emailRetries", items: { rows: [{ id: "m1" }] } }] },
   ],
   [
-    "TDS consultants",
-    consultantsPageSchema,
-    { financialYear: "2026-27", consultants: [], deducteeCount: 0, ...page },
-    { financialYear: "2026-27", consultants: [{ totalTDS: "12" }], ...page },
+    "TDS experts",
+    expertsPageSchema,
+    { financialYear: "2026-27", experts: [], deducteeCount: 0, ...page },
+    { financialYear: "2026-27", experts: [{ totalTDS: "12" }], ...page },
   ],
   [
     "audit log",

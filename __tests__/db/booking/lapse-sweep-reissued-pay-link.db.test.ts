@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
@@ -16,7 +16,7 @@ vi.mock("../../../lib/payments/index", () => ({
 }));
 vi.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
-  notifyConsulteeRequestExpired: vi.fn(async () => undefined),
+  notifyLearnerRequestExpired: vi.fn(async () => undefined),
   PAY_LINK_LAPSED_REASON: undefined,
 }));
 vi.mock("../../../lib/novu", async () =>
@@ -52,7 +52,7 @@ async function seedLapsedApproval() {
   return seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     sessionInThreeDays(),
     {
       status: "APPROVED_PENDING_PAYMENT",

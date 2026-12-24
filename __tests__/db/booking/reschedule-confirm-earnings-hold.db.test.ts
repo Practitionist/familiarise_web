@@ -12,7 +12,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -90,7 +90,7 @@ const hourAt = (at: Date) =>
 
 /** A paid-out earning 90 days old, so no new-expert days ride on the hold. */
 async function establish(host: SeededHost) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const past = new Date(Date.now() - 90 * DAY_MS);
   const earlier = await seedOneToOne(
     "consultation",
@@ -123,7 +123,7 @@ async function paidBooking() {
   const host = await seedHost();
   await publishEveryHour(host);
   await establish(host);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const oldStart = futureAt(5, 3, 30);
   const oldEnd = new Date(oldStart.getTime() + HOUR_MS);
   const booking = await seedOneToOne(
@@ -142,7 +142,7 @@ async function paidBooking() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const consultantEarning = await prisma.expertEarnings.create({
+  const expertEarning = await prisma.expertEarnings.create({
     data: {
       expertProfileId: host.expertProfileId,
       paymentId,
@@ -177,7 +177,7 @@ async function paidBooking() {
   const asExpert = () => {
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Expert",
@@ -186,7 +186,7 @@ async function paidBooking() {
   const holds = async () => {
     const [ce, oe] = await Promise.all([
       prisma.expertEarnings.findUniqueOrThrow({
-        where: { id: consultantEarning.id },
+        where: { id: expertEarning.id },
         select: { holdUntilAt: true },
       }),
       prisma.organizationEarnings.findUniqueOrThrow({
@@ -194,7 +194,7 @@ async function paidBooking() {
         select: { holdUntilAt: true },
       }),
     ]);
-    return { consultant: ce.holdUntilAt, org: oe.holdUntilAt };
+    return { expert: ce.holdUntilAt, org: oe.holdUntilAt };
   };
   return {
     booking,
@@ -209,7 +209,7 @@ async function paidBooking() {
 
 type Booking = Awaited<ReturnType<typeof paidBooking>>;
 
-const both = (at: Date) => ({ consultant: at, org: at });
+const both = (at: Date) => ({ expert: at, org: at });
 
 describe("the earnings hold across a reschedule's endings", () => {
   it("an auto-confirmed move holds to the new end plus 48 hours", async () => {
@@ -315,7 +315,7 @@ describe("the earnings hold across a reschedule's endings", () => {
         { proposedSlots: hourAt(b.newStart) },
       );
       expect(opened.status).toBe(200);
-      expect((await b.holds()).consultant).not.toEqual(b.original);
+      expect((await b.holds()).expert).not.toEqual(b.original);
 
       expect(await endings[ending](b)).toBe(200);
       expect(await b.holds()).toEqual(both(b.original));
@@ -323,13 +323,13 @@ describe("the earnings hold across a reschedule's endings", () => {
   );
 });
 
-it("a subscription's reschedule request leaves a delivered cycle's stamped tranche on its date, open or withdrawn", async () => {
+it("a mentorship's reschedule request leaves a delivered cycle's stamped tranche on its date, open or withdrawn", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 3, 30);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     buyer,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

@@ -53,8 +53,8 @@ const COLUMNS: ResponsiveColumn<VerificationItem>[] = [
     cell: (application) => (
       <PersonCell
         person={{
-          name: application.consultant.name,
-          email: application.consultant.email,
+          name: application.expert.name,
+          email: application.expert.email,
         }}
       />
     ),
@@ -64,10 +64,10 @@ const COLUMNS: ResponsiveColumn<VerificationItem>[] = [
     header: "Applied as",
     cell: (application) => (
       <>
-        {application.consultant.domain || "No field chosen"}
-        {application.consultant.headline && (
+        {application.expert.domain || "No field chosen"}
+        {application.expert.headline && (
           <span className="line-clamp-1 block text-xs text-muted-foreground">
-            {application.consultant.headline}
+            {application.expert.headline}
           </span>
         )}
       </>

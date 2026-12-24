@@ -6,7 +6,7 @@ import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-swee
 import { readSessionsNeedingHuman } from "../../../lib/backoffice/session-outcomes";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -32,7 +32,7 @@ failOnQueuedPgQueries();
 /** A paid consultation whose call is live now: the learner holds a seat, the host's 80,000-paise earning waits. */
 async function seedLiveConsultation() {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,
@@ -157,7 +157,7 @@ it("keeps the host's earning PENDING when the learner disputes after a call that
 
 it("holds a closed verdict the expert disputed inside its window and lists it for ops with the expert's report", async () => {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   // Long past, so the row leads the list's oldest-first page.
   const endsAt = new Date("2020-01-06T11:00:00Z");
   const booking = await seedOneToOne(

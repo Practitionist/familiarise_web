@@ -26,7 +26,7 @@ export function FileViewerError({
 }: Readonly<{
   code: FileErrorCode;
   viewerIsUploader?: boolean;
-  viewerRole?: "consultee" | "consultant";
+  viewerRole?: "learner" | "expert";
   callbackPath: string;
   /** The booking's documents page, when the file belongs to one. */
   backHref?: string | null;

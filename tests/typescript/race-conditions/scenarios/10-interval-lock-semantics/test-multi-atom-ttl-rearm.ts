@@ -35,7 +35,7 @@ import {
   lockSlotInterval,
   unlockSlotInterval,
 } from "../../../../../utils/appointmentlock.js";
-import { generateConsultantId } from "../../utilities/fixtures.js";
+import { generateExpertId } from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 // 30s covers a contender's full retry backoff (~7s) several times over, so the
@@ -65,14 +65,14 @@ async function runTest() {
   const blocker = utcInterval("11:30", "12:00");
   const firstAtom = utcInterval("10:00", "10:30");
   const lastAtom = utcInterval("13:30", "14:00");
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   const config: TestConfig = {
     testName: "Multi-Atom TTL Re-Arm Gives Every Atom One Deadline",
     category: "10-interval-lock-semantics",
     concurrentUsers: 3,
     slotTime: long.start.toISOString(),
-    consultantId,
+    expertId,
     // The long booking + 3 structural assertions; both contenders conflict.
     expectedSuccesses: 4,
     expectedConflicts: 2,
@@ -81,7 +81,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     Interval: `${long.label} (${atomIsos(long).length} atoms)`,
     "Blocked Atom": `${blocker.start.toISOString()} (TTL ${BLOCKER_TTL_MS}ms)`,
     "Interval TTL": `${INTERVAL_TTL_MS}ms`,
@@ -95,16 +95,11 @@ async function runTest() {
   // Held, never released: it lapses on its own TTL mid-acquisition, which is
   // exactly the erosion the re-arm exists to undo. Releasing it later would be
   // a no-op anyway — the value check fails once the long booking owns the key.
-  await lockSlotInterval(
-    consultantId,
-    blocker.start,
-    blocker.end,
-    BLOCKER_TTL_MS,
-  );
+  await lockSlotInterval(expertId, blocker.start, blocker.end, BLOCKER_TTL_MS);
 
   const acquisitionStartedAt = Date.now();
   const locks = await lockSlotInterval(
-    consultantId,
+    expertId,
     long.start,
     long.end,
     INTERVAL_TTL_MS,
@@ -119,7 +114,7 @@ async function runTest() {
     data: { interval: long.label, atoms: locks.length },
   });
 
-  const keys = atomKeys(consultantId, long);
+  const keys = atomKeys(expertId, long);
   const ttls = await Promise.all(keys.map(atomKeyTtlMs));
   const spread = Math.max(...ttls) - Math.min(...ttls);
 
@@ -130,13 +125,13 @@ async function runTest() {
     const contenders = await Promise.all([
       attemptIntervalLock({
         userId: "contender-on-first-atom",
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: firstAtom,
         barrier,
       }),
       attemptIntervalLock({
         userId: "contender-on-last-atom",
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: lastAtom,
         barrier,
       }),

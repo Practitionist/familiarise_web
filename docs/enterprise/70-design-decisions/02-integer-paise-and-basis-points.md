@@ -11,15 +11,15 @@ last-reviewed: 2026-06-05
 ## Context
 
 The platform moves real money between buyers, host organizations,
-consultants, and the tax authority, and it splits each booking three ways
-(platform fee, org share, consultant share) according to a rate card. Two
+experts, and the tax authority, and it splits each booking three ways
+(platform fee, org share, expert share) according to a rate card. Two
 representation choices had to be made before any ledger code was written:
 how to store an amount of money, and how to store a percentage split. Both
 choices are load-bearing because a single rounding error in either one
 corrupts a balance the reconciler then flags as drift, and a money
 platform that silently rounds is not trustworthy. The constraint that
 drove the decision is that a split must sum to _exactly_ the whole — the
-platform's fee plus the org's share plus the consultant's share has to
+platform's fee plus the org's share plus the expert's share has to
 account for every paise of the gross, with nothing created or destroyed in
 the arithmetic.
 
@@ -34,10 +34,10 @@ precision. All splits are stored as integer basis points (`bps`), where
 `orgBps`, and `expertBps` as three `Int` columns
 (`prisma/schema.prisma`, the rate-card split model), and the earnings
 split computes each leg by integer arithmetic: `Math.floor((grossAmount *
-resolved.platformBps) / 10_000)` and the same for the consultant share
+resolved.platformBps) / 10_000)` and the same for the expert share
 (`lib/payments/payouts/earnings-service.ts`). When a collaborator pool has
 to be apportioned, the per-collaborator share is converted back to bps
-with `Math.round((split.share / totalConsultantPool) * 10_000)` and
+with `Math.round((split.share / totalExpertPool) * 10_000)` and
 persisted as `shareBps` so the applied split is itself an integer
 (`lib/payments/payouts/earnings-service.ts`; `CollaboratorSplit.shareBps
 Int @default(10000)` in the schema). Every earnings row also snapshots the

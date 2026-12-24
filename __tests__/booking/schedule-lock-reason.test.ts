@@ -37,13 +37,13 @@ vi.mock("../../lib/prisma", () => {
   };
 });
 
-import { GET } from "@/app/api/user/consultants/[id]/can-switch-schedule/route";
-import { scheduleLockReason } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/schedule-lock";
+import { GET } from "@/app/api/user/experts/[id]/can-switch-schedule/route";
+import { scheduleLockReason } from "@/app/dashboard/expert/[expertId]/(features)/settings/schedule-lock";
 
 it("turns the switch route's counts into sentences", async () => {
   const res = await GET(
     new NextRequest(
-      "http://localhost/api/user/consultants/cp-1/can-switch-schedule",
+      "http://localhost/api/user/experts/cp-1/can-switch-schedule",
     ),
     { params: Promise.resolve({ id: "cp-1" }) },
   );

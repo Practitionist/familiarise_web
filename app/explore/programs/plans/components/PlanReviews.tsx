@@ -5,7 +5,7 @@ import { getPlanReviews } from "@/lib/data/plan-reviews";
 import { reportSentryError } from "@/lib/observability/report";
 import type { ReviewPlan } from "@/lib/reviews-plan";
 import type { PublicReviewsSource } from "@/schemas/public-reviews";
-import { ReviewsSection } from "@/app/explore/experts/[consultantId]/components/ReviewsSection";
+import { ReviewsSection } from "@/app/explore/experts/[expertId]/components/ReviewsSection";
 
 interface PlanReviewsProps {
   plan: ReviewPlan;

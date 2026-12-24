@@ -316,7 +316,7 @@ function titleOf(row: BookingRow): string {
   );
 }
 
-/** The booking's host-side consultant profiles: owner and accepted presenters. */
+/** The booking's host-side expert profiles: owner and accepted presenters. */
 function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
@@ -328,7 +328,7 @@ function hostProfileIds(row: BookingRow): string[] {
   ].filter((id): id is string => Boolean(id));
 }
 
-/** The plan owner's consultant profile. */
+/** The plan owner's expert profile. */
 function ownerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.consultationPlan.expertProfileId ??
@@ -397,11 +397,8 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { expertProfileId: consultantProfileId, learnerProfileId } = identity;
-  if (
-    consultantProfileId &&
-    hostProfileIds(booking).includes(consultantProfileId)
-  ) {
+  const { expertProfileId, learnerProfileId } = identity;
+  if (expertProfileId && hostProfileIds(booking).includes(expertProfileId)) {
     return { role: "host", booking, groupPlan };
   }
   const oneToOneLearner =
@@ -1098,7 +1095,7 @@ function withoutRelations<S extends object>(
 
 const KIND_RELATION = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription",
+  MENTORSHIP: "mentorship",
   TRIAL: "trial",
   WEBINAR: "webinar",
   CLASS: "class",

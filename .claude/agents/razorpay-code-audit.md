@@ -72,7 +72,7 @@ Check every file for:
    - Unhandled event types return HTTP `200` (so Razorpay does not retry for 24h and auto-disable the webhook endpoint).
 2. **Single-writer & CAS-in-WHERE invariants**:
    - `Payment.paymentStatus` transitions to `SUCCEEDED` only through `routeCapturedPayment` / `handlePaymentSuccess` inside a single Serializable `$transaction`.
-   - Every status transition on `Payment`, `Refund`, `Dispute`, `ConsultantPayout`, `OrganizationPayout`, and `PayoutAccount` uses a CAS-in-WHERE guard (`updateMany` with current status check), never an unguarded read-then-write.
+   - Every status transition on `Payment`, `Refund`, `Dispute`, `ExpertPayout`, `OrganizationPayout`, and `PayoutAccount` uses a CAS-in-WHERE guard (`updateMany` with current status check), never an unguarded read-then-write.
 3. **`PG_POOL_MAX=1` deadlock check**:
    - Inside any `prisma.$transaction(async (tx) => ...)`, all queries use `tx`, NEVER the global `prisma` client (which deadlocks when `PG_POOL_MAX=1` on serverless functions).
    - No external HTTP call to Razorpay (`orders.create`, `payments.refund`, `createPayout`, `getRazorpayDispute`, etc.) is made while holding an open database transaction.

@@ -1,11 +1,11 @@
 /** A learner's class count is their own seat's: the sessions it was sold, never the batch's. */
 import { expect, it } from "vitest";
 
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { batchSeatsLabel } from "@/lib/booking/batch-cards";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -70,16 +70,16 @@ const groupOf = {
           occurrences,
         },
       } as unknown as TAppointmentDetail,
-      "consultee",
+      "learner",
       NOW,
       undefined,
       "me",
     ).vm.group,
   "the bookings list": (occurrences: object[], sessionsSold: number[]) =>
-    mapConsulteeEvents(
+    mapLearnerEvents(
       {
         consultations: [],
-        subscriptions: [],
+        mentorships: [],
         webinars: [],
         trials: [],
         classes: [
@@ -95,7 +95,7 @@ const groupOf = {
             },
           },
         ],
-      } as unknown as TConsulteeEventsResponse,
+      } as unknown as TLearnerEventsResponse,
       NOW,
     )[0]?.group,
 };

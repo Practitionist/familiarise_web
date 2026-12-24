@@ -19,16 +19,16 @@ import {
   resolveEffectiveTdsRate,
   TDS_SECTION_DEFAULT_BPS,
   TDS_SECTION_DEFAULTS,
-  type TdsConsultantInput,
+  type TdsExpertInput,
 } from "@/lib/compliance/tds";
 
-const panOnFile: TdsConsultantInput = { panOnFile: true };
+const panOnFile: TdsExpertInput = { panOnFile: true };
 
 describe("computeTdsForPayout — the standard 194-O path", () => {
   it("a resident payee with a PAN on file and gross ₹10,000 is withheld at the resolved 194-O rate", () => {
     const result = computeTdsForPayout({
       grossAmountPaise: 1_000_000,
-      consultant: panOnFile,
+      expert: panOnFile,
     });
     expect(result.tdsSection).toBe("194O");
     expect(result.tdsRate).toBe(TDS_SECTION_DEFAULTS["194O"]);
@@ -40,7 +40,7 @@ describe("computeTdsForPayout — the standard 194-O path", () => {
   it("uses a DB-resolved rate when one is passed", () => {
     const result = computeTdsForPayout({
       grossAmountPaise: 1_000_000,
-      consultant: panOnFile,
+      expert: panOnFile,
       resolvedRate: { rateBps: 20, noPanRateBps: 500 },
     });
     expect(result.rateAppliedBps).toBe(20);
@@ -58,7 +58,7 @@ describe("computeTdsForPayout — the standard 194-O path", () => {
     };
     const result = computeTdsForPayout({
       grossAmountPaise: 1_000_000,
-      consultant: legacyShape,
+      expert: legacyShape,
     });
     expect(result.tdsSection).toBe("194O");
     expect(result.rateAppliedBps).toBe(10);
@@ -71,7 +71,7 @@ describe("computeTdsForPayout — PAN fallback (Section 194-O no-PAN carve-out)"
   it("withholds 5% of gross ₹10,000 when no PAN is on file", () => {
     const result = computeTdsForPayout({
       grossAmountPaise: 1_000_000,
-      consultant: {},
+      expert: {},
     });
     expect(result.tdsRate).toBe(NO_PAN_RATE_194O);
     expect(result.tdsAmountPaise).toBe(50_000);
@@ -82,7 +82,7 @@ describe("computeTdsForPayout — PAN fallback (Section 194-O no-PAN carve-out)"
   it("withholds 5% when panOnFile is false", () => {
     const result = computeTdsForPayout({
       grossAmountPaise: 100_000,
-      consultant: { panOnFile: false },
+      expert: { panOnFile: false },
     });
     expect(result.tdsAmountPaise).toBe(5_000);
     expect(result.fallbackApplied).toBe(true);
@@ -111,7 +111,7 @@ describe("Integer basis-point math & resolveEffectiveTdsRate (#1368, #1367)", ()
 
     const res = computeTdsForPayout({
       grossAmountPaise: 505_000, // 505_000 * 10 / 10_000 = 505p
-      consultant: panOnFile,
+      expert: panOnFile,
     });
     expect(res.rateAppliedBps).toBe(10);
     expect(res.rateApplied).toBe(0.001);

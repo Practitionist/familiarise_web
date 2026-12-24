@@ -15,13 +15,13 @@ it("reads only custom rows still ending in the future, and selects rather than i
     consultationPlan: {
       durationInHours: 1,
       expertProfile: {
-        user: { id: "consultant-1", timezone: null },
+        user: { id: "expert-1", timezone: null },
         scheduleType: "CUSTOM",
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     appointment: null,
   });
   const db = { consultation: { findUnique } } as unknown as PrismaLike;
@@ -41,9 +41,9 @@ it("reads only custom rows still ending in the future, and selects rather than i
   expect(profile.user).toEqual({ select: { id: true, timezone: true } });
 });
 
-it("a consultant whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
-  const consultant = {
-    userId: "consultant-1",
+it("an expert whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
+  const expert = {
+    userId: "expert-1",
     scheduleType: "CUSTOM" as const,
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],
@@ -54,7 +54,7 @@ it("a consultant whose custom rows have all ended still reads as configured: a s
   } as unknown as PrismaLike;
 
   await expect(
-    findAvailableSlots(db, consultant, 2, 2, "consultation", {
+    findAvailableSlots(db, expert, 2, 2, "consultation", {
       durationInHours: 1,
     }),
   ).rejects.toBeInstanceOf(SlotShortageError);

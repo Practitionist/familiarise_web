@@ -10,7 +10,7 @@ import { MAKEUP_WINDOW_DAYS, type NegativeMoneyOutcome } from "./misses";
 export type NoticeSide = "host" | "learner";
 
 export type NoticeBooking =
-  "consultation" | "subscription" | "trial" | "class" | "webinar";
+  "consultation" | "mentorship" | "trial" | "class" | "webinar";
 
 /** Where a seat's refund goes, from its payment's funding legs: the refund cascade reverses each leg to its source. */
 export type RefundDestination = "you" | "organisation" | "split";
@@ -109,7 +109,7 @@ const WEBINAR_SEATS_REFUNDED = `each seat booked before the session started is r
 /** What a void does once its verdict is confirmed, by the kind of booking; only a class has a make-up. */
 function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   switch (input.booking) {
-    case "subscription":
+    case "mentorship":
       return side === "learner"
         ? "the session goes back to your plan's allowance"
         : "the session goes back to the learner's plan allowance";
@@ -150,7 +150,7 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
 
 /** An expert's absence from a plan session: confirming it records a strike and extends a plan still open. */
 const isPlanNoShow = (input: ProposedNoticeInput) =>
-  input.outcome === "HOST_ABSENT" && input.booking === "subscription";
+  input.outcome === "HOST_ABSENT" && input.booking === "mentorship";
 
 /** An expert's absence from a webinar or a trial: confirming it records a strike. */
 const isEventHostMiss = (input: ProposedNoticeInput) =>

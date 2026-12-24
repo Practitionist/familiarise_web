@@ -61,7 +61,7 @@ vi.mock("../../lib/novu/subscriber", () => ({
 }));
 
 const counts = vi.hoisted(() => ({
-  consultantPayout: 0,
+  expertPayout: 0,
   expertEarnings: 0,
   dispute: 0,
   organizationInvoice: 0,
@@ -184,7 +184,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     // The scrub reads payout accounts to off-board RazorpayX.
     payoutAccount: { findMany: vi.fn(async () => []) },
-    expertPayout: { count: vi.fn(async () => counts.consultantPayout) },
+    expertPayout: { count: vi.fn(async () => counts.expertPayout) },
     expertEarnings: {
       count: vi.fn(async () => counts.expertEarnings),
     },
@@ -226,13 +226,13 @@ function post() {
 beforeEach(() => {
   vi.clearAllMocks();
   mockDeleteSubscriber.mockResolvedValue(true);
-  counts.consultantPayout = 0;
+  counts.expertPayout = 0;
   counts.expertEarnings = 0;
   counts.dispute = 0;
   counts.organizationInvoice = 0;
 });
 
-describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
+describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
   it("refuses a user with a BATCHED earning with the typed code and never scrubs", async () => {
     counts.expertEarnings = 1;
 
@@ -247,7 +247,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(prisma.erasureRequest.updateMany).not.toHaveBeenCalled();
   });
 
-  it("scrubs a clean user and nulls the consultee's goals in the transaction", async () => {
+  it("scrubs a clean user and nulls the learner's goals in the transaction", async () => {
     const res = await post();
 
     expect(res.status).toBe(200);
@@ -265,7 +265,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
 
     expect(res.status).toBe(409);
     expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
-    expect(body.counts).toMatchObject({ activeSubscriptions: 1 });
+    expect(body.counts).toMatchObject({ activeMentorships: 1 });
     // The transaction threw before its later writes, so it rolls back whole.
     expect(tx.account.deleteMany).not.toHaveBeenCalled();
     expect(tx.erasureRequest.updateMany).toHaveBeenCalledWith({

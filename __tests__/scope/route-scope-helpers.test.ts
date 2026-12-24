@@ -27,7 +27,7 @@ import {
   bookingListOrgFilter,
   resolveCallerScope,
 } from "@/lib/api/scope/caller-scope";
-import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
+import { openLearnerRead } from "@/lib/api/scope/learner-access";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -102,7 +102,7 @@ describe("readEventListQuery", () => {
   ) =>
     readEventListQuery({
       searchParams: new URLSearchParams(query),
-      user: { id: "u1", role: "CONSULTANT", ...user },
+      user: { id: "u1", role: "EXPERT", ...user },
       noun: options.noun ?? "webinars",
       refuseDatesOnUnscheduled: options.refuse ?? true,
     });
@@ -202,11 +202,11 @@ describe("readEventListQuery", () => {
   });
 });
 
-describe("openConsulteeRead", () => {
+describe("openLearnerRead", () => {
   const open = (
-    consulteeId: string,
-    user: Parameters<typeof openConsulteeRead>[0]["user"],
-  ) => openConsulteeRead({ consulteeId, user, deniedMessage: "Not yours" });
+    learnerId: string,
+    user: Parameters<typeof openLearnerRead>[0]["user"],
+  ) => openLearnerRead({ learnerId, user, deniedMessage: "Not yours" });
 
   it("refuses a learner reading someone else's profile before it reads anything", async () => {
     const out = await open("ce-2", {
@@ -230,11 +230,11 @@ describe("openConsulteeRead", () => {
     if (missing.ok || gone.ok) throw new Error("expected refusals");
     expect(await body(missing.response)).toEqual({
       status: 400,
-      json: { error: "Consultee ID is required" },
+      json: { error: "Learner ID is required" },
     });
     expect(await body(gone.response)).toEqual({
       status: 404,
-      json: { error: "Consultee profile not found" },
+      json: { error: "Learner profile not found" },
     });
   });
 

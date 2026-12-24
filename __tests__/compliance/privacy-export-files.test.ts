@@ -80,7 +80,7 @@ const accountRow = {
   phone: null,
   address: null,
   timezone: "Asia/Kolkata",
-  role: "CONSULTANT",
+  role: "EXPERT",
   dateOfBirth: null,
   gender: null,
   city: null,

@@ -43,7 +43,7 @@ const PUBLIC_SET = ["PUBLIC", "ORG_AND_PUBLIC"];
 describe("#726 — ORG_ONLY never reaches a public plan query", () => {
   /** Every filter off — what an unfiltered marketplace request produces. */
   const NO_FILTERS: PlanFilterParams = {
-    consultantId: null,
+    expertId: null,
     topicIds: null,
     language: null,
     domainId: null,
@@ -70,7 +70,7 @@ describe("#726 — ORG_ONLY never reaches a public plan query", () => {
     // defaults, this is where it would show.
     const where = buildPlanWhereClause({
       ...NO_FILTERS,
-      consultantId: "consultant-1",
+      expertId: "expert-1",
       language: "English",
       level: "Beginner",
       minPrice: 0,
@@ -81,7 +81,7 @@ describe("#726 — ORG_ONLY never reaches a public plan query", () => {
     });
 
     expect(where.visibility).toEqual({ in: PUBLIC_SET });
-    expect(where.expertProfileId).toBe("consultant-1");
+    expect(where.expertProfileId).toBe("expert-1");
   });
 
   it("search matches title, description, expert name and topic, beside the gate", () => {
@@ -123,7 +123,7 @@ describe("#catalog-archive — withdrawn plans leave discovery", () => {
   it("buildPlanWhereClause excludes archived rows", () => {
     expect(
       buildPlanWhereClause({
-        consultantId: null,
+        expertId: null,
         topicIds: null,
         language: null,
         domainId: null,
@@ -146,7 +146,7 @@ describe("#catalog-archive — withdrawn plans leave discovery", () => {
   });
 
   it("the plain helper does NOT carry the archive gate", () => {
-    // ConsultationPlan and SubscriptionPlan have no archivedAt column. If this
+    // ConsultationPlan and MentorshipPlan have no archivedAt column. If this
     // helper grew the filter, Prisma would reject every query that spreads it —
     // which is why the two helpers exist separately rather than one being
     // extended.

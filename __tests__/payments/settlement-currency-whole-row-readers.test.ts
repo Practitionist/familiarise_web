@@ -317,8 +317,8 @@ it.each<Case>([
     1,
   ],
   [
-    "subscription plan list",
-    "@/app/api/plans/subscriptions/route",
+    "mentorship plan list",
+    "@/app/api/plans/mentorships/route",
     {},
     (b) => b.data as unknown[],
     1,
@@ -354,7 +354,7 @@ it.each<Case>([
   ...(
     [
       ["consultation", "consultations/[consultationId]", "consultationPlan"],
-      ["subscription", "subscriptions/[subscriptionId]", "mentorshipPlan"],
+      ["mentorship", "mentorships/[mentorshipId]", "mentorshipPlan"],
       ["webinar", "webinars/[webinarId]", "webinarPlan"],
       ["class", "classes/[classId]", "classPlan"],
     ] as const
@@ -387,8 +387,8 @@ it.each<Case>([
   ],
   [
     "expert planner",
-    "@/app/api/dashboard/consultant/[consultantId]/planner/route",
-    { consultantId: "ep-1" },
+    "@/app/api/dashboard/expert/[expertId]/planner/route",
+    { expertId: "ep-1" },
     (b) => {
       const { webinars, classes } = B(b).data as Record<string, Row[]>;
       return [webinars[0].webinarPlan, classes[0].classPlan];

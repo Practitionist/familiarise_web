@@ -3,7 +3,7 @@
  */
 
 /**
- * A host-org operator's cancel is consultant-initiated (full refund) but is
+ * A host-org operator's cancel is expert-initiated (full refund) but is
  * not the expert's act, so it records no reliability strike; the expert's own
  * cancel still does, and an operator who bought the booking is held to the
  * buyer's tier. On an organisation's plan the named expert is a party only
@@ -57,13 +57,13 @@ const appointment = {
   class: null,
 };
 
-it("a host-org operator cancels at the consultant tier without striking the expert", async () => {
+it("a host-org operator cancels at the expert tier without striking the expert", async () => {
   const actor = await resolveCancelActor(appointment, {
     id: "u-operator",
     role: "LEARNER",
   });
   expect(actor.isHostOrgOperator).toBe(true);
-  expect(actor.isConsultantInitiated).toBe(true);
+  expect(actor.isExpertInitiated).toBe(true);
   expect(actor.isExpertSideCancel).toBe(false);
   expect(actor.forOrganisation).toBe(true);
 });
@@ -72,11 +72,11 @@ it("the expert's own cancel still earns the strike", async () => {
   activeExpertCount.mockResolvedValue(1);
   const actor = await resolveCancelActor(appointment, {
     id: "u-expert",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-expert",
   });
   expect(actor.isExpertSideCancel).toBe(true);
-  expect(actor.isConsultantInitiated).toBe(true);
+  expect(actor.isExpertInitiated).toBe(true);
 });
 
 it("an operator who is also the buyer cancels as the buyer: no strike, buyer tier", async () => {
@@ -85,7 +85,7 @@ it("an operator who is also the buyer cancels as the buyer: no strike, buyer tie
     role: "LEARNER",
     learnerProfileId: "cee-buyer",
   });
-  expect(actor.isConsultantInitiated).toBe(false);
+  expect(actor.isExpertInitiated).toBe(false);
   expect(actor.isExpertSideCancel).toBe(false);
   expect(actor.forOrganisation).toBe(false);
 });
@@ -143,7 +143,7 @@ describe("the expert named on a plan", () => {
         authorized: true,
         isParticipant: true,
         isHostOrgOperator: false,
-        isConsultantInitiated: true,
+        isExpertInitiated: true,
         isExpertSideCancel: true,
         forOrganisation: false,
       });
@@ -164,7 +164,7 @@ describe("the expert named on a plan", () => {
       expect(actor).toMatchObject({
         authorized: true,
         isHostOrgOperator: true,
-        isConsultantInitiated: true,
+        isExpertInitiated: true,
         isExpertSideCancel: false,
         forOrganisation: true,
       });
@@ -194,7 +194,7 @@ describe("the expert named on a plan", () => {
         isParticipant: false,
         orgActor: { organizationId: "org-host", orgMembershipId: "mem-1" },
         isLearner: false,
-        isConsultantInitiated: true,
+        isExpertInitiated: true,
         isExpertSideCancel: false,
         forOrganisation: true,
       });

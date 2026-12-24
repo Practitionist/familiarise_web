@@ -31,18 +31,18 @@ export const ORG_ERROR_COPY: Record<string, string> = {
     "Experts can only be added to organisations that host sessions. Turn on hosting under Settings → Capabilities first.",
   // Why: #729 strict acceptance criterion #5. Adding a user as Expert
   // is a roster-membership action, not an identity-grant — the target
-  // must already have opted into being a consultant on Familiarise.
-  // Previously the route lazy-created a ConsultantProfile for any
+  // must already have opted into being an expert on Familiarise.
+  // Previously the route lazy-created an ExpertProfile for any
   // user added as Expert, which silently promoted strangers to
-  // consultants. The dashboard now refuses with this message.
-  NOT_A_CONSULTANT:
+  // experts. The dashboard now refuses with this message.
+  NOT_AN_EXPERT:
     "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
-  // Symmetric to NOT_A_CONSULTANT — the org dashboard refuses to
+  // Symmetric to NOT_AN_EXPERT — the org dashboard refuses to
   // lazy-create a LearnerProfile for a stranger being added as
   // Learner. The target must already have a consumer-side identity on
-  // Familiarise (most users do by default, but consultant-only or SSO-
+  // Familiarise (most users do by default, but expert-only or SSO-
   // provisioned accounts may not).
-  NOT_A_CONSULTEE:
+  NOT_A_LEARNER:
     "This person doesn't have a learner profile on Familiarise yet. They need to sign up or finish setting up their account before they can be added as a Learner.",
   LEARNER_REQUIRES_CANSPONSOR:
     "Learners can only be added to organisations that sponsor sessions. Turn on sponsorship under Settings → Capabilities first.",

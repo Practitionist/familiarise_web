@@ -317,7 +317,7 @@ describe("checkout coverage rule (#1320)", () => {
   it("every save path merges adjacent rows", () => {
     for (const f of [
       "utils/onboarding-server.ts",
-      "app/api/user/consultants/[id]/route.ts",
+      "app/api/user/experts/[id]/route.ts",
     ]) {
       const src = fs.readFileSync(path.join(process.cwd(), f), "utf8");
       expect(src).toContain("mergeAdjacentWeeklyRows(");

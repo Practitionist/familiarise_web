@@ -3,7 +3,7 @@
  */
 
 // A booking that checkout confirms without a gateway never sees a capture, so its commit stages
-// the booked notice: a consultation or subscription on its payment, an event seat on its join,
+// the booked notice: a consultation or mentorship on its payment, an event seat on its join,
 // naming the paying organisation on its rails, unless the learner owes the part over its
 // programme's limit. A card booking waits for its capture.
 
@@ -82,8 +82,8 @@ vi.mock("../../lib/payments/checkout/self-hold", () => ({
   findSelfHoldAppointmentIds: vi.fn(async () => []),
 }));
 vi.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  assertConsulteeHasNoOverlappingSession: vi.fn(async () => {}),
-  consulteeOverlapError: vi.fn(),
+  assertLearnerHasNoOverlappingSession: vi.fn(async () => {}),
+  learnerOverlapError: vi.fn(),
 }));
 const PLAN = vi.hoisted(() => ({
   expertProfileId: "ep-1",
@@ -97,8 +97,8 @@ vi.mock("../../lib/payments/checkout/handlers/consultation", () => ({
     };
   }),
 }));
-vi.mock("../../lib/payments/checkout/handlers/subscription", () => ({
-  handleSubscriptionCheckout: vi.fn(async function () {
+vi.mock("../../lib/payments/checkout/handlers/mentorship", () => ({
+  handleMentorshipCheckout: vi.fn(async function () {
     return {
       appointment: { id: "appt-1" },
       plan: PLAN,
@@ -302,7 +302,7 @@ it.each(RAILS)(
 );
 
 it.each(RAILS)(
-  "a %s subscription tells its expert at checkout, on its payment",
+  "a %s mentorship tells its expert at checkout, on its payment",
   async (_rail, rail) => {
     const result = await commit("MENTORSHIP", rail);
 
@@ -319,7 +319,7 @@ it.each(RAILS)(
   },
 );
 
-it("a card subscription waits for its capture", async () => {
+it("a card mentorship waits for its capture", async () => {
   const result = await commit("MENTORSHIP", CARD);
 
   expect(stageOneToOneNoticeTx).not.toHaveBeenCalled();

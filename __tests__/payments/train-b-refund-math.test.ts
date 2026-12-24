@@ -16,7 +16,7 @@ import { planEndMarker } from "../../scripts/appointments/settle-cancelled-sessi
 import {
   purchaseTermsOf,
   sessionShareOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
 } from "../../lib/booking/entitlement";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "../../lib/support/staff-refund-limits";
 import { quoteBookingRefund } from "../../lib/payments/operations/cancellation-policy";
@@ -79,7 +79,7 @@ describe("support partial refund of 9 missed sessions in week 10", () => {
   });
 
   it("leaves 69 schedulable sessions", () => {
-    const entitlement = subscriptionEntitlement({
+    const entitlement = mentorshipEntitlement({
       sessionsTotal: T,
       sessionsRefunded: 9,
       sessionsPerWeek: 3,
@@ -118,8 +118,8 @@ const cancelQuote = (delivered: number, refunded: number, returned: number) =>
     hoursUntilNextSession: null,
     slotsTotal: delivered,
     sessionsRemaining: 0,
-    isSubscription: true,
-    isConsultantInitiated: true,
+    isMentorship: true,
+    isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: A,
     refundablePaise: A - returned,

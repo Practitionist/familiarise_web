@@ -43,7 +43,7 @@ it.each([
 });
 
 it("never links to a customer dashboard when the tree is unknown", () => {
-  mockParams.tree = "consultant";
+  mockParams.tree = "expert";
   render(<BackofficeDashboardError error={boom()} reset={vi.fn()} />);
   expect(
     screen

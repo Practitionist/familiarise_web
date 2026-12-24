@@ -11,7 +11,7 @@ vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: mockDeviceZone, isLoading: false }),
 }));
 
-import ConsultantReviewForm from "@/app/form/onboarding/components/ConsultantReviewForm";
+import ExpertReviewForm from "@/app/form/onboarding/components/ExpertReviewForm";
 import type { OnboardingFormData } from "@/utils/onboarding";
 import { onboardingHoursFromEditor } from "@/utils/schedule/onboarding-hours";
 
@@ -32,7 +32,7 @@ const mondayNineToFive = (zone: string) =>
 
 const renderReview = (formData: Partial<OnboardingFormData>) =>
   render(
-    <ConsultantReviewForm onSubmit={noop} onBack={noop} formData={formData} />,
+    <ExpertReviewForm onSubmit={noop} onBack={noop} formData={formData} />,
   );
 
 /** The weekly rows as the Review step prints them. */

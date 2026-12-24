@@ -8,7 +8,7 @@
  * `lockDeliverableDigitalProduct` (settle and claim, under the row lock) sell
  * it only while hosting organisations are enabled and the organisation is
  * ACTIVE and hosts; a catalog manager cannot buy it, another member can. A
- * consultant's product is unchanged. The where clauses are evaluated against
+ * expert's product is unchanged. The where clauses are evaluated against
  * the rows, so a gate that names a wrong field fails here.
  */
 
@@ -242,7 +242,7 @@ describe("an organisation's product", () => {
   });
 });
 
-describe("a consultant's product (unchanged)", () => {
+describe("an expert's product (unchanged)", () => {
   beforeEach(() => {
     mockRow = {
       ...orgProduct(),

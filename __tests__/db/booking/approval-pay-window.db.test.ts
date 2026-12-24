@@ -9,7 +9,7 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
@@ -96,12 +96,12 @@ const inMinutes = (m: number) => {
 describe("unpaid approval pay window", () => {
   it("the detail PATCH refuses an unpaid approval for a session under 2 h away, before writing", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = inMinutes(60);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "PENDING",
@@ -138,7 +138,7 @@ describe("unpaid approval pay window", () => {
 
   it("a mint that can no longer open a pay window lapses the approval and releases its hold", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     // The next half hour at least 15 min away: 15–45 min out, so the pay
     // window (closing 15 min before) is always under the 30-min minimum.
     const startsAt = new Date(Math.ceil(Date.now() / (30 * MIN)) * 30 * MIN);
@@ -148,7 +148,7 @@ describe("unpaid approval pay window", () => {
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -186,12 +186,12 @@ describe("unpaid approval pay window", () => {
 
   it("a window clamped by the first session is the deadline the client is told, not 24 h", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = inMinutes(180);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -237,14 +237,14 @@ describe("unpaid approval pay window", () => {
 
   it("a capture after the first session started closes the request, releases its hold and refunds in full", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     // The session started 30 minutes ago.
     const startsAt = new Date(Date.now() - 30 * MIN);
     startsAt.setUTCMinutes(startsAt.getUTCMinutes() < 30 ? 0 : 30, 0, 0);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -290,15 +290,15 @@ describe("unpaid approval pay window", () => {
     );
   }, 30_000);
 
-  it("the consultee's notice for a capture after the session started commits with the capture, even when the refund throws", async () => {
+  it("the learner's notice for a capture after the session started commits with the capture, even when the refund throws", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = new Date(Date.now() - 30 * MIN);
     startsAt.setUTCMinutes(startsAt.getUTCMinutes() < 30 ? 0 : 30, 0, 0);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -323,7 +323,7 @@ describe("unpaid approval pay window", () => {
     const bells = await prisma.notificationOutbox.findMany({
       where: {
         workflowId: "appointment-cancelled",
-        recipients: { has: consultee.userId },
+        recipients: { has: learner.userId },
       },
       select: { payload: true },
     });
@@ -341,13 +341,13 @@ describe("unpaid approval pay window", () => {
     "an approval whose pay window closed unpaid lapses on the regular pay-link sweep when %s",
     async (_label, startsInMinutes) => {
       const host = await seedHost();
-      const consultee = await seedConsultee();
+      const learner = await seedLearner();
       const startsAt = new Date(Date.now() + startsInMinutes * MIN);
       startsAt.setUTCSeconds(0, 0);
       const request = await seedOneToOne(
         "consultation",
         host,
-        consultee,
+        learner,
         { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
         {
           status: "APPROVED_PENDING_PAYMENT",

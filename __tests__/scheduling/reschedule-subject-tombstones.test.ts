@@ -28,7 +28,7 @@ function occurrence(
   };
 }
 
-function subscriptionDetail(
+function mentorshipDetail(
   occurrences: ReturnType<typeof occurrence>[],
 ): TAppointmentDetail {
   return {
@@ -40,17 +40,17 @@ function subscriptionDetail(
       mentorship: {
         id: "sub-1",
         requestedBy: {
-          id: "consultee-1",
-          userId: "user-consultee-1",
-          user: { id: "user-consultee-1", name: "Buyer", image: null },
+          id: "learner-1",
+          userId: "user-learner-1",
+          user: { id: "user-learner-1", name: "Buyer", image: null },
         },
         mentorshipPlan: {
           title: "Weekly coaching",
           sessionDurationInHours: 1,
           expertProfile: {
             id: "cp-1",
-            userId: "user-consultant-1",
-            user: { id: "user-consultant-1", name: "Expert", image: null },
+            userId: "user-expert-1",
+            user: { id: "user-expert-1", name: "Expert", image: null },
           },
         },
       },
@@ -64,7 +64,7 @@ function subscriptionDetail(
 describe("reschedule subject skips tombstoned occurrences", () => {
   it("does not count a future tombstone among the live sessions", () => {
     const subject = buildRescheduleSubject(
-      subscriptionDetail([
+      mentorshipDetail([
         occurrence("live-1", inDays(2)),
         occurrence("gone-1", inDays(3), { deletedAt: new Date() }),
         occurrence("live-2", inDays(9)),
@@ -79,7 +79,7 @@ describe("reschedule subject skips tombstoned occurrences", () => {
 
   it("still drops past, cancelled and released rows", () => {
     const subject = buildRescheduleSubject(
-      subscriptionDetail([
+      mentorshipDetail([
         occurrence("past", inDays(-2)),
         occurrence("cancelled", inDays(2), { completionStatus: "CANCELLED" }),
         occurrence("released", inDays(3), { completionStatus: "RESCHEDULED" }),

@@ -39,7 +39,7 @@ function show(
 ) {
   onOpen.mockReset();
   const adapter = {
-    role: "consultant",
+    role: "expert",
     detailHref: () => null,
     primaryAction: () => primary,
     overflowItems: () => [

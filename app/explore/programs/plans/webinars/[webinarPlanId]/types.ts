@@ -1,15 +1,15 @@
 import type { Prisma } from "@prisma/client";
 import type { ICollaboratorInfo } from "../../types";
 import type { PlanFileIncluded } from "../../components/PlanDetailBody";
-import type { ConsultantPublicScalars } from "@/lib/data/consultant-public";
+import type { ExpertPublicScalars } from "@/lib/data/expert-public";
 
 // pricePaise is number at runtime via the extended client
-// consultantProfile is projected to the public allowlist (no statutory PII).
+// expertProfile is projected to the public allowlist (no statutory PII).
 export type TWebinarPlanData = Omit<
   Prisma.WebinarPlanGetPayload<{
     include: {
       expertProfile: {
-        select: ConsultantPublicScalars & {
+        select: ExpertPublicScalars & {
           user: {
             select: { id: true; name: true; image: true };
           };

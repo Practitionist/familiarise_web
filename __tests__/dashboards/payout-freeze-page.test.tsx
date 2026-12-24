@@ -13,7 +13,7 @@ vi.mock("next/navigation", () => ({
 
 import FreezePayoutsPage from "@/app/dashboard/payouts/freeze/page";
 
-const PERSONAL = "/api/consultant/payout-accounts/freeze";
+const PERSONAL = "/api/expert/payout-accounts/freeze";
 const ORG_FREEZE = "/api/organizations/org_1/payout-account/freeze";
 
 type Reply = { status: number; body: unknown };

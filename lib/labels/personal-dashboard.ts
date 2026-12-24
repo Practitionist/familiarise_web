@@ -15,11 +15,11 @@ import { humanizeEnum } from "@/lib/ui/tone";
 
 /**
  * End users read "Expert" and "Learner", B2C and B2B alike (the same words
- * as the membership personas). Internal ids stay consultant / consultee.
+ * as the membership personas). Internal ids stay expert / learner.
  */
 export const PERSONAL_SIDE_LABEL = {
-  consultant: "Expert",
-  consultee: "Learner",
+  expert: "Expert",
+  learner: "Learner",
 } as const;
 
 /** The persona words end users read. */
@@ -46,13 +46,13 @@ export function userRoleLabel(role: string | null | undefined): string {
  *
  * Priority order:
  *   orgWorkspaceProfile  → /dashboard/org-workspace/:id/home
- *   consultantProfile → /dashboard/consultant/:id/home
- *   learnerProfile  → /dashboard/consultee/:id/home
+ *   expertProfile → /dashboard/expert/:id/home
+ *   learnerProfile  → /dashboard/learner/:id/home
  *   (none)            → null
  *
  * Operator identity wins over consumer identity so an org-owner who
  * also happens to have a LearnerProfile lands on their operator
- * home, not a consumer surface. Consultant wins over consultee so
+ * home, not a consumer surface. Expert wins over learner so
  * an expert who also consumes content on the platform lands on their
  * earnings surface.
  *
@@ -74,10 +74,10 @@ export function resolvePersonalDashboardHref(
     return `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/home`;
   }
   if (user.expertProfileId) {
-    return `/dashboard/consultant/${user.expertProfileId}/home`;
+    return `/dashboard/expert/${user.expertProfileId}/home`;
   }
   if (user.learnerProfileId) {
-    return `/dashboard/consultee/${user.learnerProfileId}/home`;
+    return `/dashboard/learner/${user.learnerProfileId}/home`;
   }
   return null;
 }
@@ -116,7 +116,7 @@ export interface DashboardFacetMembership {
 export interface DashboardFacetInput extends PersonalProfileIds {
   role: string | null | undefined;
   /**
-   * `canAddConsultantIdentity(user)` from utils/onboarding-shared, computed by
+   * `canAddExpertIdentity(user)` from utils/onboarding-shared, computed by
    * the caller so this label module stays free of the schema/Prisma imports.
    */
   canBecomeExpert?: boolean;
@@ -154,7 +154,7 @@ function membershipStatusLabel(m: DashboardFacetMembership): string | null {
 /**
  * Every dashboard a user can switch to, grouped You / Organizations / Platform
  * (#1527 Q1). Facets follow capability (which profiles exist), not the single
- * PlatformRole, so a consultant who also booked sessions sees Learner too. Org
+ * PlatformRole, so an expert who also booked sessions sees Learner too. Org
  * links go to the bare org route, which lands each role on its own page.
  */
 export function resolveDashboardFacets(
@@ -165,18 +165,18 @@ export function resolveDashboardFacets(
     you.push({
       kind: "expert",
       key: "expert",
-      label: PERSONAL_SIDE_LABEL.consultant,
+      label: PERSONAL_SIDE_LABEL.expert,
       sublabel: "Your practice",
-      href: `/dashboard/consultant/${input.expertProfileId}/home`,
+      href: `/dashboard/expert/${input.expertProfileId}/home`,
     });
   }
   if (input.learnerProfileId) {
     you.push({
       kind: "client",
       key: "client",
-      label: PERSONAL_SIDE_LABEL.consultee,
+      label: PERSONAL_SIDE_LABEL.learner,
       sublabel: "Your bookings & learning",
-      href: `/dashboard/consultee/${input.learnerProfileId}/home`,
+      href: `/dashboard/learner/${input.learnerProfileId}/home`,
     });
   }
 

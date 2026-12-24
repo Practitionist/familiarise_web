@@ -77,7 +77,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 const renderList = async () => {
-  render(<DigitalProductList consultantId="cp_owner" />, { wrapper });
+  render(<DigitalProductList expertId="cp_owner" />, { wrapper });
   await screen.findByText("Guide live");
 };
 

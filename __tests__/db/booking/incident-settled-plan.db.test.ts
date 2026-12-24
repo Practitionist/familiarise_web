@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { declareOver } from "./harness-incident";
 import { refundOnRows, refundedPaise } from "./harness-refunds";
@@ -62,8 +62,8 @@ async function seedDeliveredPlanSession(
   window: { startsAt: Date; endsAt: Date },
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const booking = await seedOneToOne("subscription", host, buyer, window, {
+  const buyer = await seedLearner();
+  const booking = await seedOneToOne("mentorship", host, buyer, window, {
     status,
     isTentative: false,
     completionStatus: "COMPLETED",

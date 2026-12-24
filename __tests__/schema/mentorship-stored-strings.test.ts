@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { eventCheckoutKey } from "@/utils/appointmentlock";
-import { getAppointmentTypeAndPlan } from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
+import { getAppointmentTypeAndPlan } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import { planTypeTitle, planTypeWord } from "@/lib/labels/plan-labels";
 
 describe("strings that outlive a deploy keep the old spelling", () => {

@@ -102,11 +102,11 @@ describe("refundReasonLabel", () => {
 
   it("passes already-human copy through verbatim", () => {
     const human = [
-      "subscription not scheduled within 48 h — automatic full refund",
+      "mentorship not scheduled within 48 h — automatic full refund",
       STAFF_CANCEL_REFUND_REASON.MODERATION,
-      "trial cancellation (100% per booking-time policy, consultant-initiated)",
-      "cancellation (50% per booking-time policy, consultee-initiated)",
-      "consultant no-show (#471)",
+      "trial cancellation (100% per booking-time policy, expert-initiated)",
+      "cancellation (50% per booking-time policy, learner-initiated)",
+      "expert no-show (#471)",
       "Scheduled platform maintenance",
       "double-booking blocked at confirmation",
     ];
@@ -150,7 +150,7 @@ describe("refundReasonLabel", () => {
 });
 
 describe("the sentence for sessions a platform problem took", () => {
-  const reason = cancelRefundReason(62.5, "consultee", {
+  const reason = cancelRefundReason(62.5, "learner", {
     sessions: 1,
     refundPaise: 250_000,
   });
@@ -170,15 +170,15 @@ describe("the sentence for sessions a platform problem took", () => {
   it("the reason gives the share the refund comes to, never as the policy's own percentage", () => {
     // A 0% tier: the whole 33.33% is the session our own problem took.
     expect(
-      cancelRefundReason(33.33, "consultee", {
+      cancelRefundReason(33.33, "learner", {
         sessions: 1,
         refundPaise: 100_000,
       }),
     ).toBe(
-      "cancellation (33.33% of the unused sessions' price, ₹1000.00 with 1 lost to a platform problem in full, consultee-initiated)",
+      "cancellation (33.33% of the unused sessions' price, ₹1000.00 with 1 lost to a platform problem in full, learner-initiated)",
     );
-    expect(cancelRefundReason(50, "consultee")).toBe(
-      "cancellation (50% per booking-time policy, consultee-initiated)",
+    expect(cancelRefundReason(50, "learner")).toBe(
+      "cancellation (50% per booking-time policy, learner-initiated)",
     );
   });
 

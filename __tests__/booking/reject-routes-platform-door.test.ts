@@ -76,8 +76,8 @@ import {
   PATCH as patchConsultation,
 } from "../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchConsultationList } from "../../app/api/bookings/consultations/route";
-import { PATCH as patchSubscription } from "../../app/api/bookings/subscriptions/[subscriptionId]/route";
-import { PATCH as patchSubscriptionList } from "../../app/api/bookings/subscriptions/route";
+import { PATCH as patchMentorship } from "../../app/api/bookings/mentorships/[mentorshipId]/route";
+import { PATCH as patchMentorshipList } from "../../app/api/bookings/mentorships/route";
 
 const patch = (url: string, body: unknown) =>
   new NextRequest(url, { method: "PATCH", body: JSON.stringify(body) });
@@ -89,10 +89,10 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
       patch(`http://localhost/api/bookings/consultations/${ID}`, { status }),
       params("consultationId") as never,
     ),
-  "subscription detail": () =>
-    patchSubscription(
-      patch(`http://localhost/api/bookings/subscriptions/${ID}`, { status }),
-      params("subscriptionId") as never,
+  "mentorship detail": () =>
+    patchMentorship(
+      patch(`http://localhost/api/bookings/mentorships/${ID}`, { status }),
+      params("mentorshipId") as never,
     ),
   ...(status === "REJECTED"
     ? {
@@ -103,9 +103,9 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
               status,
             }),
           ),
-        "subscription list": () =>
-          patchSubscriptionList(
-            patch("http://localhost/api/bookings/subscriptions", {
+        "mentorship list": () =>
+          patchMentorshipList(
+            patch("http://localhost/api/bookings/mentorships", {
               id: ID,
               status,
             }),
@@ -114,10 +114,10 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
     : {}),
 });
 
-const operator = (role: string, consultantProfileId: string | null = null) => ({
+const operator = (role: string, expertProfileId: string | null = null) => ({
   id: "u-ops",
   role,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   learnerProfileId: null,
 });
 
@@ -149,7 +149,7 @@ describe.each(["REJECTED", "APPROVED"] as const)("status %s", (status) => {
 
     it("refuses the expert named on an organisation's plan once no longer its active expert, before any write", async () => {
       planOwner.organizationId = "org-1";
-      user.current = operator("CONSULTANT", "cp-1");
+      user.current = operator("EXPERT", "cp-1");
       const res = await run();
       expect(res.status).toBe(403);
       expect((await res.json()).error).toMatch(/you are a participant in$/);
@@ -159,7 +159,7 @@ describe.each(["REJECTED", "APPROVED"] as const)("status %s", (status) => {
     it("lets the expert named on an organisation's plan act while its active expert", async () => {
       planOwner.organizationId = "org-1";
       planOwner.activeExperts = 1;
-      user.current = operator("CONSULTANT", "cp-1");
+      user.current = operator("EXPERT", "cp-1");
       const res = await run();
       expect(res.status).not.toBe(403);
       expect(mockActiveExpertCount).toHaveBeenCalledTimes(1);

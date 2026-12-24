@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { AvailabilitySection } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/AvailabilitySection";
-import { customWindowRefusalMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
+import { AvailabilitySection } from "@/app/dashboard/expert/[expertId]/(features)/settings/sections/AvailabilitySection";
+import { customWindowRefusalMessage } from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 import type { SlotsType } from "@/utils/schedule/types";
 

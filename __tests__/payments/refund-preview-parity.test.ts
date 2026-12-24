@@ -93,7 +93,7 @@ const txStub = await vi.hoisted(async () => {
       findUnique: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(0),
     },
-    // A subscription cancel stamps the undelivered earnings tranches.
+    // A mentorship cancel stamps the undelivered earnings tranches.
     expertEarnings: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -101,7 +101,7 @@ const txStub = await vi.hoisted(async () => {
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
     organizationEarnings: { findMany: vi.fn().mockResolvedValue([]) },
     bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
-    // No session of the subscription was refunded on its own.
+    // No session of the mentorship was refunded on its own.
     refund: { findMany: vi.fn().mockResolvedValue([]) },
     // The cancel notices read each recipient's timezone on the transaction; none is stored here.
     user: { findMany: vi.fn().mockResolvedValue([]) },
@@ -163,7 +163,7 @@ vi.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
     rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
     dispute: { findFirst: vi.fn().mockResolvedValue(null) },
-    // The consultant is an active expert of the plan's host organisation.
+    // The expert is an active expert of the plan's host organisation.
     orgMembership: {
       findUnique: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(1),
@@ -233,26 +233,26 @@ import {
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
-const CONSULTANT_USER = "consultant-1";
-const CONSULTEE_USER = "consultee-1";
-const CONSULTANT_PROFILE = "cp-1";
-const CONSULTEE_PROFILE = "ce-1";
+const EXPERT_USER = "expert-1";
+const LEARNER_USER = "learner-1";
+const EXPERT_PROFILE = "cp-1";
+const LEARNER_PROFILE = "ce-1";
 const HOST_ORG = "org-host";
 const OPERATOR_USER = "operator-1";
 
 /**
  * Both routes read the appointment through their own select, so the stub
  * answers a superset: `requestedBy` carries both the preview's `userId` and the
- * cancel route's nested `user.id`, and likewise for the consultant profile.
+ * cancel route's nested `user.id`, and likewise for the expert profile.
  */
-function appointmentRow(kind: "consultation" | "subscription") {
+function appointmentRow(kind: "consultation" | "mentorship") {
   const expertProfile = {
-    userId: CONSULTANT_USER,
-    user: { id: CONSULTANT_USER, name: "Dr Who" },
+    userId: EXPERT_USER,
+    user: { id: EXPERT_USER, name: "Dr Who" },
   };
   const requestedBy = {
-    userId: CONSULTEE_USER,
-    user: { id: CONSULTEE_USER, name: "Ada" },
+    userId: LEARNER_USER,
+    user: { id: LEARNER_USER, name: "Ada" },
   };
   const base = {
     id: APPT,
@@ -264,7 +264,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
   };
 
-  if (kind === "subscription") {
+  if (kind === "mentorship") {
     return {
       ...base,
       appointmentType: "MENTORSHIP",
@@ -273,11 +273,11 @@ function appointmentRow(kind: "consultation" | "subscription") {
       consultation: null,
       mentorship: {
         id: "sub-1",
-        requestedById: CONSULTEE_PROFILE,
+        requestedById: LEARNER_PROFILE,
         requestedBy,
         mentorshipPlan: {
           title: "Monthly plan",
-          expertProfileId: CONSULTANT_PROFILE,
+          expertProfileId: EXPERT_PROFILE,
           organizationId: HOST_ORG,
           expertProfile,
         },
@@ -293,11 +293,11 @@ function appointmentRow(kind: "consultation" | "subscription") {
     mentorship: null,
     consultation: {
       id: "cons-1",
-      requestedById: CONSULTEE_PROFILE,
+      requestedById: LEARNER_PROFILE,
       requestedBy,
       consultationPlan: {
         title: "Strategy call",
-        expertProfileId: CONSULTANT_PROFILE,
+        expertProfileId: EXPERT_PROFILE,
         organizationId: HOST_ORG,
         expertProfile,
       },
@@ -308,7 +308,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
 /** A stored policy version, in the shape `POLICY_TERMS_INCLUDE` selects. */
 type PolicyFixture = {
   tiers: RefundTier[];
-  consultantInitiatedPct?: number;
+  expertInitiatedPct?: number;
   organizationId?: string | null;
 };
 
@@ -317,9 +317,7 @@ function policyRow(policy: PolicyFixture) {
     id: "policy-1",
     organizationId: policy.organizationId ?? null,
     version: 1,
-    expertInitiatedBps: Math.round(
-      (policy.consultantInitiatedPct ?? 100) * 100,
-    ),
+    expertInitiatedBps: Math.round((policy.expertInitiatedPct ?? 100) * 100),
     tiers: [...policy.tiers]
       .sort((a, b) => b.hoursBefore - a.hoursBefore)
       .map((tier) => ({
@@ -331,7 +329,7 @@ function policyRow(policy: PolicyFixture) {
 
 type Case = {
   name: string;
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   policy: PolicyFixture | null;
   /** Defaults to a gateway intent; `free_` drives the #1500 credit rail. */
   paymentIntent?: string;
@@ -341,7 +339,7 @@ type Case = {
   completedSlotHours?: number[];
   grossPaise: number;
   priorRefundPaise?: number;
-  actor: "consultee" | "consultant" | "operator";
+  actor: "learner" | "expert" | "operator";
   /** A session that ended this many hours ago and was voided: cut short, confirmed, not settled. */
   voidedHoursAgo?: number;
   /** The void's cut-short verdict is still waiting for its confirmation. */
@@ -408,7 +406,7 @@ function bookingRows(c: Case) {
       // sessions it holds, so the unused-session quote and the old
       // allocated-slot proration agree on the base.
       mentorship:
-        c.kind === "subscription"
+        c.kind === "mentorship"
           ? {
               sessionsTotal:
                 done.length + live.length + (c.voidedHoursAgo ? 1 : 0),
@@ -419,7 +417,7 @@ function bookingRows(c: Case) {
   ];
 }
 
-function sessionAs(role: "consultee" | "consultant" | "operator") {
+function sessionAs(role: "learner" | "expert" | "operator") {
   if (role === "operator") {
     return {
       user: {
@@ -432,18 +430,18 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
   }
   return {
     user:
-      role === "consultant"
+      role === "expert"
         ? {
-            id: CONSULTANT_USER,
+            id: EXPERT_USER,
             name: "Dr Who",
-            expertProfileId: CONSULTANT_PROFILE,
+            expertProfileId: EXPERT_PROFILE,
             learnerProfileId: null,
           }
         : {
-            id: CONSULTEE_USER,
+            id: LEARNER_USER,
             name: "Ada",
             expertProfileId: null,
-            learnerProfileId: CONSULTEE_PROFILE,
+            learnerProfileId: LEARNER_PROFILE,
           },
   };
 }
@@ -491,7 +489,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [120],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "platform default, six hours out, mid tier",
@@ -499,7 +497,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [6],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "platform default, inside the final two hours",
@@ -507,7 +505,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [1],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "no policy row at all falls back to the platform tiers",
@@ -515,15 +513,15 @@ const CASES: Case[] = [
     policy: null,
     liveSlotHours: [6],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "consultant-initiated inside the zero tier still refunds in full",
+    name: "expert-initiated inside the zero tier still refunds in full",
     kind: "consultation",
     policy: DEFAULT_POLICY,
     liveSlotHours: [1],
     grossPaise: 500_000,
-    actor: "consultant",
+    actor: "expert",
   },
   {
     name: "strict org tiers, four days out",
@@ -531,7 +529,7 @@ const CASES: Case[] = [
     policy: STRICT_POLICY,
     liveSlotHours: [96],
     grossPaise: 333_333,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "strict org tiers, thirty hours out",
@@ -539,7 +537,7 @@ const CASES: Case[] = [
     policy: STRICT_POLICY,
     liveSlotHours: [30],
     grossPaise: 333_333,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "strict org tiers, inside the day, never fully unrefundable",
@@ -547,7 +545,7 @@ const CASES: Case[] = [
     policy: STRICT_POLICY,
     liveSlotHours: [3],
     grossPaise: 333_333,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "unsorted tiers resolve to the highest threshold cleared",
@@ -555,7 +553,7 @@ const CASES: Case[] = [
     policy: UNSORTED_POLICY,
     liveSlotHours: [50],
     grossPaise: 250_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "a prior partial refund clamps the remainder",
@@ -564,7 +562,7 @@ const CASES: Case[] = [
     liveSlotHours: [120],
     grossPaise: 500_000,
     priorRefundPaise: 200_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "a prior partial refund below the tiered amount is untouched",
@@ -573,43 +571,43 @@ const CASES: Case[] = [
     liveSlotHours: [6],
     grossPaise: 500_000,
     priorRefundPaise: 100_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a subscription half consumed prorates the base",
-    kind: "subscription",
+    name: "a mentorship half consumed prorates the base",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480],
     completedSlotHours: [-200, -100, -50],
     grossPaise: 900_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a subscription prorating to an indivisible base rounds down",
-    kind: "subscription",
+    name: "a mentorship prorating to an indivisible base rounds down",
+    kind: "mentorship",
     policy: STRICT_POLICY,
     liveSlotHours: [96, 200],
     completedSlotHours: [-10],
     grossPaise: 100_001,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a prorated subscription also clamped by a prior refund",
-    kind: "subscription",
+    name: "a prorated mentorship also clamped by a prior refund",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
     completedSlotHours: [-40, -20],
     grossPaise: 800_000,
     priorRefundPaise: 350_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a subscription with every session still owed refunds the whole price",
-    kind: "subscription",
+    name: "a mentorship with every session still owed refunds the whole price",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480, 600],
     grossPaise: 640_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     // #1500 — six hours out is the 50% rung, and a credit cannot be halved, so the
@@ -620,7 +618,7 @@ const CASES: Case[] = [
     paymentIntent: "free_credit_1",
     liveSlotHours: [6],
     grossPaise: 0,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     // #1500 — and the 0% rung still returns nothing, exactly as it does for a card.
@@ -630,7 +628,7 @@ const CASES: Case[] = [
     paymentIntent: "free_credit_1",
     liveSlotHours: [1],
     grossPaise: 0,
-    actor: "consultee",
+    actor: "learner",
   },
 ];
 
@@ -743,8 +741,8 @@ describe("the cancel preview quotes what the cancel actually pays", () => {
 });
 
 describe("the quote's own numbers hold up", () => {
-  it("prorates a half-consumed subscription and says so", async () => {
-    const c = CASES.find((x) => x.name.startsWith("a subscription half"))!;
+  it("prorates a half-consumed mentorship and says so", async () => {
+    const c = CASES.find((x) => x.name.startsWith("a mentorship half"))!;
     const { preview } = await quoteThenCancel(c);
 
     // Three of six sessions still owed, 100% tier: ₹9,000 × 3/6.
@@ -753,10 +751,8 @@ describe("the quote's own numbers hold up", () => {
     expect(preview.estimatedRefundPaise).toBe(450_000);
   });
 
-  it("does not call a fully undelivered subscription prorated", async () => {
-    const c = CASES.find((x) =>
-      x.name.startsWith("a subscription with every"),
-    )!;
+  it("does not call a fully undelivered mentorship prorated", async () => {
+    const c = CASES.find((x) => x.name.startsWith("a mentorship with every"))!;
     const { preview } = await quoteThenCancel(c);
 
     expect(preview.prorated).toBe(false);
@@ -780,11 +776,11 @@ describe("the quote's own numbers hold up", () => {
   it("reads a booking with no session ever scheduled as full notice", async () => {
     const c: Case = {
       name: "never scheduled",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       liveSlotHours: [],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     };
     const { preview, cancelled } = await quoteThenCancel(c);
 
@@ -807,7 +803,7 @@ describe("a consultation whose only session was voided and is not settled", () =
     actor,
   });
 
-  it.each(["consultee", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "is quoted and refunded in full when the %s cancels, once, and the cancel settles the session",
     async (actor) => {
       const { preview, cancelRes, cancelled } = await quoteThenCancel(
@@ -840,7 +836,7 @@ describe("a consultation whose only session was voided and is not settled", () =
   it("refuses with nothing refunded when the session was settled under the cancel", async () => {
     txStub.appointmentOccurrence.updateMany.mockResolvedValueOnce({ count: 0 });
 
-    const { cancelRes, cancelled } = await quoteThenCancel(voided("consultee"));
+    const { cancelRes, cancelled } = await quoteThenCancel(voided("learner"));
 
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("BOOKING_CHANGED");
@@ -896,7 +892,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   // Four sessions for ₹4,000: one held, one cut short and unconfirmed, two ahead.
   const waiting = (actor: Case["actor"], over: Partial<Case> = {}): Case => ({
     name: "plan with an unconfirmed void",
-    kind: "subscription",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
     completedSlotHours: [-60],
@@ -910,7 +906,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
     prismaOccurrences.findMany.mockReset().mockResolvedValue([]);
   });
 
-  it.each(["consultee", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "refuses the %s at the preview and at the cancel with one sentence, and commits nothing",
     async (actor) => {
       const c = waiting(actor);
@@ -933,7 +929,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   );
 
   it("refuses platform staff the same way", async () => {
-    const c = waiting("consultee");
+    const c = waiting("learner");
     armGate(c);
 
     const { previewRes, cancelRes } = await staffQuoteThenCancel(c);
@@ -947,7 +943,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   });
 
   it("refunds the void's unit with the two sessions ahead once its verdict is confirmed", async () => {
-    const c = waiting("consultee", { voidUnconfirmed: false });
+    const c = waiting("learner", { voidUnconfirmed: false });
     armGate(c);
 
     const { preview, cancelRes, cancelled } = await quoteThenCancel(c);
@@ -958,7 +954,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   });
 
   it("lets a plan that cost nothing be cancelled: no refund waits on the verdict", async () => {
-    const c = waiting("consultee", {
+    const c = waiting("learner", {
       completedSlotHours: [],
       grossPaise: 0,
       listPricePaise: 0,
@@ -991,7 +987,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
     prismaOccurrences.findMany.mockReset().mockResolvedValue([]);
   });
 
-  it.each(["consultee", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "refuses the %s at the preview and at the cancel with one sentence, and commits nothing",
     async (actor) => {
       const c = waiting(actor);
@@ -1015,7 +1011,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
   );
 
   it("refuses platform staff the same way", async () => {
-    const c = waiting("consultee");
+    const c = waiting("learner");
     arm(c);
 
     const { previewRes, cancelRes } = await staffQuoteThenCancel(c);
@@ -1029,7 +1025,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
   });
 
   it("lets a booking that cost nothing be cancelled: no refund waits on the verdict", async () => {
-    const c = waiting("consultee", {
+    const c = waiting("learner", {
       grossPaise: 0,
       listPricePaise: 0,
       paymentIntent: "free_1730000000_cons",
@@ -1062,14 +1058,14 @@ describe("preview and POST share one cancel actor", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultant",
+      actor: "expert",
     });
     expect(previewRes.status).toBe(403);
     expect(cancelRes.status).toBe(403);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("a host-org operator is quoted and charged at the consultant tier", async () => {
+  it("a host-org operator is quoted and charged at the expert tier", async () => {
     prismaMock.orgMembership.findUnique.mockResolvedValue({
       status: "ACTIVE",
       role: "OWNER",
@@ -1127,7 +1123,7 @@ describe("the cancel window refuses at both doors", () => {
         liveSlotHours,
         completedSlotHours,
         grossPaise: 500_000,
-        actor: "consultee",
+        actor: "learner",
       },
     );
     expect(previewRes.status).toBe(409);
@@ -1138,15 +1134,15 @@ describe("the cancel window refuses at both doors", () => {
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("the consultant cannot cancel a held session either", async () => {
+  it("the expert cannot cancel a held session either", async () => {
     const { cancelRes, cancelled } = await quoteThenCancel({
-      name: "consultant after delivery",
+      name: "expert after delivery",
       kind: "consultation",
       policy: DEFAULT_POLICY,
       liveSlotHours: [],
       completedSlotHours: [-3],
       grossPaise: 500_000,
-      actor: "consultant",
+      actor: "expert",
     });
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("SESSION_ALREADY_DELIVERED");
@@ -1163,7 +1159,7 @@ describe("the cancel owns the refund it drives", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("REFUND_IN_PROGRESS");
@@ -1190,7 +1186,7 @@ describe("the cancel owns the refund it drives", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     };
     const first = await quoteThenCancel(c);
     expect(first.cancelRes.status).toBe(409);
@@ -1211,19 +1207,19 @@ describe("the cancel owns the refund it drives", () => {
     txStub.payment.findUnique.mockResolvedValue(null);
   });
 
-  it("stamps a zero-refund subscription's tranches inside the cancel transaction", async () => {
+  it("stamps a zero-refund mentorship's tranches inside the cancel transaction", async () => {
     let stampedInTx = false;
     txStub.expertEarnings.findMany.mockImplementationOnce(async () => {
       stampedInTx = !txCommitted;
       return [];
     });
     const { cancelRes, cancelled } = await quoteThenCancel({
-      name: "subscription inside the zero tier",
-      kind: "subscription",
+      name: "mentorship inside the zero tier",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       liveSlotHours: [1],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(cancelRes.status).toBe(200);
     expect(cancelled.refund.status).toBe("POLICY_ZERO");
@@ -1239,13 +1235,13 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
       };
     const { preview, cancelRes, cancelled } = await quoteThenCancel({
       name: "credit plan after delivery",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       paymentIntent: "free_1730000000_sub",
       liveSlotHours: [48],
       completedSlotHours: [-48],
       grossPaise: 0,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(preview.creditReturnNeedsReview).toBe(true);
     expect(preview.creditRestoresInFull).toBe(false);
@@ -1269,13 +1265,13 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
       };
     const { preview, cancelRes, cancelled } = await quoteThenCancel({
       name: "discount-only plan after delivery",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       paymentIntent: "free_1730000000_sub",
       liveSlotHours: [48],
       completedSlotHours: [-48],
       grossPaise: 0,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(preview.creditReturnNeedsReview).toBe(false);
     expect(cancelRes.status).toBe(200);

@@ -273,7 +273,7 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
   });
 
   describe("POST /api/organizations/[orgId]/contracts/[contractId]/supersede", () => {
-    it("updates subscription to PER_SEAT with ratePerSeatPaise and clears flatFeePaise on supersession", async () => {
+    it("updates mentorship to PER_SEAT with ratePerSeatPaise and clears flatFeePaise on supersession", async () => {
       mockContractFindFirst.mockResolvedValue({
         id: "con_old",
         organizationId: "org_1",

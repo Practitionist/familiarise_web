@@ -27,7 +27,7 @@ export function openClassExit(toast: Mock): void {
     <QueryClientProvider client={queryClient}>
       <NeedsYouCallout
         presentation={EXIT_PRESENTATION}
-        names={{ payer: "Learner", consultant: "Expert" }}
+        names={{ payer: "Learner", expert: "Expert" }}
         heldCount={0}
         pending={null}
         onHelp={() => undefined}

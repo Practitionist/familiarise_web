@@ -53,8 +53,8 @@ vi.mock("../../emails/payments/PaymentLinkEmail", () => ({
 
 const session = vi.hoisted(() => ({
   user: {
-    id: "u-consultant",
-    role: "CONSULTANT",
+    id: "u-expert",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   },

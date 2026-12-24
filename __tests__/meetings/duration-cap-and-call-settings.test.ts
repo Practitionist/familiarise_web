@@ -278,7 +278,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -321,10 +321,10 @@ describe("provisionAppointmentMeeting", () => {
       },
     });
     mockParticipantFindMany.mockResolvedValue([
-      { user: { id: "consultee-no-consent", name: "Consultee" } },
+      { user: { id: "learner-no-consent", name: "Learner" } },
     ]);
     mockUpsertUsersToStream.mockResolvedValue({
-      droppedIds: ["consultee-no-consent"],
+      droppedIds: ["learner-no-consent"],
     });
     mockGetOrCreate.mockResolvedValue({ members: [] });
     mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);
@@ -359,7 +359,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -435,7 +435,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -499,7 +499,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
       },
     });
@@ -569,7 +569,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
       },
     });
@@ -660,7 +660,7 @@ describe("provisionAppointmentMeeting", () => {
       mockGetSession.mockResolvedValue({
         user: {
           id: "host-1",
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-host",
         },
       });
@@ -742,7 +742,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },
@@ -877,7 +877,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "host-1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp-host",
         banned: false,
       },

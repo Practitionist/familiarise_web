@@ -1,5 +1,5 @@
 /**
- * A subscription or class seat paid wholly in referral credit that ended after
+ * A mentorship or class seat paid wholly in referral credit that ended after
  * some sessions were delivered: the credits rail restores whole or not at all,
  * so ops answers its undelivered share by hand. Until they do, a plan's
  * tranches wait unheld and a seat's earnings wait under the item's hold.
@@ -7,7 +7,7 @@
 import { PaymentStatus } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
@@ -70,7 +70,7 @@ export async function closeCreditReturnWithoutCredit(
   const plan = booking?.mentorship;
   if (!payment || !(plan || booking?.classId || booking?.webinarId)) {
     throw new RefundValidationError(
-      "This payment is not for a subscription or an event seat.",
+      "This payment is not for a mentorship or an event seat.",
       "NOT_SESSION_CREDIT",
       { paymentId: input.paymentId },
     );

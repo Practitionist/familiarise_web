@@ -20,13 +20,13 @@ const lockPlanRow = (planId: string) =>
 
 async function invite(
   planId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   terms: { role?: CollaboratorRole; revenueShareBps?: number } = {},
 ) {
   const role = terms.role ?? "GUEST_SPEAKER";
   return prisma.collaborator.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role,

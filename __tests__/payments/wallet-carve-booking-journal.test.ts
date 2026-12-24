@@ -62,8 +62,8 @@ function makeWorld(legPaise: number) {
       ...holds.db.expertEarnings,
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn(async ({ data }: { data: { status: "PENDING" } }) => {
-        const row = { id: `ce-${holds.consultant.length}`, ...data };
-        holds.consultant.push({ ...row, paymentId: PAYMENT_ID });
+        const row = { id: `ce-${holds.expert.length}`, ...data };
+        holds.expert.push({ ...row, paymentId: PAYMENT_ID });
         return row;
       }),
     },
@@ -181,7 +181,7 @@ function makeWorld(legPaise: number) {
         organizationId: ORG,
         billingAccountId: "ba-iitm",
         createdAt: new Date("2026-10-18T17:57:57Z"),
-        appointment: { expertProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "expert-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],
@@ -248,7 +248,7 @@ describe("wallet-funded booking with a member overage carve", () => {
     expect(world.net("PLATFORM_FEE|_|_|INR")).toBe(-228_014);
     expect(world.balanced()).toBe(true);
     // Whichever runs first, the earning waits for the member's payment.
-    expect(world.holds.consultant[0]).toMatchObject({ status: "HELD" });
+    expect(world.holds.expert[0]).toMatchObject({ status: "HELD" });
     expect(world.holds.activeReasons("ce-0")).toEqual(["OVERAGE"]);
     expect(walletCredit).toHaveBeenCalledTimes(1);
     expect(walletCredit).toHaveBeenCalledWith(

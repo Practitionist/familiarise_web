@@ -24,7 +24,7 @@ let mockFailStamp = vi.hoisted(() => false);
 let mockFresh: string[] = vi.hoisted(() => []);
 let mockPendingConsultations: string[] = vi.hoisted(() => []);
 let mockApprovedUnallocated: string[] = vi.hoisted(() => []);
-let mockNoAppointmentSubscriptions = vi.hoisted(() => new Set<string>());
+let mockNoAppointmentMentorships = vi.hoisted(() => new Set<string>());
 let mockLegacy: string[] = vi.hoisted(() => []);
 let mockLegacyApproved: string[] = vi.hoisted(() => []);
 let mockDue = vi.hoisted(() => new Map<string, string[]>());
@@ -64,7 +64,7 @@ const hasPartialRefundMarker = vi.hoisted(
 
 const row = vi.hoisted(() => (id: string) => ({
   id,
-  appointment: mockNoAppointmentSubscriptions.has(id)
+  appointment: mockNoAppointmentMentorships.has(id)
     ? null
     : { id: `a-${id}`, organizationId: null, occurrences: [] },
   requestedBy: { user: { id: "buyer", name: "Buyer" } },
@@ -147,7 +147,7 @@ vi.mock("../../lib/prisma", () => {
         return { count: 1 };
       }),
     },
-    // The week-reminder scan sizes its consultant rotation first.
+    // The week-reminder scan sizes its expert rotation first.
     expertProfile: {
       count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([]),
@@ -357,9 +357,9 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: vi.fn(),
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
-  UNSCHEDULED_SUBSCRIPTION_REASON: undefined,
+  UNSCHEDULED_MENTORSHIP_REASON: undefined,
   UNANSWERED_REQUEST_REASON: undefined,
-  notifyConsulteeRequestExpired: (...args: unknown[]) =>
+  notifyLearnerRequestExpired: (...args: unknown[]) =>
     mockExpiredNotice(...args),
 }));
 vi.mock("../../lib/booking/backup-interest", () => ({
@@ -378,7 +378,7 @@ vi.mock("../../lib/booking/backup-interest", () => ({
   }),
 }));
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi.fn(),
+  notifyUnscheduledMentorshipNudge: vi.fn(),
 }));
 vi.mock("../../lib/novu/outbox", () => ({ deriveTransactionId: vi.fn() }));
 vi.mock("../../lib/novu/stage-bell", () => ({
@@ -395,7 +395,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
 import prisma from "../../lib/prisma";
 import {
   expireStaleRequests,
-  expireUnallocatedPaidSubscriptionForOne,
+  expireUnallocatedPaidMentorshipForOne,
 } from "../../scripts/appointments/expire-stale-requests";
 
 beforeEach(() => {
@@ -405,7 +405,7 @@ beforeEach(() => {
   mockFresh = ["sub-1"];
   mockPendingConsultations = [];
   mockApprovedUnallocated = [];
-  mockNoAppointmentSubscriptions = new Set();
+  mockNoAppointmentMentorships = new Set();
   mockLegacy = [];
   mockLegacyApproved = [];
   mockDue = new Map([["sub-1", ["pay-1"]]]);
@@ -427,16 +427,16 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("keeps stale approved subscriptions with no appointment in the expiry cohort", async () => {
+it("keeps stale approved mentorships with no appointment in the expiry cohort", async () => {
   mockFresh = [];
-  const subscriptionId = "approved-without-appointment";
-  mockApprovedUnallocated = [subscriptionId];
-  mockNoAppointmentSubscriptions.add(subscriptionId);
+  const mentorshipId = "approved-without-appointment";
+  mockApprovedUnallocated = [mentorshipId];
+  mockNoAppointmentMentorships.add(mentorshipId);
 
   await expireStaleRequests({ limits: { maxRequests: 1 } });
 
-  expect(mockExpired.has(subscriptionId)).toBe(true);
-  expect(mockHistory).toEqual([subscriptionId]);
+  expect(mockExpired.has(mentorshipId)).toBe(true);
+  expect(mockHistory).toEqual([mentorshipId]);
   const approvedCohort = (prisma.mentorship.findMany as Mock).mock.calls
     .map(([args]) => args)
     .find(
@@ -477,7 +477,7 @@ const expiryArms = [
     },
   },
   {
-    arm: "approved unallocated subscription",
+    arm: "approved unallocated mentorship",
     entityId: "approved-1",
     expiredId: "approved-1",
     paymentId: "pay-approved-1",
@@ -747,7 +747,7 @@ it("commits expiry/history/bell and full-balance marker before any drive", async
     return { kind: "settled" };
   });
   const result = await expireStaleRequests({ limits: { maxRequests: 2 } });
-  expect(result.subscriptionsExpired).toBe(1);
+  expect(result.mentorshipsExpired).toBe(1);
   expect(mockDrive).toHaveBeenCalledWith(
     expect.objectContaining({
       paymentId: "pay-1",
@@ -824,7 +824,7 @@ it("defers a plan that fits a fresh envelope when only this invocation's allowan
 it("stages nothing for a lost allocation/reschedule CAS", async () => {
   mockCasWins = false;
   const result = await expireStaleRequests({ limits: { maxRequests: 2 } });
-  expect(result.subscriptionsExpired).toBe(0);
+  expect(result.mentorshipsExpired).toBe(0);
   expect(mockMarkers.size).toBe(0);
   expect(mockBell).not.toHaveBeenCalled();
   expect(mockDrive).not.toHaveBeenCalled();
@@ -857,7 +857,7 @@ it("does not stage or drive old unallocated-expiry rows on repeated ticks", asyn
 it("does not stamp an old unmarked expiry through the single-plan admin door", async () => {
   mockFresh = [];
   mockLegacy = ["old-unmarked"];
-  const result = await expireUnallocatedPaidSubscriptionForOne("sub-1");
+  const result = await expireUnallocatedPaidMentorshipForOne("sub-1");
   expect(result.expired).toBe(false);
   expect(mockMarkers.size).toBe(0);
   expect(prisma.$executeRaw).not.toHaveBeenCalled();
@@ -878,7 +878,7 @@ it("keeps an in-flight refund visible as deferred work", async () => {
 it("the admin door reads and drives an already-persisted marker without restamping it", async () => {
   mockFresh = [];
   mockMarkers.set("pay-1", "sub-unalloc:pay-1");
-  const result = await expireUnallocatedPaidSubscriptionForOne("sub-1");
+  const result = await expireUnallocatedPaidMentorshipForOne("sub-1");
   expect(result.expired).toBe(false);
   expect(mockDrive).toHaveBeenCalledWith(
     expect.objectContaining({ key: "sub-unalloc:pay-1" }),

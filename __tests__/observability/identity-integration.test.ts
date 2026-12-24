@@ -103,14 +103,14 @@ describe("identity reaches the event the SDK actually builds", () => {
   it("puts the user id on the captured event", async () => {
     const event = await captureOne(() =>
       Sentry.withIsolationScope(() => {
-        setSentryIdentity({ userId: "usr_int_1", role: "CONSULTANT" });
+        setSentryIdentity({ userId: "usr_int_1", role: "EXPERT" });
         reportSentryError(new Error("boom"), { subsystem: "test" });
       }),
     );
 
     expect(event.user?.id).toBe("usr_int_1");
     // The role is the human-facing label and is deliberately not an email.
-    expect(event.user?.username).toBe("CONSULTANT");
+    expect(event.user?.username).toBe("EXPERT");
     expect(event.user).not.toHaveProperty("email");
   });
 
@@ -287,7 +287,7 @@ describe("actor lifecycle", () => {
         setSentryIdentity({ userId: "usr_actor_a", role: "STAFF" });
         setSentryOrgContext({ orgId: "org_actor_a", orgRole: "OWNER" });
         // Same scope, different actor — the swap a session change performs.
-        setSentryIdentity({ userId: "usr_actor_b", role: "CONSULTANT" });
+        setSentryIdentity({ userId: "usr_actor_b", role: "EXPERT" });
         reportSentryError(new Error("boom"), { subsystem: "test" });
       }),
     );

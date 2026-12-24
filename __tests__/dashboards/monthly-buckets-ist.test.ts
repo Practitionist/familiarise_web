@@ -15,7 +15,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { getConsultantMonthlyEarnings } from "@/lib/data/consultant-earnings-analytics";
+import { getExpertMonthlyEarnings } from "@/lib/data/expert-earnings-analytics";
 import { istMonthKeys } from "@/lib/compliance/ist-period";
 
 const findMany = prisma.expertEarnings.findMany as Mock;
@@ -35,7 +35,7 @@ it("names the last IST months, oldest first", () => {
   ]);
 });
 
-it("buckets consultant earnings by IST month from 00:00 IST on the first month's 1st", async () => {
+it("buckets expert earnings by IST month from 00:00 IST on the first month's 1st", async () => {
   vi.useFakeTimers({ now: AT_0130_IST_DEC_1 });
   findMany.mockResolvedValue([
     {
@@ -44,7 +44,7 @@ it("buckets consultant earnings by IST month from 00:00 IST on the first month's
     },
   ]);
 
-  const months = await getConsultantMonthlyEarnings("cp-1", 2);
+  const months = await getExpertMonthlyEarnings("cp-1", 2);
 
   expect(findMany.mock.calls[0][0].where.createdAt).toEqual({
     gte: new Date("2026-10-31T18:30:00.000Z"),

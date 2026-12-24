@@ -36,10 +36,10 @@ const settleClaim = vi.hoisted(() =>
     return { refunded: true };
   }),
 );
-vi.mock("../../lib/booking/consultant-no-show", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../lib/booking/consultant-no-show")
-  >("../../lib/booking/consultant-no-show")),
+vi.mock("../../lib/booking/expert-no-show", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/expert-no-show")>(
+    "../../lib/booking/expert-no-show",
+  )),
   readOperatorNoShowClaim: vi.fn(async function () {
     return {
       claim: { consultationId: "cons-1" },

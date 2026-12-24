@@ -25,7 +25,7 @@ vi.mock("../../lib/payments/payouts/gateway-payout-status", () => ({
 vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
   handlePayoutWebhook: vi.fn().mockResolvedValue(null),
-  markConsultantPayoutReversed: vi.fn().mockResolvedValue({ wasNoOp: true }),
+  markExpertPayoutReversed: vi.fn().mockResolvedValue({ wasNoOp: true }),
   markOrgPayoutCompleted: vi.fn().mockResolvedValue({ wasNoOp: false }),
   markOrgPayoutFailed: vi.fn().mockResolvedValue({ wasNoOp: false }),
   markOrgPayoutReversed: vi.fn().mockResolvedValue({ wasNoOp: false }),

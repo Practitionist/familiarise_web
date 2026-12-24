@@ -94,7 +94,7 @@ it("releases the operator hold and returns a matured row with no recorded prior 
   const { db: tx, updateMany } = db(row("HELD"), 1, [{ reason: "OPERATOR" }]);
   await expect(
     releaseHeldEarnings(tx, "e1", "reviewed, all good", "admin_1"),
-  ).resolves.toEqual({ side: "consultant", status: "PENDING" });
+  ).resolves.toEqual({ side: "expert", status: "PENDING" });
   // The restore never filters on the hold window: the release job's guards decide READY.
   const restore = (
     updateMany.mock.calls as unknown as [{ where: object }][]

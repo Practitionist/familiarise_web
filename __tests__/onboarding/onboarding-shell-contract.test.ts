@@ -81,7 +81,7 @@ describe("onboarding step transition cannot be double-driven", () => {
   // The regression this pins: AnimatePresence `mode="wait"` holds the OUTGOING
   // step on screen, with its Continue button still live, for the whole exit
   // animation. A second click in that window ran handleNext again against the
-  // already-incremented step index, so a consultant could jump past
+  // already-incremented step index, so an expert could jump past
   // Professional Profile without it ever validating.
   it("arms a transition guard on every path that changes the step", () => {
     const src = read(PAGE);

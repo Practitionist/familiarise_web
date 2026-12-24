@@ -22,7 +22,7 @@ vi.mock("@/lib/collaborators/recipients", () => ({
 vi.mock("@/lib/booking/transitions", () => ({
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
   transitionConsultationRequest: vi.fn(),
-  transitionSubscriptionRequest: vi.fn(),
+  transitionMentorshipRequest: vi.fn(),
   transitionWebinarEvent: vi.fn(),
   transitionClassEvent: vi.fn(),
   transitionOccurrenceCompletion: vi.fn(),

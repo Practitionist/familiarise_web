@@ -28,10 +28,10 @@ const METADATA = {
   domains: [],
   subdomains: [],
   tags: [],
-  consultantMetadata: {
-    totalConsultants: 15,
+  expertMetadata: {
+    totalExperts: 15,
     affiliationCounts: { all: 15, independent: 9, agency: 6 },
-    consultantsByDomain: [],
+    expertsByDomain: [],
     averageRating: 0,
     publishedReviewCount: 0,
     completedSessions: 0,

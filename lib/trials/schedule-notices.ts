@@ -33,37 +33,37 @@ export interface StagedScheduleNotices {
 
 /** Reads and renders the notices before the transaction; writes nothing. */
 export async function prepareTrialScheduledNotices(args: {
-  consulteeUserId: string;
-  consultantUserId: string;
-  consulteeName: string;
-  consultantName: string;
+  learnerUserId: string;
+  expertUserId: string;
+  learnerName: string;
+  expertName: string;
   planTitle: string;
   startsAt: Date;
 }): Promise<PreparedScheduleNotices> {
   const payload = {
-    consultantName: args.consultantName,
-    consulteeName: args.consulteeName,
+    expertName: args.expertName,
+    learnerName: args.learnerName,
     planTitle: args.planTitle,
     dateTime: args.startsAt.toISOString(),
     status: TrialStatus.SCHEDULED,
   };
   const bells = await prepareTrialScheduledBells([
     {
-      subscriberId: args.consulteeUserId,
+      subscriberId: args.learnerUserId,
       input: { ...payload, dashboardUrl: goHref("client", "appointments") },
     },
     {
-      subscriberId: args.consultantUserId,
+      subscriberId: args.expertUserId,
       input: { ...payload, dashboardUrl: goHref("expert", "appointments") },
     },
   ]);
   const prepared = await prepareTrialScheduledEmail({
     // The dedupe key is set when the rows are staged, once the trial exists.
     trialId: "pending",
-    consulteeUserId: args.consulteeUserId,
-    consultantUserId: args.consultantUserId,
-    consulteeName: args.consulteeName,
-    consultantName: args.consultantName,
+    learnerUserId: args.learnerUserId,
+    expertUserId: args.expertUserId,
+    learnerName: args.learnerName,
+    expertName: args.expertName,
     planTitle: args.planTitle,
     startsAt: args.startsAt,
     awaitingPayment: false,

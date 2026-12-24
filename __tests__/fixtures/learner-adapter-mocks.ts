@@ -1,6 +1,6 @@
 /**
  * Module stand-ins for rendering the learner's appointments adapter as the
- * learner `u-l` on consultee `cee-1`, each used as a `vi.mock` factory
+ * learner `u-l` on learner `cee-1`, each used as a `vi.mock` factory
  * through `vi.importActual`. Nothing here imports app code.
  */
 
@@ -9,7 +9,7 @@ import { vi } from "vitest";
 export function learnerNavigationModule(): object {
   return {
     useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-    useParams: () => ({ consulteeId: "cee-1" }),
+    useParams: () => ({ learnerId: "cee-1" }),
   };
 }
 
@@ -52,7 +52,7 @@ export async function learnerListPrismaModule(): Promise<object> {
         findUnique: () => Promise.resolve({ userId: "u-l" }),
       },
       consultation: { findMany: find("consultation") },
-      mentorship: { findMany: find("subscription") },
+      mentorship: { findMany: find("mentorship") },
       webinar: { findMany: find("webinar") },
       class: { findMany: find("class") },
       trial: { findMany: find("trial") },
@@ -68,7 +68,7 @@ export function learnerToastModule(): object {
   return { useToast: () => ({ toast: learnerToast }) };
 }
 
-/** `components/appointments/consultee/useEventActions`: a 1:1 cancel that does nothing. */
+/** `components/appointments/learner/useEventActions`: a 1:1 cancel that does nothing. */
 export function noEventActionsModule(): object {
   return {
     useEventActions: () => ({

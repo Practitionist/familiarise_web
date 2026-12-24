@@ -16,9 +16,9 @@ vi.mock("../../../lib/novu", () => {
   );
 });
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedDualRole, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedDualRole, seedHost, seedOneToOne } from "./harness";
 import { seedWebinar } from "./harness-seats";
-import { consulteeHasOverlappingSession } from "../../../lib/payments/checkout/occupancy-validate";
+import { learnerHasOverlappingSession } from "../../../lib/payments/checkout/occupancy-validate";
 import { randomUUID } from "node:crypto";
 import { ScheduleValidationService } from "../../../utils/scheduling-engine/ScheduleValidationService";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
@@ -58,7 +58,7 @@ async function dualRoleSeatOn(expiresAt: Date) {
 
 const overlaps = (userId: string, window: { startsAt: Date; endsAt: Date }) =>
   prisma.$transaction((tx) =>
-    consulteeHasOverlappingSession(tx, {
+    learnerHasOverlappingSession(tx, {
       userId,
       startsAt: window.startsAt,
       endsAt: window.endsAt,
@@ -128,10 +128,10 @@ const SEATS: Array<[string, () => SeatShape, boolean]> = [
   ],
 ];
 
-/** A consultee holding a seat of `shape` on a webinar at the webinar's time. */
-async function consulteeWithSeat(shape: SeatShape) {
+/** A learner holding a seat of `shape` on a webinar at the webinar's time. */
+async function learnerWithSeat(shape: SeatShape) {
   const webinar = await seedWebinar({ capacity: 5 });
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
@@ -141,7 +141,7 @@ async function consulteeWithSeat(shape: SeatShape) {
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: shape.paymentStatus,
-      userId: consultee.userId,
+      userId: learner.userId,
       appointmentId: webinar.appointmentId,
       isMockPayment: true,
       expiresAt: shape.expiresAt,
@@ -151,20 +151,20 @@ async function consulteeWithSeat(shape: SeatShape) {
   await prisma.appointmentParticipant.create({
     data: {
       appointmentId: webinar.appointmentId,
-      userId: consultee.userId,
+      userId: learner.userId,
       role: "LEARNER",
       status: shape.status,
       paymentId: payment.id,
     },
   });
-  return { webinar, consultee };
+  return { webinar, learner };
 }
 
 describe("seat liveness in the production validator", () => {
   it.each(SEATS)(
-    "%s: held against the consultee's time only while it is live",
+    "%s: held against the learner's time only while it is live",
     async (_label, shape, blocks) => {
-      const { webinar, consultee } = await consulteeWithSeat(shape());
+      const { webinar, learner } = await learnerWithSeat(shape());
       const expert = await seedHost();
       const slots = [
         webinar.startsAt,
@@ -176,7 +176,7 @@ describe("seat liveness in the production validator", () => {
         slots,
         expert.userId,
         expert.expertProfileId,
-        consultee.userId,
+        learner.userId,
       );
       expect(result.isValid).toBe(!blocks);
     },
@@ -185,14 +185,14 @@ describe("seat liveness in the production validator", () => {
 
 describe("seat liveness in the capture recheck", () => {
   it.each(SEATS)(
-    "%s: blocks the consultee's 1:1 capture only while it is live",
+    "%s: blocks the learner's 1:1 capture only while it is live",
     async (_label, shape, blocks) => {
-      const { webinar, consultee } = await consulteeWithSeat(shape());
+      const { webinar, learner } = await learnerWithSeat(shape());
       const expert = await seedHost();
       const booking = await seedOneToOne(
         "consultation",
         expert,
-        consultee,
+        learner,
         { startsAt: webinar.startsAt, endsAt: webinar.endsAt },
         {
           status: "APPROVED_PENDING_PAYMENT",
@@ -201,7 +201,7 @@ describe("seat liveness in the capture recheck", () => {
         },
       );
       const outcome = await prisma.$transaction((tx) =>
-        confirmExistingAppointment(tx, booking.appointmentId, consultee.userId),
+        confirmExistingAppointment(tx, booking.appointmentId, learner.userId),
       );
       expect(outcome.doubleBookingBlocked === true).toBe(blocks);
     },
@@ -210,7 +210,7 @@ describe("seat liveness in the capture recheck", () => {
 
 // ---------------------------------------------------------------------------
 // The allocator's search reads the same seat liveness as the validator, on
-// both arms: the consultee's own seats and the expert's seats as a client.
+// both arms: the learner's own seats and the expert's seats as a client.
 // ---------------------------------------------------------------------------
 
 /** One hour of custom availability exactly over the webinar's time. */
@@ -228,7 +228,7 @@ const availableOnlyAt = (
 const search = (
   expert: { userId: string; expertProfileId: string },
   window: { startsAt: Date; endsAt: Date },
-  consulteeUserId: string,
+  learnerUserId: string,
 ) =>
   findAvailableSlots(
     prisma,
@@ -239,7 +239,7 @@ const search = (
     { durationInHours: 1 },
     [],
     [],
-    consulteeUserId,
+    learnerUserId,
     expert.expertProfileId,
   ).then(
     (starts) => starts.map((s) => s.getTime()),
@@ -249,11 +249,11 @@ const search = (
 
 describe("seat liveness in the allocator search", () => {
   it.each(SEATS)(
-    "%s: keeps the consultee's time off the search only while it is live",
+    "%s: keeps the learner's time off the search only while it is live",
     async (_label, shape, blocks) => {
-      const { webinar, consultee } = await consulteeWithSeat(shape());
+      const { webinar, learner } = await learnerWithSeat(shape());
       const expert = await seedHost();
-      const found = await search(expert, webinar, consultee.userId);
+      const found = await search(expert, webinar, learner.userId);
       expect(found).toEqual(blocks ? "shortage" : [webinar.startsAt.getTime()]);
     },
   );
@@ -265,8 +265,8 @@ describe("seat liveness in the allocator search", () => {
     "%s seat the expert holds as a client elsewhere is busy only while it is live",
     async (_label, expiresAt, blocks) => {
       const { webinar, buyer: expert } = await dualRoleSeatOn(expiresAt);
-      const consultee = await seedConsultee();
-      const found = await search(expert, webinar, consultee.userId);
+      const learner = await seedLearner();
+      const found = await search(expert, webinar, learner.userId);
       expect(found).toEqual(blocks ? "shortage" : [webinar.startsAt.getTime()]);
     },
   );

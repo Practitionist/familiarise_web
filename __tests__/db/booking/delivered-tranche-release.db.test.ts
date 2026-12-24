@@ -8,14 +8,9 @@
 import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import {
-  HOUR_MS,
-  seedConsultee,
-  seedHost,
-  seedPaidSubscription,
-} from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedPaidMentorship } from "./harness";
 
-import { settleSubscriptionCycle } from "../../../lib/booking/subscription-cycle";
+import { settleMentorshipCycle } from "../../../lib/booking/mentorship-cycle";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -23,15 +18,19 @@ const DAY_MS = 24 * HOUR_MS;
 /** A live two-cycle plan, one session a cycle: the first delivered, the second scheduled next week. */
 async function seedTwoCyclePlan() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(host, buyer, periodStart, {
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    periodStart,
+    {
       sessionsPerWeek: 1,
       totalSessions: 2,
-    });
+    },
+  );
   await prisma.mentorship.update({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
     data: { status: "APPROVED" },
   });
   const payment = await prisma.payment.findFirstOrThrow({
@@ -105,7 +104,7 @@ const tranches = (paymentId: string) =>
 it("releases the delivered cycle's tranche on its own date while the next cycle is still scheduled", async () => {
   const plan = await seedTwoCyclePlan();
   await prisma.$transaction((tx) =>
-    settleSubscriptionCycle(tx, {
+    settleMentorshipCycle(tx, {
       appointmentId: plan.appointmentId,
       now: new Date(),
     }),
@@ -114,7 +113,7 @@ it("releases the delivered cycle's tranche on its own date while the next cycle 
   expect(first.holdUntilAt).not.toBeNull();
   expect(second.holdUntilAt).toBeNull();
 
-  // The 168 h subscription hold on the delivered cycle has passed.
+  // The 168 h mentorship hold on the delivered cycle has passed.
   await prisma.expertEarnings.update({
     where: { id: first.id },
     data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },

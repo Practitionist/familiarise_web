@@ -41,10 +41,9 @@ vi.mock("@sentry/nextjs", () => ({
 vi.mock("@/app/checkout/components/OrgPayerSelector", () => ({
   OrgPayerSelector: () => null,
 }));
-vi.mock(
-  "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow",
-  () => ({ isSlotStillOffered: async () => true }),
-);
+vi.mock("@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow", () => ({
+  isSlotStillOffered: async () => true,
+}));
 
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";

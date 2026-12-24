@@ -212,7 +212,7 @@ describe("a malformed id that reaches a uuid column", () => {
 
   it.each([
     ["a route handler", "GET /api/trials/[trialId]"],
-    ["a page", "Page Server Component (/explore/experts/[consultantId])"],
+    ["a page", "Page Server Component (/explore/experts/[expertId])"],
     ["a server action", "serverAction/createEventChannel"],
   ])("is an expected warning in %s", async (_label, transaction) => {
     captureIn(transaction);

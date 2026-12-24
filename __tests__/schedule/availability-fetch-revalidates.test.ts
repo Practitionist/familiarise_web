@@ -30,7 +30,7 @@ beforeEach(() => {
 
 const read = (bypass?: boolean, etag?: string | null) =>
   AllocationService.fetchAvailabilitySlots(
-    "consultant-1",
+    "expert-1",
     START,
     END,
     "Asia/Kolkata",

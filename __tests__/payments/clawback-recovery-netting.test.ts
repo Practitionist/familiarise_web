@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  *
- * A clawback owed by a consultant is netted from their next payout, never
+ * A clawback owed by an expert is netted from their next payout, never
  * below the payout floor, and whatever the payout cannot absorb carries to
  * the one after — all read from and posted to the ledger.
  */
@@ -106,7 +106,7 @@ function fakeLedger(seed: Txn[]) {
 const CP = "cp_1";
 const RECEIVABLE = `EXPERT_RECEIVABLE|_|${CP}|INR`;
 const PAYABLE = `EXPERT_PAYABLE|_|${CP}|INR`;
-const payee = { rail: "CONSULTANT" as const, expertProfileId: CP };
+const payee = { rail: "EXPERT" as const, expertProfileId: CP };
 
 it("nets the clawback from the next payout and carries the remainder", async () => {
   // A ₹1,500 refund landed after an earlier payout was paid.

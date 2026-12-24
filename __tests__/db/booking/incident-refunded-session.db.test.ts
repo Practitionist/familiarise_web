@@ -22,7 +22,7 @@ import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes
 import { planRefundBasis } from "../../../lib/booking/plan-refund";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { learnerCancels } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { declareOver } from "./harness-incident";
@@ -43,7 +43,7 @@ refundOnRowsEachTest();
 const DAY_MS = 24 * HOUR_MS;
 
 const rules = async (occurrenceId: string, outcome: "HOST_ABSENT" | "HELD") => {
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   await overturnSessionOutcome({
     occurrenceId,
     outcome,

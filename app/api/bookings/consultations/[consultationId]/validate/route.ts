@@ -121,7 +121,7 @@ export async function POST(
 
       if (!expertProfile) {
         return NextResponse.json(
-          { error: "Consultant profile not found" },
+          { error: "Expert profile not found" },
           { status: 400 },
         );
       }
@@ -144,11 +144,11 @@ export async function POST(
       });
       const excludeIds = tentativeAppointments.map((a) => a.id);
 
-      // The allocator counts the LEARNER's bookings with any consultant as
+      // The allocator counts the LEARNER's bookings with any expert as
       // conflicts, so a preflight that omitted them reported "no conflicts" for
       // times the very next call would reject. The dialog renders its verdict
       // from this response, so the omission made that verdict unsound.
-      const consulteeUserId =
+      const learnerUserId =
         consultation.requestedBy?.user?.id ??
         (
           await prisma.consultation.findUnique({
@@ -178,7 +178,7 @@ export async function POST(
         },
         excludeIds,
         {
-          consulteeUserId,
+          learnerUserId,
           expertProfileId: consultationPlan.expertProfileId,
           // The same lead time the allocator applies: 2 h while unpaid.
           leadTimeMs: leadMsFor("allocate", {
@@ -191,7 +191,7 @@ export async function POST(
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
+        isEventExpert: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
@@ -212,7 +212,7 @@ export async function POST(
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
-          message.includes("subscription") ? "Subscription" : "Consultation",
+          message.includes("mentorship") ? "Mentorship" : "Consultation",
       });
 
       return NextResponse.json({ data: result });

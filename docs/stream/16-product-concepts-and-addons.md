@@ -24,7 +24,7 @@ This is why it scales to thousands of viewers cheaply: Stream only encodes the s
 
 Completely different product — not video at all. Think Twitter/Instagram-style social feeds: follow graphs, timelines, notification feeds, "X liked your post" events. It's a database-backed pub/sub system for social interactions. Billed as flat monthly plan tiers (Start/Elevate) with an included API call quota — not per-minute like Video.
 
-Use cases: "show me all posts from people I follow", "send a notification when someone comments." Familiarise could use it for a discovery feed of consultants, but doesn't currently.
+Use cases: "show me all posts from people I follow", "send a notification when someone comments." Familiarise could use it for a discovery feed of experts, but doesn't currently.
 
 ---
 
@@ -56,7 +56,7 @@ Use cases: accessibility compliance, live subtitles, post-call searchable transc
 
 Lets an external source inject a video stream into a Stream call using the RTMP protocol. RTMP (Real-Time Messaging Protocol) is the standard used by OBS, Streamlabs, broadcast cameras, and encoders.
 
-Use case: a consultant using professional studio equipment (an ATEM mixer, a broadcast camera) and wants to push that high-quality feed into the Stream call rather than using a browser webcam. The "In" means the stream flows into Stream's infrastructure from outside.
+Use case: an expert using professional studio equipment (an ATEM mixer, a broadcast camera) and wants to push that high-quality feed into the Stream call rather than using a browser webcam. The "In" means the stream flows into Stream's infrastructure from outside.
 
 Priced per call-minute (once per call, regardless of participant count) because real-time transcoding at the edge is expensive.
 
