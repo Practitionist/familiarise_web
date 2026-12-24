@@ -1,323 +1,219 @@
-# Architecture
+---
+title: Booking detailed design
+type: explanation
+audience: engineers changing allocation or the write path of a booking
+status: live
+last-reviewed: 2026-12-24
+---
 
-## Service Layer
+# Booking detailed design
 
-### ScheduleCalculationService
+Who calls whom when times are picked and written? One server function, `allocate()`, places the times of a consultation, mentorship, webinar or class, and every other door that writes a time takes the same locks around it. The rules that hold across booking are in [the overview](./00-architecture-decisions.md), and the tables are in [the schema reference](./21-schema-reference.md).
 
-**File**: `utils/scheduling-engine/ScheduleCalculationService.ts`
+## 1. The modules
 
-Pure-function service with no database access. Single source of truth for all slot math.
-
-| Method                                                | Purpose                                                 |
-| ----------------------------------------------------- | ------------------------------------------------------- |
-| `countWeeks(start, end)`                              | Count Sunday-to-Saturday weeks overlapping a date range |
-| `startOfWeekSunday(date)`                             | Get the Sunday 00:00 of the week containing a date      |
-| `validateDuration(duration, fieldName)`               | Safety check: positive, finite, >= 0.5h, <= 24h         |
-| `calculateRequiredSlots(eventType, config)`           | Total 30-min slots needed for an event                  |
-| `getSlotsPerCall(sessionDurationInHours)`             | Slots per session: `Math.ceil(duration / 0.5)`          |
-| `calculateProgress(selectedSlots, eventType, config)` | UI progress: scheduled vs required vs remaining         |
-| `countCompletedCalls(slots, slotsPerCall)`            | Count complete consecutive-slot groups per day          |
-| `groupSlotsByDay(slots)`                              | Map\<dateString, slots[]\>                              |
-| `groupSlotsByWeek(slots)`                             | Map\<sundayISO, slots[]\>                               |
-
-### ScheduleValidationService
-
-**File**: `utils/scheduling-engine/ScheduleValidationService.ts`
-
-Unified validation for all 4 event types. Takes a `PrismaClient` or transaction in the constructor.
-
-**Entry point**: `validate(eventType, eventId, slots, expert, config)` runs universal checks first, then routes to event-specific validation.
-
-**Universal validators** (all event types):
-
-| Validator                  | What it checks                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `validateSlotsInFuture`    | All slots > now + 5 seconds (buffer prevents race conditions)                                                                                                                                                                                                                                                                                                      |
-| `validateNoConflicts`      | Range overlap detection: `slotStart < existingEnd AND existingStart < slotEnd`. Uses `buildOccupiedAppointmentFilter()` to exclude terminal-status appointments (CANCELLED, REJECTED, EXPIRED). Checks APPROVED mentorships, PENDING/APPROVED/APPROVED_PENDING_PAYMENT consultations, SCHEDULED webinars/classes. Detects expired payments (orphaned payment fix). |
-| `validateMatchesSchedule`  | WEEKLY: day-of-week + time-of-day within availability ranges. CUSTOM: overlap detection with available slots.                                                                                                                                                                                                                                                      |
-| `validateSchedulingPeriod` | All slots within [startDate, endDate] -- server-side enforcement                                                                                                                                                                                                                                                                                                   |
-| `validateConsecutiveSlots` | Sort + check 30-min diff with 1-second tolerance                                                                                                                                                                                                                                                                                                                   |
-| `validateSameDaySlots`     | All slots share the same `toDateString()`                                                                                                                                                                                                                                                                                                                          |
-
-**Event-specific validators**:
-
-| Validator              | Rules                                                              |
-| ---------------------- | ------------------------------------------------------------------ |
-| `validateConsultation` | Same day + consecutive + exact slot count                          |
-| `validateMentorship`   | Delegates to `MentorshipValidationService`                         |
-| `validateWebinar`      | Consecutive + exact slot count                                     |
-| `validateClass`        | Complete sessions per day + consecutive within day + two-a-day cap |
-
-```mermaid
-sequenceDiagram
-    participant API as API Route
-    participant ZOD as Zod Schema
-    participant VS as ScheduleValidationService
-    participant DB as Database
-
-    API->>ZOD: Parse request body
-    ZOD-->>API: Validated data (or 400)
-    API->>VS: validate(eventType, eventId, slots, expert, config)
-    VS->>VS: validateSlotsInFuture(slots)
-    VS->>VS: validateMatchesSchedule(slots, expert)
-    VS->>DB: validateNoConflicts(slots, expertId)
-    DB-->>VS: Existing appointments
-    VS->>VS: validateSchedulingPeriod(slots, start, end)
-    VS->>VS: validateConsultation/Mentorship/Webinar/Class
-    VS-->>API: ValidationResult {isValid, errors, warnings}
-```
-
-### Allocation module
-
-**Directory**: `lib/booking/allocation/`. Callers import one function, `allocate`, from `@/lib/booking/allocation` (`index.ts`). There is no allocator class.
-
-The allocator picks or confirms the concrete times of a booking and writes them. `allocate()` in `allocate.ts` is the only entry point. It routes by mode through `dispatch()`, classifies any error into a typed answer (`classify.ts`), and, after a successful commit, attempts the notices that were staged inside the transaction (`notify.ts`: the booked notices, and on a plan's first approval the learner's started bell and required email from `lib/booking/mentorship-started.ts`).
-
-Each mode file owns its whole lock envelope and its write transaction. That is deliberate: a mode reads and validates under its locks, then opens one short write transaction, so each file can be read top to bottom as a single story.
-
-| Area               | Files                                                                                                                        | Responsibility                                                                                                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry              | `index.ts`, `allocate.ts`, `classify.ts`, `types.ts`                                                                         | The public `allocate`, the mode router, error classification and shared types.                                                                                                    |
-| Modes              | `modes/auto.ts`, `modes/manual.ts`, `modes/use-requested.ts`                                                                 | `autoAllocate`, `manualAllocate` and `useRequestedSlots`. Each acquires and releases its own locks and runs its own transaction.                                                  |
-| Commit steps       | `commit/release-tentative.ts`, `commit/create-appointments.ts`, `commit/reconnect-enrolled.ts`, `commit/mentorship-cap.ts`   | Free the tentative rows being replaced (`deleteExistingAppointments`), write the occurrences (`createAppointments`), re-link enrolled attendees and debit the mentorship org cap. |
-| Search             | `search/find-available-slots.ts`, `search/window-walk.ts`, `search/blocks.ts`, `search/recurrence.ts`, `search/constants.ts` | `findAvailableSlots` and its day-by-day walk over weekly and custom availability.                                                                                                 |
-| Event and identity | `event-data.ts`, `identity.ts`, `counts.ts`, `preference.ts`, `collaborators.ts`                                             | Load the event (`fetchEventData`), resolve the expert and learner, count held and tentative sessions, read the stored preference and check co-host availability.                  |
-| Guards and replay  | `guards.ts`, `idempotency.ts`                                                                                                | The in-transaction multi-tab and overlap guards, and replay of an earlier identical request.                                                                                      |
-| Status and notices | `event-data.ts` (`updateEventStatus`, `holdUntilPaid`, `approveByMoney`), `notify.ts`                                        | Move the event to its next status and stage the allocation notices in the outbox.                                                                                                 |
+Look for the single entry point and the one place each mode writes.
 
 ```mermaid
 flowchart TD
-    A["allocate (allocate.ts)"] --> B{mode?}
-    B -->|auto| C["autoAllocate (modes/auto.ts)"]
-    B -->|manual| D["manualAllocate (modes/manual.ts)"]
-    B -->|requested| E["useRequestedSlots (modes/use-requested.ts)"]
-
-    C --> C1["Locks, then fetchEventData, findAvailableSlots, ScheduleValidationService"]
-    D --> D1["Locks, then fetchEventData, ScheduleValidationService on the chosen times"]
-    E --> E1["Locks, then validate the stored times and keep their existing occurrences"]
-
-    C1 --> T["Write transaction: guardAllocationInTx, deleteExistingAppointments, createAppointments, updateEventStatus, stageAllocationNotices"]
-    D1 --> T
-    E1 --> T2["Write transaction: guards, clear isTentative, updateEventStatus"]
-
-    T --> U["Release the locks, then attempt the staged notices"]
-    T2 --> U
+  accTitle: Allocation modules
+  accDescr: The allocate routes and the reschedule accept path call allocate, which routes to auto, manual or requested mode. Auto mode searches, every mode validates, and one write transaction commits and stages notices.
+  R["Allocate routes,<br/>org allocate route"]
+  P["Reschedule accept<br/>and auto-confirm"]
+  A["allocate()<br/>allocate.ts"]
+  Au["autoAllocate()"]
+  M["manualAllocate()"]
+  Q["useRequestedSlots()"]
+  S["findAvailableSlots()"]
+  V["ScheduleValidation<br/>Service"]
+  C["createAppointments()<br/>or confirm held rows"]
+  N["updateEventStatus()<br/>and staged notices"]
+  R --> A
+  P --> A
+  A --> Au
+  A --> M
+  A --> Q
+  Au --> S
+  Au --> V
+  M --> V
+  Q --> V
+  Au --> C
+  M --> C
+  Q --> C
+  C --> N
 ```
 
-**Lock envelope.** All three modes take the same Redis locks from `utils/appointmentlock.ts`, always in the same order: first the expert lock (`lockAutoAllocate`), then the learner lock (`lockLearnerBooking`). Only consultation and mentorship allocations have a single learner, so only they take the learner lock; webinar and class allocations skip it (`getLearnerUserId` in `identity.ts` returns null for them). They release in the `finally` block. The expert key is expert-wide, except for a manual allocation of a one-off event with no weekly cap, which uses a per-day key. Recurring events always take the expert-wide key because a weekly cap spans days. The lock waits, auto mode's search and the write transaction all end by one request deadline, 22 s from the start of the request (`lib/booking/allocation/budget.ts`; see [Request budgets](./12-concurrency-and-locking.md#request-budgets)), and every grant lives `ALLOCATION_GRANT_TTL_MS` (30 s).
+| Area              | Files under `lib/booking/allocation/`                                                                                                                         | What it does                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Entry             | `index.ts`, `allocate.ts`, `classify.ts`, `budget.ts`, `types.ts`                                                                                             | The public `allocate`, the mode router, error codes, the deadline     |
+| Modes             | `modes/auto.ts`, `modes/manual.ts`, `modes/use-requested.ts`                                                                                                  | Each owns its locks and its write transaction                         |
+| Search            | `search/find-available-slots.ts`, `search/window-walk.ts`, `search/blocks.ts`, `search/recurrence.ts`                                                         | Walks published hours day by day                                      |
+| Commit            | `commit/release-tentative.ts`, `commit/create-appointments.ts`, `commit/number-class-sessions.ts`, `commit/reconnect-enrolled.ts`, `commit/mentorship-cap.ts` | Frees replaced rows, writes occurrences and participants, debits caps |
+| Event and people  | `event-data.ts`, `identity.ts`, `counts.ts`, `preference.ts`, `collaborators.ts`, `schedule-choice.ts`                                                        | Loads the event, counts held sessions, checks co-hosts                |
+| Guards and replay | `guards.ts`, `idempotency.ts`, `slot-batch.ts`, `host-time-locks.ts`, `coverage.ts`, `refusal-copy.ts`, `notify.ts`                                           | Stale-tab guards, replay, the time locks, user copy, notices          |
 
-**What the database enforces.** Two confirmed sessions of one expert never overlap: Postgres refuses the second with `occurrence_no_confirmed_overlap` (`prisma/sql/check-constraints.sql`). The Redis locks keep two allocations from racing to that point, and `guardAllocationInTx` (`guards.ts`) re-checks the replay and held-session conditions inside the transaction.
+The pure sums (session counts, weeks, day keys) are in `utils/scheduling-engine/ScheduleCalculationService.ts`, and the checks in `ScheduleValidationService.ts`; neither writes.
 
-**Auto allocation** (`autoAllocate`):
+## 2. Entry points
 
-1. Resolve the expert profile outside any transaction, so the lock key is known.
-2. Replay check (`findIdempotentAllocation`), then take the two locks, then repeat the replay check, because a concurrent first submit may have stamped its key while this call waited.
-3. Load the event and its availability (`fetchEventData` reads only custom availability rows that have not ended).
-4. Detect a reschedule or top-up from the tentative and confirmed rows (`counts.ts`), and search (`findAvailableSlots`): consultations and webinars take the first consecutive block, mentorships and classes are spread across the weeks of the scheduling period.
-5. Validate the chosen times with `ScheduleValidationService`.
-6. In one write transaction, run the guards, free the replaced tentative rows, create the occurrences and move the event status.
+| Door                                                                     | Who may                                                           | Note                                                                                             |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `PATCH /api/bookings/<kind>/[id]/allocate`                               | The plan's expert, staff, or the plan's organisation operator     | `handleAllocate()` (`lib/scheduling/allocate-route.ts`); a learner gets 403 `ALLOCATE_FORBIDDEN` |
+| `PATCH /api/organizations/[orgId]/appointments/[appointmentId]/allocate` | A sponsoring organisation operator                                | Only a booking the expert already approved, else 409 `EXPERT_APPROVAL_REQUIRED`                  |
+| `acceptProposal()`, `tryAutoConfirmProposal()`                           | The accept of a proposal, or times inside the expert's free hours | Manual mode, excluding the proposal being confirmed; `checkProposalPlaceable()` checks only      |
+| `POST /api/bookings/<kind>/[id]/validate`                                | The same parties                                                  | Runs the validator only and writes nothing                                                       |
 
-**Manual allocation** (`manualAllocate`): the same envelope, with the expert's chosen times in place of the search. It rejects duplicates and a count that is not a whole number of sessions, validates, then replaces the old tentative rows and creates the new ones.
+An operator may neither `override` the published hours nor use `allowPartial` or `topUp`; only the expert and staff may. The allocate route also takes the header `Idempotency-Key`.
 
-**Requested allocation** (`useRequestedSlots`): confirms the times the learner stored. It checks the stored occurrences exist and match the required count, validates them, clears `isTentative` and moves the event to its approved status.
+## 3. The write path of a manual allocation
 
-**Appointment structure**:
-
-The 30-minute interval is only the unit the allocator counts and validates candidate time in; it is never the persisted shape. `createAppointments` groups every `slotsPerCall` consecutive 30-minute blocks into one call and writes exactly one AppointmentOccurrence per call, spanning from the first block's start to the last block's end.
-
-```
-1 Appointment record = 1 wrapper (consultation/webinar: 1 call, mentorship/class: N calls)
-  1 AppointmentOccurrence per call, not per 30-min block
-    [startsAt, endsAt] = the full call window, isTentative flag
-    Who is attending is answered by AppointmentParticipant on the Appointment, not by a relation on the occurrence
-```
-
----
-
-## Frontend Hooks
-
-### useScheduling
-
-**File**: `hooks/scheduling/useScheduling.ts`
-
-Central React hook (exported as `useEventSlotAllocation`) managing slot selection state for all event types.
-
-**Key behaviors**:
-
-- `toggleSlot()` -- event-specific interactive blocking: weekly limits (mentorship only), daily session limits (class), consecutive enforcement, delegated to the pure rules in `lib/scheduling/intervalSelectionValidation.ts`. A pick that runs past local midnight is one session, keyed to the day it starts (`sessionDayKeys`), so the per-day limits, the consecutive check and deselect all treat it as a single session
-- Auto-expansion -- when selecting a slot, auto-select consecutive adjacent slots to fill `slotsPerSession`
-- Progress tracking -- scheduled/required/remaining calls
-- Submission for manual and requested modes goes through `lib/scheduling/allocationAlgorithms.ts` (`AllocationAlgorithms.manualAllocate` / `allocateRequestedSlots`); auto mode just posts `isAuto: true` and lets the server pick
-
-### useCalendarData
-
-**File**: `hooks/scheduling/useCalendarData.ts`
-
-Unified calendar data synchronization. Fetches availability, appointments, and event slots, and drives the visibility-gated poll defined in `lib/scheduling/availabilityPolling.ts` (`AVAILABILITY_POLL_INTERVAL_MS = 60_000`, #1164).
-
-**Key function**: `getSlotStatusForInterval()` returns:
-
-- `isAvailable` / `isBookedForDisplay` (fully booked) / `isPartiallyBooked`
-- `isDisabled` / `isInPast`
-- `overlappingAppointments` for tooltips
-
-Uses server-calculated `bookingStatus` (available / partially-booked / fully-booked) as source of truth.
-
-There is no `useMentorshipValidation` hook in this repo today — no file of that name exists, and the API it would imply (`validateSlots()`, `getAvailableWeeks()`, `canScheduleInWeek()`) has no matching functions anywhere. The mentorship-specific week math it would have covered lives server-side in `utils/mentorshipValidation.ts` (`getMentorshipWeek`, `getMentorshipType`), which `ScheduleValidationService`, `lib/scheduling/allocationService.ts`, and `useScheduling.ts` all call directly.
-
-### Where allocation happens
-
-There is one allocator and it lives on the server. The client engine that used to pick slots for auto mode — strategies, time-of-day and day-of-week scoring, weekly distribution, same-day spacing — was deleted along with the tests that could only have exercised it, because product code has submitted `isAuto: true` and left the picking to the allocator in `lib/booking/allocation`, under its Redis locks and timezone-aware caps. Auto-mode preference scoring now lives server-side in `utils/scheduling-engine/preferenceScoring.ts`, which orders candidate slots but never filters them. `lib/scheduling/allocationAlgorithms.ts` was not deleted along with the auto engine: the file and class still exist, still export `manualAllocate()` and `allocateRequestedSlots()`, and are still imported — by `hooks/scheduling/useScheduling.ts` alone, which `UnifiedCalendar.tsx` and `RequestRequestSchedulingTab.tsx` both consume through that hook rather than importing the file directly — they now do pre-submission validation and submission for the manual and requested modes only, so nothing on the client can any longer be mistaken for a second auto-allocation engine. The hooks above are correspondingly a selection and display layer: `useScheduling` guards selection and submits, while `useCalendarData` polls date-dependent availability every 60 seconds whenever the tab is visible (#1164), so the heatmap reflects slots other people have taken instead of staying green until allocation rejects the choice.
-
----
-
-## Data Model
-
-```mermaid
-erDiagram
-    ExpertProfile ||--o{ AvailabilityWindowWeekly : has
-    ExpertProfile ||--o{ AvailabilityWindowCustom : has
-
-    ConsultationPlan ||--o{ Consultation : creates
-    MentorshipPlan ||--o{ Mentorship : creates
-    WebinarPlan ||--o{ Webinar : creates
-    ClassPlan ||--o{ ClassEvent : creates
-
-    Consultation ||--o| Appointment : "has one"
-    Mentorship ||--o| Appointment : "has one wrapper"
-    Webinar ||--o| Appointment : "has one"
-    ClassEvent ||--o| Appointment : "has one wrapper"
-
-    Appointment ||--|{ AppointmentOccurrence : "contains (one per call)"
-    Appointment ||--o{ AppointmentParticipant : "the only roster"
-
-    AvailabilityWindowWeekly {
-        string id PK
-        DayOfWeek startDay
-        Int startTimeUtc
-        DayOfWeek endDay
-        Int endTimeUtc
-    }
-
-    Appointment {
-        string id PK
-        AppointmentsType appointmentType
-        string consultationId FK
-        string mentorshipId FK
-        string webinarId FK
-        string classId FK
-    }
-
-    AppointmentOccurrence {
-        string id PK
-        DateTime startsAt
-        DateTime endsAt
-        boolean isTentative
-        string appointmentId FK
-    }
-```
-
-> Note: we are using ClassEvent instead of Class because Class is a reserved keyword in Mermaid.
-
-**Key relationships**:
-
-- One-time events (consultation, webinar) have **1 appointment wrapper** with a single AppointmentOccurrence, the one held call.
-- Recurring events (mentorship, class) also have **1 appointment wrapper**, but that wrapper holds N AppointmentOccurrence rows, one per call/session, instead of N separate Appointment records.
-- `slotsPerSession = Math.ceil(sessionDurationInHours / 0.5)` still describes the arithmetic the allocator uses to size a call in 30-minute units; it does not describe how many rows get persisted per call, which is always one occurrence regardless of `slotsPerSession`.
-- Weekly availability uses `startDay` / `endDay` DayOfWeek enums and `startTimeUtc` / `endTimeUtc` Int fields (minutes since midnight UTC, 0-1439)
-
----
-
-## Data Flows
-
-### Manual Allocation (Validate-then-Allocate)
+Look for where each lock is taken and where a busy or slow answer leaves. The modes share this envelope; `lockPickedSlots()` never waits.
 
 ```mermaid
 sequenceDiagram
-    participant UI as Frontend
-    participant VA as POST /validate
-    participant AL as PATCH /allocate
-    participant SV as ScheduleValidationService
-    participant SA as allocate (lib/booking/allocation)
-    participant DB as Database
-
-    UI->>VA: {slots: ["2025-01-15T10:00:00Z", ...]}
-    VA->>SV: validate(eventType, eventId, slots, expert, config)
-    SV->>DB: Check conflicts, availability
-    SV-->>VA: {conflicts: [], validSlots: [...]}
-    VA-->>UI: Show validation results
-
-    UI->>AL: {isAuto: false, slots: [...]}
-    AL->>SA: manualAllocate(eventType, eventId, slots)
-    SA->>SV: validate() again inside transaction
-    SA->>DB: Delete old appointments
-    SA->>DB: Create Appointment + AppointmentOccurrence records
-    SA->>DB: Update event status to APPROVED
-    SA-->>AL: {success: true, appointments: [...]}
-    AL-->>UI: Allocation result
+  accTitle: Manual allocation with its locks
+  accDescr: The mode takes the expert key, validates, takes the learner key and the half-hour batch, then writes in one transaction that first takes advisory locks. A busy lock, a lost grant or a spent budget ends the request with nothing written.
+  participant R as Allocate route
+  participant M as manualAllocate
+  participant L as Redis
+  participant D as Postgres
+  R->>M: times, idempotency key
+  M->>D: replay of this key, confirmed overlap probe
+  M->>L: expert key auto-allocate
+  alt expert key busy
+    L-->>R: 409 lock contention
+  else taken
+    M->>D: load event, validate the times
+    M->>L: learner key, 1 to 1 only
+    M->>L: slot batch, every busy profile
+    alt an atom is held
+      L-->>R: 409 TIMES_TAKEN, names the times
+    else all taken
+      M->>L: renew learner key and batch
+      M->>D: advisory locks on the atoms
+      M->>D: guards, conflict recheck, write
+      alt out of the request budget
+        D-->>R: 409, nothing was changed
+      else committed
+        D-->>M: appointments
+        M->>L: release the keys
+        M-->>R: result
+      end
+    end
+  end
 ```
 
-### Auto Allocation
+| Branch                             | The person sees                                 | What is written | How it recovers           |
+| ---------------------------------- | ----------------------------------------------- | --------------- | ------------------------- |
+| Expert key held by another run     | "Another change to this booking is in progress" | Nothing         | Retry                     |
+| Redis unreachable                  | 503, booking briefly unavailable                | Nothing         | Retry when Redis answers  |
+| Picked atom held                   | 409 `TIMES_TAKEN` with the taken starts         | Nothing         | Pick those sessions again |
+| Lost a race inside the transaction | 409 `SLOT_TAKEN` or `RESCHEDULE_STATE_CHANGED`  | Nothing         | Reload                    |
+| Past the 22 s request budget       | "We ran out of time before saving", 409         | Nothing         | Retry                     |
+| Same key, different picks          | 422 `IDEMPOTENCY_KEY_REUSE`                     | Nothing         | Send a new key            |
+
+A held expert key is answered after about 0.9 s of retries (`ALLOCATOR_LOCK_RETRY_CONFIG`). All grants live 30 s (`ALLOCATION_GRANT_TTL_MS`), which outlives any write they protect.
+
+The order around the whole envelope is set by `allocate()`: a webinar or class takes its event checkout lock first, so no seat is sold mid-plan, then any booking that already has an appointment takes that appointment's lock, then the mode runs.
+
+## 4. Auto allocation
+
+Auto mode takes the expert key, searches outside any transaction and then asks for the half-hour batch. Look at what happens when the batch is refused.
 
 ```mermaid
 sequenceDiagram
-    participant UI as Frontend
-    participant AL as PATCH /allocate
-    participant SA as allocate (lib/booking/allocation)
-    participant SC as ScheduleCalculationService
-    participant DB as Database
-
-    UI->>AL: {isAuto: true}
-    AL->>SA: autoAllocate(eventType, eventId)
-    SA->>DB: Fetch event config + expert availability
-    SA->>DB: Fetch existing appointments (reschedule detection)
-    SA->>SC: calculateRequiredSlots / getSlotsPerCall
-    SA->>SA: Build available slots lookup set
-    SA->>SA: findAvailableSlots (consecutive/distributed)
-    SA->>SA: Validate selected slots
-    SA->>DB: Delete existing + Create appointments
-    SA-->>AL: {success: true, appointments: [...]}
-    AL-->>UI: Result
+  accTitle: Auto allocation search
+  accDescr: The mode searches and validates, asks for the batch of half hours, and if another writer holds some of them excludes those and searches again at most twice before giving up.
+  participant M as autoAllocate
+  participant S as Search
+  participant L as Redis
+  participant D as Postgres
+  M->>L: expert key
+  M->>D: load event, held rows, preference
+  loop at most two re-searches
+    M->>S: find times, skip held starts
+    S-->>M: times, or a shortage
+    M->>D: validate
+    M->>L: learner key, then batch
+    L-->>M: taken, or the held starts
+  end
+  alt batch taken
+    M->>D: one write transaction
+  else still held or search budget spent
+    M-->>M: 409 ALLOCATION_RACE, retry after 5 s
+  end
 ```
 
----
+| Outcome                                    | Code                    | Meaning                                                                                          |
+| ------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| Fewer sessions fit than owed               | 400 `SLOT_SHORTAGE`     | Carries how many whole sessions fit; with `allowPartial` those are placed and the rest stay owed |
+| Search hits its time budget (10 s ceiling) | 503 `SEARCH_TIMEOUT`    | The calendar was not fully searched; try again or pick by hand                                   |
+| Times taken between search and write       | 409 `ALLOCATION_RACE`   | Safe to retry                                                                                    |
+| Nothing left to place                      | 409 `ALREADY_ALLOCATED` | A top-up instead answers success with `noChange`                                                 |
 
-## Tentative Appointment Lifecycle
+A consultation or a webinar takes the first block that fits. A mentorship or class is spread across its period with a free day between sessions where possible, then packed, so spacing never costs a placement. A learner's stated preference from a reschedule only orders equally legal candidates.
 
-Tentative appointments handle two scenarios: pending payment and rescheduling.
+## 5. Requested allocation
 
-```mermaid
-stateDiagram-v2
-    [*] --> Tentative: Checkout creates appointment
-    Tentative --> Confirmed: Payment succeeds inside the hold
-    Tentative --> Confirmed: Capture after the deadline but before release, if no one took the slot
-    Tentative --> Released: Hold lapses, or the buyer releases it
+`useRequestedSlots()` confirms the times the learner stored. It refuses a webinar or class, refuses a booking with released sessions (their stored times are the ones being given up), checks that the stored rows cover exactly the requested atoms, and flips them from tentative to confirmed. It takes no `override`, because a held time was checked against published hours when it was requested.
 
-    [*] --> Tentative2: Reschedule marks slots tentative
-    Tentative2 --> Confirmed: Expert approves new slots
-    Tentative2 --> Confirmed: Auto-allocation replaces tentative
+## 6. Inside the write transaction
 
-    state Tentative {
-        direction LR
-        Created --> PendingPayment
-        PendingPayment --> Expired: Payment deadline passes
-    }
-```
+The transaction holds guards and writes only; reading and searching happen before it, under the Redis locks. In order:
 
-The hold is the payment's own deadline, not a fixed 24 hours: 30 minutes for a 1:1 or plan checkout (`DIRECT_CHECKOUT_HOLD_MS`), 15 minutes for a webinar or class seat, and up to 24 hours for an approved request's pay link. A released hold is not deleted. The occurrence becomes `CANCELLED` with `deletedAt` set, because a `Payment` row points at the appointment. The sequence is in [the tentative hold and its expiry sweep](./13-cron-jobs-and-background-tasks.md#the-tentative-hold-and-its-expiry-sweep).
+1. Advisory try-locks on every atom the write makes busy (and a learner's own, for a 1:1).
+2. The event's advisory lock, the replay check, the dispute freeze (1:1 and mentorship) and, for a fresh allocation, the already-allocated check.
+3. A lock on the plan row, then the seat guard for a sold webinar or class (409 `USE_RETIME`).
+4. The conflict recheck, the published-hours recheck (409 `AVAILABILITY_CHANGED`) and the co-host checks.
+5. Delete only the released rows, then write one occurrence per session on the booking's existing appointment, which keeps its id.
+6. Participant rows, class numbering, the event status (`updateEventStatus()`, which leaves an unpaid consultation `APPROVED_PENDING_PAYMENT` with tentative times), reschedule requests answered, earnings hold and the notices.
 
-**Retry protection**:
+After the commit, `handleAllocate()` creates the pay link for an unpaid consultation. A failed link answers 502 `PAYMENT_LINK_FAILED` and the request stays awaiting payment ([approval payments](../finance/10-money-in/05-approval-payments.md)).
 
-- User deduplication: 5-minute window blocks same-user duplicate attempts
-- No per-slot attempt cap: on an exclusive slot (a consultation, a plan session or a trial) a live hold blocks every other attempt for that time, so the hold itself is the cap (`validateSlotAvailability` in `lib/payments/checkout/occupancy-validate.ts`). A webinar or class `HELD` seat takes one place, so other buyers can still try for the remaining places.
-- Cleanup: the `abandoned-payments` sweep releases a lapsed hold, and the backstop `tentative-occurrences` sweep releases a slot still unpaid 24 hours after its last write (`TENTATIVE_EXPIRATION_HOURS = 24`) unless one of its exclusions applies, such as a request under review, a live trial or an open reschedule ([its criteria](./13-cron-jobs-and-background-tasks.md#b-cleanup-tentative-slots)); both run every 15 minutes on the ticker. Users can also self-release via `DELETE /api/checkout/pending/[paymentId]` (see [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md))
-- Expired payment detection: `APPROVED_PENDING_PAYMENT` consultations with expired payments are treated as available slots
+## 7. What the validator checks
 
----
+Every writer that uses `ScheduleValidationService.validate()` runs these, in this order.
+
+| Check                 | Rule                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| Lead time             | Every start is past the lead for the purpose, 15 minutes by default (`TOO_SOON`)                 |
+| Horizon               | A consultation starts at most 90 days ahead (`TOO_FAR`)                                          |
+| Published hours       | Each atom is inside a weekly or custom row, unless the expert overrides (`OUTSIDE_AVAILABILITY`) |
+| Conflicts             | No overlap with the expert, the learner or an accepted co-host (`CONFLICT`)                      |
+| Co-hosts              | Webinar and class times are inside every co-host's published hours and free, override or not     |
+| Scheduling period     | Each atom ends inside the event's period                                                         |
+| Consultation, webinar | Exactly the session's atom count, back to back; a session may cross midnight                     |
+| Mentorship            | Inside the open plan week, within its room and the plan's total                                  |
+| Class                 | Whole sessions, back to back within a day, at most two a day                                     |
+
+Refusals reach people as plain copy from `refusalCopyFor()`; the tagged detail goes to logs only.
+
+## 8. Writers that do not go through `allocate()`
+
+Each takes `tryLockSlotBatch()` or `lockSlotBatch()` and the matching advisory locks, so all writers meet on the same keys ([concurrency](./12-concurrency-and-locking.md)).
+
+| Writer                                                       | Through                                  |
+| ------------------------------------------------------------ | ---------------------------------------- |
+| Checkout and the request door                                | `lockSlotBatch()`, `lockHostBatchInTx()` |
+| Trials (book and move)                                       | `lockTrialPickInTx()`                    |
+| Event editors, re-time, series move, make-up, extra sessions | `withHostSlotBatch()`                    |
+| Co-host accept, meeting extension                            | `withHostSlotBatch()`                    |
+| Platform incident free rebook                                | `lockSlotBatch()`                        |
+
+## 9. The browser
+
+`useEventSlotAllocation` (`hooks/scheduling/useScheduling.ts`) holds the picked cells and blocks illegal picks. `useCalendarData` loads availability and polls it every 60 seconds while the tab is visible. Auto mode posts `isAuto: true` and the server picks; manual and requested modes go through `lib/scheduling/allocationAlgorithms.ts`, which only pre-checks and submits. The browser is never an authority.
+
+## Where in code
+
+- `lib/booking/allocation/`, `lib/scheduling/allocate-route.ts`, `lib/api/request-budget.ts`
+- `utils/scheduling-engine/ScheduleCalculationService.ts`, `ScheduleValidationService.ts`, `availabilityCoverage.ts`, `intervals.ts`
+- `utils/appointmentlock.ts`, `lib/booking/host-slot-batch.ts`, `utils/mentorshipValidation.ts`
 
 ## Deprecated & Superseded Approaches
 
-- **One allocator file.** The `SchedulingService` class, deleted from `utils/scheduling-engine/`, was about 6,000 lines and held the mode router, all three allocation modes, the slot search, the appointment writes and the event-status helpers. It was split into `lib/booking/allocation/` so that each mode file shows its own lock envelope and transaction, and so that the search and commit steps can be read and tested on their own. Delete any reference to `SchedulingService` you still find. The pure helpers that were never part of the class (`ScheduleCalculationService`, `ScheduleValidationService`, `intervals.ts`, `availabilityCoverage.ts`) stay in `utils/scheduling-engine/`.
-- **One checkout file.** The `operations/checkout` module, deleted from `lib/payments/`, held the whole checkout: the lock, the pricing, the four event handlers and the booking transaction. It was split into `lib/payments/checkout/`, where `commit/index.ts` is the only place that opens the booking transaction. See [10-checkout-payment-integration.md](./10-checkout-payment-integration.md).
-- **A 60-second catch-all transaction.** Older text described every allocation as running inside one long transaction. Reads, search and validation now run before it, under the Redis locks, and the write transaction holds only the guards and writes.
-- **Per-row availability writes.** The write verbs under `/api/scheduling/availability/{weekly,custom}` edited one row with no stale-copy digest or schedule-type check. Deleted; an expert's hours are written by the Availability page's save (`PUT /api/user/experts/[id]`), onboarding and the weekly zone conversion.
+- The `SchedulingService` class held the mode router, the search and the writes in one file of about 6,000 lines. The module above replaced it.
+- A 60-second transaction around reads, search and writes. Reads now run before the write, inside the request budget.
+- A client-side auto-allocation engine with its own scoring. The server picks.
+- A per-day expert key for manual one-off allocations. One expert-wide key now serves every mode.
+- The `/api/events/*` paths and per-row availability write routes.
