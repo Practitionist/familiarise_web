@@ -117,14 +117,14 @@ export function PriceSplit({
             aria-hidden="true"
             className="size-3 rounded-full bg-page-deep"
           />
-          Expert’s share of the listed price
+          <span>Expert’s share of the listed price</span>
         </span>
         <span className="flex items-center gap-2">
           <span
             aria-hidden="true"
             className="size-3 rounded-full bg-page-line"
           />
-          Platform fee
+          <span>Platform fee</span>
         </span>
       </p>
     </div>
