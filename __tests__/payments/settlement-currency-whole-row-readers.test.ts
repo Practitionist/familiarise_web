@@ -354,7 +354,7 @@ it.each<Case>([
   ...(
     [
       ["consultation", "consultations/[consultationId]", "consultationPlan"],
-      ["mentorship", "subscriptions/[mentorshipId]", "mentorshipPlan"],
+      ["mentorship", "mentorships/[mentorshipId]", "mentorshipPlan"],
       ["webinar", "webinars/[webinarId]", "webinarPlan"],
       ["class", "classes/[classId]", "classPlan"],
     ] as const
