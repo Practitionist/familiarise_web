@@ -20,6 +20,7 @@ vi.mock("../../lib/prisma", async () =>
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import prisma from "@/lib/prisma";
+import { UTC_ZONE } from "@/lib/time/viewer-zone";
 import { projectRow } from "../fixtures/prisma-projection";
 import {
   CP,
@@ -59,7 +60,7 @@ async function moneyShown(refundOwedPaise: number | null) {
   expect(rows).toHaveLength(1);
   return deriveBookingPresentation(rows[0].presentation, "EXPERT", {
     now: NOW,
-    viewerZone: null,
+    viewerZone: UTC_ZONE,
   }).moneyState;
 }
 
