@@ -86,7 +86,7 @@ export default function PrivacyPolicyPage() {
                   Complete your profile (professional details, expertise,
                   education)
                 </li>
-                <li>Book consultations, classes, webinars, or subscriptions</li>
+                <li>Book consultations, classes, webinars, or mentorships</li>
                 <li>
                   Make payments (payment card information processed through
                   Razorpay)
@@ -151,9 +151,7 @@ export default function PrivacyPolicyPage() {
               <ul>
                 <li>Create and manage your account</li>
                 <li>Process bookings and schedule appointments</li>
-                <li>
-                  Facilitate communication between consultants and students
-                </li>
+                <li>Facilitate communication between experts and learners</li>
                 <li>Provide video conferencing and chat services</li>
                 <li>Deliver course materials and educational content</li>
                 <li>Send transactional emails and notifications</li>
@@ -229,12 +227,12 @@ export default function PrivacyPolicyPage() {
                     <tr>
                       <td className="p-2 align-top">
                         <strong>Bookings &amp; Scheduling</strong> (selected
-                        slots, consultation/subscription/class/webinar bookings,
+                        slots, consultation/mentorship/class/webinar bookings,
                         request notes)
                       </td>
                       <td className="p-2 align-top">
                         <strong>Booking sessions</strong> — Schedule, manage and
-                        deliver 1:1 consultations, subscriptions, webinars and
+                        deliver 1:1 consultations, mentorships, webinars and
                         classes.
                       </td>
                       <td className="p-2 align-top">
@@ -260,8 +258,8 @@ export default function PrivacyPolicyPage() {
                     <tr>
                       <td className="p-2 align-top">
                         <strong>Payments, Payouts &amp; Tax Records</strong>{" "}
-                        (Razorpay order/payment IDs, invoices, consultant
-                        earnings, payouts, and PAN, TDS and GST records)
+                        (Razorpay order/payment IDs, invoices, expert earnings,
+                        payouts, and PAN, TDS and GST records)
                       </td>
                       <td className="p-2 align-top">
                         <strong>Payments and legal tax records</strong> — Take
@@ -354,9 +352,9 @@ export default function PrivacyPolicyPage() {
                       <td className="p-2 align-top">
                         <strong>Fixed period</strong> — One-on-one sessions and
                         trials: {RECORDING_RETENTION_SCHEDULE.oneToOneDays} days
-                        after the session. Subscriptions:{" "}
+                        after the session. Mentorships:{" "}
                         {RECORDING_RETENTION_SCHEDULE.mentorshipDays} days after
-                        the subscription ends. Webinars and classes:{" "}
+                        the mentorship ends. Webinars and classes:{" "}
                         {RECORDING_RETENTION_SCHEDULE.groupDays} days after the
                         session or the class&rsquo;s last session. A recording
                         its host has published for sale, or that someone has
@@ -497,8 +495,8 @@ export default function PrivacyPolicyPage() {
               </h3>
               <ul>
                 <li>Your profile information is visible to other users</li>
-                <li>Consultants can see student booking information</li>
-                <li>Students can see consultant profiles and availability</li>
+                <li>Experts can see learner booking information</li>
+                <li>Learners can see expert profiles and availability</li>
                 <li>Reviews and ratings are publicly visible</li>
               </ul>
 
@@ -516,8 +514,8 @@ export default function PrivacyPolicyPage() {
               <ul>
                 <li>
                   <strong>Razorpay and RazorpayX:</strong> Payment processing,
-                  refunds and consultant payouts. Razorpay handles your card and
-                  UPI details; we do not store them.
+                  refunds and expert payouts. Razorpay handles your card and UPI
+                  details; we do not store them.
                 </li>
                 <li>
                   <strong>GetStream.io:</strong> Video conferencing and

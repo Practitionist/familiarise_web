@@ -66,7 +66,7 @@ describe("refund policy copy", () => {
     );
   });
 
-  it("says a subscription cancelled by the expert or our team refunds the sessions not yet held, never the held ones", () => {
+  it("says a mentorship cancelled by the expert or our team refunds the sessions not yet held, never the held ones", () => {
     expect(REFUND_POLICY_COPY.mentorshipExpertCancel).toContain(
       "every session not yet held is refunded in full",
     );
