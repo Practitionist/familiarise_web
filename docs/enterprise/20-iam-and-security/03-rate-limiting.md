@@ -76,6 +76,7 @@ Outside production, `::1`, `127.0.0.1` and an unknown address may skip an edge r
 
 - **Do not throttle a provider's webhook.** A 429 is not a deferral: Stream gives each delivery fifteen seconds in all and then drops the event for good. Razorpay and Stream deliveries are gated by their signatures.
 - **Do not key on a value that tenants share.** One company behind one address would be throttled as one person.
+- **An edge rule with no `key` counts by client address,** and a `key` that returns `null` leaves that request with no edge limit.
 - **Never put a plain email address in a Redis key.** Hash it first.
 - **A limit on an unauthenticated path runs before the session check,** or it never slows a guesser.
 - **A rate limit is not idempotency.** A retried wallet top-up with the same `clientIdempotencyKey` still spends budget; the key is what stops a second charge.

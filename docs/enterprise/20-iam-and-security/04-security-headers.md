@@ -12,16 +12,16 @@ Which headers every response carries, and how the Content-Security-Policy (CSP) 
 
 ## The headers
 
-| Header                                | Value                                                          | What it does                                                               |
-| ------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `Content-Security-Policy-Report-Only` | `CSP_DIRECTIVES`                                               | Named `Content-Security-Policy` in an enforced build                       |
-| `Reporting-Endpoints`                 | `csp-endpoint="<Sentry security URL>"`                         | Only in an enforced build that has a Sentry DSN                            |
-| `Strict-Transport-Security`           | `max-age=63072000; includeSubDomains; preload`                 | Two years of HTTPS only                                                    |
-| `X-Frame-Options`                     | `DENY`                                                         | No site may frame a page                                                   |
-| `X-Content-Type-Options`              | `nosniff`                                                      | The browser does not guess content types                                   |
-| `X-DNS-Prefetch-Control`              | `off`                                                          | No speculative DNS lookups                                                 |
-| `Referrer-Policy`                     | `strict-origin-when-cross-origin`                              | Other sites learn the origin only                                          |
-| `Permissions-Policy`                  | `camera=(self), microphone=(self), geolocation=(), payment=()` | Calls need camera and microphone; Razorpay grants payment in its own frame |
+| Header                                | Value                                                          | What it does                                                                                                                  |
+| ------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `Content-Security-Policy-Report-Only` | `CSP_DIRECTIVES`                                               | Named `Content-Security-Policy` in an enforced build                                                                          |
+| `Reporting-Endpoints`                 | `csp-endpoint="<Sentry security URL>"`                         | Only in an enforced build that has a Sentry DSN                                                                               |
+| `Strict-Transport-Security`           | `max-age=63072000; includeSubDomains; preload`                 | Two years of HTTPS only                                                                                                       |
+| `X-Frame-Options`                     | `DENY`                                                         | No site may frame a page                                                                                                      |
+| `X-Content-Type-Options`              | `nosniff`                                                      | The browser does not guess content types                                                                                      |
+| `X-DNS-Prefetch-Control`              | `off`                                                          | No speculative DNS lookups                                                                                                    |
+| `Referrer-Policy`                     | `strict-origin-when-cross-origin`                              | Other sites learn the origin only                                                                                             |
+| `Permissions-Policy`                  | `camera=(self), microphone=(self), geolocation=(), payment=()` | Calls need camera and microphone; `payment=()` turns the browser's Payment Request API off for the page and every frame in it |
 
 `poweredByHeader: false` removes `X-Powered-By`.
 

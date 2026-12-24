@@ -571,11 +571,12 @@ sequenceDiagram
   BA->>IDP: token exchange, id_token verified (iss, aud, JWKS)
   BA->>DB: user.create.before: covered domain, emailVerified = true
   BA->>DB: account.create.before: covered domain, one identity per provider, no operators
-  BA->>DB: session.create.before: per-domain veto, 24 h cap when enforced
-  BA->>BA: provisionUser: claim checks (email_verified, Google hd, Entra xms_edov)
+  BA->>BA: account create or update hook: claim checks (email_verified, Google hd, Entra xms_edov)
   alt claim refused
-    BA->>DB: delete the Account this login linked, no cookie
+    BA->>DB: no link stored, a user row made by this login is removed
+    BA-->>B: error URL with the code, no session
   else ok
+    BA->>DB: session.create.before: per-domain veto, 24 h cap when enforced
     BA->>DB: JIT OrgMembership (invitation role or default, seat gate)
     BA->>DB: stamp provenAt when an org OWNER signs in
     BA-->>B: Set-Cookie, 302 callbackURL
