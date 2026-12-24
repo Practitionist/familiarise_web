@@ -267,8 +267,15 @@ export const MENTORSHIP_ALLOWED_FROM: Record<
   EXPIRED: ["PENDING", "APPROVED"],
 };
 
+/** A plan that ends in one of these ended early, or never began. */
+const PLAN_CLOSED_EARLY: readonly AppointmentStatus[] = [
+  "CANCELLED",
+  "EXPIRED",
+  "REJECTED",
+];
+
 export async function transitionMentorshipRequest(
-  tx: Pick<Tx, "mentorship" | "bookingStatusHistory">,
+  tx: Pick<Tx, "appointmentOccurrence" | "mentorship" | "bookingStatusHistory">,
   args: HistoryMeta & {
     /** Same idiom as the consultation helper: extra predicates that must still
      * hold at write time belong in this WHERE, not in a read ahead of it. */
@@ -313,6 +320,10 @@ export async function transitionMentorshipRequest(
       appointmentId: args.appointmentId ?? liveWrapperId(before?.appointment),
     },
   );
+  // Here so that every door that ends a plan early ends its free extras too; a plan that ran its course keeps them.
+  if (PLAN_CLOSED_EARLY.includes(args.to) && before?.appointment) {
+    await cancelExtrasAhead(tx, before.appointment.id, args);
+  }
 }
 
 //////////////////////////////////////////////// Webinar / Class ////////////////////////////////////////////////
@@ -541,17 +552,17 @@ export async function transitionOccurrenceCompletion(
   return moved.length;
 }
 
-/** Cancels a class's extra sessions that have not started, each with its own history row; none is owed anything. */
-async function cancelExtrasAhead(
+/** Cancels a class's or plan's extra sessions that have not started, each with its own history row; none is owed anything. */
+export async function cancelExtrasAhead(
   tx: Pick<Tx, "appointmentOccurrence" | "bookingStatusHistory">,
-  classAppointmentId: string,
-  { appointmentId: _class, ...meta }: HistoryMeta,
+  parentAppointmentId: string,
+  { appointmentId: _parent, ...meta }: HistoryMeta,
 ): Promise<void> {
   const at = meta.at ?? new Date();
   await transitionOccurrenceCompletion(tx, {
     ...meta,
     where: {
-      appointment: { extraOfAppointmentId: classAppointmentId },
+      appointment: { extraOfAppointmentId: parentAppointmentId },
       isTentative: false,
       deletedAt: null,
       startsAt: { gt: at },

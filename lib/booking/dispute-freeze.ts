@@ -12,6 +12,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { disputeKeepsBookingFrozen } from "@/lib/payments/dispute-status";
 import {
+  cancelExtrasAhead,
   LIVE_MENTORSHIP_STATUSES,
   transitionOccurrenceCompletion,
   transitionRescheduleRequest,
@@ -510,6 +511,14 @@ async function applyVerdictToPlan(
   sub: NonNullable<DisputedBooking["mentorship"]>,
   args: VerdictArgs,
 ): Promise<void> {
+  // The payment is lost, so the free extras still ahead go too, also when the plan is already over.
+  if (args.settledAs === "lost") {
+    await cancelExtrasAhead(tx, booking.id, {
+      organizationId: booking.organizationId,
+      reason: DISPUTE_FREEZE_REASON,
+      at: args.now,
+    });
+  }
   if (!LIVE_MENTORSHIP_STATUSES.includes(sub.status)) return;
   const plan: MarkedPlan = {
     id: sub.id,

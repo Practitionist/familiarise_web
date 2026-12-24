@@ -66,6 +66,8 @@ const mockSessionsLeft = vi.hoisted(() =>
 const mockSeat = vi.hoisted(() => ({
   events: [] as { webinarId: string | null; classId: string | null }[],
   upcoming: 0,
+  /** The cancelled booking has a free extra session ahead. */
+  extraAhead: false,
   amount: 800_000,
   /** The seat's price before credits and discounts. */
   listPaise: 800_000,
@@ -208,7 +210,11 @@ vi.mock("@/lib/prisma", () => ({
         mockSessionsLeft(args),
     },
     appointment: {
-      findFirst: async () => ({ id: "appt-1" }),
+      // Asked with a parent, it is the search for that booking's extras ahead.
+      findFirst: async ({ where }: { where: Where }) =>
+        "extraOfAppointmentId" in where && !mockSeat.extraAhead
+          ? null
+          : { id: "appt-1" },
       findMany: (a: { where: Where }) => mockHostedExtras(a),
     },
     $transaction: (fn: (tx: unknown) => unknown, options?: unknown) =>
@@ -226,15 +232,11 @@ vi.mock("@/lib/booking/transitions", async () => ({
   transitionWebinarEvent: (...a: unknown[]) => mockTransitionWebinar(...a),
   transitionOccurrenceCompletion: vi.fn(async () => 0),
 }));
-vi.mock("@/lib/booking/class-extra-session", () => ({
-  cancelClassExtraSession: (...a: unknown[]) => mockCancelExtra(...a),
+vi.mock("@/lib/booking/extra-session-doors", () => ({
+  cancelExtraSession: (...a: unknown[]) => mockCancelExtra(...a),
 }));
-vi.mock("@/lib/booking/class-sessions", () => ({
-  readHostedClass: async (id: string) => ({
-    found: true,
-    appointment: { id },
-    cls: { id: "class-1" },
-  }),
+vi.mock("@/lib/booking/extra-session-parent", () => ({
+  readExtraParent: async (appointmentId: string) => ({ appointmentId }),
 }));
 vi.mock("@/lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: (...a: unknown[]) => mockContext(...a),
@@ -351,6 +353,7 @@ const expertIsBanned = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   mockSeat.events = [];
+  mockSeat.extraAhead = false;
   mockMentorshipFindMany.mockResolvedValue([{ id: "sub-1" }]);
   mockConsultationFindMany.mockResolvedValue([]);
   // The front door refunds the stamped amount; a null amount is the whole balance.
@@ -736,9 +739,7 @@ describe("a banned host's extra sessions still ahead", () => {
     const summary = await ban("expert-user");
 
     expect(mockCancelExtra).toHaveBeenCalledWith({
-      hosted: expect.objectContaining({
-        appointment: { id: "class-appointment" },
-      }),
+      parent: { appointmentId: "class-appointment" },
       extraId: "extra-1",
       actorUserId: "admin-1",
       byStaff: true,
@@ -780,6 +781,72 @@ describe("a banned host's extra sessions still ahead", () => {
       ),
     ).toBe(false);
   });
+
+  const ofPlan = (status: string, plan: Record<string, unknown>) => ({
+    occurrences: [
+      {
+        completionStatus: "SCHEDULED",
+        deletedAt: null,
+        startsAt: new Date(Date.now() + 24 * HOUR),
+      },
+    ],
+    extraOf: { mentorship: { status, ...plan } },
+  });
+  const searched = () => mockHostedExtras.mock.calls[0][0].where as never;
+
+  it("are looked for on the expert's mentorships that are over; a live one's own cancel ends its extras", async () => {
+    expertIsBanned();
+    mockMentorshipFindMany.mockResolvedValueOnce([]);
+    await ban("expert-user");
+
+    const mine = { mentorshipPlan: { expertProfileId: "expert-profile" } };
+    const other = { mentorshipPlan: { expertProfileId: "someone-else" } };
+    expect(matchesWhere(ofPlan("COMPLETED", mine), searched())).toBe(true);
+    expect(matchesWhere(ofPlan("APPROVED", mine), searched())).toBe(false);
+    expect(matchesWhere(ofPlan("COMPLETED", other), searched())).toBe(false);
+  });
+
+  it("are looked for on a banned learner's own mentorships that are over", async () => {
+    mockUserFindUnique.mockResolvedValue({
+      learnerProfileId: "learner-profile",
+      expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
+    });
+    mockMentorshipFindMany.mockResolvedValueOnce([]);
+    mockHostedExtras.mockResolvedValueOnce([
+      { id: "extra-1", extraOfAppointmentId: "plan-appointment" },
+    ]);
+    await ban("learner-user");
+
+    const mine = { requestedById: "learner-profile" };
+    expect(matchesWhere(ofPlan("COMPLETED", mine), searched())).toBe(true);
+    expect(matchesWhere(ofPlan("APPROVED", mine), searched())).toBe(false);
+    expect(mockCancelExtra).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parent: { appointmentId: "plan-appointment" },
+        byStaff: true,
+      }),
+    );
+  });
+
+  it.each([
+    [true, "Its extra sessions are cancelled too"],
+    [false, "MODERATION"],
+  ])(
+    "are named in the live plan's own cancel notice only when it has some (%s)",
+    async (extraAhead, words) => {
+      const { notifyAppointmentCancelled } = await import("@/lib/novu");
+      expertIsBanned();
+      mockSeat.extraAhead = extraAhead;
+      mockContext.mockResolvedValue(
+        planContext({ delivered: 8, placedAhead: 2 }),
+      );
+      await ban("expert-user");
+      const [, payload] = vi.mocked(notifyAppointmentCancelled).mock.calls[0];
+      expect(payload.reason).toContain(words);
+    },
+  );
 });
 
 describe("a ban's transactions run under the allocation limits, not the 5-second default", () => {
