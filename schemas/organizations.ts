@@ -116,19 +116,6 @@ export const PatchOrganizationPayloadSchema = z.object({
   msmeWrittenAgreementOnFile: z.boolean().optional(),
 });
 
-// POST /api/organizations/[orgId]/rate-cards — 3-way split for host orgs.
-// bps values must sum to 10 000 (enforced server-side; duplicated here so
-// the wizard catches it before opening the network connection).
-export const CreateRateCardPayloadSchema = z
-  .object({
-    platformBps: z.number().int().min(0).max(10000),
-    orgBps: z.number().int().min(0).max(10000),
-    expertBps: z.number().int().min(0).max(10000),
-  })
-  .refine((v) => v.platformBps + v.orgBps + v.expertBps === 10000, {
-    message: "Revenue split must add up to 100%",
-  });
-
 // ───────────────────────────── Members ─────────────────────────────
 
 /** #1527 — the statuses a roster lists; ERASED tombstones never leave the server. */

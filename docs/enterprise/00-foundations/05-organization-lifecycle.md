@@ -87,21 +87,17 @@ The wizard holds everything in the browser until **Launch**, so a person who lea
 ```mermaid
 sequenceDiagram
   accTitle: Wizard launch and retry
-  accDescr: The wizard creates the organisation, then a rate card for a host, then the invitations. A retry in the same page reuses the organisation.
+  accDescr: The wizard creates the organisation and then sends the invitations. A retry in the same page reuses the organisation.
   participant W as Review step
   participant A as API
   W->>A: POST /api/organizations
   A-->>W: organisation id (kept in the page)
-  opt host organisation
-    W->>A: POST rate-cards
-    A-->>W: 409 ORG_NOT_VERIFIED while pending, launch stops
-  end
   W->>A: POST invitations, in parallel
   A-->>W: result per email
   Note over W,A: A retry skips the create
 ```
 
-The rate-card route requires an `ACTIVE` organisation and a new one is pending, so a host launch stops at that step and its invitations are not sent. The organisation itself exists. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
+The wizard posts no rate card: the rate-card route requires an `ACTIVE` organisation and a new one is pending. A host is told to set its split under **Payouts**, **Rate cards & routing** once a platform admin approves it, and the standard 10/10/80 split applies until then. The page keeps the new id in `createdOrgIdRef`, so a retry without a reload skips the create. After a reload the same name gives the same slug, and the create answers `409 SLUG_TAKEN`. The wizard sends 60 days of payment terms when none is chosen.
 
 ## Membership status
 
