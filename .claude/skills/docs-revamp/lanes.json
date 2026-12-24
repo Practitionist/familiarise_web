@@ -201,15 +201,7 @@
         "docs/authorization/",
         "docs/onboarding/"
       ],
-      "decisions": [
-        "docs/enterprise/70-design-decisions/10-session-generation-clock.md",
-        "docs/enterprise/70-design-decisions/34-user-session-visibility-and-revocation.md",
-        "docs/enterprise/70-design-decisions/35-auth-schema-freeze.md",
-        "docs/decisions/2026-04-08-drop-admin-level.md",
-        "docs/decisions/2026-11-05-environment-split-auth.md",
-        "docs/decisions/2026-11-13-access-rules-after-the-bug-hunt.md",
-        "docs/decisions/2026-12-08-role-split-platform-role-persona.md"
-      ]
+      "decisions": []
     },
     {
       "id": "compliance",

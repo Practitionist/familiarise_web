@@ -74,7 +74,7 @@ export function CreateOrganizationWizard({
   // state mutations on `wizardData` — that avoids orphan Organization rows
   // if a user drops out mid-wizard and makes the "Create Organization"
   // action happen at the point the user actually commits (review), not on
-  // step 1. See docs/onboarding/onboarding-system-reference.md.
+  // step 1. See docs/onboarding/01-system-reference.md.
   const handleNext = (stepData: Partial<OrgWizardData>) => {
     setCreateError(null);
     setWizardData((prev) => ({ ...prev, ...stepData }));
