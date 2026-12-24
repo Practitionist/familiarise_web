@@ -178,6 +178,19 @@ make-up, cancelling the whole series with refunds, and the credit and cash
 refund doors are admin-only (`classSeries.money`), because every one of
 them does.
 
+### 12. A session judged against the expert after its class was cancelled: staff decide
+
+(Accepted by the owner on 24 December 2026.) A class can be cancelled while a
+session that has already ended still waits for its verdict. The cancel counts
+that session as delivered. If a confirmed verdict then says the expert was
+absent or cut it short, by attendance or by a staff ruling, no make-up can
+come. Staff decide that session's share for each seat that had it, because
+either side, or both, could arrange such a case. Nothing is refunded
+automatically, no notice promises a refund, and the expert's earnings on the
+payment wait for the answer. An outage keeps its automatic refund, and it
+answers the question if it is found later. See
+[the cancellation flow](../booking/08-cancellation-flow.md).
+
 ## Consequences
 
 The refund window, the pro-rata unit and the exit right now compose

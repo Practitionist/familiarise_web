@@ -5,6 +5,7 @@ import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   namesKnownObligation,
   namesSeatRelease,
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -13,6 +14,8 @@ import {
 import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { sessionKeyOccurrence } from "@/lib/booking/session-number-refunds";
+import { expertAbsentRefundKey } from "@/lib/booking/expert-absent-refund";
+import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
   lockPaymentsTx,
   releasePaymentHolds,
@@ -22,6 +25,8 @@ import {
   classEndHandRefundKey,
   classEndRowMessage,
   classEndRowSchema,
+  missedSessionRowMessage,
+  missedSessionRowSchema,
   PAYMENT_MONEY_SELECT,
   paymentMoney,
   PERSON_SIZES_NOTE,
@@ -51,8 +56,8 @@ export type UnrecordedShareRow = {
   returnedPaise: number;
   /** The live refunds the row was written on. */
   knownRefundIds: readonly string[];
-  /** Whether a refund for this session is of another share: the seat had the session, so the row's figure leaves it out. */
-  leavesOut: (occurrenceId: string) => boolean;
+  /** Whether a refund under this key, or recorded as paying it, paid for what the row's figure counts. */
+  ofShare: (key: string) => boolean;
   /** The row's text with the payment's money as it stands. */
   messageOf: (money: PaymentMoney) => string;
 };
@@ -65,11 +70,12 @@ type ShareEvent = {
   context: unknown;
 };
 
-/** Whether a correlation id is one of the two rows a person sizes. */
+/** Whether a correlation id is one of the rows a person sizes. */
 export const isUnrecordedShareRow = (correlationId: string | null) =>
   !!correlationId &&
   (correlationId.startsWith(SEAT_SHARE_UNRECORDED_PREFIX) ||
-    correlationId.startsWith(CLASS_END_UNRECORDED_PREFIX));
+    correlationId.startsWith(CLASS_END_UNRECORDED_PREFIX) ||
+    correlationId.startsWith(MISSED_SESSION_UNDECIDED_PREFIX));
 
 export const unrecordedShareClosedKey = (rowId: string) =>
   `${UNRECORDED_SHARE_CLOSED_PREFIX}${rowId}`;
@@ -87,7 +93,12 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
       refundKey: seatShareRefundKey(e.id, row.data.paymentId),
       returnedPaise: row.data.returnedPaise,
       knownRefundIds: row.data.refundIds,
-      leavesOut: (id) => row.data.deliveredOccurrenceIds.includes(id),
+      ofShare: (key) => {
+        const session = sessionKeyOccurrence(key, row.data.paymentId);
+        return session === null
+          ? namesSeatRelease(key)
+          : !row.data.deliveredOccurrenceIds.includes(session);
+      },
       messageOf: (money) => seatShareRowMessage(row.data, money),
     };
   }
@@ -104,8 +115,27 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
       returnedPaise: 0,
       knownRefundIds: row.data.refundIds,
       // Every session with a row was scheduled, and the figure is for those that never were.
-      leavesOut: () => true,
+      ofShare: (key) =>
+        sessionKeyOccurrence(key, row.data.paymentId) === null &&
+        namesSeatRelease(key),
       messageOf: (money) => classEndRowMessage(row.data, money),
+    };
+  }
+  if (e.correlationId?.startsWith(MISSED_SESSION_UNDECIDED_PREFIX)) {
+    const row = missedSessionRowSchema.safeParse(e.context);
+    if (!row.success) return null;
+    const { paymentId, occurrenceId } = row.data;
+    return {
+      id: e.id,
+      paymentId,
+      holdRef: e.correlationId,
+      sharePaise: row.data.sharePaise,
+      refundKey: expertAbsentRefundKey(occurrenceId, paymentId),
+      // The figure is already net of what was returned for the session.
+      returnedPaise: 0,
+      knownRefundIds: row.data.refundIds,
+      ofShare: (key) => refundNamesSession(key, occurrenceId),
+      messageOf: (money) => missedSessionRowMessage(row.data, money),
     };
   }
   return null;
@@ -159,6 +189,12 @@ export async function holdsOfUnansweredShares(
             endsWith: `:pay:${paymentId}`,
           },
         },
+        {
+          correlationId: {
+            startsWith: MISSED_SESSION_UNDECIDED_PREFIX,
+            endsWith: `:pay:${paymentId}`,
+          },
+        },
       ],
     },
     select: { id: true, correlationId: true, context: true },
@@ -206,7 +242,7 @@ async function assertNotClosedNothingOwed(
   if (closed) {
     throw new OpsRefusal(
       "ROW_CLOSED",
-      "This row was already answered: nothing owed. Refund from the payment's page if that has changed.",
+      "This row was already answered with nothing owed from it. Refund from the payment's page if that has changed.",
     );
   }
 }
@@ -248,14 +284,12 @@ function paidOfSharePaise(
   row: UnrecordedShareRow,
   refund: PaymentMoney["refunds"][number],
 ): number {
-  const ofShare = (key: string) => {
-    const session = sessionKeyOccurrence(key, row.paymentId);
-    return session === null ? namesSeatRelease(key) : !row.leavesOut(session);
-  };
   const unrecordedPaise = namesKnownObligation(refund.dedupeKey)
     ? 0
     : Math.max(0, refund.amountPaise - handRecordedPaise(refund.metadata));
-  return refundPaidForPaise(refund, row.paymentId, ofShare) + unrecordedPaise;
+  return (
+    refundPaidForPaise(refund, row.paymentId, row.ofShare) + unrecordedPaise
+  );
 }
 
 /** The row's own figure less every refund that paid of that share, never more than the payment's balance, which counts them all. */

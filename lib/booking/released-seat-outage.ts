@@ -191,11 +191,11 @@ export function releasedSeatOutagePaise(args: {
   );
 }
 
-/** When the class was cancelled, unknown when no history says so; null while it stands. */
-async function classCancellation(
+/** When and by whom the class was cancelled, unknown when no history says so; null while it stands. */
+export async function classCancellation(
   tx: Tx,
   appointmentId: string,
-): Promise<{ at: Date | undefined } | null> {
+): Promise<{ at: Date | undefined; actorUserId: string | null } | null> {
   const cancelled = await tx.class.findFirst({
     where: { appointment: { id: appointmentId }, status: "CANCELLED" },
     select: { id: true },
@@ -208,13 +208,13 @@ async function classCancellation(
       toStatus: "CANCELLED",
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
+    select: { createdAt: true, actorUserId: true },
   });
-  return { at: row?.createdAt };
+  return { at: row?.createdAt, actorUserId: row?.actorUserId ?? null };
 }
 
 /**
- * The released seats still owed for `occ`, just named an outage; a credit seat's share is queued for an operator
+ * The released seats still owed for `occ`, just named an outage or, on a cancelled class, a session the expert missed; a credit seat's share is queued for an operator
  * here, and so is a seat with no recorded release time. The caller holds the class's payments
  * (`lockBookingPayments`).
  */
@@ -360,7 +360,7 @@ async function reportUndatedSeat(
     strict: true,
     category: "BOOKING",
     severity: "WARN",
-    message: `A platform problem took a session of a class seat released before release times were recorded; nothing was refunded. Refund its ${rupees(unitPaise)} by hand only if the seat's refund at its release kept this session`,
+    message: `A session of a class seat was lost, and the seat was released before release times were recorded; nothing was refunded. Refund its ${rupees(unitPaise)} by hand only if the seat's refund at its release kept this session`,
     context: {
       occurrenceId: occ.id,
       appointmentId: occ.appointmentId,

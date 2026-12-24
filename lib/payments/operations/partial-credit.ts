@@ -67,6 +67,42 @@ export async function holdForCreditReturnTx(
   ]);
 }
 
+/** Takes back the still open items queued for one session of the booking, whose verdict no longer leaves it to a person. */
+export async function withdrawCreditItemsTx(
+  tx: Tx,
+  appointmentId: string,
+  occurrenceId: string,
+): Promise<void> {
+  const payments = await tx.payment.findMany({
+    where: { appointmentId, paymentStatus: "SUCCEEDED", amountPaise: 0 },
+    select: { id: true },
+  });
+  for (const { id } of payments) {
+    const items = await tx.systemEvent.findMany({
+      where: { correlationId: partialCreditKey(id) },
+      select: { id: true, createdAt: true, context: true },
+    });
+    const open = await openCreditItems(
+      tx,
+      items.map((i) => ({ ...i, paymentId: id })),
+    );
+    const own = open.filter(
+      (i) =>
+        queuedForSession.safeParse(i.context).data?.occurrenceId ===
+        occurrenceId,
+    );
+    if (own.length === 0) continue;
+    await tx.systemEvent.deleteMany({
+      where: { id: { in: own.map((i) => i.id) } },
+    });
+    if (own.length === open.length) {
+      await releasePaymentHolds(tx, [id], [partialCreditKey(id)], null);
+    }
+  }
+}
+
+const queuedForSession = z.object({ occurrenceId: z.string() });
+
 /** In the transaction that returns credit or records none owed: ends the hold once no item on the payment is open. */
 export async function releaseCreditReturnHoldTx(
   tx: Tx,

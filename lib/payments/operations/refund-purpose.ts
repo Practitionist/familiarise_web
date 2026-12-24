@@ -18,6 +18,9 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
+/** Ops items for one session of a cancelled class the expert missed, whose share a person decides, keyed `<prefix><occurrence>:pay:<payment>`. */
+export const MISSED_SESSION_UNDECIDED_PREFIX = "missed-session-undecided:";
+
 /** Ops items for a credit payment whose undelivered share a person returns in part, keyed `<prefix><payment>`. */
 export const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 

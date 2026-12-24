@@ -9,6 +9,7 @@ import {
 } from "@/lib/payments/operations/top-up-record";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
   namesKnownObligation,
   PARTIAL_CREDIT_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -978,11 +979,12 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age until a person answers it, since nothing else records that money.
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose, or a session a cancelled class's expert missed; listed at any age until a person answers it, since nothing else records that money.
   const unrecordedEvents: EventRow[] = [];
   for (const prefix of [
     SEAT_SHARE_UNRECORDED_PREFIX,
     CLASS_END_UNRECORDED_PREFIX,
+    MISSED_SESSION_UNDECIDED_PREFIX,
   ]) {
     unrecordedEvents.push(
       ...(await prisma.systemEvent.findMany({

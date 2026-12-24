@@ -551,7 +551,11 @@ seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`
 door that names a class session a `PLATFORM_OUTAGE` calls it, since a released seat
 gets no make-up. It prices every seat of a cancelled class too, as released at the
 cancel, and each seat on its own payment: never skip an occurrence because one
-payment was refunded for it (`answeredSeats`). A cancel that prices a session as
+payment was refunded for it (`answeredSeats`). A session of a cancelled class
+judged `HOST_ABSENT` or `CUT_SHORT` is never refunded automatically: every door that
+writes or confirms a class verdict calls `settleCancelledClassMissTx`
+(`lib/booking/cancelled-class-miss.ts`), which leaves each seat's share to a person
+and takes the question back when a later verdict no longer blames the expert. A cancel that prices a session as
 delivered must leave that session's row live, or no later door can find it
 (`deliveredUnjudgedWhere`). Any new
 door that ends a plan on its own terms stores its quote too. The plan-end
