@@ -1,10 +1,9 @@
 /**
  * #779 §A — Cron: advance ProgramAssignment cycles.
  *
- * Schedule: the ticker's daily window from 03:00 UTC, on a slot ahead of
- * auto-renew-contracts and expire-contracts so an assignment whose contract is
- * still ACTIVE rolls into its next period before any contract-side state moves
- * under it.
+ * Schedule: the ticker's daily window from 03:00 UTC, on a slot after
+ * auto-renew-contracts, so a seat ending with a renewing term rolls on the
+ * successor, and ahead of expire-contracts.
  *
  * Per assignment whose period has ended (status ACTIVE, rolledAt null,
  * periodEnd<=now) on a live program:
