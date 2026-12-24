@@ -1,193 +1,100 @@
 ---
-title: Organization types — capability-driven
+title: Organisation types
+type: explanation
 band: 00-foundations
 audience: sde1
 status: live
-last-reviewed: 2026-06-05
+last-reviewed: 2026-12-24
 ---
 
-# Organization types — capability-driven
+# Organisation types
 
-The `OrganizationKind` enum is gone. An organization's "type" is now
-computed from two boolean columns on the `Organization` row and surfaced
-via `deriveCapabilityKind()` in `lib/labels/org-labels.ts`.
+An organisation's type is two booleans on the `Organization` row. `canSponsor` means it pays for its members' bookings. `canHost` means experts earn through it. `deriveCapabilityKind()` in `lib/labels/org-labels.ts` turns the pair into the label a screen shows. It is for display only and gates nothing.
 
-## The two capability booleans
+## The four combinations
 
-```prisma
-model Organization {
-  canSponsor Boolean @default(true)
-  canHost    Boolean @default(false)
-  ...
-}
-```
+| `canSponsor` | `canHost` | Kind      | What the organisation has                                                                 | Seeded example                              |
+| ------------ | --------- | --------- | ----------------------------------------------------------------------------------------- | ------------------------------------------- |
+| true         | false     | `SPONSOR` | A billing account, and so contracts, programmes and invoices                              | Wipro Limited                               |
+| false        | true      | `HOST`    | Experts, rate cards, a payout account and earnings                                        | LearnPro Academy, Arjun Anderson's Coaching |
+| true         | true      | `HYBRID`  | Both, independently                                                                       | IIT Madras                                  |
+| false        | false     | `INERT`   | Nothing. Creating it, or switching to it, is refused by the routes (not by the database). | none                                        |
 
-The table below reads the four combinations of the two booleans down its first two
-columns and gives the derived kind and its meaning in the last two; the INERT row
-is the combination that the API rejects at create time.
+A new organisation sponsors and does not host unless the request says otherwise.
 
-| canSponsor | canHost | Derived kind | Meaning                                                                                                        |
-| ---------- | ------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
-| `true`     | `false` | `SPONSOR`    | Pays for its members' sessions. Has a `BillingAccount`. No hosting-side payout flow.                           |
-| `false`    | `true`  | `HOST`       | Hosts experts who earn through the org. Has an `OrganizationPayoutAccount`. No billing account.                |
-| `true`     | `true`  | `HYBRID`     | Both flows run independently. Has both records.                                                                |
-| `false`    | `false` | `INERT`      | Transitional — rejected at create time (`app/api/organizations/route.ts` validates `canSponsor \|\| canHost`). |
+## What each one switches on
+
+- A route that needs a capability answers 404 when the organisation lacks it (`requireOrgAccess`).
+- An invitation or role change can give the `EXPERT` persona only at a host and the `LEARNER` persona only at a sponsor (`EXPERT_REQUIRES_CANHOST`, `LEARNER_REQUIRES_CANSPONSOR`).
+- Checkout refuses organisation funding when `canSponsor` is false (`ORG_CANNOT_SPONSOR`).
+- Hosting also needs the deployment flag `ENABLE_HOST_ORGS`. While it is off, nobody can create a host or switch hosting on (`HOST_ORGS_GATED`), and no expert's sale is split with a host.
+
+A hybrid does not have two settlement paths that could disagree. One booking is one `Payment` and one journal: the sponsor's rail is debited, and the host share is credited from the host's rate card. When Rachel Anderson books Benjamin Anderson on IIT Madras's account, IIT Madras pays from its wallet and earns its host share back in the same journal ([worked example](../../finance/50-b2b/05-worked-examples.md#example-1-iit-madras-tops-up-and-a-student-books-wallet-rail)).
+
+## Switching a capability
+
+Only an `OWNER` of an `ACTIVE` organisation can switch one, with `PATCH /api/organizations/[orgId]`. A platform admin cannot do it from here. Look for what has to be wound down first.
 
 ```mermaid
 flowchart TD
-  A[Organization] --> B{canSponsor?}
-  B -- true --> C{canHost?}
-  B -- false --> D{canHost?}
-  C -- true --> HY["HYBRID<br/>BillingAccount + OrganizationPayoutAccount"]
-  C -- false --> SP["SPONSOR<br/>BillingAccount"]
-  D -- true --> HO["HOST<br/>OrganizationPayoutAccount"]
-  D -- false --> IN["INERT — rejected at create"]
+  accTitle: Switching a capability
+  accDescr: The change needs an active organisation, the deployment or tax condition for turning something on, an owner with a current version, and at least one capability left. Turning one off is refused while its obligations are open.
+  P["PATCH with<br/>expectedVersion"] --> A{"ACTIVE, and able to<br/>turn it on?"}
+  A -->|"no"| X1["409 or 400"]
+  A -->|"yes"| B{"OWNER, and version<br/>current?"}
+  B -->|"no"| X2["403 or 409"]
+  B -->|"yes"| C{"Would both<br/>be off?"}
+  C -->|"yes"| X3["409"]
+  C -->|"no"| S{"Sponsor off: balance,<br/>invoice or live seat?"}
+  S -->|"yes"| X4["409 wind down"]
+  S -->|"no"| H{"Host off: experts,<br/>payouts or earnings?"}
+  H -->|"yes"| X5["409 wind down"]
+  H -->|"no"| W["Saved and audited"]
 ```
 
-### Each combo, grounded in a seeded persona
+The checks run inside one Serializable transaction, so an invoice or seat created at the same moment cannot slip past them.
 
-The four seeded orgs (`prisma/seedFiles/14a-create-organizations.ts`) exist
-precisely to put one real shape behind every cell of the table above:
+| Change              | Refused while                                                                                                                                                                     | Code                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Turn sponsoring on  | An organisation in the `IN` region has no GST state on file and the request gives no state or GSTIN                                                                               | `GST_STATE_REQUIRED` (400)                                           |
+| Turn hosting on     | `ENABLE_HOST_ORGS` is off                                                                                                                                                         | `HOST_ORGS_GATED` (400)                                              |
+| Turn sponsoring off | The wallet holds money, an invoice is `ISSUED` or `OVERDUE`, or an `ACTIVE` seat has not reached its end date                                                                     | `CANSPONSOR_WINDDOWN_REQUIRED` (409, the wallet case without a code) |
+| Turn hosting off    | A member with the `EXPERT` persona is `ACTIVE` or `PENDING`, an organisation payout is `PENDING`, `APPROVED` or `PROCESSING`, or an earnings row is not in a payout or not `PAID` | `CANHOST_WINDDOWN_REQUIRED` (409)                                    |
 
-| Derived kind  | Seeded org                                         | One concrete line                                                                                                                                                                                                                      |
-| ------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPONSOR`     | **Wipro** (`wipro`)                                | `canSponsor=true, canHost=false` — buys coaching for its own engineers; has a `BillingAccount` (INVOICE), a PO, and a `LICENSED_SEAT` program. No payout account, because Wipro never earns.                                           |
-| `HOST`        | **LearnPro Academy** (`learnpro-academy`)          | `canSponsor=false, canHost=true` — an agency that aggregates independent experts; has an `OrganizationPayoutAccount` + a 10/10/80 `RateCard` + 5 `EXPERT` memberships. No `BillingAccount`, because LearnPro never sponsors a learner. |
-| `HYBRID`      | **IIT Madras** (`iit-madras`)                      | `canSponsor=true, canHost=true` — sponsors its students (WALLET-funded `CREDIT_POOL`) **and** hosts its professors as experts (payout account). Both records exist; the two flows run in parallel.                                     |
-| `HOST` (solo) | **Arjun's Coaching** (`arjun-anderson-coaching-…`) | `canSponsor=false, canHost=true` — a single-consultant convenience org so a freelancer (Arjun, the seeded solo expert) has a payout surface. Same capability shape as LearnPro, one member.                                            |
-| `INERT`       | — (never seeded)                                   | `canSponsor=false, canHost=false` — rejected at create. Nothing to demo because it can't exist; see the INERT guard below.                                                                                                             |
+Three consequences are not obvious:
 
-The seed covers all four real cells on purpose, so a sales engineer or a new
-SDE can open the dashboard for any capability shape without hand-crafting a
-fixture. The hypothetical conglomerate case (a Wipro-style parent with
-subsidiary orgs) is [hierarchy](06-hierarchy.md) — schema-only in v1.
+- A refunded earnings row is not `PAID`, so it counts as unsettled. An organisation with a refunded host sale cannot switch hosting off through this route.
+- Draft invoices and accruals not yet invoiced do not block turning sponsoring off. The monthly rollup does not read `canSponsor`, so the accruals are still invoiced.
+- Turning sponsoring on does not create a billing account. Only organisation creation does. Without one, checkout treats the organisation as `PERSONAL` and it cannot hold a contract.
 
-A `capabilitiesExtra` JSON escape hatch for one-off capabilities (e.g. an
-org that also resells third-party content) was sketched during design but
-was never added to the schema, and no code reads it (ADR 18 confirmed
-this and retired the idea from these docs). If a third capability ever
-becomes real, add a typed boolean; the JSON blob remains a rejected
-option, not a dormant field.
+## Why two booleans and not an enum
 
-## Why booleans and not an enum
+**Enforced by** the two columns and the "at least one" check in the create and update routes.
 
-A single enum collapses two orthogonal questions (does it buy? does it
-sell?) into one column, which makes HYBRID a special case everywhere it
-appears. Booleans let every consumer answer only the question it cares
-about:
+Whether an organisation buys and whether it sells are separate questions. Checkout asks only the first and settlement only the second.
 
-- Checkout reads `canSponsor` to decide whether org funding is even
-  eligible.
-- Payout reconciliation reads `canHost` to decide whether the org has
-  an earnings flow.
-- The dashboard reads both to render the navigation.
+| Considered                        | Why not                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| One `OrganizationKind` enum       | "Does it buy?" must name two values, `HYBRID` is a special case everywhere, and a new capability re-audits every `switch` |
+| A `capabilitiesExtra` JSON column | A typed column can be queried and checked; a JSON flag cannot                                                             |
 
-`deriveCapabilityKind()` still exists, but it is a presentation helper,
-not an access gate.
+The price is that two columns can both be false, which an enum could not express, so every write path has to check.
 
-### Design decision: what the enum cost, and what booleans cost back
+**Example.** IIT Madras needs no `HYBRID` value: its wallet checkout reads `canSponsor`, its professors' earnings read `canHost`, and neither code path knows about the other.
 
-Columns are the two candidate designs; rows are the concrete extensibility and correctness scenarios that drove the choice — read it to understand why the INERT guard and `deriveCapabilityKind` are deliberate prices worth paying.
+**Look again when** a third capability is real. It would be a third boolean.
 
-|                                    | Single `OrganizationKind` enum (rejected)                                 | Two booleans (shipped)                                                                                                                                                                      |
-| ---------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a 4th capability (e.g. RESELL) | new enum value → migration + every `switch` re-audited for exhaustiveness | a 3rd typed boolean — one additive column, no consumer re-audit                                                                                                                             |
-| "Does it buy?" check               | must special-case BUYER **and** HYBRID                                    | `canSponsor` — one column                                                                                                                                                                   |
-| HYBRID                             | a distinct value every consumer must remember to handle                   | falls out for free (both booleans true)                                                                                                                                                     |
-| Cost we pay back                   | —                                                                         | two columns can drift into the INERT `false/false` combo, so every write path needs the guard below; and `deriveCapabilityKind` exists solely to re-derive the label the enum used to store |
+## Directory type is a different thing
 
-The booleans win because the two questions (_buy?_ / _sell?_) are genuinely
-orthogonal — collapsing them into one axis made HYBRID a permanent special
-case. The price is the INERT guard (a combo the enum made unrepresentable by
-construction) and a presentation helper to reconstitute the label. We took
-that trade.
+The public organisation directory shows `OrgBrandingProfile.directoryType` (`EXPERT_NETWORK`, `CONSULTING_AGENCY`, `LEARNING_INSTITUTION` and so on), and falls back to the capability label when it is empty. Only the seed writes it today. `Organization.kind` (`OrgKind`: `AGENCY`, `ENTERPRISE`, `SOLO_PRACTICE`) is a second, nullable classification that no route or seed writes. Neither one grants or gates anything.
 
-### War story: the labels used to disagree with each other
+## Where in code
 
-Before Arch-4 there was no single label module: capability/funding strings
-were defined inline in `OrgContextBar`, `OrganizationSwitcher`, and the
-org-list — and they **drifted out of sync** (one surface said "Provider",
-another "Host"). The fix was to centralize every user-facing string in
-`lib/labels/org-labels.ts`; its header comment records the reason verbatim:
-_"Centralising avoids the taxonomy drift we saw before Arch-4, when labels
-were defined inline … and disagreed with each other."_ The same module now
-owns `MEMBER_ROLE_LABEL` for the identical reason — see the
-_"enum says MAINTAINER, UI says Admin"_ note beside it. The lesson baked into
-this band: a taxonomy with three render sites needs one owner, or the three
-render sites will tell three stories.
+- `lib/labels/org-labels.ts` (`deriveCapabilityKind`, labels and badge classes)
+- `app/api/organizations/route.ts`, `app/api/organizations/[orgId]/route.ts`, `app/api/organizations/[orgId]/invitations/route.ts`
+- `lib/auth-helpers.ts`, `lib/enterprise/membership-guards.ts`, `lib/enterprise/feature-flag.ts`
+- `app/explore/enterprise/organisations/`
 
-## Label + badge source of truth
+## Deprecated & Superseded Approaches
 
-Every user-facing string for the capability kind lives in
-`lib/labels/org-labels.ts`. The table below pairs each derived kind with the label
-that renders in the UI and the Tailwind badge class that colours it, all read
-verbatim from `CAPABILITY_LABEL` and `CAPABILITY_BADGE_CLASS`.
-
-| Capability | Label      | Badge class                                          |
-| ---------- | ---------- | ---------------------------------------------------- |
-| `SPONSOR`  | "Sponsor"  | `bg-blue-100 text-blue-900 border-blue-200`          |
-| `HOST`     | "Host"     | `bg-emerald-100 text-emerald-900 border-emerald-200` |
-| `HYBRID`   | "Hybrid"   | `bg-purple-100 text-purple-900 border-purple-200`    |
-| `INERT`    | "Inactive" | `bg-zinc-100 text-zinc-600 border-zinc-200`          |
-
-Labels and badge classes come from `lib/labels/org-labels.ts`; the wizard,
-context switcher and Overview all render straight from there.
-
-## INERT guard
-
-An INERT org can't exist in the wild:
-
-- `POST /api/organizations` rejects a body with both booleans false
-  (`CreateBodySchema.refine(v => v.canSponsor || v.canHost)` in
-  `app/api/organizations/route.ts`).
-- `PATCH /api/organizations/[orgId]` rejects any patch that would flip
-  both to false (same guard, inline in the PATCH handler).
-
-Flipping `canSponsor = false` also requires the wallet to be drained
-first — see the PATCH guard in `app/api/organizations/[orgId]/route.ts`.
-Otherwise the org would own a positive wallet balance with no billing
-surface to reconcile it against.
-
-## HYBRID semantics
-
-A HYBRID org runs two independent flows:
-
-1. **Sponsor side.** The sponsor flow is identical to a pure SPONSOR
-   org: a `BillingAccount`, a `FundingSource`, optional contracts,
-   programs, and invoices.
-2. **Host side.** The host flow is identical to a pure HOST org: an
-   `OrganizationPayoutAccount`, `OrganizationEarnings` rows created on
-   each booking whose expert is a member of the org, and
-   `OrganizationPayout` cycles.
-
-The two flows never intersect inside a single `Payment` record. A HYBRID
-org that sponsors its own expert's session routes the money through the
-sponsor flow AND books an earnings row on the host flow — the two
-settlements are computed from the same `Payment.amountPaise` but each
-uses its own `RateCard`.
-
-## What replaced what
-
-The table below maps each pre-Arch-4 term in the left column to its current
-representation in the middle column, so a reader coming from the old vocabulary can
-find the new shape.
-
-| Pre-Arch-4 term                    | Now                              | Notes                                                |
-| ---------------------------------- | -------------------------------- | ---------------------------------------------------- |
-| `OrganizationKind.BUYER`           | `canSponsor=true, canHost=false` | —                                                    |
-| `OrganizationKind.PROVIDER`        | `canSponsor=false, canHost=true` | —                                                    |
-| `OrganizationKind.HYBRID`          | `canSponsor=true, canHost=true`  | —                                                    |
-| `OrganizationProfile`              | merged into `Organization`       | branding + policies are now columns on the base row. |
-| `OrganizationProfile.id` (session) | `organizationId`                 | session exposes the Organization id directly.        |
-
-## Related docs
-
-The [funding-and-programs](03-funding-and-programs.md) doc covers the funding
-sources that sit on the sponsor side. The
-[roles-and-permissions](04-roles-and-permissions.md) doc explains the role ladder,
-which is the same regardless of capability; whether a member is an expert or a
-learner is controlled through their `OrgMembership` row rather than through the org's
-capability flags. The [dashboard-pages](../30-programs-and-lifecycle/04-dashboard-pages.md) reference describes which pages render for
-which capability, and
-[scenarios-and-examples](../60-scenarios-and-verdicts/01-scenarios-and-examples.md)
-walks four end-to-end worked cases.
+Delete any `OrganizationKind` enum (`BUYER`, `PROVIDER`, `HYBRID`), `OrganizationProfile` model or profile id in place of `organizationId`, `capabilitiesExtra` field, or group hierarchy (`parentOrganizationId`, `rootOrganizationId`), which was removed from the schema.

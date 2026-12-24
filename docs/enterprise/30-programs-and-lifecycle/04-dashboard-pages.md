@@ -65,8 +65,10 @@ Insights and Help & support; Settings opens from the header avatar menu.
 /contracts               Contracts and the programs attached to them.
 /billing                 Tabs Invoices & usage | Wallet & licence | Purchase orders |
                          Payment disputes | Member spend.
-/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one, with
-                         its time: no page here opens a saved draft again, so none is offered.
+/catalog                 Org-owned webinar and class plans; /catalog/[type]/new creates one: a
+                         webinar with its time, a class whose times are set next, on
+                         /catalog/class/[classId]/timings. No page here opens a saved draft
+                         again, so none is offered.
                          Tab Products (while ENABLE_HOST_ORGS is on): the org's digital
                          products; /catalog/products/new and /catalog/products/[id].
 /payouts                 Tabs Runs & earnings | Payout account | Rate cards & routing.
@@ -237,6 +239,7 @@ while the page itself renders an empty state when the capability is absent.
 | `/contracts`                           | `canSponsor`            | `contracts.read`; manage `contracts.manage`                              |   ✓   |  read  |  read   |    —    |    —    |   —    |    —    |
 | `/billing`                             | `canSponsor`            | `billing.read`; manage `billing.manage`                                  |   ✓   |  read  |    ✓    |  read   |    —    |   —    |    —    |
 | `/catalog`, `/catalog/[type]/new`      | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
+| `/catalog/class/[classId]/timings`     | `canHost`               | `catalog.manage` or `appointments.actForOrg.reschedule`                  |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/catalog/products/*`                  | `canHost`               | `catalog.manage`                                                         |   ✓   |   ✓    |    —    |    ✓    |    —    |   —    |    —    |
 | `/collaborations`                      | `canHost`               | `catalog.manage` sees every hosted plan; `deliversForOrg` sees their own |  all  |  all   |    —    |   all   |    —    |  own   | own (p) |
 | `/payouts`                             | `canHost`               | `payouts.read`; manage and approve `payouts.manage` / `payouts.approve`  |   ✓   |  read  |    ✓    |    —    |    —    |   —    |    —    |

@@ -391,12 +391,27 @@ interface FailureSink {
   liveSkips: string[];
 }
 
+/** Each pass keeps its own standing finding, so one never clears the other's. */
+const LIVE_PAYMENT_FINDINGS = {
+  holds: {
+    key: "cleanup-abandoned-payments:live-payment",
+    message: "Abandoned sweep skipped an order with a live payment",
+  },
+  payLinks: {
+    key: "cleanup-expired-approvals:live-payment",
+    message: "A lapsed pay link was kept open: its order has a live payment",
+  },
+} as const;
+
 /** One event per run for the orders skipped over a live payment, once per new id set. */
-async function reportLiveGatewaySkips(paymentIds: string[]): Promise<void> {
-  const message = "Abandoned sweep skipped an order with a live payment";
+async function reportLiveGatewaySkips(
+  pass: keyof typeof LIVE_PAYMENT_FINDINGS,
+  paymentIds: string[],
+): Promise<void> {
+  const { key, message } = LIVE_PAYMENT_FINDINGS[pass];
   await reportStandingFinding(
     {
-      key: "cleanup-abandoned-payments:live-payment",
+      key,
       ids: paymentIds,
       message,
     },
@@ -489,6 +504,15 @@ async function cancelWithTimeout(
   ]);
 }
 
+/** An appointment and the orders the gateway is asked about before it lapses. */
+type PayingAppointment = {
+  id: string;
+  payments: Pick<
+    AbandonedPayment,
+    "id" | "paymentIntent" | "paymentGateway" | "description"
+  >[];
+};
+
 /** #1861 L2 — one payment's gateway answer; `detail` explains an `unknown`. */
 export interface GatewayIntentCheck {
   outcome: RazorpayOrderCancelResult;
@@ -541,7 +565,7 @@ export async function cancelGatewayIntents(
  * event seat stays held until the gateway answers.
  */
 function gatewayClearsExpiry(
-  appointment: AbandonedAppointment,
+  appointment: PayingAppointment,
   checks: Map<string, GatewayIntentCheck>,
   failures: FailureSink,
 ): boolean {
@@ -576,6 +600,21 @@ function gatewayClearsExpiry(
     }
   }
   return clear;
+}
+
+/**
+ * Asks the gateway about every order of the appointment, and says whether none holds money.
+ * Call it before a transaction opens: it is a network round trip.
+ */
+async function gatewayHoldsNothing(
+  appointment: PayingAppointment,
+  failures: FailureSink,
+): Promise<boolean> {
+  // A capture parked for not being INR never pays for the booking, so it is not asked about.
+  const checks = await cancelGatewayIntents(
+    appointment.payments.filter((p) => !isParkedNotInrCapture(p.description)),
+  );
+  return gatewayClearsExpiry(appointment, checks, failures);
 }
 
 /**
@@ -783,11 +822,7 @@ async function cleanupAbandonedAppointment(
   // #1861 L2 — the gateway round trips run BEFORE the transaction: under
   // PG_POOL_MAX=1 they held the only connection, and a paid order must keep
   // its row PENDING rather than be expired into a refund.
-  // A capture parked for not being INR never pays for the booking, so its hold lapses without a gateway check.
-  const checks = await cancelGatewayIntents(
-    appointment.payments.filter((p) => !isParkedNotInrCapture(p.description)),
-  );
-  if (!gatewayClearsExpiry(appointment, checks, failures)) {
+  if (!(await gatewayHoldsNothing(appointment, failures))) {
     return { outcome: "skipped", notice: null };
   }
 
@@ -897,7 +932,7 @@ export async function retireOrphanPendingPayment(
       appointment,
       failures,
     );
-    await reportLiveGatewaySkips(failures.liveSkips);
+    await reportLiveGatewaySkips("holds", failures.liveSkips);
     if (outcome === "cleaned" && notice) {
       await notifyLearnerRequestExpired(notice);
     }
@@ -1045,7 +1080,7 @@ async function cleanupAbandonedPaymentsUnlocked(
       if (opts.limit === undefined || bite.length < opts.limit) break;
     }
 
-    await reportLiveGatewaySkips(liveSkips);
+    await reportLiveGatewaySkips("holds", liveSkips);
     result.success = result.errorCount === 0;
     logCleanupSummary("Cleanup Summary", "appointments", result);
   } catch (error) {
@@ -1114,6 +1149,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
     } as const;
     // One bite size bounds each read, split across the two kinds; undefined
     // reads both cohorts whole, once.
+    const liveSkips: string[] = [];
     const perKind =
       opts.limit === undefined ? undefined : Math.ceil(opts.limit / 2);
     const seenConsultations: string[] = [];
@@ -1158,6 +1194,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
           consultation,
           consultation.consultationPlan,
           result,
+          liveSkips,
         );
       }
       for (const mentorship of expiredMentorships) {
@@ -1168,6 +1205,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
           mentorship,
           mentorship.mentorshipPlan,
           result,
+          liveSkips,
         );
       }
 
@@ -1182,6 +1220,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
       }
     }
 
+    await reportLiveGatewaySkips("payLinks", liveSkips);
     result.success = result.errorCount === 0;
     logCleanupSummary("Expired Request Cleanup Summary", "requests", result);
   } catch (error) {
@@ -1222,16 +1261,33 @@ function lapsedApprovalRequestWhere(now: Date) {
 async function expireOneLapsedRequest(
   kind: "consultation" | "mentorship",
   request: LapsedLinkRequest & {
-    appointment: {
-      id: string;
-      organizationId: string | null;
-      occurrences: { startsAt: Date }[];
-    } | null;
+    appointment:
+      | (PayingAppointment & {
+          organizationId: string | null;
+          occurrences: { startsAt: Date }[];
+        })
+      | null;
   },
   plan: LapsedLinkPlan,
   result: CleanupResult,
+  liveSkips: string[],
 ): Promise<void> {
   try {
+    // A payment made as the link ran out keeps the request open for the capture webhook and
+    // `reconcile-payment-status`; an unread order is retried on the next run.
+    const failures: FailureSink = {
+      messages: result.errors,
+      count: 0,
+      liveSkips,
+    };
+    if (
+      request.appointment &&
+      !(await gatewayHoldsNothing(request.appointment, failures))
+    ) {
+      result.errorCount += failures.count;
+      result.skippedCount++;
+      return;
+    }
     const outcome = await prisma.$transaction(async (tx) => {
       const { moved, holdNotices } = await lapseApprovedRequest(tx, {
         kind,

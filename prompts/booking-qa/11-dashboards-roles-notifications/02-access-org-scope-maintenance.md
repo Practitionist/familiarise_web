@@ -94,9 +94,9 @@ Salvaged from old `e2e-booking-agent-017` Phase 5 (scoped lists); CO-19 checks t
 3. As OH (LearnPro OWNER): Home, Appointments, Catalog, Compensation, Payouts.
 4. As OX (LearnPro EXPERT): the same URLs.
 5. As OS, open a Wipro-funded mentorship with sessions in two plan weeks and press **Reschedule**. Then open a consultation that starts in 10 hours.
-6. As OH, open a sold webinar and a sold class on a LearnPro plan from the org Appointments page. Move the webinar. Then move one session of the class. As a LearnPro SUPPORT member, open the same pages.
+6. As OH, open a sold webinar and a sold class on a LearnPro plan from the org Appointments page. Move the webinar. Then move one session of the class. As a LearnPro SUPPORT member, open the same pages. Also open a webinar whose expert was confirmed absent less than 3 days ago.
 
-**Expect:** OWNER sees the org's booking lists and spend; LEARNER sees only "My program" and their own rows; EXPERT sees their own sessions and pay, not the org's compensation table. Each hidden section is absent from the nav, not just refused. Step 5: the dialog names the sessions of the earliest plan week only, and only those are given up; inside 24 hours **Reschedule** is greyed with its reason. Step 6: OH sees **Move** on both and **Move this session** beside each class session; the learners and the expert are told. SUPPORT sees neither.
+**Expect:** OWNER sees the org's booking lists and spend; LEARNER sees only "My program" and their own rows; EXPERT sees their own sessions and pay, not the org's compensation table. Each hidden section is absent from the nav, not just refused. Step 5: the dialog names the sessions of the earliest plan week only, and only those are given up; inside 24 hours **Reschedule** is greyed with its reason. Step 6: OH sees **Move** on both and **Move this session** beside each class session; the learners and the expert are told. SUPPORT sees neither. The missed webinar has **Set a new date** instead of **Move**; saving it works once, and the button is gone.
 
 **Probe further:** where a member opens a hidden URL directly, what does the page say? Does B4's My program show remaining budget, sessions used, and what a booking will draw from? Missing figures are **MISSED-OPPORTUNITY**.
 

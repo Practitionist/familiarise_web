@@ -44,13 +44,15 @@ const tx = vi.hoisted(() => ({
     }),
     count: vi.fn(async () => 1),
   },
-  appointment: { findUnique: vi.fn() },
+  appointment: { findUnique: vi.fn(), updateMany: vi.fn() },
+  systemEvent: { findFirst: vi.fn(async () => null) },
   appointmentOccurrence: {
     findMany: vi.fn(async (): Promise<unknown[]> => []),
-    findFirst: vi.fn(async () => null),
+    findFirst: vi.fn(async (): Promise<unknown> => null),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),
+    count: vi.fn(async () => 0),
   },
   chatChannelDirtyMark: { createMany: vi.fn() },
   appointmentParticipant: {
@@ -65,12 +67,15 @@ const tx = vi.hoisted(() => ({
   trial: { findUnique: vi.fn() },
 }));
 
+const runTransaction = vi.hoisted(() =>
+  vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+);
 /** The pre-transaction lookups read the same Payment row the transaction does. */
 const globalPaymentFindUnique = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
+    $transaction: (fn: (t: unknown) => unknown) => runTransaction(fn),
     payment: {
       findUnique: (...a: unknown[]) => globalPaymentFindUnique(...a),
       update: vi.fn(async function () {
@@ -132,12 +137,14 @@ vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   releaseUnappliedReceipt: vi.fn(async () => undefined),
 }));
 const transitionTrial = vi.hoisted(() => vi.fn(async () => undefined));
+const transitionOccurrenceCompletion = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/booking/transitions", () => ({
   __esModule: true,
   REQUEST_ALLOWED_FROM: {},
   transitionClassEvent: vi.fn(),
   transitionConsultationRequest: vi.fn(async () => undefined),
-  transitionOccurrenceCompletion: vi.fn(),
+  transitionOccurrenceCompletion: (...a: unknown[]) =>
+    transitionOccurrenceCompletion(...a),
   transitionMentorshipRequest: vi.fn(),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
   transitionWebinarEvent: vi.fn(),
@@ -231,6 +238,17 @@ vi.mock("../../lib/stream-logger", () => ({
   __esModule: true,
   streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
+const flushNotificationsAfter = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  __esModule: true,
+  flushNotificationsAfter: (...a: unknown[]) => flushNotificationsAfter(...a),
+}));
+vi.mock("../../lib/email/senders/booking", () => ({
+  __esModule: true,
+  stageTrialLifecycleEmail: vi.fn(async () => []),
+}));
 const recordSystemErrorSafe = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => undefined),
 );
@@ -243,6 +261,10 @@ vi.mock("../../lib/enterprise/system-events", () => ({
 import { AppointmentsType, TrialStatus } from "@prisma/client";
 
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
+import { refundPayment } from "../../lib/payments/operations/refund";
+import { mintConsumerInvoiceBestEffort } from "../../lib/payments/billing/consumer-invoice";
+import { loadAppointmentForEmails } from "../../lib/payments/webhooks/staged-emails";
+import { notifyTrialCancelled } from "../../lib/novu";
 import { isLockTimeout } from "../../lib/db/pg-errors";
 import { buildPaymentMetadata } from "../../lib/payments/checkout/schema";
 import { buildApprovalMetadata } from "../../lib/payments/operations/approval-payment";
@@ -330,7 +352,10 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
   tx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     appointmentType: kind,
-    trial: kind === "TRIAL" && opts.trial !== false ? { id: TRIAL } : null,
+    trial:
+      kind === "TRIAL" && opts.trial !== false
+        ? { id: TRIAL, expertProfileId: "expert-profile-1" }
+        : null,
     consultation:
       kind === "CONSULTATION"
         ? {
@@ -434,6 +459,13 @@ beforeEach(() => {
   tx.consultation.findUnique.mockResolvedValue({
     id: "cons-1",
     status: "PENDING",
+  });
+  tx.trial.findUnique.mockResolvedValue({
+    status: TrialStatus.AWAITING_PAYMENT,
+    paymentId: null,
+    mentorshipPlan: { title: "Plan" },
+    expertProfile: { user: { id: "expert-1", name: "Expert" } },
+    learnerProfile: { user: { id: BUYER, name: "Buyer" } },
   });
 });
 
@@ -731,6 +763,195 @@ describe("a capture on a booking that already exists", () => {
       expect(tx.payment.updateMany).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("a paid trial whose time went to someone else", () => {
+  const trialMoves = () =>
+    transitionTrial.mock.calls.map(
+      (call) => (call as unknown as [unknown, { to: TrialStatus }])[1].to,
+    );
+
+  /** The trial ended CANCELLED in the capture's commit, with its hold and seats. */
+  function expectTrialReleased() {
+    expect(trialMoves()).toEqual([TrialStatus.CANCELLED]);
+    expect(transitionTrial).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { id: TRIAL },
+        data: { pendingPaymentUrl: null, paymentDueAt: null },
+      }),
+    );
+    expect(tx.appointment.updateMany).toHaveBeenCalledWith({
+      where: { id: "appt-1", deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(transitionParticipant).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ appointmentId: "appt-1" }),
+      "CANCELLED",
+    );
+  }
+
+  /** The money went back once, nothing was sold, and one notice went out. */
+  function expectRefundedOnce() {
+    expect(refundPayment).toHaveBeenCalledWith(
+      expect.not.objectContaining({ amountPaise: expect.anything() }),
+    );
+    expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
+    expect(createEarningsFromPayment).not.toHaveBeenCalled();
+    expect(mintConsumerInvoiceBestEffort).not.toHaveBeenCalled();
+    // The success email and the booked bell are staged off this read of the transaction.
+    expect(loadAppointmentForEmails).not.toHaveBeenCalledWith(
+      tx,
+      expect.anything(),
+    );
+    expect(notifyTrialCancelled).toHaveBeenCalledTimes(1);
+    expect(notifyTrialCancelled).toHaveBeenCalledWith(
+      ["expert-1", BUYER],
+      expect.anything(),
+      `trial-cancelled:${TRIAL}`,
+      expect.objectContaining({ tx }),
+    );
+    expect(flushNotificationsAfter).toHaveBeenCalledTimes(1);
+  }
+
+  beforeEach(() => {
+    primeBooking("TRIAL");
+    tx.appointmentParticipant.findMany.mockResolvedValue([
+      { userId: BUYER },
+      { userId: "expert-1" },
+    ] as never);
+    vi.mocked(notifyTrialCancelled).mockResolvedValue([]);
+  });
+
+  it("is cancelled in the capture's commit and refunded once, never scheduled", async () => {
+    tx.appointmentOccurrence.findMany.mockResolvedValueOnce([
+      {
+        id: "occ-1",
+        startsAt: FUTURE,
+        endsAt: new Date(FUTURE.getTime() + HOUR_MS / 2),
+      },
+    ]);
+    // The first read asks for a started hold; the second is the overlap re-check.
+    tx.appointmentOccurrence.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "occ-2", appointmentId: "appt-2" });
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expectTrialReleased();
+    expectRefundedOnce();
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+    expect(tx.payment.update).toHaveBeenCalledWith({
+      where: { id: "pay1" },
+      data: {
+        description:
+          "Auto-refund pending: double-booking blocked at confirmation. Booking NOT confirmed.",
+      },
+    });
+  });
+
+  it("is cancelled and refunded when the database refuses the overlap at commit", async () => {
+    const row = await globalPaymentFindUnique();
+    globalPaymentFindUnique.mockResolvedValue({
+      ...row,
+      appointment: { ...row.appointment, id: "appt-1", trial: { id: TRIAL } },
+    });
+    runTransaction.mockRejectedValueOnce(
+      Object.assign(new Error("exclusion"), {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "23P01", originalCode: "23P01" },
+      }),
+    );
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expectTrialReleased();
+    expectRefundedOnce();
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a capture of the wrong amount", () => {
+  const WRONG = 599_300;
+  /** The booking as the release and the failed-payment cleanup read it. */
+  const primeHold = (
+    kind: BookedType | "WEBINAR",
+    trialStatus: TrialStatus = TrialStatus.AWAITING_PAYMENT,
+    otherSales: { id: string }[] = [],
+  ) => {
+    primePayment(kind as BookedType);
+    tx.appointment.findUnique.mockResolvedValue({
+      id: "appt-1",
+      appointmentType: kind,
+      trial: kind === "TRIAL" ? { id: TRIAL, status: trialStatus } : null,
+      payments: otherSales,
+      occurrences: [{ id: "occ-1", isTentative: true, deletedAt: null }],
+      consultation: kind === "CONSULTATION" ? { id: "cons-1" } : null,
+      mentorship: null,
+    });
+  };
+  const capture = () => handlePaymentSuccess("order_1", {}, WRONG, "pay_1");
+
+  beforeEach(() => vi.mocked(notifyTrialCancelled).mockResolvedValue([]));
+
+  it("frees a consultation's held session, once however often it is delivered", async () => {
+    primeHold("CONSULTATION");
+
+    expect(await capture()).toBe("amount_mismatch");
+    tx.payment.findUnique.mockResolvedValue({
+      ...(await tx.payment.findUnique()),
+      paymentStatus: "SUCCEEDED",
+    });
+    expect(await capture()).toBeNull();
+
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { appointmentId: "appt-1", isTentative: true, deletedAt: null },
+        to: "CANCELLED",
+      }),
+    );
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels an unpaid trial and tells both parties once", async () => {
+    primeHold("TRIAL");
+
+    await capture();
+
+    expect(transitionTrial).toHaveBeenCalledTimes(1);
+    expect(transitionTrial).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { id: TRIAL },
+        to: TrialStatus.CANCELLED,
+      }),
+    );
+    expect(flushNotificationsAfter).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an event, whose sessions every seat shares", () => primeHold("WEBINAR")],
+    [
+      "a trial already scheduled",
+      () => primeHold("TRIAL", TrialStatus.SCHEDULED),
+    ],
+    [
+      "a booking another payment has bought",
+      () => primeHold("CONSULTATION", undefined, [{ id: "pay-other" }]),
+    ],
+  ])("leaves %s alone", async (_what, prime) => {
+    prime();
+
+    expect(await capture()).toBe("amount_mismatch");
+
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(transitionTrial).not.toHaveBeenCalled();
+    expect(tx.appointment.updateMany).not.toHaveBeenCalled();
+    expect(flushNotificationsAfter).not.toHaveBeenCalled();
+  });
 });
 
 describe("a capture with no booking yet", () => {

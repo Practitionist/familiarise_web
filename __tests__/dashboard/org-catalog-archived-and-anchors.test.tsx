@@ -114,6 +114,44 @@ describe("Catalog with no experts", () => {
   });
 });
 
+describe("a class nobody has bought", () => {
+  const link = (edit: object, archivedAt: string | null = null) => {
+    mockSearch = new URLSearchParams(
+      "status=" + (archivedAt ? "archived" : ""),
+    );
+    const classes = [
+      { id: "cls-1", status: "SCHEDULED", sold: false, ...edit },
+    ];
+    render(
+      <CatalogPanel
+        kind="CLASS"
+        rows={[{ ...row("algebra", archivedAt), classes }]}
+        timingsHref={(id) => `/timings/${id}`}
+        isLoading={false}
+        error={null}
+        onToggleArchive={vi.fn()}
+        isMutating={false}
+      />,
+    );
+    return screen.queryAllByRole("link", {
+      name: "Set times for Plan algebra",
+    });
+  };
+
+  it("leads to the page that sets its times", () => {
+    expect(link({})[0]).toHaveAttribute("href", "/timings/cls-1");
+  });
+  it.each([
+    ["sold", { sold: true }],
+    ["cancelled", { status: "CANCELLED" }],
+  ])("has no such link once %s", (_label, edit) => {
+    expect(link(edit)).toHaveLength(0);
+  });
+  it("has none while archived", () => {
+    expect(link({}, "2026-10-01")).toHaveLength(0);
+  });
+});
+
 describe("?status=archived never shows live rows", () => {
   const panel = (rows: CatalogRow[]) => (
     <CatalogPanel

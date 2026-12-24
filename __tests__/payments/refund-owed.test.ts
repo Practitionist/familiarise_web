@@ -485,6 +485,18 @@ const marker = (id: string, amountPaise: number | null) => {
 };
 
 describe("driveRefundOwed", () => {
+  it("keeps the seat of a class that is over while part of the payment stays, as an incident does; a cancel's ends it", async () => {
+    const policyOf = async (key: string) => {
+      seat("p1", 10_000);
+      mockRefundBookingPayment.mockClear();
+      await driveRefundOwed({ ...marker("p1", 2_000), key });
+      const [input] = mockRefundBookingPayment.mock.calls[0];
+      return (input as { keepSeatIfPartial?: boolean }).keepSeatIfPartial;
+    };
+    await expect(policyOf("class-end:c1:pay:p1")).resolves.toBe(true);
+    await expect(policyOf("event-cancel:c1:pay:p1")).resolves.toBeUndefined();
+  });
+
   it("refunds under the marker's key and clears it; a repeat is a dedupe no-op", async () => {
     seat("p1", 10_000);
     const owed = marker("p1", 5_000);

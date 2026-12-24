@@ -248,28 +248,21 @@ export const ensureBucketExists = async (
   }
   try {
     const storage = adminStorage();
-    // First check if bucket exists by trying to list files
-    const { data: _files, error: listError } = await storage
-      .from(bucketName)
-      .list("", { limit: 1 });
+    // Listing objects is no probe: it answers an empty list for a missing bucket.
+    const { data: bucket, error: readError } =
+      await storage.getBucket(bucketName);
 
-    // If no error, bucket exists
-    if (!listError) {
+    if (bucket) {
       if (!(await reconcileBucketOptions(bucketName, policy))) return false;
       knownBuckets.add(bucketName);
       return true;
     }
 
-    // If error is "Bucket not found", create the bucket
-    if (
-      listError.message.includes("Bucket not found") ||
-      listError.message.includes("not found")
-    ) {
+    if (readError?.message.includes("not found")) {
       return await createBucketFromPolicy(storage, bucketName, policy);
     }
 
-    // Other errors
-    console.error(`Error checking bucket ${bucketName}:`, listError);
+    console.error(`Error checking bucket ${bucketName}:`, readError);
     return false;
   } catch (error) {
     console.error(`Unexpected error ensuring bucket ${bucketName}:`, error);

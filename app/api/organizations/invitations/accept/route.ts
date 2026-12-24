@@ -344,7 +344,7 @@ export async function POST(req: NextRequest) {
       // the learner profile; no persona leaves both links null. The EXPERT
       // pre-check above means the helper never lazy-creates an expert profile
       // from this surface. See
-      // docs/enterprise/60-scenarios-and-verdicts/01-scenarios-and-examples.md.
+      // docs/enterprise/00-foundations/04-roles-and-permissions.md.
       const personaEffects = await applyMembershipPersonaEffects(tx, {
         userId,
         persona,

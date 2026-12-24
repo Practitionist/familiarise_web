@@ -37,6 +37,8 @@ describe("ensureBucketExists option reconciliation", () => {
     vi.resetModules();
     getBucket.mockReset();
     updateBucket.mockReset().mockResolvedValue({ error: null });
+    createBucket.mockReset().mockResolvedValue({ error: null });
+    // Supabase lists a missing bucket as empty, without an error.
     list.mockReset().mockResolvedValue({ data: [], error: null });
 
     vi.doMock("@supabase/supabase-js", () => ({
@@ -161,11 +163,29 @@ describe("ensureBucketExists option reconciliation", () => {
     await expect(ensureBucketExists(BUCKET)).resolves.toBe(false);
   });
 
-  it("succeeds when a concurrent first create wins the race", async () => {
-    list.mockResolvedValue({
-      data: null,
-      error: { message: "Bucket not found" },
+  const missing = { data: null, error: { message: "Bucket not found" } };
+
+  it("creates a missing bucket from its policy", async () => {
+    getBucket.mockResolvedValueOnce(missing);
+    await expect(ensureBucketExists(BUCKET)).resolves.toBe(true);
+    expect(createBucket).toHaveBeenCalledWith(BUCKET, {
+      public: false,
+      fileSizeLimit: MAX_FILE_BYTES,
+      allowedMimeTypes: [...ALLOWED_FILE_MIME_TYPES],
     });
+  });
+
+  it("creates nothing when the bucket cannot be read", async () => {
+    getBucket.mockResolvedValue({
+      data: null,
+      error: { message: "forbidden" },
+    });
+    await expect(ensureBucketExists(BUCKET)).resolves.toBe(false);
+    expect(createBucket).not.toHaveBeenCalled();
+  });
+
+  it("succeeds when a concurrent first create wins the race", async () => {
+    getBucket.mockResolvedValueOnce(missing);
     createBucket.mockResolvedValue({ error: { message: "already exists" } });
     getBucket.mockResolvedValue(bucket());
     await expect(ensureBucketExists(BUCKET)).resolves.toBe(true);

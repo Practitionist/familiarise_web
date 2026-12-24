@@ -2000,6 +2000,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           scanned: r.scanned,
           linked: r.linked,
+          trialsRefused: r.trialsRefused,
           refunded: r.refunded,
           escrowed: r.escrowed,
           nonGatewaySkipped: r.nonGatewaySkipped,

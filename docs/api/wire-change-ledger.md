@@ -3,7 +3,7 @@ title: Mobile wire-change ledger
 type: reference
 audience: the mobile team updating its schema copy and the JSON it reads or serves; engineers adding a wire change
 status: live
-last-reviewed: 2026-12-17
+last-reviewed: 2026-12-22
 ---
 
 # Mobile wire-change ledger
@@ -803,7 +803,7 @@ The platform's validation library moves from zod 3 to zod 4. No request field, r
 
 ### 6.20 The organisation membership model (`refactor/org-membership`)
 
-The record is `docs/decisions/2026-12-12-org-membership-rename.md`. The model `Membership` is `OrgMembership`, and each key that is a column's name or a Prisma relation field's name moves with it. A key a handler builds by hand to describe the concept does not move. There is no alias: an old key is ignored or refused.
+The reason is in `docs/enterprise/00-foundations/04-roles-and-permissions.md` ("Why the model is OrgMembership"). The model `Membership` is `OrgMembership`, and each key that is a column's name or a Prisma relation field's name moves with it. A key a handler builds by hand to describe the concept does not move. There is no alias: an old key is ignored or refused.
 
 | Route or reader                                                                                                   | Dir      | Old                                       | New                                             |
 | ----------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------- | ----------------------------------------------- |
@@ -1072,6 +1072,17 @@ The post-cutover sweep of the word `consultant`. Stored strings keep their old s
 | #3867 | 2026-12-24 | Reschedule outcome reason                                           | `CONSULTANT_INITIATED`                                                                                         | `EXPERT_INITIATED`                                                                             | res      |                                                                                                                                                 |
 | #3867 | 2026-12-24 | Image upload `target`                                               | `CONSULTANT_COVER`                                                                                             | `EXPERT_COVER`                                                                                 | req      |                                                                                                                                                 |
 | #3867 | 2026-12-24 | Novu payloads                                                       | `consultantName`                                                                                               | `expertName`                                                                                   | payload  | The owner re-syncs the Novu templates; queued outbox rows keep the old key.                                                                     |
+
+### 6.36 The whole earnings history (`feat/2440-full-earnings-history`)
+
+Nothing is renamed. One key and two read-only routes are added; both routes answer the signed-in expert's own personal earnings only.
+
+| Route or reader                          | Dir | Old       | New                                                                                                                                                |
+| ---------------------------------------- | --- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/expert/earnings`               | res | absent    | `rowCounts`: `{ AVAILABLE, PENDING, PAID_OUT, REFUNDED }`, every earning in scope by bucket, past the rows returned                                |
+| `GET /api/expert/earnings/history` (new) | qry | new route | `bucket` (`AVAILABLE`, `PENDING` or `REFUNDED`), `createdAt` and `id` of the last row held, `limit` (1 to 100, default 100)                        |
+| the same route                           | res | new route | `{ rows, nextCursor }`: rows as in `earnings[]` of the route above, `nextCursor` `{ createdAt, id }` or null at the end; `Cache-Control: no-store` |
+| `GET /api/expert/earnings/export` (new)  | qry | new route | `fy`, such as `2026-27`; absent for every year. The answer is a CSV file, limited to 10 a minute                                                   |
 
 ## 7. Pending: not on `dev` yet
 

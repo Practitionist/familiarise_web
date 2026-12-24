@@ -1,6 +1,6 @@
 /** The staff page's actions: what a reviewer may press in each case, and what each press sends. */
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BlogSubmissionActions } from "@/components/dashboard/backoffice/blog/BlogSubmissionActions";
 import type { StaffBlogSubmission } from "@/lib/blog-submissions/contract";
@@ -64,23 +64,65 @@ describe("the decision", () => {
     },
   );
 
+  it("declines only after a confirmation", async () => {
+    const send = show();
+    fireEvent.change(screen.getByLabelText(/^Feedback to the expert/), {
+      target: { value: "Not a fit" },
+    });
+    fireEvent.click(button("Decline"));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Decline article" }),
+    );
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        "/api/admin/blog-submissions/s1",
+        expect.objectContaining({
+          decision: "DECLINED",
+          feedback: "Not a fit",
+        }),
+        "Article declined",
+      ),
+    );
+  });
+
   it("stops asking for changes after the last round", () => {
     show({ round: 4 });
     expect(button("Request changes").disabled).toBe(true);
   });
 });
 
-it("takes only a blog address when marking an article published", () => {
-  const send = show({ status: "APPROVED" });
-  const address = screen.getByLabelText("Address of the live article");
-  fireEvent.change(address, { target: { value: "https://x.test/a" } });
-  fireEvent.click(button("Mark published"));
-  expect(send).not.toHaveBeenCalled();
-  fireEvent.change(address, { target: { value: "/blog/my-title" } });
-  fireEvent.click(button("Mark published"));
-  expect(send).toHaveBeenCalledWith(
-    "/api/admin/blog-submissions/s1/publish",
-    { publishedPath: "/blog/my-title" },
-    "Marked as published",
-  );
+describe("marking an article published", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const publish = (address: string) => {
+    fireEvent.change(screen.getByLabelText("Address of the live article"), {
+      target: { value: address },
+    });
+    fireEvent.click(button("Mark published"));
+  };
+
+  it("takes only a blog address", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 200 }));
+    const send = show({ status: "APPROVED" });
+    publish("https://x.test/a");
+    expect(send).not.toHaveBeenCalled();
+    publish("/blog/my-title");
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        "/api/admin/blog-submissions/s1/publish",
+        { publishedPath: "/blog/my-title" },
+        "Marked as published",
+      ),
+    );
+  });
+
+  it("refuses an address with no live article", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    const send = show({ status: "APPROVED" });
+    publish("/blog/mistyped");
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      "No article is live at this address",
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
 });

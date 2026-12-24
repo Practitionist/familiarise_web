@@ -24,6 +24,7 @@ import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 const PlanKindSchema = z.enum([
@@ -141,7 +142,19 @@ export async function GET(
       orderBy: { createdAt: "desc" },
       include: {
         expertProfile: { select: { id: true, userId: true } },
-        classes: { select: { status: true } },
+        classes: {
+          select: {
+            id: true,
+            status: true,
+            appointment: {
+              select: {
+                _count: {
+                  select: { participants: { where: liveLearnerSeat() } },
+                },
+              },
+            },
+          },
+        },
         _count: { select: { topics: true } },
       },
       omit: { certificateProvided: true },
@@ -166,6 +179,12 @@ export async function GET(
     classes: classes.map((c) => ({
       ...withSettlementCurrency(c),
       pricePaise: c.pricePaise.toString(),
+      // A class with a live seat is moved, not planned.
+      classes: c.classes.map(({ id, status, appointment }) => ({
+        id,
+        status,
+        sold: (appointment?._count.participants ?? 0) > 0,
+      })),
     })),
   });
 }

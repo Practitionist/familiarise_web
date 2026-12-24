@@ -401,7 +401,7 @@ const expertTaxFlow: PlatformFlowDefinition = {
     tds: {
       id: "tds",
       kind: "PROMPT",
-      body: 'TDS deducted from your earnings is listed under Earnings & payouts → Summary → Tax & TDS, with challan numbers and Form 16A (Form 131) references by financial year and quarter. "Export FY Earnings & Tax CSV" downloads all of it. Did you find what you need?',
+      body: 'TDS deducted from your earnings is listed under Earnings & payouts → Summary → Tax & TDS, with challan numbers and Form 16A (Form 131) references by financial year and quarter. "Export earnings and TDS" there downloads your personal earnings and TDS records as a CSV file, for this financial year, last financial year or all years. Did you find what you need?',
       options: [
         { id: "found", label: "Yes, found it", next: "tdsfound" },
         {

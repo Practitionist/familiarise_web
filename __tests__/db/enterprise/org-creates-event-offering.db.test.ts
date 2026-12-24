@@ -31,6 +31,8 @@ vi.mock("../../../lib/api/after-safe", () => ({
 import { POST as createWebinar } from "../../../app/api/bookings/webinars/crud-with-plan/route";
 import { POST as createClass } from "../../../app/api/bookings/classes/crud-with-plan/route";
 import { GET as listCatalog } from "../../../app/api/organizations/[orgId]/catalog/route";
+import { readOrgClassTimings } from "@/lib/data/manage-timings-target";
+import { ClassService } from "@/components/planner/services/events/class-service";
 import { OFFERING_ADAPTERS } from "../../../components/offerings/editor/adapters";
 
 const DOORS: Record<string, (req: NextRequest) => Promise<Response>> = {
@@ -85,6 +87,25 @@ async function publish(
     { ...parsed, status: "SCHEDULED" },
     org.host.expertProfileId,
     { organizationId: org.orgId },
+  );
+}
+
+/** The create route still takes a first session from other callers than the form. */
+async function createDatedClass(
+  org: SeededOrg,
+  first: Date,
+  values: Record<string, unknown>,
+) {
+  sessionUser.current = { id: org.ownerUserId, role: "USER" };
+  const { schema, defaults } = OFFERING_ADAPTERS.class;
+  return ClassService.saveClass(
+    {
+      status: "SCHEDULED",
+      classPlan: schema.parse({ ...defaults, ...CONTENT, ...values }),
+    } as never,
+    org.host.expertProfileId,
+    first.toISOString(),
+    org.orgId,
   );
 }
 
@@ -200,12 +221,10 @@ describe("an organisation creates an offering its expert delivers", () => {
     });
   });
 
-  it("keeps a class's curriculum and places every session from its first one", async () => {
+  it("keeps a class's curriculum, and publishes it with no session: its times are set next", async () => {
     const org = await readyOrg();
-    const first = futureAt(3, 10);
 
     await publish("class", org, org.ownerUserId, {
-      schedulingStartDate: first.toISOString(),
       emailSupport: "PRIORITY",
       lateJoinUntilSession: 2,
       classContents: [
@@ -242,22 +261,35 @@ describe("an organisation creates an offering its expert delivers", () => {
           outcomes: ["Name each asset"],
         },
       ],
+      classes: [{ status: "SCHEDULED" }],
+    });
+    expect(plan.classes[0].appointment?.occurrences ?? []).toEqual([]);
+
+    const { id: classId } = await prisma.class.findFirstOrThrow({
+      where: { classPlan: { organizationId: org.orgId } },
+      select: { id: true },
+    });
+    const listed = await listCatalog(
+      new NextRequest(
+        `http://localhost/api/organizations/${org.orgId}/catalog`,
+      ),
+      { params: Promise.resolve({ orgId: org.orgId }) },
+    );
+    expect(await listed.json()).toMatchObject({
       classes: [
-        {
-          status: "SCHEDULED",
-          appointment: {
-            participants: [{ userId: org.host.userId, role: "EXPERT" }],
-          },
-        },
+        { classes: [{ id: classId, status: "SCHEDULED", sold: false }] },
       ],
     });
-    expect(
-      plan.classes[0].appointment?.occurrences.map((o) => o.startsAt),
-    ).toEqual(
-      [0, 1, 2, 3].map(
-        (week) => new Date(first.getTime() + week * 7 * 24 * HOUR_MS),
-      ),
-    );
+    // The organisation's own page plans it; another organisation's finds nothing.
+    expect(await readOrgClassTimings(org.orgId, classId)).toMatchObject({
+      target: {
+        door: "timings",
+        liveSeats: 0,
+        planOwnerIds: [org.host.expertProfileId],
+      },
+    });
+    const other = await readyOrg();
+    expect(await readOrgClassTimings(other.orgId, classId)).toBeNull();
   });
 
   it("refuses a time the expert is booked at, and stores nothing", async () => {
@@ -282,8 +314,7 @@ describe("an organisation creates an offering its expert delivers", () => {
     });
 
     await expect(
-      publish("class", org, org.ownerUserId, {
-        schedulingStartDate: first.toISOString(),
+      createDatedClass(org, first, {
         classContents: [
           {
             title: "Assets",

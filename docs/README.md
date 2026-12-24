@@ -164,7 +164,6 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [2026-12-15-one-admin-decides.md](./decisions/2026-12-15-one-admin-decides.md) - One admin decides every money door's action, with step-up, the typed confirm and the ops log: no second-admin proposals, an admin may execute their own recommendation, and an appeal of an operator's own decision is decided by logged self-review; the multi-admin model is deferred; the payout maker-checker and the fee-schedule self-approval wait still count active admins
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
 - [2026-12-22-recording-consent-opt-in.md](./decisions/2026-12-22-recording-consent-opt-in.md) - Nobody is recorded without their own yes to the current notice: a 1:1 waits for every learner, and any session for everyone in the room who can be heard, never for a silent viewer or an absent co-host; a withdrawal discards a 1:1 recording and takes one person out of a group one.
-- [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
 
 ---
 
