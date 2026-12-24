@@ -1,6 +1,6 @@
 # Goal and offer pages
 
-Looks tried for `/use-cases/*` and the offer pages. The shipped one is described in [marketing-direction.md](../landing/marketing-direction.md).
+Looks tried for `/use-cases/*` and the offer pages. The shipped one is described in the [design skill](../../../.claude/skills/design/SKILL.md).
 
 | Variant                                          | What it is                                                                                                                               |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
