@@ -36,7 +36,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSidebarCollapsed } from "@/components/dashboard/CollapsibleSidebar";
 import { useSession } from "@/lib/auth-client";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { canAddConsultantIdentity } from "@/utils/onboarding-shared";
+import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import {
   resolveDashboardFacets,
   type DashboardFacet,
@@ -75,7 +75,7 @@ function activeFacetKey(pathname: string): string | null {
   const org = /^\/dashboard\/organization\/([^/]+)/.exec(pathname)?.[1];
   if (org && org !== "create") return `org:${org}`;
   const prefixes: Array<[string, DashboardFacetKind]> = [
-    ["/dashboard/consultant/", "expert"],
+    ["/dashboard/expert/", "expert"],
     ["/dashboard/learner/", "client"],
     ["/dashboard/org-workspace/", "workspace"],
     ["/dashboard/admin", "admin"],
@@ -234,7 +234,7 @@ export function ContextSwitcher({
     return resolveDashboardFacets({
       role: user?.role,
       canBecomeExpert: user
-        ? canAddConsultantIdentity({
+        ? canAddExpertIdentity({
             role: user.role,
             onboardingCompleted: user.onboardingCompleted,
             expertProfileId: user.expertProfileId,

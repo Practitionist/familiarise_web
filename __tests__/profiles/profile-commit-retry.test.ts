@@ -47,7 +47,7 @@ const CERT_GRANT = "certifications/u1/c1/k.pdf";
 const VIDEO_GRANT = "intro/cp1/k.mp4";
 const COMMIT_ROUTES = new Set([
   "/api/user/certifications/c1/file/commit",
-  "/api/consultant/intro-video/commit",
+  "/api/expert/intro-video/commit",
 ]);
 
 beforeEach(() => {
@@ -72,7 +72,7 @@ beforeEach(() => {
         mimeType: "application/pdf",
       });
     }
-    if (href === "/api/consultant/intro-video/upload-url") {
+    if (href === "/api/expert/intro-video/upload-url") {
       return reply(200, {
         path: VIDEO_GRANT,
         signedUrl: SIGNED,

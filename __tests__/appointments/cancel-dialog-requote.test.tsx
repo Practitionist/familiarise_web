@@ -38,7 +38,7 @@ function renderDialog(queryClient: QueryClient, onConfirm: Mock) {
         onConfirm={onConfirm}
         onCancel={onCancel}
         title="Intro call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Consultation"
         appointmentId="apt-1"
       />
@@ -181,7 +181,7 @@ describe("leaving a seat binds the click to the seat quote", () => {
           onConfirm={onConfirm}
           onCancel={vi.fn()}
           title="Spanish B1"
-          consultant="Priya"
+          expert="Priya"
           appointmentType="Class"
           appointmentId="apt-1"
           mode="leave"
@@ -215,7 +215,7 @@ describe("a leave with no quote loaded confirms nothing", () => {
           onConfirm={onConfirm}
           onCancel={vi.fn()}
           title="Spanish B1"
-          consultant="Priya"
+          expert="Priya"
           appointmentType="Class"
           appointmentId="apt-1"
           mode="leave"
@@ -255,7 +255,7 @@ describe("a cancel with no quote loaded", () => {
           onConfirm={onConfirm}
           onCancel={vi.fn()}
           title="Intro call"
-          consultant="Priya"
+          expert="Priya"
           appointmentType="Consultation"
           appointmentId="apt-1"
           {...props}
@@ -265,7 +265,7 @@ describe("a cancel with no quote loaded", () => {
 
   it.each([
     ["the learner", "learner"],
-    ["the expert", "consultant"],
+    ["the expert", "expert"],
   ] as const)(
     "gives %s nothing to confirm until Try again loads the figure",
     async (_who, viewerRole) => {
@@ -295,8 +295,8 @@ describe("a cancel with no quote loaded", () => {
       const onConfirm = vi.fn();
       open(onConfirm, {
         appointmentType,
-        consultant: null,
-        viewerRole: "consultant",
+        expert: null,
+        viewerRole: "expert",
       });
       await screen.findByText(/Everyone who paid is refunded/);
       fireEvent.click(screen.getByRole("button", { name: /^Cancel / }));

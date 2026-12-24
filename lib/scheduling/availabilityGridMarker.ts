@@ -9,7 +9,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * #1319 PR 9 — the change marker behind the availability grid's conditional GET.
  *
  * ADR 16 settled that slot freshness is polled, not pushed, so every open
- * calendar re-asks `/api/scheduling/availability-with-allocation/[consultantId]`
+ * calendar re-asks `/api/scheduling/availability-with-allocation/[expertId]`
  * once a minute and almost always gets back the answer it already has. This
  * module answers "has anything the response depends on changed?" in ONE
  * indexed read, so the unchanged case can be a 304 instead of the 8–18
@@ -34,7 +34,7 @@ export interface AvailabilityGridMarker {
   /** Null when no such expert — the caller must fall through to its 404. */
   profileUpdatedAt: Date | null;
   /** Set when the expert is soft-deleted: the caller answers 404, never 304. */
-  consultantDeletedAt: Date | null;
+  expertDeletedAt: Date | null;
   /** Weekly + custom availability rows for this expert. */
   availabilityUpdatedAt: Date | null;
   /**
@@ -84,7 +84,7 @@ export interface AvailabilityGridMarker {
    * active availability window relation (weekly OR custom) on a cache miss.
    */
   scheduleType?: "WEEKLY" | "CUSTOM" | null;
-  consultantUserId?: string | null;
+  expertUserId?: string | null;
 }
 
 /** The half-open window the grid was asked for; the marker is scoped to it. */
@@ -95,9 +95,9 @@ export interface AvailabilityGridWindow {
 
 /**
  * One statement, one round trip. Every consultant-scoped arm is an index probe
- * (`AppointmentOccurrence_consultantProfileId_startsAt_endsAt_idx`,
+ * (`AppointmentOccurrence_expertProfileId_startsAt_endsAt_idx`,
  * `AppointmentOccurrence_appointmentId_idx`, `AppointmentParticipant_userId_status_idx`,
- * the four `*Plan_consultantProfileId_idx`, `Payment_expiresAt_paymentStatus_idx`).
+ * the four `*Plan_expertProfileId_idx`, `Payment_expiresAt_paymentStatus_idx`).
  *
  * `reach` is the set of appointments that can paint a cell on THIS window:
  * the ones the occupancy query reaches — the denormalized expertProfileId,
@@ -121,7 +121,7 @@ export interface AvailabilityGridMarkerOptions {
 
 export async function readAvailabilityGridMarker(
   db: Db,
-  consultantId: string,
+  expertId: string,
   learnerUserId: string | null,
   window: AvailabilityGridWindow,
   options?: AvailabilityGridMarkerOptions,
@@ -146,7 +146,7 @@ export async function readAvailabilityGridMarker(
     expert AS (
       SELECT id, "userId", "updatedAt"
         FROM "ExpertProfile"
-       WHERE id = ${consultantId}
+       WHERE id = ${expertId}
       UNION
       SELECT cp.id, cp."userId", cp."updatedAt"
         FROM "ExpertProfile" cp
@@ -234,13 +234,13 @@ export async function readAvailabilityGridMarker(
     )
     SELECT
       CASE
-        WHEN EXISTS (SELECT 1 FROM expert c WHERE c.id = ${consultantId})
+        WHEN EXISTS (SELECT 1 FROM expert c WHERE c.id = ${expertId})
         THEN (SELECT max(c."updatedAt") FROM expert c)
         ELSE NULL
       END AS "profileUpdatedAt",
-      (SELECT cp."deletedAt" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantDeletedAt",
-      (SELECT cp."scheduleType"::text FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "scheduleType",
-      (SELECT cp."userId" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantUserId",
+      (SELECT cp."deletedAt" FROM "ExpertProfile" cp WHERE cp.id = ${expertId}) AS "expertDeletedAt",
+      (SELECT cp."scheduleType"::text FROM "ExpertProfile" cp WHERE cp.id = ${expertId}) AS "scheduleType",
+      (SELECT cp."userId" FROM "ExpertProfile" cp WHERE cp.id = ${expertId}) AS "expertUserId",
       (SELECT max(t) FROM (
           SELECT max(w."updatedAt") AS t
             FROM "AvailabilityWindowWeekly" w
@@ -308,7 +308,7 @@ export async function readAvailabilityGridMarker(
 
 /** Everything about the REQUEST that changes the body for the same marker. */
 export interface AvailabilityGridEtagKey {
-  consultantId: string;
+  expertId: string;
   /** Parsed, so `startDate` and `startDateInUtc` hash identically. */
   startIso: string;
   endIso: string;
@@ -390,7 +390,7 @@ export function availabilityGridEtag(
   const iso = (d: Date | null) => (d ? d.toISOString() : "-");
   const material = [
     MARKER_VERSION,
-    key.consultantId,
+    key.expertId,
     key.startIso,
     key.endIso,
     key.timezone,
@@ -402,7 +402,7 @@ export function availabilityGridEtag(
     String(key.leadMs),
     key.quotaFold ?? "",
     iso(marker.profileUpdatedAt),
-    iso(marker.consultantDeletedAt ?? null),
+    iso(marker.expertDeletedAt ?? null),
     iso(marker.availabilityUpdatedAt),
     String(marker.availabilityRowCount ?? 0),
     iso(marker.slotsUpdatedAt),

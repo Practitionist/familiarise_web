@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET } from "../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
@@ -33,8 +33,8 @@ import {
   singleSessionOptions,
 } from "@/lib/scheduling/single-session-options";
 
-const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
-const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
+const EXPERT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
+const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${EXPERT_ID}`;
 const NOW = new Date("2026-09-07T09:50:00.000Z");
 const HALF_HOUR = 30 * 60 * 1000;
 
@@ -59,7 +59,7 @@ function marker(overrides: Record<string, Date | number | null> = {}) {
   return [
     {
       profileUpdatedAt: new Date("2026-09-01T10:00:00.000Z"),
-      consultantDeletedAt: null,
+      expertDeletedAt: null,
       availabilityUpdatedAt: new Date("2026-09-01T11:00:00.000Z"),
       availabilityRowCount: 1,
       paymentsUpdatedAt: null,
@@ -81,7 +81,7 @@ function request(query: string, ifNoneMatch?: string) {
 
 const DAY_QUERY =
   "startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-08T00:00:00.000Z&timezone=UTC";
-const params = Promise.resolve({ consultantId: CONSULTANT_ID });
+const params = Promise.resolve({ expertId: EXPERT_ID });
 
 const cellsOf = async (res: Response): Promise<Cell[]> => {
   const body = (await res.json()) as { data: Record<string, Cell[]> };
@@ -112,7 +112,7 @@ beforeEach(() => {
   });
   mockedMarker.mockResolvedValue(marker());
   mockedProfile.mockResolvedValue({
-    id: CONSULTANT_ID,
+    id: EXPERT_ID,
     userId: "user-consultant",
     deletedAt: null,
     scheduleType: "CUSTOM",
@@ -141,20 +141,20 @@ describe("soft-deleted expert", () => {
     expect(live.status).toBe(200);
 
     mockedMarker.mockResolvedValue(
-      marker({ consultantDeletedAt: new Date("2026-09-07T09:00:00.000Z") }),
+      marker({ expertDeletedAt: new Date("2026-09-07T09:00:00.000Z") }),
     );
     const gone = await GET(request(DAY_QUERY, etag), { params });
     expect(gone.status).toBe(404);
     await expect(gone.json()).resolves.toEqual({
       error: "This expert is no longer taking bookings.",
-      code: "CONSULTANT_NOT_FOUND",
+      code: "EXPERT_NOT_FOUND",
     });
     expect(mockedProfile).toHaveBeenCalledTimes(1);
   });
 
   it("answers 404 when the profile row carries the tombstone", async () => {
     mockedProfile.mockResolvedValue({
-      id: CONSULTANT_ID,
+      id: EXPERT_ID,
       userId: "user-consultant",
       deletedAt: new Date("2026-09-07T09:00:00.000Z"),
       scheduleType: "CUSTOM",
@@ -164,7 +164,7 @@ describe("soft-deleted expert", () => {
     const res = await GET(request(DAY_QUERY), { params });
     expect(res.status).toBe(404);
     await expect(res.json()).resolves.toMatchObject({
-      code: "CONSULTANT_NOT_FOUND",
+      code: "EXPERT_NOT_FOUND",
     });
   });
 });
@@ -275,7 +275,7 @@ describe("quota overlay", () => {
 
   beforeEach(() => {
     mockedProfile.mockResolvedValue({
-      id: CONSULTANT_ID,
+      id: EXPERT_ID,
       userId: "user-consultant",
       deletedAt: null,
       scheduleType: "CUSTOM",
@@ -317,7 +317,7 @@ describe("quota overlay", () => {
         where: expect.objectContaining({
           id: "sub-1",
           deletedAt: null,
-          mentorshipPlan: { expertProfileId: CONSULTANT_ID },
+          mentorshipPlan: { expertProfileId: EXPERT_ID },
         }),
       }),
     );
@@ -434,7 +434,7 @@ describe("an event's own sessions on a move", () => {
       );
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: EXPERT_ID },
     });
     const own = await GET(request(query), { params });
     expect(own.status).toBe(200);
@@ -464,7 +464,7 @@ describe("an event's own sessions on a move", () => {
       );
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: EXPERT_ID },
     });
     const own = await GET(request(query), { params });
     expect(own.status).toBe(200);
@@ -601,7 +601,7 @@ describe("a co-host's published hours", () => {
     expect(anonymous.some((c) => "outsideCoHostHoursOf" in c)).toBe(false);
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: EXPERT_ID },
     });
     const own = (await cellsOf(
       await GET(request(`${query}&includeAppointmentDetails=true`), {
@@ -656,7 +656,7 @@ describe("a viewer zone that ends its day mid half-hour", () => {
 
   beforeEach(() => {
     mockedProfile.mockResolvedValue({
-      id: CONSULTANT_ID,
+      id: EXPERT_ID,
       userId: "user-consultant",
       deletedAt: null,
       scheduleType: "CUSTOM",
@@ -707,7 +707,7 @@ describe("a viewer zone that ends its day mid half-hour", () => {
 describe("an expert buyer's own calendar", () => {
   const BUYER_QUERY = `${DAY_QUERY}&learnerUserId=user-buyer&includeAppointmentDetails=true`;
   const hostRow = {
-    id: CONSULTANT_ID,
+    id: EXPERT_ID,
     userId: "user-consultant",
     deletedAt: null,
     scheduleType: "CUSTOM",
@@ -723,7 +723,7 @@ describe("an expert buyer's own calendar", () => {
 
   beforeEach(() => {
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: EXPERT_ID },
     });
     mockedProfile.mockImplementation(
       async ({ where }: { where: { id?: string; userId?: string } }) =>
@@ -805,7 +805,7 @@ describe("a trial on the host's detail grid", () => {
       },
     ]);
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: EXPERT_ID },
     });
     const own = (await cellsOf(
       await GET(request(`${DAY_QUERY}&includeAppointmentDetails=true`), {
@@ -848,7 +848,7 @@ describe("the 90-day booking horizon", () => {
 
   beforeEach(() => {
     mockedProfile.mockResolvedValue({
-      id: CONSULTANT_ID,
+      id: EXPERT_ID,
       userId: "user-consultant",
       deletedAt: null,
       scheduleType: "CUSTOM",
@@ -944,7 +944,7 @@ describe("host-only cell flags", () => {
   type HostBody = { data: Record<string, HostCell[]>; leadMs: number };
 
   const OWNER = {
-    user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+    user: { id: "user-consultant", expertProfileId: EXPERT_ID },
   };
   const STAFF = { user: { id: "user-staff", role: "STAFF" } };
   const LEARNER = { user: { id: "user-learner", role: "USER" } };
@@ -1377,7 +1377,7 @@ describe("host-only cell flags", () => {
     /** The host's class 10:30–11:30, with one confirmed session. */
     function classSession(
       status: "DRAFT" | "SCHEDULED",
-      ownerProfileId = CONSULTANT_ID,
+      ownerProfileId = EXPERT_ID,
     ) {
       return {
         ...hostSession(

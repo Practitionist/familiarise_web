@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
  * @property {Object[]} consultationRequests - Consultation requests made by the learner.
  * @property {Object[]} mentorshipRequests - Mentorship requests made by the learner.
  * @property {Object[]} occurrences - Appointment slots booked by the learner.
- * @property {Object[]} consultantReviews - Reviews given by the learner to experts.
+ * @property {Object[]} expertReviews - Reviews given by the learner to experts.
  */
 export type TLearnerProfile = Prisma.LearnerProfileGetPayload<{
   include: {

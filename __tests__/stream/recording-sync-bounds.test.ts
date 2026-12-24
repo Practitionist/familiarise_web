@@ -68,7 +68,7 @@ describe("user recording sync bounds", () => {
         };
       });
 
-    const result = await RecordingService.syncRecordingsForConsultant("cp-1", {
+    const result = await RecordingService.syncRecordingsForExpert("cp-1", {
       cursor: "m-prev",
     });
 
@@ -103,7 +103,7 @@ describe("user recording sync bounds", () => {
         : { status: "listed", recordings: [] },
     );
 
-    const result = await RecordingService.syncRecordingsForConsultant("cp-1");
+    const result = await RecordingService.syncRecordingsForExpert("cp-1");
 
     expect(result.failed).toBe(1);
     expect(result.synced).toBe(0);

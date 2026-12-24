@@ -43,7 +43,7 @@ vi.mock("@sentry/nextjs", () => ({
   captureMessage: vi.fn(),
 }));
 
-const CONSULTANT_USER = "consultant-user-1";
+const EXPERT_USER = "consultant-user-1";
 const LEARNER_USER = "user-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T10:00:00.000Z");
@@ -290,7 +290,7 @@ function primePhase1() {
     id: "cons-1",
     consultationPlan: {
       expertProfileId: "consultant-profile-1",
-      expertProfile: { userId: CONSULTANT_USER },
+      expertProfile: { userId: EXPERT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -312,7 +312,7 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: EXPERT_USER, name: "Dr Who" } },
       },
     },
     mentorship: null,

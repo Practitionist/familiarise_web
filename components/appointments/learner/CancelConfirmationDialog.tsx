@@ -51,7 +51,7 @@ interface CancelConfirmationDialogProps {
   onCancel: () => void;
   title: string;
   /** The other side, by name; null for a host's webinar or class audience. */
-  consultant: string | null;
+  expert: string | null;
   appointmentType: string;
   isLoading?: boolean;
   /**
@@ -79,7 +79,7 @@ interface CancelConfirmationDialogProps {
    * client is refunded in full and it counts against the expert's
    * reliability, so the buyer's "you paid" copy never reaches them.
    */
-  viewerRole?: "learner" | "consultant";
+  viewerRole?: "learner" | "expert";
 }
 
 export function CancelConfirmationDialog({
@@ -87,7 +87,7 @@ export function CancelConfirmationDialog({
   onConfirm,
   onCancel,
   title,
-  consultant,
+  expert,
   appointmentType,
   isLoading = false,
   isPendingPayment = false,
@@ -97,7 +97,7 @@ export function CancelConfirmationDialog({
   viewerRole = "learner",
 }: Readonly<CancelConfirmationDialogProps>) {
   const isLeave = mode === "leave";
-  const asConsultant = viewerRole === "consultant";
+  const asExpert = viewerRole === "expert";
 
   // Only the cancel path: an unpaid request has nothing to quote, and leaving a
   // group event refunds through the roster route rather than this one.
@@ -268,22 +268,19 @@ export function CancelConfirmationDialog({
 
   // The expert's line names the client's full refund; the reliability line
   // below it stands even when the quote could not be loaded.
-  const consultantRefundLine = (quoted?: {
-    paise: number;
-    currency: string;
-  }) => (
+  const expertRefundLine = (quoted?: { paise: number; currency: string }) => (
     <p className="text-muted-foreground text-sm">
       {quoted ? (
         <>
-          {consultant ?? "Whoever paid"} gets a full refund of{" "}
+          {expert ?? "Whoever paid"} gets a full refund of{" "}
           <strong className="text-foreground">
             {formatCurrencyAmount(quoted.paise, quoted.currency)}
           </strong>
         </>
       ) : (
         <>
-          {consultant
-            ? `If they paid, ${consultant} gets a full refund`
+          {expert
+            ? `If they paid, ${expert} gets a full refund`
             : "Everyone who paid is refunded what they're owed. Anyone who already had sessions is settled by our team"}
         </>
       )}
@@ -329,7 +326,7 @@ export function CancelConfirmationDialog({
       );
     }
     if (!preview) {
-      if (asConsultant) return consultantRefundLine();
+      if (asExpert) return expertRefundLine();
       return (
         <>
           <p className="text-muted-foreground text-sm">
@@ -392,7 +389,7 @@ export function CancelConfirmationDialog({
         </p>
       );
     }
-    if (asConsultant) {
+    if (asExpert) {
       if (preview.freeBooking) {
         return (
           <p className="text-muted-foreground text-sm">
@@ -400,7 +397,7 @@ export function CancelConfirmationDialog({
           </p>
         );
       }
-      return consultantRefundLine({
+      return expertRefundLine({
         paise: preview.estimatedRefundPaise,
         currency: preview.currency,
       });
@@ -477,10 +474,10 @@ export function CancelConfirmationDialog({
               <p>
                 Are you sure you want to {isLeave ? "leave" : "cancel"}{" "}
                 <strong>&quot;{title}&quot;</strong>
-                {consultant && (
+                {expert && (
                   <>
                     {" "}
-                    with <strong>{consultant}</strong>
+                    with <strong>{expert}</strong>
                   </>
                 )}
                 ?
@@ -519,7 +516,7 @@ export function CancelConfirmationDialog({
                   appointmentType === "Trial"
                     ? renderRefundLine()
                     : null}
-                  {asConsultant && (
+                  {asExpert && (
                     <p className="text-muted-foreground text-sm">
                       {EXPERT_CANCEL_RELIABILITY_LINE}
                     </p>
@@ -555,7 +552,7 @@ export function CancelConfirmationDialog({
               </>
             ) : isLeave ? (
               "Yes, Leave"
-            ) : asConsultant && !nothingToRefund ? (
+            ) : asExpert && !nothingToRefund ? (
               "Cancel and refund"
             ) : (
               `Cancel ${wholeEvent ? "event" : appointmentType === "Trial" ? "trial" : "booking"}`

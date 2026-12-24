@@ -17,10 +17,10 @@ vi.mock("../../lib/booking/allocation", () => ({
 }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u-consultant", role: "CONSULTANT" } },
+    session: { user: { id: "u-consultant", role: "EXPERT" } },
   }),
   authorizeEventAccess: async () => null,
-  resolveEventHostActor: async () => "consultant",
+  resolveEventHostActor: async () => "expert",
 }));
 vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,

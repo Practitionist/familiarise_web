@@ -110,11 +110,11 @@ describe("requested-slot verdicts", () => {
   it("pins the allocate page on the blocked slot and names the primary's reason", () => {
     expect(
       allocateHrefAt(
-        "/dashboard/consultant/c1/requests/r1/allocate?type=consultation",
+        "/dashboard/expert/c1/requests/r1/allocate?type=consultation",
         "2026-09-24T08:30:00",
       ),
     ).toBe(
-      "/dashboard/consultant/c1/requests/r1/allocate?type=consultation&at=2026-09-24T08%3A30%3A00.000Z",
+      "/dashboard/expert/c1/requests/r1/allocate?type=consultation&at=2026-09-24T08%3A30%3A00.000Z",
     );
     expect(resolvePrimaryTitle({ blocked: true, outsideHours: 0 })).toMatch(
       /pick another time/,

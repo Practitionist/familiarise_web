@@ -18,7 +18,7 @@ function goTarget(href: string): { facet: string; path: string[] } {
 
 function landing(
   viewer: GoViewer,
-  sides: { asConsultant: boolean; asLearner: boolean },
+  sides: { asExpert: boolean; asLearner: boolean },
 ): string {
   const { facet, path } = goTarget(appointmentRecordingsHref(APPOINTMENT));
   return resolveGoHref(facet, path, viewer, {
@@ -27,8 +27,8 @@ function landing(
   });
 }
 
-const HOST = { asConsultant: true, asLearner: false };
-const ATTENDEE = { asConsultant: false, asLearner: true };
+const HOST = { asExpert: true, asLearner: false };
+const ATTENDEE = { asExpert: false, asLearner: true };
 
 describe("recording notice deep link", () => {
   it("names the booking, not the Library", () => {
@@ -40,8 +40,8 @@ describe("recording notice deep link", () => {
   });
 
   it("sends an expert-only host to their hosted recordings", () => {
-    expect(landing({ role: "CONSULTANT", expertProfileId: "cp-1" }, HOST)).toBe(
-      `/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`,
+    expect(landing({ role: "EXPERT", expertProfileId: "cp-1" }, HOST)).toBe(
+      `/dashboard/expert/cp-1/appointments/${APPOINTMENT}/recordings`,
     );
   });
 
@@ -49,13 +49,13 @@ describe("recording notice deep link", () => {
     expect(
       landing(
         {
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-1",
           learnerProfileId: "ce-1",
         },
         HOST,
       ),
-    ).toBe(`/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`);
+    ).toBe(`/dashboard/expert/cp-1/appointments/${APPOINTMENT}/recordings`);
   });
 
   it("sends an attendee to their learner side", () => {
@@ -68,7 +68,7 @@ describe("recording notice deep link", () => {
     expect(
       landing(
         {
-          role: "CONSULTANT",
+          role: "EXPERT",
           expertProfileId: "cp-3",
           learnerProfileId: "ce-3",
         },
@@ -98,9 +98,9 @@ describe("recording notice deep link", () => {
       resolveGoHref(
         facet,
         path,
-        { role: "CONSULTANT", expertProfileId: "cp-1" },
+        { role: "EXPERT", expertProfileId: "cp-1" },
         { ...HOST, ...orgBooking },
       ),
-    ).toBe(`/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`);
+    ).toBe(`/dashboard/expert/cp-1/appointments/${APPOINTMENT}/recordings`);
   });
 });

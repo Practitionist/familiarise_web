@@ -24,7 +24,7 @@ vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => ({ user: sessionUser.current }),
 }));
 
-import { GET as canSwitch } from "../../../app/api/user/consultants/[id]/can-switch-schedule/route";
+import { GET as canSwitch } from "../../../app/api/user/experts/[id]/can-switch-schedule/route";
 import { checkActiveAppointments } from "../../../lib/booking/active-appointments";
 
 const pastWindow = () => {
@@ -43,7 +43,7 @@ async function bothReads(host: SeededHost) {
   sessionUser.current = { id: host.userId };
   const res = await canSwitch(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}/can-switch-schedule`,
+      `http://localhost/api/user/experts/${host.expertProfileId}/can-switch-schedule`,
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );

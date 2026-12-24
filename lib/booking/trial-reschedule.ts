@@ -163,7 +163,7 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "PROPOSAL_NOT_OPEN" };
   }
   if (args.to === "AUTO_ACCEPTED" && !mayAutoConfirm(request.initiatorRole)) {
-    return { confirmed: false, reason: "CONSULTANT_INITIATED" };
+    return { confirmed: false, reason: "EXPERT_INITIATED" };
   }
   if (request.expiresAt.getTime() <= now.getTime()) {
     return { confirmed: false, reason: "PROPOSAL_EXPIRED" };
@@ -206,7 +206,7 @@ export async function confirmTrialProposal(args: {
     const release = await lockTrialPick({
       learnerUserId,
       expertProfileId: trial.expertProfileId,
-      buyerConsultantProfileId: buyerProfile?.id,
+      buyerExpertProfileId: buyerProfile?.id,
       startsAt: window.startsAt,
       endsAt: window.endsAt,
     });
@@ -217,7 +217,7 @@ export async function confirmTrialProposal(args: {
           {
             learnerUserId,
             expertProfileId: trial.expertProfileId,
-            buyerConsultantProfileId: buyerProfile?.id,
+            buyerExpertProfileId: buyerProfile?.id,
             startsAt: window.startsAt,
             endsAt: window.endsAt,
           },
@@ -254,7 +254,7 @@ export async function confirmTrialProposal(args: {
         });
         const refusal = await trialWindowRefusal(tx, {
           expertProfileId: trial.expertProfileId,
-          consultantUserId: trial.expertProfile.userId,
+          expertUserId: trial.expertProfile.userId,
           learnerUserId,
           startsAt: window.startsAt,
           endsAt: window.endsAt,
@@ -384,7 +384,7 @@ async function stageTrialMovedBells(
   const first = released.success ? released.data[0] : undefined;
   if (!first) return null;
   const mover = args.moverId ?? detail.initiatedById;
-  const userIds = [parties.consultantUser.id, parties.learnerUser.id].filter(
+  const userIds = [parties.expertUser.id, parties.learnerUser.id].filter(
     (id, i, all) => id !== mover && all.indexOf(id) === i,
   );
   if (userIds.length === 0) return null;
@@ -396,7 +396,7 @@ async function stageTrialMovedBells(
       ...notificationScope(appt.organizationId),
       appointmentId: appt.id,
       appointmentType: appt.appointmentType,
-      consultantName: parties.consultantUser.name || "Consultant",
+      expertName: parties.expertUser.name || "Expert",
       learnerName: parties.learnerUser.name || "Learner",
       planTitle: parties.planTitle,
       dashboardUrl,

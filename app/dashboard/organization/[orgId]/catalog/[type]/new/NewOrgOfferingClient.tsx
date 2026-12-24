@@ -27,7 +27,7 @@ export function NewOrgOfferingClient({
         {expertId ? (
           <OfferingEditorContainer
             type={type}
-            consultantId={expertId}
+            expertId={expertId}
             returnHref={returnHref}
             organizationId={orgId}
           />

@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Prisma, User } from "@prisma/client";
 import type { UserProfileIds } from "@/types/user";
 
-import type { publicProfileUserSelect } from "../../lib/data/consultant-public";
+import type { publicProfileUserSelect } from "../../lib/data/expert-public";
 import type { TLearnerProfile } from "../../types/learner";
 
 const mockHomeTab = vi.hoisted(() =>

@@ -714,7 +714,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           batchId: r.batchId,
-          consultantPayoutsMinted: r.consultantPayoutsMinted,
+          expertPayoutsMinted: r.expertPayoutsMinted,
           orgPayoutsCreated: r.org.payoutsCreated,
           failed: r.failed,
           remaining: r.remaining,
@@ -722,7 +722,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         }),
         status: (r) => statusFor(r, r.failed > 0),
         items: (r) => ({
-          processed: r.consultantPayoutsMinted + r.org.payoutsCreated,
+          processed: r.expertPayoutsMinted + r.org.payoutsCreated,
         }),
         failureMessage: "Failed to create payout batch",
       }),
@@ -740,18 +740,18 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       hasWork: async (db, now, outOfTime) => {
-        const { hasConsultantNoShowWork } =
+        const { hasExpertNoShowWork } =
           await import("@/scripts/appointments/detect-consultant-no-shows");
-        return hasConsultantNoShowWork(db, now, outOfTime);
+        return hasExpertNoShowWork(db, now, outOfTime);
       },
     },
     build: () =>
       cleanupRoute({
         job: "detect-consultant-no-shows",
         run: async (req, { startedAt }) => {
-          const { detectConsultantNoShows } =
+          const { detectExpertNoShows } =
             await import("@/scripts/appointments/detect-consultant-no-shows");
-          return detectConsultantNoShows({
+          return detectExpertNoShows({
             maxCandidates: parseLimitParamOrDefault(
               req,
               MAX_NO_SHOW_CANDIDATES,

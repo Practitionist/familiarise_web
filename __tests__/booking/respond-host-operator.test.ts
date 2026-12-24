@@ -9,7 +9,7 @@ const mockHostActor = vi.hoisted(() => vi.fn());
 const mockOrgAdmin = vi.hoisted(() => vi.fn());
 const mockDecline = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({
-  current: { id: "u", role: "CONSULTANT" } as Record<string, unknown>,
+  current: { id: "u", role: "EXPERT" } as Record<string, unknown>,
 }));
 
 vi.mock("@/lib/prisma", () => ({

@@ -57,7 +57,7 @@ export interface SingleTimeValue {
 
 export interface SingleTimePickerProps {
   /** The host whose published hours and bookings decide the times. */
-  consultantId: string;
+  expertId: string;
   sessionMinutes: number;
   /** The viewer's zone: every day and label is drawn in it. */
   zone: string;
@@ -212,7 +212,7 @@ const VISIBLE_TAG: Partial<
  * shows gone is cleared and the pane says so.
  */
 export function SingleTimePicker({
-  consultantId,
+  expertId,
   sessionMinutes,
   zone,
   theme,
@@ -328,7 +328,7 @@ export function SingleTimePicker({
   // A move is not bound by the booking horizon; every other pick reads the route's default.
   const lead = purpose === "reschedule" ? MOVE_LEAD : undefined;
   const query = useAvailabilityMonth({
-    consultantId,
+    expertId,
     monthStart: month,
     timezone: mounted ? zone : null,
     learnerUserId,
@@ -466,7 +466,7 @@ export function SingleTimePicker({
   const nextMonthStart = useMemo(() => keyToDay(nextMonthKey), [nextMonthKey]);
   const canGoForward = lastOpenKey === null || nextMonthKey <= lastOpenKey;
   const nextQuery = useAvailabilityMonth({
-    consultantId,
+    expertId,
     monthStart: nextMonthStart,
     timezone: mounted && needNextMonth && canGoForward ? zone : null,
     learnerUserId,
@@ -839,7 +839,7 @@ export function SingleTimePicker({
                             {notifyPlan && (
                               <NotifyWhenFreeButton
                                 window={{
-                                  expertProfileId: consultantId,
+                                  expertProfileId: expertId,
                                   windowStart: takenSlot.startsAt,
                                   windowEnd: takenSlot.endsAt,
                                   planKind: notifyPlan.planKind,

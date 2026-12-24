@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import {
   HostTimeHeldError,
   assertBatchCoversSessions,
@@ -225,7 +225,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
       { expertProfileId: "cp_host", startsAt: start, endsAt: end },
     ]).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(HostTimeHeldError);
-    expect(refused).toBeInstanceOf(ConsultantScheduleConflictError);
+    expect(refused).toBeInstanceOf(ExpertScheduleConflictError);
   });
 
   it("the trial door: SLOT_TAKEN, over the host's atoms and an expert buyer's own", async () => {
@@ -235,7 +235,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
     const refused = await lockTrialPickInTx({ $queryRaw } as never, {
       learnerUserId: "user_buyer",
       expertProfileId: "cp_host",
-      buyerConsultantProfileId: "cp_buyer",
+      buyerExpertProfileId: "cp_buyer",
       startsAt: start,
       endsAt: end,
     }).catch((error: unknown) => error);

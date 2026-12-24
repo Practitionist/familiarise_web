@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { publicProfileUserSelect } from "@/lib/data/consultant-public";
+import { publicProfileUserSelect } from "@/lib/data/expert-public";
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireApiAuth,

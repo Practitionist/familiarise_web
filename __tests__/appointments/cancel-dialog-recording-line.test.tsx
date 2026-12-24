@@ -38,7 +38,7 @@ function open(answer: unknown, props: Props = {}) {
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
         title="Spoken Hindi"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Mentorship"
         appointmentId="apt-1"
         {...props}
@@ -98,7 +98,7 @@ it("says nothing of recordings for a free booking, an unpaid request or the expe
   expect(screen.queryByText(LINE)).toBeNull();
   unpaid.unmount();
 
-  open(QUOTE, { viewerRole: "consultant" });
+  open(QUOTE, { viewerRole: "expert" });
   await screen.findByText(/gets a full refund/);
   expect(screen.queryByText(LINE)).toBeNull();
 });

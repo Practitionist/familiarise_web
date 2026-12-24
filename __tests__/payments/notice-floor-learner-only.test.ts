@@ -147,7 +147,7 @@ const quoteFor = (
     sessionsRefunded: ctx.sessionsRefunded,
     sessionsRemaining: ctx.sessionsRemaining,
     isMentorship: false,
-    isConsultantInitiated: false,
+    isExpertInitiated: false,
     isFreeCreditFunded: false,
     grossPaise: 100_000,
     refundablePaise: 100_000,
@@ -288,7 +288,7 @@ const planContextOf = (occurrences: Occ[], requests: Request[]) =>
 
 const planQuoteFor = (
   ctx: Awaited<ReturnType<typeof resolveBookingRefundContext>>,
-  isConsultantInitiated = false,
+  isExpertInitiated = false,
 ) =>
   quoteBookingRefund({
     policy: ctx.policy,
@@ -303,7 +303,7 @@ const planQuoteFor = (
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
     outageVoids: ctx.outageVoids,
     isMentorship: true,
-    isConsultantInitiated,
+    isExpertInitiated,
     isFreeCreditFunded: false,
     grossPaise: 100_000,
     refundablePaise: 100_000,

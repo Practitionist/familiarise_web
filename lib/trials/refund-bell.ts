@@ -13,7 +13,7 @@ export function stageTrialRefundedBell(
     id: string;
     learnerUserId: string;
     planTitle: string;
-    consultantName: string | null;
+    expertName: string | null;
     /** The cancel came from the expert or staff, so the bell skips the learner's switches. */
     required?: RequiredNoticeKind;
     amountPaise: number;
@@ -24,7 +24,7 @@ export function stageTrialRefundedBell(
     recipients: [trial.learnerUserId],
     payload: {
       planTitle: trial.planTitle,
-      consultantName: trial.consultantName ?? "The expert",
+      expertName: trial.expertName ?? "The expert",
       // The recipient is always the learner.
       dashboardUrl: goHref("client", "payments"),
       refundStarted: true,

@@ -395,7 +395,7 @@ describe("createImageUpload", () => {
     [
       "the expert cover",
       {
-        target: "CONSULTANT_COVER",
+        target: "EXPERT_COVER",
         expertProfileId: "cp1",
         userId: "u1",
       } as ImageOwner,

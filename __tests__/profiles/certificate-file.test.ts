@@ -267,7 +267,7 @@ const claimOf = () => {
 const publishedFrom = (path: string) =>
   new RegExp(`^${path.slice(0, -".pdf".length)}\\.[0-9a-f-]{36}\\.pdf$`);
 
-const signIn = (id: string | null, role = "CONSULTANT") =>
+const signIn = (id: string | null, role = "EXPERT") =>
   mockSession.mockResolvedValue(id ? { user: { id, role } } : null);
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const post = (body: unknown) =>
@@ -747,7 +747,7 @@ describe("GET (download)", () => {
     GET(new Request("http://localhost/x?disposition=inline"), params("c1"));
 
   it.each([
-    ["the owner", "u1", "CONSULTANT"],
+    ["the owner", "u1", "EXPERT"],
     ["ADMIN", "staff1", "ADMIN"],
     ["STAFF", "staff2", "STAFF"],
   ])("redirects %s to a 60-second signed link", async (_who, id, role) => {
@@ -761,7 +761,7 @@ describe("GET (download)", () => {
   });
 
   it("answers 404 to another signed-in user", async () => {
-    signIn("u2", "CONSULTANT");
+    signIn("u2", "EXPERT");
     expect((await get()).status).toBe(404);
     expect(createSignedUrl).not.toHaveBeenCalled();
   });
@@ -773,7 +773,7 @@ describe("GET (download)", () => {
   });
 
   it("answers 404 for a certification with no file", async () => {
-    signIn("u2", "CONSULTANT");
+    signIn("u2", "EXPERT");
     const res = await GET(new Request("http://localhost/x"), params("c2"));
     expect(res.status).toBe(404);
   });

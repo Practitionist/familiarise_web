@@ -238,7 +238,7 @@ const NOTHING_MOVED = {
   placed: [],
 };
 const REQ = "resched-1";
-const CONSULTANT_USER = "consultant-user-1";
+const EXPERT_USER = "consultant-user-1";
 const LEARNER_USER = "consultee-user-1";
 /** The sessions the proposal released, and the ones a decline has to put back. */
 const RELEASED_IDS = ["released-slot-1", "released-slot-2"];
@@ -277,7 +277,7 @@ function proposalRow(overrides: Record<string, unknown> = {}) {
 function openRequestRow(overrides: Record<string, unknown> = {}) {
   return {
     id: REQ,
-    initiatedById: CONSULTANT_USER,
+    initiatedById: EXPERT_USER,
     initiatorRole: "EXPERT",
     // #1846 — the route reads the released ids with the request because it
     // reports which of the two decline outcomes it got.
@@ -287,7 +287,7 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
       mentorshipId: null,
       consultation: {
         requestedBy: { userId: LEARNER_USER },
-        consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
+        consultationPlan: { expertProfile: { userId: EXPERT_USER } },
       },
       mentorship: null,
     },
@@ -307,7 +307,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
     status: "PENDING_REVIEW",
     createdAt: new Date("2026-09-01T09:00:00.000Z"),
     releasedOccurrenceIds: RELEASED_IDS,
-    initiatedById: CONSULTANT_USER,
+    initiatedById: EXPERT_USER,
     appointment: {
       id: APPT,
       organizationId: null,
@@ -319,7 +319,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
         consultationPlan: {
           title: "Plan",
           expertProfile: {
-            user: { id: CONSULTANT_USER, name: "Consultant" },
+            user: { id: EXPERT_USER, name: "Expert" },
           },
         },
       },
@@ -333,7 +333,7 @@ function sessionOf(userId: string) {
   return {
     user: {
       id: userId,
-      expertProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
+      expertProfileId: userId === EXPERT_USER ? "cp-1" : null,
     },
   };
 }
@@ -835,7 +835,7 @@ describe("decline ends the request and restores what it released", () => {
     await decline();
 
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([LEARNER_USER, CONSULTANT_USER]),
+      expect.arrayContaining([LEARNER_USER, EXPERT_USER]),
       expect.objectContaining({ outcome: "DECLINED" }),
       expect.objectContaining({
         required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
@@ -951,7 +951,7 @@ describe("the respond route answers 404 to everyone who is not the counterparty"
   });
 
   it("404s the initiator — they have withdraw, not accept", async () => {
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
 
     const res = await respondHandler(makeRequest(), makeParams());
 
@@ -1150,7 +1150,7 @@ describe("the respond route drives the loop for the counterparty", () => {
           mentorship: {
             requestedBy: { userId: LEARNER_USER },
             mentorshipPlan: {
-              expertProfile: { userId: CONSULTANT_USER },
+              expertProfile: { userId: EXPERT_USER },
             },
           },
         },
@@ -1224,14 +1224,14 @@ describe("who counts as the counterparty", () => {
   function orgFundedRow(initiatedById: string) {
     return openRequestRow({
       initiatedById,
-      initiatorRole: initiatedById === CONSULTANT_USER ? "EXPERT" : "LEARNER",
+      initiatorRole: initiatedById === EXPERT_USER ? "EXPERT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
         mentorshipId: null,
         organizationId: ORG,
         consultation: {
           requestedBy: { userId: LEARNER_USER },
-          consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
+          consultationPlan: { expertProfile: { userId: EXPERT_USER } },
         },
         mentorship: null,
       },
@@ -1239,14 +1239,14 @@ describe("who counts as the counterparty", () => {
   }
 
   it("expert opened it — the learner answers, the expert cannot", async () => {
-    mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTANT_USER));
+    mockRequestFindFirst.mockResolvedValue(orgFundedRow(EXPERT_USER));
 
     mockGetSession.mockResolvedValue(sessionOf(LEARNER_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       404,
     );
@@ -1255,7 +1255,7 @@ describe("who counts as the counterparty", () => {
   it("learner opened it — the expert answers, the learner cannot", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(LEARNER_USER));
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
@@ -1273,7 +1273,7 @@ describe("who counts as the counterparty", () => {
       role: "OWNER",
     });
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
@@ -1296,7 +1296,7 @@ describe("who counts as the counterparty", () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(LEARNER_USER));
     mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );

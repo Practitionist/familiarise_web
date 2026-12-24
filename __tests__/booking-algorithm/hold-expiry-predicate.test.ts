@@ -16,7 +16,7 @@ import "./setup";
 // needs-you is read for BEING_MOVED and the cap count only; its client and
 // payout reads never run here.
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-vi.mock("../../lib/data/consultant-payout-setup", () => ({
+vi.mock("../../lib/data/expert-payout-setup", () => ({
   __esModule: true,
   readPayoutRequirements: vi.fn(),
 }));

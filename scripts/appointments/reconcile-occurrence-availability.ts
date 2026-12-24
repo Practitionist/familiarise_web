@@ -43,8 +43,8 @@ export interface SlotReconciliationResult {
 }
 
 interface DoubleBookingInfo {
-  consultantId: string;
-  consultantName: string;
+  expertId: string;
+  expertName: string;
   slotTime: string;
   appointments: string[];
 }
@@ -377,13 +377,13 @@ async function detectDoubleBookings(now: Date): Promise<{
     console.log(`Checking ${confirmedSlots.length} confirmed future slots`);
 
     // Group slots by expert
-    const slotsByConsultant = new Map<
+    const slotsByExpert = new Map<
       string,
       Array<{
         slot: (typeof confirmedSlots)[0];
-        consultantId: string;
+        expertId: string;
         expertProfileId: string;
-        consultantName: string;
+        expertName: string;
       }>
     >();
 
@@ -406,24 +406,22 @@ async function detectDoubleBookings(now: Date): Promise<{
 
       if (!expertProfile) continue;
 
-      const consultantId = expertProfile.user.id;
-      const consultantName = expertProfile.user.name || "Unknown";
+      const expertId = expertProfile.user.id;
+      const expertName = expertProfile.user.name || "Unknown";
 
-      if (!slotsByConsultant.has(consultantId)) {
-        slotsByConsultant.set(consultantId, []);
+      if (!slotsByExpert.has(expertId)) {
+        slotsByExpert.set(expertId, []);
       }
-      slotsByConsultant.get(consultantId)!.push({
+      slotsByExpert.get(expertId)!.push({
         slot,
-        consultantId,
+        expertId,
         expertProfileId: expertProfile.id,
-        consultantName,
+        expertName,
       });
     }
 
     // Check for overlaps within each expert's slots
-    for (const [consultantId, slots] of Array.from(
-      slotsByConsultant.entries(),
-    )) {
+    for (const [expertId, slots] of Array.from(slotsByExpert.entries())) {
       // Sort by start time
       const sortedSlots = [...slots].sort(
         (a: { slot: { startsAt: Date } }, b: { slot: { startsAt: Date } }) =>
@@ -438,8 +436,8 @@ async function detectDoubleBookings(now: Date): Promise<{
         if (current.slot.endsAt > next.slot.startsAt) {
           // Double booking detected!
           const doubleBooking: DoubleBookingInfo = {
-            consultantId,
-            consultantName: current.consultantName,
+            expertId,
+            expertName: current.expertName,
             slotTime: `${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()}`,
             appointments: [current.slot.appointmentId, next.slot.appointmentId],
           };
@@ -484,7 +482,7 @@ async function detectDoubleBookings(now: Date): Promise<{
           }
 
           console.log(`\n🚨 DOUBLE BOOKING DETECTED:`);
-          console.log(`   Expert: ${current.consultantName}`);
+          console.log(`   Expert: ${current.expertName}`);
           console.log(
             `   Slot 1: ${current.slot.id} (${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()})`,
           );

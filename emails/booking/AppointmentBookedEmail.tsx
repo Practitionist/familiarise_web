@@ -10,7 +10,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface AppointmentBookedEmailProps {
-  role: "learner" | "consultant";
+  role: "learner" | "expert";
   recipientName: string;
   otherPartyName: string;
   planTitle: string;

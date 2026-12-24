@@ -82,7 +82,7 @@ export async function revalidateInsideLock(
       include: {
         learnerProfile: true,
         // For the self-booking guard below. A user may hold both profiles —
-        // ConsultantProfile and LearnerProfile are independent 1:1s and
+        // ExpertProfile and LearnerProfile are independent 1:1s and
         // deliberately not mutually exclusive (ADR 18, and the roles doc says
         // so outright), which is exactly what makes the guard necessary.
         expertProfile: { select: { id: true } },
@@ -294,7 +294,7 @@ export async function revalidateInsideLock(
           new Error(
             "This expert is not on your organization's approved panel for this program. Choose a listed expert or ask your organization admin.",
           ),
-          { httpStatus: 409, code: "CONSULTANT_NOT_ON_PANEL" },
+          { httpStatus: 409, code: "EXPERT_NOT_ON_PANEL" },
         );
       }
     }
@@ -317,7 +317,7 @@ export async function revalidateInsideLock(
           new Error(
             "This expert works exclusively through their organization; their independent plans cannot be booked.",
           ),
-          { httpStatus: 409, code: "CONSULTANT_EXCLUSIVE_ENGAGEMENT" },
+          { httpStatus: 409, code: "EXPERT_EXCLUSIVE_ENGAGEMENT" },
         );
       }
     }
@@ -440,11 +440,11 @@ export async function revalidateInsideLock(
         if (!webinar) throw new Error("Webinar not found");
 
         const plan = webinar.webinarPlan;
-        const consultantUserId = plan.expertProfile?.userId;
+        const expertUserId = plan.expertProfile?.userId;
         const capacity = getWebinarCapacity({
           webinar,
           plan,
-          excludeUserIds: consultantUserId ? [consultantUserId] : [],
+          excludeUserIds: expertUserId ? [expertUserId] : [],
         });
 
         if (capacity.isFull) {

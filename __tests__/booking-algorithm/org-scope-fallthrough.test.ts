@@ -211,7 +211,7 @@ describe("fall-through 4 — the consultation request list", () => {
 describe("fall-through 5 — the expert appointments list", () => {
   it("hands the resolved Scope down whole rather than a hand-rolled filter", async () => {
     vi.resetModules();
-    const readConsultantAppointmentsPage: Mock = vi.fn(async function () {
+    const readExpertAppointmentsPage: Mock = vi.fn(async function () {
       return {
         rows: [],
         nextCursor: null,
@@ -238,9 +238,9 @@ describe("fall-through 5 — the expert appointments list", () => {
       }),
       isPrivileged: () => false,
     }));
-    vi.doMock("../../lib/data/consultant-appointments", () => ({
+    vi.doMock("../../lib/data/expert-appointments", () => ({
       __esModule: true,
-      readConsultantAppointmentsPage,
+      readExpertAppointmentsPage,
     }));
     const { GET } = await import("../../app/api/scheduling/appointments/route");
 
@@ -251,7 +251,7 @@ describe("fall-through 5 — the expert appointments list", () => {
     );
 
     expect(res.status).toBe(200);
-    const args = readConsultantAppointmentsPage.mock.calls[0][0];
+    const args = readExpertAppointmentsPage.mock.calls[0][0];
     expect(args.scope).toEqual({
       kind: "orgMember",
       orgId: ORG,

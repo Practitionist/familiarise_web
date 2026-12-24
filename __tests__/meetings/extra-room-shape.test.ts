@@ -266,7 +266,7 @@ it("rings the class's seats when a class extra goes live, and opens the class", 
   expect(page.recipients).toEqual(["learner-1"]);
   expect(page.payload).toMatchObject({
     planTitle: "Algebra",
-    consultantName: "Hannah",
+    expertName: "Hannah",
     dashboardUrl: expect.stringContaining("class-booking"),
   });
   expect(JSON.stringify(page)).toContain("org-1");

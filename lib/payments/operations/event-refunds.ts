@@ -1460,8 +1460,8 @@ export async function stampClassEndRefundsOwed(
  * ## Who initiated the removal matters for the % (#1005)
  *
  * Historically only organisers hit this helper, so it always passed
- * `isConsultantInitiated: true` into `computeRefundPct` (full
- * `consultantInitiatedPct`, clock ignored). Self-leave reused that path and
+ * `isExpertInitiated: true` into `computeRefundPct` (full
+ * `expertInitiatedPct`, clock ignored). Self-leave reused that path and
  * paid out organiser-fault money even after the session had started — the
  * dialog copy promised "under the event's cancellation policy", which is the
  * attendee notice tiers.

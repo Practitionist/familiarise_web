@@ -196,10 +196,10 @@ function initialsOf(name: string): string {
 
 function withWhom(event: ProcessedEvent): string {
   const collaborators = event.collaborators ?? [];
-  if (collaborators.length === 0) return event.consultantName;
+  if (collaborators.length === 0) return event.expertName;
   if (collaborators.length === 1)
-    return `${event.consultantName} & ${collaborators[0].name}`;
-  return `${event.consultantName} + ${collaborators.length} others`;
+    return `${event.expertName} & ${collaborators[0].name}`;
+  return `${event.expertName} + ${collaborators.length} others`;
 }
 
 /**
@@ -255,11 +255,11 @@ function NextUpCard({
       <div className="flex items-center gap-3">
         <Avatar className="h-10 w-10 shrink-0">
           <AvatarImage
-            src={event.consultantImage ?? undefined}
-            alt={event.consultantName}
+            src={event.expertImage ?? undefined}
+            alt={event.expertName}
           />
           <AvatarFallback className="bg-muted text-xs font-semibold text-muted-foreground">
-            {initialsOf(event.consultantName)}
+            {initialsOf(event.expertName)}
           </AvatarFallback>
         </Avatar>
         <div className="min-w-0 flex-1">
@@ -453,7 +453,7 @@ function lowSessionMentorships(eventsData: TLearnerEventsResponse) {
 
     if (remaining > 1) return [];
     const title = sub.mentorshipPlan.title || "Mentorship";
-    const consultantName =
+    const expertName =
       sub.mentorshipPlan.expertProfile?.user?.name ?? "your expert";
     return [
       {
@@ -463,7 +463,7 @@ function lowSessionMentorships(eventsData: TLearnerEventsResponse) {
           remaining === 1
             ? `1 session left in ${title}`
             : `All sessions completed in ${title}`,
-        body: `Continue working with ${consultantName} by renewing your mentorship.`,
+        body: `Continue working with ${expertName} by renewing your mentorship.`,
         ctaLabel: "Renew mentorship",
         ctaHref: `/checkout/plans/mentorship/${planId}?renewsMentorshipId=${sub.id}`,
       },
@@ -665,7 +665,7 @@ export default function HomeTab({
         basePath,
         lapsedPayLinks: (money?.lapsedPayLinks ?? []).map((link) => ({
           id: link.id,
-          consultantName: link.consultantName,
+          expertName: link.expertName,
           href: link.requestAgainHref,
         })),
         rescheduleProposals: proposalsAwaiting(eventsData, learner?.userId),
@@ -675,7 +675,7 @@ export default function HomeTab({
           .slice(0, RATE_PROMPT_LIMIT)
           .map((s) => ({
             appointmentId: s.appointmentId,
-            consultantName: s.consultantName ?? "your expert",
+            expertName: s.expertName ?? "your expert",
             profileIsPublic: s.profileIsPublic,
           })),
         documentsToRevise: (revisions?.groups ?? [])

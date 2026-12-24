@@ -23,7 +23,7 @@ function show(
     });
     return (
       <FormProvider {...form}>
-        <OpenHoursNote type={type} consultantId="ep-1" />
+        <OpenHoursNote type={type} expertId="ep-1" />
       </FormProvider>
     );
   }
@@ -49,9 +49,9 @@ it("tells a mentorship how many sessions a week fit, for its session length", as
       /Your open hours can fit about 6 sessions a week\./,
     ),
   ).toBeTruthy();
-  expect(hoursLink()).toBe("/dashboard/consultant/ep-1/availability");
+  expect(hoursLink()).toBe("/dashboard/expert/ep-1/availability");
   expect(fetcher).toHaveBeenCalledWith(
-    "/api/dashboard/consultant/ep-1/open-hours?sessionMinutes=90",
+    "/api/dashboard/expert/ep-1/open-hours?sessionMinutes=90",
   );
 });
 
@@ -60,7 +60,7 @@ it.each(["consultation", "mentorship"] as const)(
   async (type) => {
     show(type, { hasHours: false, sessionsAWeek: 0 });
     expect(await screen.findByText(/You have no open hours/)).toBeTruthy();
-    expect(hoursLink()).toBe("/dashboard/consultant/ep-1/availability");
+    expect(hoursLink()).toBe("/dashboard/expert/ep-1/availability");
   },
 );
 

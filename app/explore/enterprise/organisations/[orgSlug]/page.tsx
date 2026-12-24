@@ -24,7 +24,7 @@ import {
   buyerPriceNote,
 } from "@/lib/payments/pricing/display-price";
 import { getOrganizationDigitalProducts } from "@/lib/data/digital-products-public";
-import { DigitalProductsSection } from "@/app/explore/experts/[consultantId]/components/DigitalProductsSection";
+import { DigitalProductsSection } from "@/app/explore/experts/[expertId]/components/DigitalProductsSection";
 import { fetchOrgBySlug } from "./org-reader";
 import { ExpertMiniCard } from "./ExpertMiniCard";
 

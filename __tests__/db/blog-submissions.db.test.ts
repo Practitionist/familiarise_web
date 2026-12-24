@@ -448,7 +448,7 @@ it("lists the queue longest waiting first, with its author", async () => {
   expect(
     submissions.filter((row) => row.author.userId === host.userId),
   ).toMatchObject([
-    { id: first, author: { name: "Database tier consultant" } },
+    { id: first, author: { name: "Database tier expert" } },
     { id: later },
   ]);
 });

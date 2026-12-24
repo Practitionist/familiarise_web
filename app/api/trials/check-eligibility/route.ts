@@ -19,7 +19,7 @@ import {
  *
  * Query params:
  * - learnerProfileId: The learner's profile ID
- * - consultantProfileId: The expert's profile ID
+ * - expertProfileId: The expert's profile ID
  * - mentorshipPlanId: Optional - check if specific plan has trial enabled
  */
 export async function GET(request: NextRequest) {
@@ -29,12 +29,12 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const learnerProfileId = searchParams.get("learnerProfileId");
-  const consultantProfileId = searchParams.get("expertProfileId");
+  const expertProfileId = searchParams.get("expertProfileId");
   const mentorshipPlanId = searchParams.get("mentorshipPlanId");
 
-  if (!learnerProfileId || !consultantProfileId) {
+  if (!learnerProfileId || !expertProfileId) {
     return NextResponse.json(
-      { error: "learnerProfileId and consultantProfileId are required" },
+      { error: "learnerProfileId and expertProfileId are required" },
       { status: 400 },
     );
   }
@@ -43,21 +43,21 @@ export async function GET(request: NextRequest) {
   if (!isPrivileged(session.user.role)) {
     if (
       learnerProfileId !== session.user.learnerProfileId &&
-      consultantProfileId !== session.user.expertProfileId
+      expertProfileId !== session.user.expertProfileId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
   }
 
   // Only the expert sees their own hidden plans; everyone else gets what the public lists show.
-  const isOwner = consultantProfileId === session.user.expertProfileId;
+  const isOwner = expertProfileId === session.user.expertProfileId;
 
   try {
     // Only the pair's live or delivered trial blocks; ended ones stay as history.
     const blockingTrial = await prisma.trial.findFirst({
       where: blockingTrialWhere({
         learnerProfileId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       }),
       orderBy: { requestedAt: "desc" },
       select: {
@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
 
     if (mentorshipPlanId) {
       const plan = await prisma.mentorshipPlan.findFirst({
-        where: { id: mentorshipPlanId, expertProfileId: consultantProfileId },
+        where: { id: mentorshipPlanId, expertProfileId },
         select: {
           trialEnabled: true,
           trialDurationMinutes: true,
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
     // Get all plans with trial enabled for this expert
     const plansWithTrialEnabled = await prisma.mentorshipPlan.findMany({
       where: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         trialEnabled: true,
         ...oneOnOnePlanDiscoverableWhere(),
         ...(isOwner ? {} : { expertProfile: publicExpertProfileWhere }),

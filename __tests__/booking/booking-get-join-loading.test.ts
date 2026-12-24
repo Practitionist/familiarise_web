@@ -69,7 +69,7 @@ const learner: Caller = {
 };
 const expert: Caller = {
   id: "u2",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp1",
 };
 const admin: Caller = { id: "u3", role: "ADMIN" };

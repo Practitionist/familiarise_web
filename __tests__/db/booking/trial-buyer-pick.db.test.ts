@@ -63,7 +63,7 @@ async function pick(
       mentorshipPlanId: plan.id,
       organizationId: null,
       learnerUserId: buyer.userId,
-      consultantUserId: host.userId,
+      expertUserId: host.userId,
       paid,
       agreedPricePaise: paid ? 49_900 : 0,
       startsAt,

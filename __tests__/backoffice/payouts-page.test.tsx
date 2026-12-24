@@ -83,9 +83,9 @@ beforeAll(() => {
 const payout = (overrides: Record<string, unknown> = {}) => ({
   id: "cm9payout00000000000000aa",
   expertProfileId: "profile-1",
-  consultantUserId: "user-1",
-  consultantName: "Asha Rao",
-  consultantEmail: "asha@example.test",
+  expertUserId: "user-1",
+  expertName: "Asha Rao",
+  expertEmail: "asha@example.test",
   amountPaise: 1_250_050,
   currency: "INR",
   status: "PENDING",

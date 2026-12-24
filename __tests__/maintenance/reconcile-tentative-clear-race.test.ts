@@ -430,7 +430,7 @@ describe("reconcile-occurrence-availability × double-booking scan", () => {
       const result = await scan([draftClass(), UNPAID_TRIAL_HOLD]);
       expect(result.doubleBookings).toEqual([
         expect.objectContaining({
-          consultantId: HOST.userId,
+          expertId: HOST.userId,
           appointments: ["draft", "booking"],
         }),
       ]);
@@ -461,7 +461,7 @@ describe("reconcile-occurrence-availability × double-booking scan", () => {
 
     expect(result.doubleBookingsDetected).toBe(1);
     expect(result.doubleBookings[0]).toMatchObject({
-      consultantId: "u-host",
+      expertId: "u-host",
       appointments: ["apt-confirmed", "apt-held"],
     });
     expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);

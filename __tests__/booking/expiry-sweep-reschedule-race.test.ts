@@ -150,7 +150,7 @@ describe("expiry sweep × live reschedule proposals", () => {
             requestedAt: new Date("2026-01-01"),
             requestedBy: { user: { name: "Buyer", email: "" } },
             mentorshipPlan: {
-              expertProfile: { user: { name: "Consultant", email: "" } },
+              expertProfile: { user: { name: "Expert", email: "" } },
             },
           },
         ])
@@ -265,7 +265,7 @@ describe("expiry sweep × live reschedule proposals", () => {
           requestedAt: new Date("2026-01-01"),
           requestedBy: { user: { name: "Buyer", email: "" } },
           mentorshipPlan: {
-            expertProfile: { user: { name: "Consultant", email: "" } },
+            expertProfile: { user: { name: "Expert", email: "" } },
           },
         },
       ])

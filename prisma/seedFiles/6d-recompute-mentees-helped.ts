@@ -3,7 +3,7 @@ import { recomputeMenteesHelped } from "../../lib/profiles/mentees-helped";
 
 /**
  * One pass over every expert, writing the derived
- * `ConsultantProfile.learnersHelpedCount`.
+ * `ExpertProfile.learnersHelpedCount`.
  *
  * The column used to be seeded with a random integer, so this is the first
  * thing that ever made it mean anything: a seeded expert's public stat is
@@ -16,19 +16,19 @@ import { recomputeMenteesHelped } from "../../lib/profiles/mentees-helped";
  * not abort a seed that has already built eight phases of data.
  */
 export async function recomputeAllMenteesHelped(): Promise<void> {
-  const consultants = await prisma.expertProfile.findMany({
+  const experts = await prisma.expertProfile.findMany({
     select: { id: true },
   });
   let written = 0;
   let failed = 0;
-  for (const consultant of consultants) {
+  for (const expert of experts) {
     try {
-      const total = await recomputeMenteesHelped(prisma, consultant.id);
+      const total = await recomputeMenteesHelped(prisma, expert.id);
       if (total !== null) written += 1;
     } catch (error) {
       failed += 1;
       console.error(
-        `  ⚠️ Mentees-helped recompute failed for ${consultant.id}: ${
+        `  ⚠️ Mentees-helped recompute failed for ${expert.id}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

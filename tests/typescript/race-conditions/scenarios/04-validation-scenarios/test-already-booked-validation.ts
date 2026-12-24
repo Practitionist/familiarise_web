@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
 } from "../../utilities/fixtures.js";
 import type { TestConfig, SummaryReport } from "../../utilities/types.js";
 
@@ -33,23 +33,23 @@ async function runTest() {
     category: "04-validation-scenarios",
     concurrentUsers: 3,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 2,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 10, 30);
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     Validation: "Booking registry checks if slot already taken",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
@@ -57,7 +57,7 @@ async function runTest() {
   const startTime = Date.now();
   const results = await executeConcurrentBookings(
     slot.start,
-    consultantId,
+    expertId,
     config.concurrentUsers,
   );
   const duration = Date.now() - startTime;

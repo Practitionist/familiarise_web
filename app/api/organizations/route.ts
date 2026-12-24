@@ -332,7 +332,7 @@ export async function POST(req: NextRequest) {
               registeredRegion: body.registeredRegion ?? null,
               registeredPostalCode: body.registeredPostalCode ?? null,
               registeredCountryCode: body.registeredCountryCode ?? null,
-              // #768 — PAN stored encrypted (parity with ConsultantTaxInfo).
+              // #768 — PAN stored encrypted (parity with ExpertTaxInfo).
               ...(body.pan
                 ? (() => {
                     const { encrypted, last4 } = encryptPAN(body.pan);

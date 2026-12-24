@@ -89,7 +89,7 @@ export async function ladderOverrideAmount(
     );
   }
   const quote = quoteBookingRefund({
-    policy: { ...ctx.policy, consultantInitiatedPct: tierOverridePct },
+    policy: { ...ctx.policy, expertInitiatedPct: tierOverridePct },
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     slotsTotal: ctx.slotsTotal,
     sessionsRemaining: ctx.sessionsRemaining,
@@ -100,7 +100,7 @@ export async function ladderOverrideAmount(
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
     isMentorship: !!appointment.mentorshipId,
-    isConsultantInitiated: true,
+    isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
     refundablePaise: ctx.paidPayment.refundablePaise,

@@ -213,7 +213,7 @@ describe("a consultation confirmed at checkout", () => {
       expect.objectContaining({
         appointmentId: "appt-c",
         learnerName: "Riya",
-        consultantUserId: "host-1",
+        expertUserId: "host-1",
       }),
       undefined,
     );

@@ -11,7 +11,7 @@ vi.mock("../../lib/booking/allocation/idempotency", () => ({
   findIdempotentAllocation: vi.fn(async () => null),
 }));
 vi.mock("../../lib/booking/allocation/identity", () => ({
-  getConsultantProfileId: vi.fn(async () => "cp-1"),
+  getExpertProfileId: vi.fn(async () => "cp-1"),
   getLearnerUserId: vi.fn(async () => null),
 }));
 vi.mock("../../lib/booking/allocation/guards", async () => ({
@@ -27,7 +27,7 @@ vi.mock("../../lib/booking/allocation/event-data", async () => ({
   >("../../lib/booking/allocation/event-data")),
   fetchEventData: vi.fn(async function () {
     return {
-      consultant: { id: "cp-1" },
+      expert: { id: "cp-1" },
       config: { sessionDurationInHours: 0.5 },
       learnerUserId: null,
       organizationId: null,

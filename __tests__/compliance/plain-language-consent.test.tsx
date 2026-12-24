@@ -46,7 +46,7 @@ function expectPlainText(text: string) {
 describe("onboarding consent copy", () => {
   it.each([
     ["learner notice", <DataProtectionNotice key="a" audience="learner" />],
-    ["expert notice", <DataProtectionNotice key="b" audience="consultant" />],
+    ["expert notice", <DataProtectionNotice key="b" audience="expert" />],
     [
       "learner agreement step",
       <LearnerAgreementForm

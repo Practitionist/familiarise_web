@@ -17,11 +17,11 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
-import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET } from "../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import prisma from "@/lib/prisma";
 
-const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
-const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
+const EXPERT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
+const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${EXPERT_ID}`;
 const QUERY =
   "startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC";
 
@@ -52,13 +52,13 @@ function request(ifNoneMatch?: string) {
   });
 }
 
-const params = Promise.resolve({ consultantId: CONSULTANT_ID });
+const params = Promise.resolve({ expertId: EXPERT_ID });
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockedMarker.mockResolvedValue(marker());
   mockedProfile.mockResolvedValue({
-    id: CONSULTANT_ID,
+    id: EXPERT_ID,
     userId: "user-consultant",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: [],

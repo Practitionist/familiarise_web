@@ -825,7 +825,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         deltaPaise: cacheEarnings - journalEarnings,
         details: {
           unit: "paise",
-          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
+          note: "Cached Earnings amounts (ExpertEarnings.platformFee+expertShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
         },
       });
     }
@@ -926,7 +926,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         deltaPaise: rev.refundedSharePaise,
         details: {
           consultantEarningsId: rev.id,
-          note: "ConsultantEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
+          note: "ExpertEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
         },
       });
     }
@@ -1029,9 +1029,9 @@ async function stepClawbackGap(ctx: StepCtx): Promise<void> {
   );
 }
 
-// --- #813 — COMPLETED ConsultantPayout without PAYOUT ledger transaction ---
-async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
-  const completedConsultantPayouts = await ctx.db.expertPayout.findMany({
+// --- #813 — COMPLETED ExpertPayout without PAYOUT ledger transaction ---
+async function stepExpertPayouts(ctx: StepCtx): Promise<void> {
+  const completedExpertPayouts = await ctx.db.expertPayout.findMany({
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
@@ -1040,20 +1040,20 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
     },
     select: { id: true, amountPaise: true },
   });
-  recordPage(ctx, completedConsultantPayouts);
-  const consultantPayoutTxns = await ctx.db.ledgerTransaction.findMany({
+  recordPage(ctx, completedExpertPayouts);
+  const expertPayoutTxns = await ctx.db.ledgerTransaction.findMany({
     where: {
       idempotencyKey: {
-        in: completedConsultantPayouts.map((p) => `payout:${p.id}`),
+        in: completedExpertPayouts.map((p) => `payout:${p.id}`),
       },
     },
     select: { idempotencyKey: true },
   });
-  const consultantPayoutTxnKeys = new Set(
-    consultantPayoutTxns.map((t) => t.idempotencyKey),
+  const expertPayoutTxnKeys = new Set(
+    expertPayoutTxns.map((t) => t.idempotencyKey),
   );
-  for (const p of completedConsultantPayouts) {
-    if (!consultantPayoutTxnKeys.has(`payout:${p.id}`)) {
+  for (const p of completedExpertPayouts) {
+    if (!expertPayoutTxnKeys.has(`payout:${p.id}`)) {
       ctx.findings.push({
         kind: "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
         payoutId: p.id,
@@ -1061,8 +1061,8 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
         actualPaise: 0,
         deltaPaise: p.amountPaise,
         details: {
-          scope: "consultant",
-          note: "ConsultantPayout.status=COMPLETED but no PAYOUT ledger transaction.",
+          scope: "expert",
+          note: "ExpertPayout.status=COMPLETED but no PAYOUT ledger transaction.",
         },
       });
     }
@@ -1538,7 +1538,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
   const organizationIds = organizations.map((organization) => organization.id);
   ctx.counts.orgsChecked += organizations.length;
   const cutoff = new Date(ctx.now.getTime() - PENDING_TRUST_PARK_STALE_MS);
-  const [consultantParks, orgParks] = await Promise.all([
+  const [expertParks, orgParks] = await Promise.all([
     ctx.db.expertEarnings.findMany({
       where: {
         status: "PENDING_TRUST",
@@ -1575,7 +1575,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
   ]);
 
   const rows: PendingTrustParkRow[] = [];
-  for (const ce of consultantParks) {
+  for (const ce of expertParks) {
     // No sponsor org means the gate never parked it.
     if (!ce.payment.organizationId) continue;
     rows.push({
@@ -1683,7 +1683,7 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
   [
     "consultantPayouts",
     async (ctx) => {
-      if (!ctx.opts.organizationId) await stepConsultantPayouts(ctx);
+      if (!ctx.opts.organizationId) await stepExpertPayouts(ctx);
     },
   ],
   ["splitSums", stepSplitSums],

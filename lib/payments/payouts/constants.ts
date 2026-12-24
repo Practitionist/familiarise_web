@@ -13,7 +13,7 @@ export const PAYOUT_CONSTANTS = {
   PLATFORM_FEE_PERCENTAGE: 20,
 
   /** Expert share percentage (80%) */
-  CONSULTANT_SHARE_PERCENTAGE: 80,
+  EXPERT_SHARE_PERCENTAGE: 80,
 
   /** Minimum payout amount in paise (₹250) */
   MINIMUM_PAYOUT_AMOUNT: 25000,

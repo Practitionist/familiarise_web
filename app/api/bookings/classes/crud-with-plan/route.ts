@@ -41,7 +41,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { addMonths } from "date-fns";
 import { findOrCreateTopics, transformNestedPlanTopics } from "@/lib/topics";
-import { checkConsultantVerification } from "@/lib/verification";
+import { checkExpertVerification } from "@/lib/verification";
 import { countWebinarParticipants } from "@/lib/payments/utils/participants";
 import {
   CapacityBelowEnrollmentError,
@@ -64,9 +64,9 @@ import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
 import { buildOccurrence } from "@/lib/appointments/occurrences";
 import {
   assertCollaboratorsAvailableForWindows,
-  assertConsultantAvailableForWindows,
+  assertExpertAvailableForWindows,
   CollaboratorUnavailableError,
-  ConsultantScheduleConflictError,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -232,9 +232,7 @@ export async function POST(request: NextRequest) {
 
     // Verification check - expert must be verified to create classes
     if (body.expertProfileId) {
-      const verification = await checkConsultantVerification(
-        body.expertProfileId,
-      );
+      const verification = await checkExpertVerification(body.expertProfileId);
       if (!verification.isVerified) {
         return NextResponse.json(
           {
@@ -274,7 +272,7 @@ export async function POST(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       organizationId,
       topics: topicNames,
       certificateProvided,
@@ -292,7 +290,7 @@ export async function POST(request: NextRequest) {
 
     const resolved = await resolveOfferingOwner({
       noun: "classes",
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       organizationId,
       sessionUserId: session.user.id,
     });
@@ -365,7 +363,7 @@ export async function POST(request: NextRequest) {
       ),
     }));
     const result = await withHostSlotBatch(
-      hostBatchEntries([consultantProfileId], hostWindows),
+      hostBatchEntries([expertProfileId], hostWindows),
       (renewHostBatch) =>
         withSerializableRetry(async () => {
           // Re-armed ahead of each attempt, outside the transaction: a lost grant writes nothing.
@@ -374,7 +372,7 @@ export async function POST(request: NextRequest) {
             async (tx) => {
               await lockHostBatchInTx(
                 tx,
-                hostBatchEntries([consultantProfileId], hostWindows),
+                hostBatchEntries([expertProfileId], hostWindows),
               );
               // 1. Create the class plan using validated data
               const classPlan = await tx.classPlan.create({
@@ -403,7 +401,7 @@ export async function POST(request: NextRequest) {
                   sessionDurationInHours,
                   totalSessions,
                   emailSupport,
-                  expertProfile: { connect: { id: consultantProfileId } },
+                  expertProfile: { connect: { id: expertProfileId } },
                   ...owner.planOwnership,
                   topics: topicIds // Use validated topics here
                     ? { connect: topicIds.map((id: string) => ({ id })) }
@@ -423,7 +421,7 @@ export async function POST(request: NextRequest) {
                 owner,
                 "CLASS",
                 classPlan,
-                consultantProfileId,
+                expertProfileId,
                 hostWindows,
               );
 
@@ -432,7 +430,7 @@ export async function POST(request: NextRequest) {
                 planType: "CLASS",
                 planId: classPlan.id,
                 host: {
-                  profileId: consultantProfileId,
+                  profileId: expertProfileId,
                   userId: owner.hostUserId,
                   namedAs: owner.hostNamedAs,
                 },
@@ -461,7 +459,7 @@ export async function POST(request: NextRequest) {
                                 buildOccurrence({
                                   startsAt: slotStart,
                                   durationInHours: sessionDurationInHours,
-                                  expertProfileId: consultantProfileId,
+                                  expertProfileId,
                                   ordinal: index + 1,
                                 }),
                               ),
@@ -566,7 +564,7 @@ export async function POST(request: NextRequest) {
       );
     }
     // #2010 — host overlap against live hold / co-host commitment / session → 409.
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     // #784 — the owner is denormalized onto group-event slots, so a scheduling
@@ -687,7 +685,7 @@ export async function PATCH(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       topics: topicNames,
       classContents,
       startDate: startDateString,
@@ -746,7 +744,7 @@ export async function PATCH(request: NextRequest) {
     const reassignmentRefusal = await refuseForeignProfileReassignment(
       session.user.id,
       existingPlan.expertProfileId,
-      consultantProfileId,
+      expertProfileId,
     );
     if (reassignmentRefusal) return reassignmentRefusal;
 
@@ -819,13 +817,13 @@ export async function PATCH(request: NextRequest) {
     // retry to match the POST arm; the callback touches `tx` only.
     // Host time this edit can make busy: the live sessions of a class being
     // published, moved or handed to another owner. Lock order: event → batch.
-    const ownerForBatch = consultantProfileId ?? existingPlan.expertProfileId;
+    const ownerForBatch = expertProfileId ?? existingPlan.expertProfileId;
     const touchesHostTime =
       status === "SCHEDULED" ||
       startDateString !== undefined ||
       endDateString !== undefined ||
-      (consultantProfileId !== undefined &&
-        consultantProfileId !== existingPlan.expertProfileId);
+      (expertProfileId !== undefined &&
+        expertProfileId !== existingPlan.expertProfileId);
     const liveSessionsWhere = classToUpdate
       ? {
           appointment: { classId: classToUpdate.id, deletedAt: null },
@@ -984,9 +982,9 @@ export async function PATCH(request: NextRequest) {
                     updateData.whatsIncluded = whatsIncluded;
                   if (faqs !== undefined)
                     updateData.faqs = faqReplaceNested(faqs);
-                  if (consultantProfileId !== undefined)
+                  if (expertProfileId !== undefined)
                     updateData.expertProfile = {
-                      connect: { id: consultantProfileId },
+                      connect: { id: expertProfileId },
                     };
 
                   // Spread the contents update if any (only if classContents was in validatedData)
@@ -1081,11 +1079,10 @@ export async function PATCH(request: NextRequest) {
                           },
                         },
                       });
-                      const consultantUserId =
-                        existingPlan.expertProfile?.userId;
+                      const expertUserId = existingPlan.expertProfile?.userId;
                       const enrolledCount = countWebinarParticipants(
                         classAppointment,
-                        consultantUserId ? [consultantUserId] : [],
+                        expertUserId ? [expertUserId] : [],
                       );
                       if (maxParticipants < enrolledCount) {
                         throw new CapacityBelowEnrollmentError(
@@ -1205,15 +1202,15 @@ export async function PATCH(request: NextRequest) {
 
                     const effectiveClassStatus = status ?? updatedClass.status;
                     const ownerChanged = Boolean(
-                      consultantProfileId &&
-                      consultantProfileId !== existingPlan.expertProfileId,
+                      expertProfileId &&
+                      expertProfileId !== existingPlan.expertProfileId,
                     );
                     // A published class holds its sessions; so does a draft handed to another owner.
                     const holdsTime =
                       effectiveClassStatus === "SCHEDULED" ||
                       (effectiveClassStatus === "DRAFT" && ownerChanged);
                     const ownerProfileId =
-                      consultantProfileId ??
+                      expertProfileId ??
                       updatedClassPlan.expertProfile?.id ??
                       existingPlan.expertProfile?.id;
                     let ownerUserId: string | undefined;
@@ -1283,9 +1280,9 @@ export async function PATCH(request: NextRequest) {
                         });
                       }
                       if (holdsTime && ownerProfileId && windows.length > 0) {
-                        await assertConsultantAvailableForWindows(tx, {
+                        await assertExpertAvailableForWindows(tx, {
                           expertProfileId: ownerProfileId,
-                          consultantUserId: ownerUserId,
+                          expertUserId: ownerUserId,
                           windows,
                           excludeAppointmentIds,
                         });
@@ -1444,7 +1441,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
     // #2010 — host overlap against live hold / co-host commitment / session → 409.
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     // #784 — owner overlap on the shared exclusion constraint → 409, not 500.

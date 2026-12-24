@@ -62,7 +62,7 @@ const person = ({ id, name, email = null }: Person) => ({
 function consultation(opts: {
   id: string;
   title?: string;
-  consultant: Person;
+  expert: Person;
   learner: Person;
   startsAt?: Date;
   createdAt?: Date;
@@ -74,8 +74,8 @@ function consultation(opts: {
       title: opts.title ?? "Career plan",
       organizationId: null,
       expertProfile: {
-        id: `cp-${opts.consultant.id}`,
-        user: person(opts.consultant),
+        id: `cp-${opts.expert.id}`,
+        user: person(opts.expert),
       },
     },
     requestedBy: { user: person(opts.learner) },
@@ -283,7 +283,7 @@ describe("what the query asks of the database", () => {
 
 describe("the rows it returns", () => {
   it("labels a learner's row with the expert and points at the real channel", async () => {
-    const consultant = {
+    const expert = {
       id: "karen",
       name: "Karen Anderson",
       email: "karen@x.io",
@@ -291,7 +291,7 @@ describe("the rows it returns", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",
-        consultant,
+        expert,
         learner: VIEWER,
         startsAt: new Date("2026-11-03T09:00:00Z"),
       }),
@@ -316,7 +316,7 @@ describe("the rows it returns", () => {
       email: "asha.rao@mail.io",
     };
     mockConsultations.mockResolvedValue([
-      consultation({ id: "c1", consultant: VIEWER, learner }),
+      consultation({ id: "c1", expert: VIEWER, learner }),
     ]);
 
     const byEmail = (await search({ q: "mail.io" })).body;
@@ -330,7 +330,7 @@ describe("the rows it returns", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",
-        consultant: {
+        expert: {
           id: "karen",
           name: "Karen Anderson",
           email: "karen@secret.io",
@@ -376,10 +376,10 @@ describe("the rows it returns", () => {
 
   it("skips a legacy self-booked row instead of failing the search", async () => {
     mockConsultations.mockResolvedValue([
-      consultation({ id: "self", consultant: VIEWER, learner: VIEWER }),
+      consultation({ id: "self", expert: VIEWER, learner: VIEWER }),
       consultation({
         id: "ok",
-        consultant: { id: "karen", name: "Karen Anderson" },
+        expert: { id: "karen", name: "Karen Anderson" },
         learner: VIEWER,
       }),
     ]);
@@ -395,12 +395,12 @@ describe("ranking and the cap", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "f",
-        consultant: { id: "frank", name: "Frank Lee" },
+        expert: { id: "frank", name: "Frank Lee" },
         learner: VIEWER,
       }),
       consultation({
         id: "r",
-        consultant: { id: "rahul", name: "Rahul Das" },
+        expert: { id: "rahul", name: "Rahul Das" },
         learner: VIEWER,
       }),
     ]);
@@ -412,12 +412,12 @@ describe("ranking and the cap", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "a",
-        consultant: { id: "a", name: "Aaron" },
+        expert: { id: "a", name: "Aaron" },
         learner: VIEWER,
       }),
       consultation({
         id: "z",
-        consultant: { id: "z", name: "Zoya" },
+        expert: { id: "z", name: "Zoya" },
         learner: VIEWER,
         startsAt: new Date("2026-11-03T09:00:00Z"),
       }),
@@ -433,13 +433,13 @@ describe("ranking and the cap", () => {
         consultation({
           id: `k${i}`,
           title: `Plan ${i}`,
-          consultant: karen,
+          expert: karen,
           learner: VIEWER,
         }),
       ),
       consultation({
         id: "liam",
-        consultant: { id: "liam", name: "Liam Anderson" },
+        expert: { id: "liam", name: "Liam Anderson" },
         learner: VIEWER,
       }),
     ]);
@@ -454,7 +454,7 @@ describe("ranking and the cap", () => {
       Array.from({ length: 30 }, (_, i) =>
         consultation({
           id: `c${i}`,
-          consultant: {
+          expert: {
             id: `p${i}`,
             name: `Person ${String(i).padStart(2, "0")}`,
           },
@@ -471,7 +471,7 @@ describe("people mode (the New message picker)", () => {
   const person = (id: string, name: string) =>
     consultation({
       id,
-      consultant: { id: `p-${id}`, name },
+      expert: { id: `p-${id}`, name },
       learner: VIEWER,
     });
 
@@ -523,7 +523,7 @@ describe("people mode (the New message picker)", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",
-        consultant: VIEWER,
+        expert: VIEWER,
         learner: { id: "asha", name: null, email: "asha@mail.io" },
       }),
     ]);
@@ -553,7 +553,7 @@ describe("people mode (the New message picker)", () => {
       Array.from({ length: 60 }, (_, i) =>
         consultation({
           id: `c${i}`,
-          consultant: {
+          expert: {
             id: `p${i}`,
             name: `Person ${String(i).padStart(2, "0")}`,
           },
@@ -578,13 +578,13 @@ describe("people mode (the New message picker)", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "old",
-        consultant: { id: "a", name: "Rahul Das" },
+        expert: { id: "a", name: "Rahul Das" },
         learner: VIEWER,
         createdAt: new Date("2020-01-01T00:00:00Z"),
       }),
       consultation({
         id: "new",
-        consultant: { id: "b", name: "Frank Lee" },
+        expert: { id: "b", name: "Frank Lee" },
         learner: VIEWER,
         createdAt: new Date("2026-06-01T00:00:00Z"),
       }),

@@ -23,7 +23,7 @@ import { buildIcs } from "@/lib/appointments/ics";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import type { AppointmentChatTarget } from "@/lib/appointments/adapter";
 import {
-  consultantUserIdOf,
+  expertUserIdOf,
   useLearnerAppointmentsAdapter,
 } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { seatLapsedOrReleased } from "@/lib/appointments/status";
@@ -230,7 +230,7 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
   const rawSub = rawAppt?.mentorship ?? undefined;
   const rawConsultation = rawAppt?.consultation ?? undefined;
 
-  const expertUserId = seatGone ? null : consultantUserIdOf(vm);
+  const expertUserId = seatGone ? null : expertUserIdOf(vm);
 
   const mentorshipPlanId =
     rawSub?.mentorshipPlan?.id ?? rawSub?.mentorshipPlanId ?? null;

@@ -57,7 +57,7 @@ vi.mock("../../lib/payments/payouts/payout-service", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/payout-service")
   >("../../lib/payments/payouts/payout-service")),
-  parkConsultantPayoutForOperator: vi.fn(async () => "parked"),
+  parkExpertPayoutForOperator: vi.fn(async () => "parked"),
 }));
 
 // A held payout is reported once per run through the run failure reporter.

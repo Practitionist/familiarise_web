@@ -22,12 +22,12 @@ import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { isSlotStillOffered } from "../../app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "../../app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import {
   availabilityQueryKey,
   useAvailabilityWindow,
 } from "../../lib/scheduling/use-availability-window";
-import { useChooseAnotherTime } from "../../app/explore/experts/[consultantId]/hooks/useChooseAnotherTime";
+import { useChooseAnotherTime } from "../../app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
 import { useToast } from "../../hooks/use-toast";
 import {
   createGridPollInterval,
@@ -92,7 +92,7 @@ describe("the learner grid poll", () => {
     const seen: unknown[] = [];
     function Probe() {
       const { data } = useAvailabilityWindow({
-        consultantId: "cp-1",
+        expertId: "cp-1",
         startUtc: START,
         endUtc: END,
         timezone: "UTC",

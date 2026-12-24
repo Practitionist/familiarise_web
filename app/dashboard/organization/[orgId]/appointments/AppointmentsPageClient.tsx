@@ -190,7 +190,7 @@ function openMove(row: AppointmentRow): OpenRescheduleInput | null {
   const open = row.rescheduleRequests?.[0];
   if (!open) return null;
   return {
-    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
     proposedStartsAt: null,
     originalStartsAt: null,
     expiresAt: open.expiresAt,

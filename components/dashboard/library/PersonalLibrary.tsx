@@ -79,7 +79,7 @@ export function PersonalLibrary({
   profileId,
   artifact,
 }: Readonly<{
-  tree: "learner" | "consultant";
+  tree: "learner" | "expert";
   profileId: string;
   artifact: "documents" | "recordings";
 }>) {

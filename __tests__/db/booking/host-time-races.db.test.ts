@@ -114,15 +114,15 @@ vi.mock("../../../lib/collaborators/availability", async () => {
   >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (
-      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    assertExpertAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertExpertAvailableForWindows>
     ) => {
       const g = publishGate.current;
       if (g) {
         publishGate.current = null;
         await g.park();
       }
-      return actual.assertConsultantAvailableForWindows(...args);
+      return actual.assertExpertAvailableForWindows(...args);
     },
   };
 });

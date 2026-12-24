@@ -100,18 +100,14 @@ export function PayoutDecisionDialog({
         if (!open) onClose();
       }}
       title={copy.title}
-      description={`${amount} to ${payout.consultantName}.`}
+      description={`${amount} to ${payout.expertName}.`}
       confirmLabel={copy.confirm}
       tone={decision === "reject" ? "destructive" : "default"}
       requireReason={{ label: copy.reason }}
       requireTyped={typed}
       warning={
         decision === "approve"
-          ? payoutApprovalWarning(
-              livePayoutsEnabled,
-              amount,
-              payout.consultantName,
-            )
+          ? payoutApprovalWarning(livePayoutsEnabled, amount, payout.expertName)
           : undefined
       }
       onConfirm={async ({ reason, typed: confirm }) => {

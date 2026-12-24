@@ -114,14 +114,12 @@ export async function PATCH(
           context: { route: DETAIL_ROUTE, action: "patch", appointmentId },
         });
       }
-      const consultantUserId =
-        consultation.consultationPlan.expertProfile.userId;
-      const consultantProfileId =
-        consultation.consultationPlan.expertProfile.id;
+      const expertUserId = consultation.consultationPlan.expertProfile.userId;
+      const expertProfileId = consultation.consultationPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
-        personal: { kind: "consultant", profileId: consultantProfileId },
+        personal: { kind: "expert", profileId: expertProfileId },
       });
       const bucket = Math.floor(Date.now() / 300_000);
       const updated = await prisma.$transaction(async (tx) => {
@@ -135,7 +133,7 @@ export async function PATCH(
           },
           data: { requestNotes: parsed.data.requestNotes },
         });
-        if (res.count > 0 && consultantUserId) {
+        if (res.count > 0 && expertUserId) {
           const dedupeKey = `request-notes-updated:${appointmentId}:${bucket}`;
           const payload = {
             ...notificationScope(appointment.organizationId),
@@ -147,7 +145,7 @@ export async function PATCH(
           };
           const transactionId = deriveTransactionId(
             NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            [consultantUserId],
+            [expertUserId],
             payload,
             dedupeKey,
           );
@@ -159,7 +157,7 @@ export async function PATCH(
             : null;
           const bell = await stageBell(tx, {
             workflowId: NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            recipients: [consultantUserId],
+            recipients: [expertUserId],
             payload,
             dedupeKey,
           });
@@ -178,13 +176,13 @@ export async function PATCH(
         );
       }
       const emailRows =
-        consultantUserId && !updated.deduplicated
+        expertUserId && !updated.deduplicated
           ? await stageNewBookingRequestEmail(prisma, {
               requestId: `${consultation.id}:notes:${bucket}`,
-              consultantUserId,
-              consultantName:
+              expertUserId,
+              expertName:
                 consultation.consultationPlan.expertProfile.user?.name ??
-                "Consultant",
+                "Expert",
               learnerName: consultation.requestedBy.user.name ?? "A learner",
               planTitle: consultation.consultationPlan.title,
               appointmentType: "Consultation",
@@ -216,12 +214,12 @@ export async function PATCH(
           context: { route: DETAIL_ROUTE, action: "patch", appointmentId },
         });
       }
-      const consultantUserId = mentorship.mentorshipPlan.expertProfile.userId;
-      const consultantProfileId = mentorship.mentorshipPlan.expertProfile.id;
+      const expertUserId = mentorship.mentorshipPlan.expertProfile.userId;
+      const expertProfileId = mentorship.mentorshipPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
-        personal: { kind: "consultant", profileId: consultantProfileId },
+        personal: { kind: "expert", profileId: expertProfileId },
       });
       const bucket = Math.floor(Date.now() / 300_000);
       const updated = await prisma.$transaction(async (tx) => {
@@ -235,7 +233,7 @@ export async function PATCH(
           },
           data: { requestNotes: parsed.data.requestNotes },
         });
-        if (res.count > 0 && consultantUserId) {
+        if (res.count > 0 && expertUserId) {
           const dedupeKey = `request-notes-updated:${appointmentId}:${bucket}`;
           const payload = {
             ...notificationScope(appointment.organizationId),
@@ -247,7 +245,7 @@ export async function PATCH(
           };
           const transactionId = deriveTransactionId(
             NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            [consultantUserId],
+            [expertUserId],
             payload,
             dedupeKey,
           );
@@ -259,7 +257,7 @@ export async function PATCH(
             : null;
           const bell = await stageBell(tx, {
             workflowId: NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            recipients: [consultantUserId],
+            recipients: [expertUserId],
             payload,
             dedupeKey,
           });
@@ -278,13 +276,12 @@ export async function PATCH(
         );
       }
       const emailRows =
-        consultantUserId && !updated.deduplicated
+        expertUserId && !updated.deduplicated
           ? await stageNewBookingRequestEmail(prisma, {
               requestId: `${mentorship.id}:notes:${bucket}`,
-              consultantUserId,
-              consultantName:
-                mentorship.mentorshipPlan.expertProfile.user?.name ??
-                "Consultant",
+              expertUserId,
+              expertName:
+                mentorship.mentorshipPlan.expertProfile.user?.name ?? "Expert",
               learnerName: mentorship.requestedBy.user.name ?? "A learner",
               planTitle: mentorship.mentorshipPlan.title,
               appointmentType: "mentorship",

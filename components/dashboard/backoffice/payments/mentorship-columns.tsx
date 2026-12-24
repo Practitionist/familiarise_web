@@ -41,15 +41,15 @@ export function mentorshipColumns({
       header: "Expert",
       className: "max-w-[12rem]",
       cell: (mentorship) =>
-        mentorship.consultantUserId && canOpenUsers ? (
+        mentorship.expertUserId && canOpenUsers ? (
           <Link
-            href={`${basePath}/users/${encodeURIComponent(mentorship.consultantUserId)}`}
+            href={`${basePath}/users/${encodeURIComponent(mentorship.expertUserId)}`}
             className="font-medium text-foreground underline-offset-4 hover:underline"
           >
-            {mentorship.consultantName ?? "Expert"}
+            {mentorship.expertName ?? "Expert"}
           </Link>
         ) : (
-          (mentorship.consultantName ?? "—")
+          (mentorship.expertName ?? "—")
         ),
     },
     {

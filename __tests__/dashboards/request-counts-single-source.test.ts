@@ -32,7 +32,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { GET as getInbox } from "@/app/api/bookings/inbox/route";
-import { readConsultantNeedsYou } from "@/lib/data/consultant-needs-you";
+import { readExpertNeedsYou } from "@/lib/data/expert-needs-you";
 import {
   BEING_MOVED,
   countOpenRequestsForCap,
@@ -55,7 +55,7 @@ beforeEach(() => {
   m.expertReview.count.mockResolvedValue(0);
   (requireApiAuth as Mock).mockResolvedValue({
     session: {
-      user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "u-1", role: "EXPERT", expertProfileId: "cp-1" },
     },
   });
 });
@@ -72,7 +72,7 @@ describe("one requests-to-answer number", () => {
     );
     expect((await badge.json()).toAnswer).toBe(count);
 
-    const home = await readConsultantNeedsYou("cp-1");
+    const home = await readExpertNeedsYou("cp-1");
     expect(home.requestsToAnswer).toBe(count);
 
     const summary = await getNeedsYouSummary("u-1", "cp-1");
@@ -82,7 +82,7 @@ describe("one requests-to-answer number", () => {
   });
 
   it("counts only invitations on live webinar and class plans, as the Collaborations page lists them", async () => {
-    await readConsultantNeedsYou("cp-1");
+    await readExpertNeedsYou("cp-1");
     expect(m.collaborator.count).toHaveBeenCalledWith({
       where: {
         expertProfileId: "cp-1",
@@ -135,7 +135,7 @@ describe("a move past its deadline is not a request to answer", () => {
 
 it("Home's reschedule replies leave out a proposal past its deadline", async () => {
   const now = new Date("2026-11-15T12:00:00Z");
-  await readConsultantNeedsYou("cp-1", now);
+  await readExpertNeedsYou("cp-1", now);
   const [{ where }] = m.rescheduleRequest.findMany.mock.calls[0];
   expect(where).toMatchObject({
     status: "PENDING_REVIEW",
@@ -164,7 +164,7 @@ it("Home's owed make-ups count a confirmed void's 14 days from its confirmation 
     ])
     .mockResolvedValueOnce([]);
 
-  const home = await readConsultantNeedsYou("cp-1", now);
+  const home = await readExpertNeedsYou("cp-1", now);
 
   expect(home.owedMakeUps).toEqual([
     {

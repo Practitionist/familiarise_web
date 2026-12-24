@@ -217,11 +217,11 @@ export async function acceptProposal(args: {
         })
       : null;
     if (detail && appt && parties && released && detail.proposedTimes[0]) {
-      const { planTitle, consultantUser, learnerUser } = parties;
+      const { planTitle, expertUser, learnerUser } = parties;
       const recipient = detail.initiatedById;
       const other =
         learnerUser.id === detail.initiatedById
-          ? consultantUser.id
+          ? expertUser.id
           : learnerUser.id;
       const userIds = [recipient, other].filter(
         (id): id is string => !!id && id !== recipient,
@@ -230,7 +230,7 @@ export async function acceptProposal(args: {
         ...notificationScope(appt.organizationId),
         appointmentId: appt.id,
         appointmentType: appt.appointmentType,
-        consultantName: consultantUser.name || "Consultant",
+        expertName: expertUser.name || "Expert",
         learnerName: learnerUser.name || "Learner",
         planTitle,
         dashboardUrl: notificationHref(appt.organizationId, "appointments"),
@@ -511,10 +511,10 @@ export async function declineProposal(args: {
     const appt = detail?.appointment;
     const parties = appt ? rescheduleParties(appt) : null;
     if (detail && parties && appt) {
-      const { planTitle, consultantUser, learnerUser } = parties;
+      const { planTitle, expertUser, learnerUser } = parties;
       const declinedUserIds = [
         detail.initiatedById,
-        consultantUser.id,
+        expertUser.id,
         learnerUser.id,
       ].filter((id, i, arr) => arr.indexOf(id) === i);
       // The earliest session the booking still owes, so the copy can name a
@@ -541,7 +541,7 @@ export async function declineProposal(args: {
           ...notificationScope(appt.organizationId),
           appointmentId: appt.id,
           appointmentType: appt.appointmentType,
-          consultantName: consultantUser.name || "Consultant",
+          expertName: expertUser.name || "Expert",
           learnerName: learnerUser.name || "Learner",
           planTitle,
           dashboardUrl: notificationHref(appt.organizationId, "appointments"),

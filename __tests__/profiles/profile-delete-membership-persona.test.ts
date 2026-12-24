@@ -61,7 +61,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
 vi.mock("../../lib/booking/active-appointments", () => ({
   checkActiveAppointments: async () => ({ hasActive: false, details: [] }),
 }));
-vi.mock("../../app/api/user/consultants/utils/learner-bookings", () => ({
+vi.mock("../../app/api/user/experts/utils/learner-bookings", () => ({
   checkLearnerActiveBookings: async () => ({
     hasActive: false,
     details: [],
@@ -71,7 +71,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
-import { DELETE as deleteExpert } from "@/app/api/user/consultants/[id]/route";
+import { DELETE as deleteExpert } from "@/app/api/user/experts/[id]/route";
 import { DELETE as deleteLearner } from "@/app/api/user/learners/[id]/route";
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -83,7 +83,7 @@ beforeEach(() => vi.clearAllMocks());
 it.each([
   [
     "expert",
-    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    () => deleteExpert(call("/api/user/experts/ep-1"), params("ep-1")),
   ],
   [
     "learner",
@@ -126,7 +126,7 @@ const keyRefusal = (constraint: string) =>
 describe.each([
   [
     "expert",
-    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    () => deleteExpert(call("/api/user/experts/ep-1"), params("ep-1")),
     (error: unknown) => mockTransaction.mockRejectedValue(error),
   ],
   [

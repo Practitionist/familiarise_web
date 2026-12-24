@@ -63,7 +63,7 @@ const SCAN_LIMIT = 500;
 
 export async function findUncoveredUpcoming(
   db: Pick<Tx, "appointmentOccurrence">,
-  consultantProfileId: string,
+  expertProfileId: string,
   published: {
     scheduleType: "WEEKLY" | "CUSTOM";
     weeklyRows: WeeklyCoverageRow[];
@@ -75,7 +75,7 @@ export async function findUncoveredUpcoming(
   // (requests, unpaid approvals, checkouts, pending reschedules), never a lapsed hold.
   const occurrences = await db.appointmentOccurrence.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       startsAt: { gte: now },
       appointment: { deletedAt: null, NOT: buildDeadHoldFilter(now) },
@@ -146,7 +146,7 @@ export async function previewNewlyUncovered(
     | "appointmentOccurrence"
     | "appointment"
   >,
-  consultantProfileId: string,
+  expertProfileId: string,
   proposed: {
     scheduleType: "WEEKLY" | "CUSTOM";
     weeklyRows: WeeklyCoverageRow[];
@@ -155,7 +155,7 @@ export async function previewNewlyUncovered(
   now: Date = new Date(),
 ): Promise<{ sessions: PreviewSession[]; customDatesRemoved: number }> {
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       scheduleType: true,
       availabilityWindowsWeekly: { select: WEEKLY_COVERAGE_SELECT },
@@ -166,7 +166,7 @@ export async function previewNewlyUncovered(
   const [before, after] = await Promise.all([
     findUncoveredUpcoming(
       db,
-      consultantProfileId,
+      expertProfileId,
       {
         scheduleType: profile.scheduleType,
         weeklyRows: partitionWeeklyRows(profile.availabilityWindowsWeekly)
@@ -175,7 +175,7 @@ export async function previewNewlyUncovered(
       },
       now,
     ),
-    findUncoveredUpcoming(db, consultantProfileId, proposed, now),
+    findUncoveredUpcoming(db, expertProfileId, proposed, now),
   ]);
   const already = new Set(before.appointmentIds);
   const newly = after.sessions.filter((s) => !already.has(s.appointmentId));
@@ -230,11 +230,11 @@ export async function settleAvailabilityWrite(
     | "availabilityWindowCustom"
     | "appointmentOccurrence"
   >,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date = new Date(),
 ): Promise<AvailabilityWriteSettlement> {
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       scheduleType: true,
       // No `deletedAt` filter: availability rows are removed by `deleteMany`
@@ -249,12 +249,12 @@ export async function settleAvailabilityWrite(
   const weekly = partitionWeeklyRows(profile?.availabilityWindowsWeekly ?? []);
   reportIncompleteWeeklyRows(weekly.refused, {
     op: "settle-availability-write",
-    expertProfileId: consultantProfileId,
+    expertProfileId,
   });
   const uncoveredUpcoming = profile
     ? await findUncoveredUpcoming(
         db,
-        consultantProfileId,
+        expertProfileId,
         {
           scheduleType: profile.scheduleType,
           weeklyRows: weekly.usable,
@@ -265,7 +265,7 @@ export async function settleAvailabilityWrite(
     : NONE_UNCOVERED;
   const profileCompletion = await recomputeProfileCompletion(
     db,
-    consultantProfileId,
+    expertProfileId,
     now,
   );
   return { uncoveredUpcoming, profileCompletion };

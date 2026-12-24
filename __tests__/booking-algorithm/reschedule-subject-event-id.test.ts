@@ -19,7 +19,7 @@ function consultationDetail(
 ): TAppointmentDetail {
   const consultationId =
     overrides.consultationId ?? "329c0b89-0648-4f8e-82e4-25811cdea440";
-  const consultantProfileId = overrides.expertProfileId ?? "cp-uuid-1";
+  const expertProfileId = overrides.expertProfileId ?? "cp-uuid-1";
   return {
     appointment: {
       id: "appt-uuid-1",
@@ -47,7 +47,7 @@ function consultationDetail(
           title: "Career chat",
           durationInHours: 2,
           expertProfile: {
-            id: consultantProfileId,
+            id: expertProfileId,
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },
           },

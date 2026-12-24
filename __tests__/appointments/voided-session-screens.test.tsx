@@ -5,7 +5,7 @@
 import { expect, it } from "vitest";
 
 import { slotStatus } from "@/components/appointments/SessionTimeline";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
@@ -102,11 +102,11 @@ it.each([
         webinarPlan: { title: "Talk", expertProfile: expert },
       },
     } as unknown as TAppointmentWithSeats;
-    const [vm] = mapConsultantAppointments(
-      { appointments: [host], consultantId: "cp-1" },
+    const [vm] = mapExpertAppointments(
+      { appointments: [host], expertId: "cp-1" },
       NOW,
     );
-    expect(appointmentStatusChip(vm, "consultant").label).toBe("Missed");
+    expect(appointmentStatusChip(vm, "expert").label).toBe("Missed");
   },
 );
 
@@ -152,7 +152,7 @@ const header = (detail: TAppointmentDetail) =>
   deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: "me",
-      names: { payer: "Me", consultant: "Hannah" },
+      names: { payer: "Me", expert: "Hannah" },
       sponsorOrgName: null,
     }),
     "LEARNER",

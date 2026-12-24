@@ -68,7 +68,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 const BUYER = "buyer-user-1";
-const CONSULTANT = "consultant-user-1";
+const EXPERT = "consultant-user-1";
 const PLAN = "plan-1";
 
 /** The held window: 48 h out, one hour long, stored as two 30-minute atoms. */
@@ -203,7 +203,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
       tx,
       checkoutInput(WINDOW_START, WINDOW_END),
       BUYER,
-      CONSULTANT,
+      EXPERT,
     );
 
     expect(result.selfHoldAppointmentIds).toEqual([HOLD_APPOINTMENT_ID]);
@@ -215,7 +215,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(WINDOW_START, WINDOW_END),
         "other-buyer",
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });
@@ -226,7 +226,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(WINDOW_START, WINDOW_END, "CARD"),
         BUYER,
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });
@@ -239,7 +239,7 @@ describe("#1463 the buyer's own live hold does not block their resume", () => {
         tx,
         checkoutInput(shifted, new Date(shifted.getTime() + HOUR_MS)),
         BUYER,
-        CONSULTANT,
+        EXPERT,
       ),
     ).rejects.toThrow("Time slot is already booked");
   });

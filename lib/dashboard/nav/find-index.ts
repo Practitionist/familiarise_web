@@ -103,7 +103,7 @@ const lastSegment = (path: string) =>
   path.split(/[/?#]/).findLast(Boolean) ?? path;
 
 // A personal tree's own Library is the buyer Library that go/library opens.
-const PERSONAL_BASE = /^\/dashboard\/(consultant|learner)\//;
+const PERSONAL_BASE = /^\/dashboard\/(expert|learner)\//;
 
 export function buildFindIndex({
   nav,

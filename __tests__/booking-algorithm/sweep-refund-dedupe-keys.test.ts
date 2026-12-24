@@ -46,8 +46,8 @@ describe("every sweep refund carries a dedupeKey", () => {
   });
 
   // A no-show refund is an owed marker; the marker's key is the dedupeKey.
-  it("lib/booking/consultant-no-show.ts", () => {
-    const src = read("lib/booking/consultant-no-show.ts");
+  it("lib/booking/expert-no-show.ts", () => {
+    const src = read("lib/booking/expert-no-show.ts");
     expect(refundCallSites(src)).toEqual([]);
     expect(src).toContain("key: `consultant-no-show:${paymentId}`");
     expect(src).toContain(

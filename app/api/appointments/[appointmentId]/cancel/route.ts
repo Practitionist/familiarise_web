@@ -684,15 +684,15 @@ function attendeeEmailGroups(
 
 const uniq = (ids: string[]) => Array.from(new Set(ids));
 
-type NoticeCanceller = "consultant" | "learner" | "system";
+type NoticeCanceller = "expert" | "learner" | "system";
 
 // The name the cancellation email gives the canceller; a platform/org actor reads "Familiarise".
 function cancellerName(
   canceller: NoticeCanceller,
-  names: { consultantName?: string; learnerName?: string },
+  names: { expertName?: string; learnerName?: string },
 ): string {
-  if (canceller === "consultant") {
-    return names.consultantName || "The expert";
+  if (canceller === "expert") {
+    return names.expertName || "The expert";
   }
   if (canceller === "learner") {
     return names.learnerName || "The learner";
@@ -847,29 +847,29 @@ export async function POST(
     }
 
     // Extract notification data BEFORE transaction (appointment will be deleted)
-    let consultantUserId: string | undefined;
+    let expertUserId: string | undefined;
     let learnerUserId: string | undefined;
-    let consultantName: string | undefined;
+    let expertName: string | undefined;
     let learnerName: string | undefined;
     let planTitle: string | undefined;
     const appointmentType: string = appointment.appointmentType;
     const dateTime = appointment.occurrences?.[0]?.startsAt?.toISOString();
 
     if (appointment.consultation) {
-      consultantUserId =
+      expertUserId =
         appointment.consultation.consultationPlan?.expertProfile?.user?.id;
       learnerUserId = appointment.consultation.requestedBy?.user?.id;
-      consultantName =
+      expertName =
         appointment.consultation.consultationPlan?.expertProfile?.user?.name ||
         undefined;
       learnerName =
         appointment.consultation.requestedBy?.user?.name || undefined;
       planTitle = appointment.consultation.consultationPlan?.title;
     } else if (appointment.mentorship) {
-      consultantUserId =
+      expertUserId =
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.id;
       learnerUserId = appointment.mentorship.requestedBy?.user?.id;
-      consultantName =
+      expertName =
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ||
         undefined;
       learnerName = appointment.mentorship.requestedBy?.user?.name || undefined;
@@ -880,8 +880,8 @@ export async function POST(
       // attendees are gathered after the refund fan-out below.
       const plan =
         appointment.webinar?.webinarPlan ?? appointment.class?.classPlan;
-      consultantUserId = plan?.expertProfile?.user?.id;
-      consultantName = plan?.expertProfile?.user?.name || undefined;
+      expertUserId = plan?.expertProfile?.user?.id;
+      expertName = plan?.expertProfile?.user?.name || undefined;
       planTitle = plan?.title;
     }
 
@@ -969,7 +969,7 @@ export async function POST(
         ? await eventAttendeesByRail(appointmentId)
         : null;
 
-    const { isConsultantInitiated, isExpertSideCancel, hostProfileId } = actor;
+    const { isExpertInitiated, isExpertSideCancel, hostProfileId } = actor;
 
     let eventKind: "class" | "webinar" | null = null;
     if (appointment.class) eventKind = "class";
@@ -979,8 +979,8 @@ export async function POST(
     const staffCancel = isPrivilegedUser && !isParticipant;
     const hostSide: CancelSide = actor.forOrganisation
       ? "organisation"
-      : "consultant";
-    const partySide: CancelSide = isConsultantInitiated ? hostSide : "learner";
+      : "expert";
+    const partySide: CancelSide = isExpertInitiated ? hostSide : "learner";
     const cancelSide: CancelSide = staffCancel ? "staff" : partySide;
     const eventRefundReason = wholeEventCancelRefundReason(
       eventKind ?? "event",
@@ -1035,7 +1035,7 @@ export async function POST(
                     classId: appointment.classId,
                   })),
                 { appointmentId },
-                isConsultantInitiated ? "host" : "buyer",
+                isExpertInitiated ? "host" : "buyer",
               );
               if (windowRefusal) throw windowRefusal;
               // A void whose negative verdict is unconfirmed may yet be held, so a class's, a
@@ -1078,7 +1078,7 @@ export async function POST(
                       outageVoids: bookingCtx.outageVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isMentorship: !!appointment.mentorship,
-                      isConsultantInitiated,
+                      isExpertInitiated,
                       // Both halves are load-bearing: `free_` with a
                       // non-zero amount is a mixed payment on the money arm.
                       isFreeCreditFunded:
@@ -1239,7 +1239,7 @@ export async function POST(
                 appointment.mentorship &&
                 quoteInput &&
                 paidPayment &&
-                !isConsultantInitiated
+                !isExpertInitiated
               ) {
                 await recordPlanCancelQuote(tx, {
                   appointmentId,
@@ -1589,14 +1589,14 @@ export async function POST(
     );
 
     let canceller: NoticeCanceller = "system";
-    if (isExpertSideCancel) canceller = "consultant";
+    if (isExpertSideCancel) canceller = "expert";
     else if (session.user.id === learnerUserId) canceller = "learner";
 
     // Notification metadata (for fire-and-forget notifications after transaction)
     const notificationMeta = {
-      consultantUserId,
+      expertUserId,
       learnerUserId,
-      consultantName,
+      expertName,
       learnerName,
       planTitle,
       appointmentType,
@@ -1626,7 +1626,7 @@ export async function POST(
     const userIds = Array.from(
       new Set(
         [
-          notificationMeta.consultantUserId,
+          notificationMeta.expertUserId,
           notificationMeta.learnerUserId,
           ...attendeeUserIds,
           ...collaboratorIds,
@@ -1637,7 +1637,7 @@ export async function POST(
     // their switches say; a staff cancel reaches every party but the actor.
     let toldAlways: (string | undefined)[] = [];
     if (staffCancel) toldAlways = userIds;
-    else if (isConsultantInitiated) {
+    else if (isExpertInitiated) {
       toldAlways = [learnerUserId, ...attendeeUserIds];
     }
     const bookedUserIds = toldAlways.filter(
@@ -1670,7 +1670,7 @@ export async function POST(
       const bellPayload = {
         ...notificationScope(appointment.organizationId),
         appointmentType: notificationMeta.appointmentType,
-        consultantName: notificationMeta.consultantName || "Consultant",
+        expertName: notificationMeta.expertName || "Expert",
         learnerName: notificationMeta.learnerName || "Learner",
         planTitle: planTitleOrSessionLabel(
           notificationMeta.planTitle,

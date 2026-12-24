@@ -15,7 +15,7 @@ const mockSession: {
 } = vi.hoisted(() => ({
   user: {
     id: "u-consultant",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   },
@@ -117,7 +117,7 @@ export function resetWithdrawWorld(findAppointment: Mock) {
   mockLockRenewals.length = 0;
   mockSession.user = {
     id: "u-consultant",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   };

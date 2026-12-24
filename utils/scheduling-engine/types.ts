@@ -191,7 +191,7 @@ export interface ConflictDetail {
   appointmentId: string;
   type: "Consultation" | "Mentorship" | "Webinar" | "Class" | "Booking";
   /** On the expert's own calendar; otherwise the learner is the busy party. */
-  onConsultantCalendar: boolean;
+  onExpertCalendar: boolean;
 }
 
 /**
@@ -345,7 +345,7 @@ export interface ProgressInfo {
 /**
  * Expert profile data needed for allocation
  */
-export interface ConsultantAllocationData {
+export interface ExpertAllocationData {
   userId: string;
   scheduleType: "WEEKLY" | "CUSTOM";
   /** Projected from the local columns only; NULL ones are refused by every reader. */

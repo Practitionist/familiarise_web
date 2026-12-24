@@ -68,7 +68,7 @@ test("a learner cancels a free booking, and both dashboards agree", async ({
   const theirSignIn = signInScreen(theirPage);
   await theirSignIn.open();
   await theirSignIn.signIn(EXPERT.email, PASSWORD);
-  await expect(theirPage).toHaveURL(/\/dashboard\/consultant\//);
+  await expect(theirPage).toHaveURL(/\/dashboard\/expert\//);
 
   const theirs = appointmentsScreen(theirPage);
   await theirs.open();

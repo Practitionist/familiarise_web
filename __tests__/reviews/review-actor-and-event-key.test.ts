@@ -146,7 +146,7 @@ describe("reply takedown attribution (#1562)", () => {
 
   it("the expert: AUTHOR and no audit row", async () => {
     mockedAuth.mockResolvedValue({
-      session: { user: { id: "consultant-user", role: "CONSULTANT" } },
+      session: { user: { id: "consultant-user", role: "EXPERT" } },
     } as never);
     const res = await call();
     expect(res.status).toBe(200);

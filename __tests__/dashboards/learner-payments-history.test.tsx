@@ -65,7 +65,7 @@ function row(
     appointmentId: `appt-${id}`,
     hasSupportCase: false,
     planTitle: `Plan ${id}`,
-    consultantName: "Asha Rao",
+    expertName: "Asha Rao",
     organizationId: null,
     discount: null,
     discountBreakdown: { codeDiscountPaise: 0, welcomeDiscountPaise: 0 },
@@ -87,7 +87,7 @@ function row(
       holdExpiresAt: null,
       history: [],
       plan: { pricePaise: 150_000, currency: "INR", sessions: 1 },
-      names: { payer: "you", consultant: "Asha Rao" },
+      names: { payer: "you", expert: "Asha Rao" },
     },
     ...rest,
   };

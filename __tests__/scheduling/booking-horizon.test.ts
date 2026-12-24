@@ -14,7 +14,7 @@ import {
 import { buildDayList } from "@/lib/scheduling/day-list";
 import {
   BUYER_LEGEND_KEYS,
-  CONSULTANT_LEGEND_KEYS,
+  EXPERT_LEGEND_KEYS,
   paintKeyFor,
   SLOT_STATUS_TOKENS,
 } from "@/lib/scheduling/interval-status-tokens";
@@ -48,7 +48,7 @@ describe("the booking horizon", () => {
     // A learner's grid paints it as "Not available"; the reason stays in the cell's name.
     expect(paintKeyFor("beyondHorizon", "learner")).toBe("notAvailable");
     expect(BUYER_LEGEND_KEYS).toContain("notAvailable");
-    expect(CONSULTANT_LEGEND_KEYS).toContain("beyondHorizon");
+    expect(EXPERT_LEGEND_KEYS).toContain("beyondHorizon");
   });
 
   it("paints a flagged free cell with that state on the week grid, and it is not free", () => {

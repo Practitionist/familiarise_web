@@ -81,9 +81,9 @@ export function allocationBatchEntries(
   slotStarts: readonly Date[],
   profileIds: readonly string[],
 ): SlotBatchEntry[] {
-  return profileIds.flatMap((consultantProfileId) =>
+  return profileIds.flatMap((expertProfileId) =>
     slotStarts.map((startsAt) => ({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startsAt,
       endsAt: new Date(startsAt.getTime() + SCHEDULING_INTERVAL_MS),
     })),

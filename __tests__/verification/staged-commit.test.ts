@@ -197,7 +197,7 @@ beforeEach(() => {
   mockHooks.erased = false;
   mockHooks.failAfterCommit = false;
   mockGetSession.mockResolvedValue({
-    user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
+    user: { id: "u1", role: "EXPERT", onboardingCompleted: false },
   });
   vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });

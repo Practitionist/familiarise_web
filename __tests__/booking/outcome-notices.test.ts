@@ -199,7 +199,7 @@ it("stages one proposed-verdict bell per side, dated in each recipient's zone, w
   const host = byUser.get("host")!;
   expect(host.payload.windowClosesAt).toBe("Wed, 25 Nov 2026 · 6:45 AM EST");
   expect(host.payload.reportUrl).toContain(
-    "/dashboard/consultant/cp-1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-1",
+    "/dashboard/expert/cp-1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-1",
   );
   expect(host.payload.message).toContain("only you and our team see");
   // The request page seeds its turn from `?intent=`, which must name a flow category.

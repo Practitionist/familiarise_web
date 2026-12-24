@@ -134,7 +134,7 @@ async function seedEndedPlan() {
       expiresAt: null,
     },
   });
-  const consultantEarning = await prisma.expertEarnings.create({
+  const expertEarning = await prisma.expertEarnings.create({
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
@@ -161,7 +161,7 @@ async function seedEndedPlan() {
   return {
     mentorshipId: mentorship.id,
     paymentId: payment.id,
-    consultantEarningId: consultantEarning.id,
+    expertEarningId: expertEarning.id,
     orgEarningId: orgEarning.id,
   };
 }
@@ -169,9 +169,9 @@ async function seedEndedPlan() {
 type Seeded = Awaited<ReturnType<typeof seedEndedPlan>>;
 
 const statuses = async (s: Seeded) => {
-  const [consultant, org] = [
+  const [expert, org] = [
     await prisma.expertEarnings.findUniqueOrThrow({
-      where: { id: s.consultantEarningId },
+      where: { id: s.expertEarningId },
       select: { status: true, holdUntilAt: true },
     }),
     await prisma.organizationEarnings.findUniqueOrThrow({
@@ -179,7 +179,7 @@ const statuses = async (s: Seeded) => {
       select: { status: true, holdUntilAt: true },
     }),
   ];
-  return { consultant, org };
+  return { expert, org };
 };
 
 /** The plan-end commit with a failing gateway, then the stamped holds run out. */
@@ -196,13 +196,13 @@ async function settleWithFailingGatewayAndLetHoldsLapse(s: Seeded) {
     refundOwedAttempts: 1,
   });
   const stamped = await statuses(s);
-  expect(stamped.consultant.holdUntilAt).not.toBeNull();
+  expect(stamped.expert.holdUntilAt).not.toBeNull();
   expect(stamped.org.holdUntilAt).not.toBeNull();
 
   // The 168 h mentorship hold has passed.
   const lapsed = new Date(Date.now() - HOUR_MS);
   await prisma.expertEarnings.update({
-    where: { id: s.consultantEarningId },
+    where: { id: s.expertEarningId },
     data: { holdUntilAt: lapsed },
   });
   await prisma.organizationEarnings.update({
@@ -258,7 +258,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
 
     await releaseEarningsFromHold();
     let now = await statuses(s);
-    expect(now.consultant.status).toBe("PENDING");
+    expect(now.expert.status).toBe("PENDING");
     expect(now.org.status).toBe("PENDING");
 
     refundDoor.refundBookingPayment.mockImplementation(async function (args: {
@@ -282,7 +282,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
 
     await releaseEarningsFromHold();
     now = await statuses(s);
-    expect(now.consultant.status).toBe("READY");
+    expect(now.expert.status).toBe("READY");
     expect(now.org.status).toBe("READY");
   });
 
@@ -302,7 +302,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
 
     await releaseEarningsFromHold();
     let now = await statuses(s);
-    expect(now.consultant.status).toBe("PENDING");
+    expect(now.expert.status).toBe("PENDING");
     expect(now.org.status).toBe("PENDING");
 
     await prisma.$transaction((tx) =>
@@ -310,7 +310,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
     );
     await releaseEarningsFromHold();
     now = await statuses(s);
-    expect(now.consultant.status).toBe("READY");
+    expect(now.expert.status).toBe("READY");
     expect(now.org.status).toBe("READY");
   });
 
@@ -363,7 +363,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
 
     await releaseEarningsFromHold();
     const now = await statuses(s);
-    expect(now.consultant.status).toBe("READY");
+    expect(now.expert.status).toBe("READY");
     expect(now.org.status).toBe("READY");
   });
 
@@ -405,7 +405,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
 
     await releaseEarningsFromHold();
     const now = await statuses(s);
-    expect(now.consultant.status).toBe("READY");
+    expect(now.expert.status).toBe("READY");
     expect(now.org.status).toBe("READY");
   });
 
@@ -455,7 +455,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
 
     await releaseEarningsFromHold();
     const now = await statuses(s);
-    expect(now.consultant.status).toBe("PENDING");
+    expect(now.expert.status).toBe("PENDING");
     expect(now.org.status).toBe("PENDING");
   });
 
@@ -495,7 +495,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
     ).toBe(key);
     await releaseEarningsFromHold();
     const now = await statuses(s);
-    expect(now.consultant.status).toBe("PENDING");
+    expect(now.expert.status).toBe("PENDING");
     expect(now.org.status).toBe("PENDING");
   });
 });

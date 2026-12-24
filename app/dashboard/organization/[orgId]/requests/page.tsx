@@ -47,9 +47,9 @@ export default async function OrgRequestsPage({
 
   // `OrgMembership.expertProfileId` is set when the member joined as an
   // EXPERT; the global profile is what the bookings endpoints key on.
-  const consultantProfileId = access.member.expertProfileId;
+  const expertProfileId = access.member.expertProfileId;
 
-  if (!consultantProfileId) {
+  if (!expertProfileId) {
     if (!hasOrgPermission(access.member, "appointments.unscheduled.read")) {
       redirect(`/dashboard/organization/${orgId}/home`);
     }
@@ -63,7 +63,7 @@ export default async function OrgRequestsPage({
         description="Bookings under this organization awaiting slot allocation."
       />
       <DashboardContent>
-        <RequestsClient orgId={orgId} expertProfileId={consultantProfileId} />
+        <RequestsClient orgId={orgId} expertProfileId={expertProfileId} />
       </DashboardContent>
     </>
   );

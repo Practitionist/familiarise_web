@@ -57,14 +57,14 @@ const applyMembershipPersonaEffects = vi.hoisted(() =>
     };
   }),
 );
-const recomputeConsultantIsIndependent = vi.hoisted(() =>
+const recomputeExpertIsIndependent = vi.hoisted(() =>
   vi.fn(async (_tx: unknown, _id: string) => undefined),
 );
 vi.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipPersonaEffects: (t: unknown, input: unknown) =>
     applyMembershipPersonaEffects(t, input),
-  recomputeConsultantIsIndependent: (t: unknown, id: string) =>
-    recomputeConsultantIsIndependent(t, id),
+  recomputeExpertIsIndependent: (t: unknown, id: string) =>
+    recomputeExpertIsIndependent(t, id),
 }));
 
 import { provisionSsoMembership } from "@/lib/sso/jit-membership";
@@ -138,10 +138,7 @@ it("creates an ACTIVE MEMBER with the org's auto-join persona in a Serializable 
   // Seat cap only applies to unverified orgs.
   expect(tx.orgMembership.count).not.toHaveBeenCalled();
   expect(recordSystemEvent).not.toHaveBeenCalled();
-  expect(recomputeConsultantIsIndependent).toHaveBeenCalledWith(
-    tx,
-    "consultant_1",
-  );
+  expect(recomputeExpertIsIndependent).toHaveBeenCalledWith(tx, "consultant_1");
 });
 
 it.each(["REMOVED", "SUSPENDED", "PENDING"])(

@@ -211,12 +211,12 @@ export async function createAppointmentDocuments(): Promise<void> {
       let reviewNotes: string | null = null;
 
       if (status !== "PENDING") {
-        const consultantUserId =
+        const expertUserId =
           appointment.consultation?.consultationPlan?.expertProfile?.userId ||
           appointment.mentorship?.mentorshipPlan?.expertProfile?.userId;
 
-        if (consultantUserId && status !== "IN_REVIEW") {
-          reviewedBy = consultantUserId;
+        if (expertUserId && status !== "IN_REVIEW") {
+          reviewedBy = expertUserId;
           reviewedAt = faker.date.recent({ days: 14 });
         }
 

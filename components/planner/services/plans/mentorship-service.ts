@@ -32,13 +32,13 @@ export class MentorshipService {
    */
   static async checkDuplicateTitle(
     title: string,
-    consultantId: string,
+    expertId: string,
     excludeId: string = "",
   ): Promise<boolean> {
     try {
       const params = new URLSearchParams({
         title,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -68,11 +68,11 @@ export class MentorshipService {
    * API returns topics as string[] - no transformation needed
    */
   static async fetchMentorshipPlans(
-    consultantId: string,
+    expertId: string,
   ): Promise<MentorshipPlanEvent[]> {
     try {
       const response = await fetch(
-        `/api/plans/mentorships?consultantId=${consultantId}`,
+        `/api/plans/mentorships?expertId=${expertId}`,
       );
 
       if (!response.ok) {
@@ -98,7 +98,7 @@ export class MentorshipService {
    */
   static async saveMentorshipPlan(
     planData: Partial<MentorshipPlanEvent>,
-    consultantId: string,
+    expertId: string,
   ): Promise<
     MentorshipPlanEvent & { feasibilityWarnings: { message: string }[] }
   > {
@@ -140,7 +140,7 @@ export class MentorshipService {
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 

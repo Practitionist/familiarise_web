@@ -184,11 +184,11 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "Organisation credit limit reached",
     description: null,
   },
-  [ErrorTypes.CONSULTANT_NOT_ON_PANEL]: {
+  [ErrorTypes.EXPERT_NOT_ON_PANEL]: {
     title: "This expert isn't on your panel",
     description: null,
   },
-  [ErrorTypes.CONSULTANT_EXCLUSIVE_ENGAGEMENT]: {
+  [ErrorTypes.EXPERT_EXCLUSIVE_ENGAGEMENT]: {
     title: "This expert books through their organisation",
     description: null,
   },

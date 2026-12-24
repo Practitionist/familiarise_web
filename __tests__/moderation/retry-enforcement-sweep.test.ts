@@ -334,7 +334,7 @@ describe("retryModerationEnforcement", () => {
         sideEffects: {
           unpaidSales: "failed",
           unpaidSalesAttempts: 1,
-          unverifiedConsultantProfileId: "cp-1",
+          unverifiedExpertProfileId: "cp-1",
         },
       }),
       failedBan({ id: "action-2" }),

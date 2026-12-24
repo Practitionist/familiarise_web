@@ -29,7 +29,7 @@ import {
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
-import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
+import { earningsGrossPaise } from "../../../lib/payments/payouts/expert-tds";
 import { prorate } from "../../../lib/payments/utils/money";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
@@ -107,7 +107,7 @@ async function seedPlan(
     data: { gatewayPaymentId },
     select: { id: true },
   });
-  const consultantProfileId = host.expertProfileId;
+  const expertProfileId = host.expertProfileId;
   await postLedgerTxn(prisma, {
     idempotencyKey: `booking:${payment.id}`,
     kind: "BOOKING",
@@ -126,7 +126,7 @@ async function seedPlan(
       {
         account: {
           kind: "EXPERT_PAYABLE",
-          expertProfileId: consultantProfileId,
+          expertProfileId,
         },
         direction: "CREDIT",
         amountPaise: sum(tranches, "sharePaise"),
@@ -148,7 +148,7 @@ async function seedPlan(
         "grossPaise",
       ) + (other?.grossPaise ?? 0);
     payoutIds[t.payout] = await seedCompletedPayout(
-      consultantProfileId,
+      expertProfileId,
       paidPaise,
       tdsRateBps
         ? { paise: (paidGross * tdsRateBps) / 10_000, rateBps: tdsRateBps }
@@ -159,7 +159,7 @@ async function seedPlan(
     const paid = t.payout !== null;
     await prisma.expertEarnings.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         paymentId: payment.id,
         payoutId: paid ? payoutIds[t.payout!] : null,
         grossAmountPaise: BigInt(t.grossPaise),
@@ -194,7 +194,7 @@ async function seedPlan(
     );
     await prisma.expertEarnings.create({
       data: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         paymentId: consultation.payment!.id,
         payoutId: payoutIds[0],
         grossAmountPaise: BigInt(withFirstPayout.grossPaise),
@@ -208,7 +208,7 @@ async function seedPlan(
     });
   }
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     paymentId: payment.id,
     gatewayPaymentId,
     payoutIds,

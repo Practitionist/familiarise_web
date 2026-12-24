@@ -485,7 +485,7 @@ export const BUYER_LEGEND_KEYS: SlotStatusKey[] = [
 ];
 
 /** Everything the dashboard grid can show, in legend order. */
-export const CONSULTANT_LEGEND_KEYS: SlotStatusKey[] = [
+export const EXPERT_LEGEND_KEYS: SlotStatusKey[] = [
   "available",
   "selected",
   "justTaken",

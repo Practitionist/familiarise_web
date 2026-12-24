@@ -153,7 +153,7 @@ async function closeWith(reason: number) {
 
 describe("the room of someone taken out of a session", () => {
   beforeEach(() => {
-    sessionUser = { id: "co-host", role: "CONSULTANT" };
+    sessionUser = { id: "co-host", role: "EXPERT" };
     callingState = "joined";
     endedAt = undefined;
   });

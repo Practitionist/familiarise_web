@@ -26,11 +26,11 @@ vi.mock("../../lib/payments/payouts/payout-controls", async () =>
   ).payoutLocksOpen(),
 );
 vi.mock("../../lib/prisma", async () => {
-  const readyFor = (consultantProfileId: string) =>
+  const readyFor = (expertProfileId: string) =>
     [...earnings.entries()]
       .filter(
         ([id, e]) =>
-          id.startsWith(consultantProfileId) &&
+          id.startsWith(expertProfileId) &&
           e.status === "READY" &&
           e.payoutId === null,
       )
@@ -120,8 +120,8 @@ vi.mock("../../lib/prisma", async () => {
                     (p) => p.expertProfileId === cp && p.createdAt >= since,
                   ),
               )
-              .map((consultantProfileId) => ({
-                expertProfileId: consultantProfileId,
+              .map((expertProfileId) => ({
+                expertProfileId,
                 _sum: { expertSharePaise: 100_000 },
               }));
           },

@@ -204,7 +204,7 @@ describe("payment email templates", () => {
     const out = html(
       <PaymentFailedEmail
         name="Asha"
-        consultantName="Ravi"
+        expertName="Ravi"
         appointmentType="consultation"
         amount={150000}
         currency="INR"
@@ -221,7 +221,7 @@ describe("payment email templates", () => {
     const paymentUrl = "https://app.test/checkout/pay/pay_123";
     const base = {
       name: "Asha",
-      consultantName: "Ravi",
+      expertName: "Ravi",
       appointmentType: "consultation" as const,
       amount: 150000,
       currency: "INR",
@@ -240,7 +240,7 @@ describe("payment email templates", () => {
     const out = html(
       <PaymentSuccessEmail
         name="Asha"
-        consultantName="Ravi"
+        expertName="Ravi"
         appointmentType="consultation"
         amount={150000}
         currency="INR"
@@ -279,7 +279,7 @@ describe("newsletter, booking window, and verification email templates", () => {
     const out = html(
       <WindowOpenedEmail
         recipientName="Asha"
-        consultantName="Ravi"
+        expertName="Ravi"
         windowText="Tue, 15 Sep 2026 at 4:30 PM IST"
         bookUrl={bookUrl}
       />,

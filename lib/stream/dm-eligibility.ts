@@ -38,14 +38,14 @@ export class DmNotPermittedError extends Error {
   }
 }
 
-function eventHostOrPresenterPlanFilter(consultantProfileId: string) {
+function eventHostOrPresenterPlanFilter(expertProfileId: string) {
   return {
     OR: [
-      { expertProfileId: consultantProfileId },
+      { expertProfileId },
       {
         collaborators: {
           some: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             status: "ACCEPTED" as const,
             tier: "PRESENTER" as const,
             expertProfile: { deletedAt: null },
@@ -401,19 +401,14 @@ function resolveDirectBookingTitle(
   status: string,
   planTitle: string | undefined,
   fallbackTitle: string,
-  consultantUserId: string | undefined,
+  expertUserId: string | undefined,
   learnerUserId: string | undefined,
   userId: string,
   counterpartyUserId: string,
 ): string | null {
   if (!ELIGIBLE_STATUS_SET.has(status)) return null;
   if (
-    !isMatchingUserPair(
-      userId,
-      counterpartyUserId,
-      consultantUserId,
-      learnerUserId,
-    )
+    !isMatchingUserPair(userId, counterpartyUserId, expertUserId, learnerUserId)
   ) {
     return null;
   }

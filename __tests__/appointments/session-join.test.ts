@@ -15,7 +15,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOccurrence,
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
   LEARNER_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
@@ -99,8 +99,8 @@ describe("two parties in one booking resolve the same room", () => {
   it("gives the expert, the learner and a late joiner row A", () => {
     const slots = oneHour();
 
-    const consultant = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+    const expert = getJoinableOccurrence(slots, {
+      joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       now: at("10:05"),
     });
     const learner = getJoinableOccurrence(slots, {
@@ -112,7 +112,7 @@ describe("two parties in one booking resolve the same room", () => {
       now: at("10:35"),
     });
 
-    expect(consultant?.id).toBe("A");
+    expect(expert?.id).toBe("A");
     expect(learner?.id).toBe("A");
     expect(lateJoiner?.id).toBe("A");
   });

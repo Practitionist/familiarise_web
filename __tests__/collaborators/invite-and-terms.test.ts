@@ -383,11 +383,11 @@ describe("inviting a collaborator", () => {
     ],
   ])(
     "refuses with %s (case %#)",
-    async (code, arrange, over, consultantProfileId) => {
+    async (code, arrange, over, expertProfileId) => {
       arrange();
-      await expect(
-        invite({ ...over, expertProfileId: consultantProfileId }),
-      ).rejects.toMatchObject({ code });
+      await expect(invite({ ...over, expertProfileId })).rejects.toMatchObject({
+        code,
+      });
       expect(mockTx.collaborator.create).not.toHaveBeenCalled();
     },
   );

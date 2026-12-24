@@ -31,7 +31,7 @@ describe("shouldPoll", () => {
   });
 
   it("never polls when the fetch gate itself is off", () => {
-    // autoLoad=false / no consultantId — the same gate the fetch effects use.
+    // autoLoad=false / no expertId — the same gate the fetch effects use.
     expect(shouldPoll({ enabled: false, visibilityState: "visible" })).toBe(
       false,
     );

@@ -287,7 +287,7 @@ export async function commitClassMove<Outcome>(
         oldDateTime: moves[0].from.toISOString(),
         newDateTime: moves[0].to.toISOString(),
         appointmentType: "class" as const,
-        consultantName: plan.expertProfile?.user.name ?? "Your host",
+        expertName: plan.expertProfile?.user.name ?? "Your host",
         learnerName: "Participant",
         planTitle: planTitleOrSessionLabel(plan.title, "class"),
         dashboardUrl,
@@ -403,7 +403,7 @@ export async function assertTimesOpen(
   for (const { startsAt, endsAt } of windows) {
     await verifyHostFreeForMove(tx, {
       expertProfileId: hostProfileId,
-      consultantUserId: plan.expertProfile?.user.id ?? "",
+      expertUserId: plan.expertProfile?.user.id ?? "",
       startsAt,
       endsAt,
       appointmentId,

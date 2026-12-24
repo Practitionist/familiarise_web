@@ -34,7 +34,7 @@ import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import {
   BookingRuleError,
@@ -80,7 +80,7 @@ import { SlotLockError } from "@/utils/errors/SlotLockError";
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("expertProfileId");
+  const expertProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   const mentorshipPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
@@ -129,10 +129,7 @@ export async function GET(request: NextRequest) {
         );
       }
       // Explicit profile-id filters stay locked to the caller's own ids.
-      if (
-        consultantProfileId &&
-        consultantProfileId !== session.user.expertProfileId
-      ) {
+      if (expertProfileId && expertProfileId !== session.user.expertProfileId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       if (
@@ -142,7 +139,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
       // No explicit side requested → union both identities the caller holds.
-      applyOwnershipOr = !consultantProfileId && !learnerProfileId;
+      applyOwnershipOr = !expertProfileId && !learnerProfileId;
     }
 
     // #674 org-scope filter. Trial.organizationId is populated by
@@ -180,7 +177,7 @@ export async function GET(request: NextRequest) {
       whereClause.AND = [{ OR: ownershipArms }];
     } else {
       const sides: Prisma.TrialWhereInput[] = [
-        ...(consultantProfileId ? [delivered(consultantProfileId)] : []),
+        ...(expertProfileId ? [delivered(expertProfileId)] : []),
         ...(learnerProfileId ? [booked(learnerProfileId)] : []),
       ];
       whereClause.AND =
@@ -240,7 +237,7 @@ export async function GET(request: NextRequest) {
           },
           expertProfile: {
             select: {
-              ...consultantPublicScalars,
+              ...expertPublicScalars,
               user: {
                 select: {
                   id: true,
@@ -373,7 +370,7 @@ export async function POST(request: NextRequest) {
     }
     const {
       learnerProfileId: namedLearnerProfileId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       mentorshipPlanId,
       notes,
       organizationId,
@@ -422,7 +419,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (mentorshipPlan.expertProfileId !== consultantProfileId) {
+    if (mentorshipPlan.expertProfileId !== expertProfileId) {
       return NextResponse.json(
         { error: "Mentorship plan does not belong to this expert" },
         { status: 400 },
@@ -523,7 +520,7 @@ export async function POST(request: NextRequest) {
     const blockingTrial = await prisma.trial.findFirst({
       where: blockingTrialWhere({
         learnerProfileId,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
       }),
       orderBy: { requestedAt: "desc" },
       select: { id: true },
@@ -560,9 +557,9 @@ export async function POST(request: NextRequest) {
     }
 
     const learnerUserId = learnerProfile.user.id;
-    const consultantUserId = mentorshipPlan.expertProfile.user.id;
+    const expertUserId = mentorshipPlan.expertProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
-    const buyerConsultantProfile = await prisma.expertProfile.findUnique({
+    const buyerExpertProfile = await prisma.expertProfile.findUnique({
       where: { userId: learnerUserId },
       select: { id: true },
     });
@@ -575,11 +572,7 @@ export async function POST(request: NextRequest) {
     const lockBudget = requestLockBudget();
     let capLock: Awaited<ReturnType<typeof lockRequestCap>>;
     try {
-      capLock = await lockRequestCap(
-        consultantProfileId,
-        undefined,
-        lockBudget,
-      );
+      capLock = await lockRequestCap(expertProfileId, undefined, lockBudget);
     } catch (error) {
       if (error instanceof RequestCapBusyError) {
         return NextResponse.json(
@@ -604,8 +597,8 @@ export async function POST(request: NextRequest) {
     try {
       const release = await lockTrialPick({
         learnerUserId,
-        expertProfileId: consultantProfileId,
-        buyerConsultantProfileId: buyerConsultantProfile?.id,
+        expertProfileId,
+        buyerExpertProfileId: buyerExpertProfile?.id,
         startsAt,
         endsAt,
         lockBudget,
@@ -616,10 +609,9 @@ export async function POST(request: NextRequest) {
           ? null
           : await prepareTrialScheduledNotices({
               learnerUserId,
-              consultantUserId,
+              expertUserId,
               learnerName: learnerProfile.user.name || "User",
-              consultantName:
-                mentorshipPlan.expertProfile.user.name || "Consultant",
+              expertName: mentorshipPlan.expertProfile.user.name || "Expert",
               planTitle: mentorshipPlan.title,
               startsAt,
             });
@@ -630,16 +622,16 @@ export async function POST(request: NextRequest) {
             async (tx) => {
               await lockTrialPickInTx(tx, {
                 learnerUserId,
-                expertProfileId: consultantProfileId,
-                buyerConsultantProfileId: buyerConsultantProfile?.id,
+                expertProfileId,
+                buyerExpertProfileId: buyerExpertProfile?.id,
                 startsAt,
                 endsAt,
               });
               // Waits for any other request to this expert to commit its count.
-              await lockRequestCapInTx(tx, consultantProfileId);
+              await lockRequestCapInTx(tx, expertProfileId);
               // The rows the inserts reference, so no foreign-key wait comes after the decision time.
               await lockRequestParentsInTx(tx, {
-                userIds: [learnerUserId, consultantUserId],
+                userIds: [learnerUserId, expertUserId],
                 learnerProfileId,
                 organizationId: resolvedOrgId,
                 plan: { kind: "MENTORSHIP", id: mentorshipPlanId },
@@ -648,7 +640,7 @@ export async function POST(request: NextRequest) {
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
                 tx,
-                consultantProfileId,
+                expertProfileId,
                 "This trial",
               );
               // The pause and the cap are the locked row's: a change committed
@@ -678,7 +670,7 @@ export async function POST(request: NextRequest) {
               const atCapacity = await capacityRefusal(
                 tx,
                 {
-                  id: consultantProfileId,
+                  id: expertProfileId,
                   maxOpenRequests: settings.maxOpenRequests,
                 },
                 decidedAt,
@@ -691,12 +683,12 @@ export async function POST(request: NextRequest) {
               }
               const created = await bookTrialInTx(tx, {
                 learnerProfileId,
-                expertProfileId: consultantProfileId,
+                expertProfileId,
                 mentorshipPlanId,
                 notes,
                 organizationId: resolvedOrgId,
                 learnerUserId,
-                consultantUserId,
+                expertUserId,
                 paid: isPaidTrial,
                 agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,

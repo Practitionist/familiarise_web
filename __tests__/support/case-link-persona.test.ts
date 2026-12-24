@@ -40,8 +40,8 @@ function signedIn(user: Record<string, unknown>) {
 
 describe("support case link", () => {
   it.each([
-    ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1"],
-    ["CONSULTANT", null, "ce-1", "/dashboard/learner/ce-1"],
+    ["LEARNER", "cp-1", "ce-1", "/dashboard/expert/cp-1"],
+    ["EXPERT", null, "ce-1", "/dashboard/learner/ce-1"],
     ["LEARNER", null, "ce-1", "/dashboard/learner/ce-1"],
   ])(
     "role %s with expert %s and learner %s opens in %s",

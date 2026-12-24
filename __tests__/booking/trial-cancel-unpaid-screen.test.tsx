@@ -116,7 +116,7 @@ it("an unpaid screen sends expectedPaid: false and a landed payment closes the d
     await readLearnerEvents("cee-1", { kind: "personal" }),
     NOW,
   );
-  // The body trial DELETE answers (pinned in __tests__/trials/trial-consultant-cancel.test.ts).
+  // The body trial DELETE answers (pinned in __tests__/trials/trial-expert-cancel.test.ts).
   const fetchMock = vi.fn().mockResolvedValue({
     ok: false,
     status: 409,

@@ -11,7 +11,7 @@
  */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const CONSULTANT = vi.hoisted(() => "cp-1");
+const EXPERT = vi.hoisted(() => "cp-1");
 
 const tranches = vi.hoisted(() => [
   {
@@ -104,7 +104,7 @@ vi.mock("../../lib/prisma", async () => {
             return rows.length
               ? [
                   {
-                    expertProfileId: CONSULTANT,
+                    expertProfileId: EXPERT,
                     _sum: {
                       expertSharePaise: rows.reduce(
                         (s, r) => s + r.expertSharePaise,
@@ -179,7 +179,7 @@ it("three READY tranches of one payment batch as one payout, net of the refunded
   const { data } = mockPayoutCreate.mock.calls[0][0] as {
     data: { amountPaise: number; expertProfileId: string };
   };
-  expect(data.expertProfileId).toBe(CONSULTANT);
+  expect(data.expertProfileId).toBe(EXPERT);
   expect(data.amountPaise).toBe(30_000 + 30_000 + 20_000);
 
   expect(mockEarningsUpdateMany).toHaveBeenCalledWith(

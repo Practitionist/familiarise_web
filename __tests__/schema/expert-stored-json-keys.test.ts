@@ -124,7 +124,7 @@ describe("the fee-waiver doors' audit images", () => {
     mockTx.expertFeeWaiver.upsert.mockResolvedValue(waiverRow(3));
     const res = await post(waiverMutate, "/api/admin/referrals/waivers", {
       action: "GRANT",
-      consultantUserId: "cp_1",
+      expertUserId: "cp_1",
       waiverReason: "REFERRED_EXPERT",
       reason: "Referral vested, grant the waiver",
     });

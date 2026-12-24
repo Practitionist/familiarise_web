@@ -74,7 +74,7 @@ export interface LearnerPaymentRow {
   /** The buyer already has a support case on this booking. */
   hasSupportCase: boolean;
   planTitle: string;
-  consultantName: string;
+  expertName: string;
   organizationId: string | null;
   discount: {
     code: string;
@@ -408,7 +408,7 @@ export function toRow(p: PaymentRecord): LearnerPaymentRow {
   const a = p.appointment;
   const request = a ? lifecycleOf(a) : null;
   const plan = planRow(a);
-  const consultantName = plan?.expertProfile?.user?.name ?? "The expert";
+  const expertName = plan?.expertProfile?.user?.name ?? "The expert";
   const source = a ? bookingSourceOf(a) : null;
   const holdExpiresAt = holdDeadlineOf({
     payments: [p],
@@ -432,7 +432,7 @@ export function toRow(p: PaymentRecord): LearnerPaymentRow {
     seatStatus:
       a?.webinar || a?.class ? (a.participants[0]?.status ?? null) : null,
     plan: a ? planOf(a) : null,
-    names: { payer: "you", consultant: consultantName },
+    names: { payer: "you", expert: expertName },
   };
   return {
     id: p.id,
@@ -447,7 +447,7 @@ export function toRow(p: PaymentRecord): LearnerPaymentRow {
     appointmentId: a?.id ?? null,
     hasSupportCase: (a?.supportCases.length ?? 0) > 0,
     planTitle: plan?.title ?? "Payment",
-    consultantName,
+    expertName,
     organizationId: p.organizationId,
     discount: p.discountCode
       ? {

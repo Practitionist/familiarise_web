@@ -46,7 +46,7 @@ import {
 } from "./shared";
 
 // pricePaise arrives as number: extended client + JSON serialization
-type MentorshipPlanWithConsultant = Omit<MentorshipPlan, "pricePaise"> & {
+type MentorshipPlanWithExpert = Omit<MentorshipPlan, "pricePaise"> & {
   pricePaise: number;
   expertProfile: ExpertProfile & {
     user: {
@@ -64,7 +64,7 @@ type MentorshipPlanWithConsultant = Omit<MentorshipPlan, "pricePaise"> & {
 };
 
 type MentorshipResponse = {
-  data: MentorshipPlanWithConsultant;
+  data: MentorshipPlanWithExpert;
 };
 
 const DATE_PATTERN = "d MMM yyyy";
@@ -119,7 +119,7 @@ export function useMentorshipCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const plan = planData?.data;
-  const consultantDetails = plan?.expertProfile;
+  const expertDetails = plan?.expertProfile;
 
   useEffect(() => {
     if (checkoutPlanQuery.error) {
@@ -275,10 +275,10 @@ export function useMentorshipCheckout(
     isLoading: checkoutPlanQuery.isPending,
     error: staleError ?? loadErrorMessage(checkoutPlanQuery.error),
     missingMessage: null,
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
-      user: consultantDetails?.user,
-      headline: consultantDetails?.headline || "Consultant",
+      user: expertDetails?.user,
+      headline: expertDetails?.headline || "Expert",
       typeLabel: "Mentorship",
       title: plan?.title || "Monthly Plan",
     },
@@ -390,8 +390,8 @@ export function useMentorshipCheckout(
         {ctx.taxContext.taxContextStatus === "loaded" && (
           <p className="text-xs text-muted-foreground">
             You pay {ctx.formatPrice(ctx.pricing.total)} now ·{" "}
-            {consultantDetails?.user?.name ?? "Your expert"} schedules your
-            first week within 48 h or you&apos;re refunded in full.
+            {expertDetails?.user?.name ?? "Your expert"} schedules your first
+            week within 48 h or you&apos;re refunded in full.
           </p>
         )}
         <CheckoutTotalNotes

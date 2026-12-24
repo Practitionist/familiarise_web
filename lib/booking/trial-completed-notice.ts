@@ -12,9 +12,9 @@ import { getAppUrl } from "@/lib/url";
 
 export interface TrialCompletedParties {
   trialId: string;
-  consultantUserId: string | null | undefined;
+  expertUserId: string | null | undefined;
   learnerUserId: string | null | undefined;
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   mentorshipPlanId: string;
@@ -40,12 +40,10 @@ function learnerEmailArgs(
     attendeeUserIds: [learner],
     kind: "TRIAL_COMPLETED",
     planTitle: args.planTitle,
-    consultantName: args.consultantName,
+    expertName: args.expertName,
     learnerName: args.learnerName,
     learnerUserId: learner,
-    ...(args.consultantUserId
-      ? { consultantUserId: args.consultantUserId }
-      : {}),
+    ...(args.expertUserId ? { expertUserId: args.expertUserId } : {}),
     startsAt: args.startsAt ?? null,
     dashboardUrl: trialContinueUrl(args.mentorshipPlanId),
   };
@@ -80,7 +78,7 @@ export async function stageTrialCompletedNotices(
   const completedKey = `trial-completed:${args.trialId}`;
   const dateTime = args.startsAt?.toISOString();
   const base = {
-    consultantName: args.consultantName,
+    expertName: args.expertName,
     learnerName: args.learnerName,
     planTitle: args.planTitle,
     status: "COMPLETED",
@@ -88,13 +86,13 @@ export async function stageTrialCompletedNotices(
   };
   const opts = { tx, deferAttempt: true };
   const learner = args.learnerUserId;
-  const expert = args.consultantUserId;
+  const expert = args.expertUserId;
   const learnerBells = learner
     ? await notifyTrialCompleted(
         [learner],
         {
           ...base,
-          continueWith: args.consultantName,
+          continueWith: args.expertName,
           dashboardUrl: trialContinueUrl(args.mentorshipPlanId),
         },
         completedKey,

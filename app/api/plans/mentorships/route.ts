@@ -5,7 +5,7 @@ import {
 } from "@/lib/api/plans/one-on-one-plan-request";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
-import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
+import { planExpertSelect } from "@/lib/api/plans/expert-projection";
 import { NextRequest, NextResponse } from "next/server";
 import { MentorshipPlanBodySchema } from "@/schemas/plans";
 import { planPublishFeasibility } from "@/lib/booking/feasibility";
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
         relationLoadStrategy: "join",
         where,
         include: {
-          expertProfile: { select: planConsultantSelect },
+          expertProfile: { select: planExpertSelect },
           topics: true,
           mentorshipContents: {
             orderBy: { order: "asc" },
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
   try {
     const opened = await openOneOnOnePlanCreate(request);
     if (!opened.ok) return opened.response;
-    const { expertProfileId: consultantProfileId, planData } = opened;
+    const { expertProfileId, planData } = opened;
 
     // Validate input with Zod schema
     const validationResult = MentorshipPlanBodySchema.safeParse(planData);
@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
 
     // A published plan must be deliverable from the expert's published hours.
     const feasibility = await planPublishFeasibility(prisma, {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       sessionsPerWeek: validatedData.sessionsPerWeek,
       sessionMinutes: Math.round(sessionDurationInHours * 60),
       perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
@@ -180,7 +180,7 @@ export async function POST(request: NextRequest) {
         trialEnabled,
         trialDurationMinutes,
         trialPricePaise,
-        expertProfile: { connect: { id: consultantProfileId } },
+        expertProfile: { connect: { id: expertProfileId } },
         topics:
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }

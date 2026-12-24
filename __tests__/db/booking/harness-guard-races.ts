@@ -397,7 +397,7 @@ export function organiserRemoves(seat: ClassSeat) {
     seat,
     {
       id: seat.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: seat.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",

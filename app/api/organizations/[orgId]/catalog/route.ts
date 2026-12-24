@@ -12,7 +12,7 @@
  * #778 collapsed the standalone `OrganizationPlan` table into the per-type
  * plans, so "an org's catalog" is exactly its `WebinarPlan` / `ClassPlan` rows
  * with `organizationId` set. Consultation and mentorship plans are deliberately
- * absent: both require a `consultantProfileId` in the schema and so can never
+ * absent: both require an `expertProfileId` in the schema and so can never
  * be solely org-owned. See docs/enterprise/30-programs-and-lifecycle/05-public-pages-and-discovery.md.
  */
 

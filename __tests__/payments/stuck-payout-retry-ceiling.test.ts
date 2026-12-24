@@ -287,10 +287,10 @@ vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
   clawbackRecoveredPaise: vi.fn(async () => 0),
   releaseClawbackRecovery: vi.fn(async () => undefined),
 }));
-vi.mock("../../lib/payments/payouts/consultant-tds", () => ({
+vi.mock("../../lib/payments/payouts/expert-tds", () => ({
   earningsGrossPaise: async (_db: unknown, _w: unknown, fallback: number) =>
     fallback,
-  planConsultantPayoutTds: async (...a: unknown[]) => {
+  planExpertPayoutTds: async (...a: unknown[]) => {
     await mockPlanTds(...a);
     return {
       withholdPaise: 0,
@@ -345,11 +345,11 @@ import {
   RazorpayXHttpError,
 } from "../../lib/payments/payouts/razorpay-payouts";
 import {
-  failConsultantPayoutNeverSent,
+  failExpertPayoutNeverSent,
   handlePayoutWebhook,
-  parkConsultantPayoutForOperator,
+  parkExpertPayoutForOperator,
   processApprovedPayouts,
-  resolveParkedConsultantPayout,
+  resolveParkedExpertPayout,
 } from "../../lib/payments/payouts/payout-service";
 import { PayoutNotParkedError } from "../../lib/payments/payouts/shared-lifecycle";
 import {
@@ -1084,7 +1084,7 @@ describe("an operator resolves a parked payout", () => {
     const outbox = mockDb.notificationOutbox as Row;
     outbox.upsert = vi.fn();
 
-    const out = await resolveParkedConsultantPayout(
+    const out = await resolveParkedExpertPayout(
       "0190a000-0000-7000-8000-000000000001",
       {
         outcome: "NOT_PAID",
@@ -1124,7 +1124,7 @@ describe("an operator resolves a parked payout", () => {
       fund_account_id: "fa_1",
     });
 
-    const out = await resolveParkedConsultantPayout(
+    const out = await resolveParkedExpertPayout(
       "0190a000-0000-7000-8000-000000000001",
       {
         outcome: "PAID",
@@ -1143,7 +1143,7 @@ describe("an operator resolves a parked payout", () => {
     expect(mockPayout.needsReconciliationAt).toBeNull();
     expect(linked()).toEqual(STILL_LINKED);
     await expect(
-      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+      resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
         outcome: "NOT_PAID",
         reason: "second thoughts",
       }),
@@ -1183,7 +1183,7 @@ describe("an operator resolves a parked payout", () => {
       });
 
       await expect(
-        resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+        resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
           outcome: "PAID",
           gatewayPayoutId: "pout_real",
           reason: "statement shows the transfer",
@@ -1234,7 +1234,7 @@ describe("an operator resolves a parked payout", () => {
       });
 
       await expect(
-        resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+        resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
           outcome: "PAID",
           gatewayPayoutId: "pout_real",
           reason: "statement shows the transfer",
@@ -1266,7 +1266,7 @@ describe("an operator resolves a parked payout", () => {
     });
 
     await expect(
-      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+      resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
         outcome: "PAID",
         gatewayPayoutId: "pout_real",
         reason: "statement shows the transfer",
@@ -1280,7 +1280,7 @@ describe("an operator resolves a parked payout", () => {
 
   it("refuses a payout that is not parked; its own creator resolves it, and no ADMIN row is read", async () => {
     await expect(
-      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+      resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
         outcome: "NOT_PAID",
         reason: "not parked yet",
       }),
@@ -1290,7 +1290,7 @@ describe("an operator resolves a parked payout", () => {
     mockPayout.createdBy = "admin_2";
     const outbox = mockDb.notificationOutbox as Row;
     outbox.upsert = vi.fn();
-    const out = await resolveParkedConsultantPayout(
+    const out = await resolveParkedExpertPayout(
       "0190a000-0000-7000-8000-000000000001",
       {
         outcome: "NOT_PAID",
@@ -1384,7 +1384,7 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
     [
       "the never-sent failure",
       () =>
-        failConsultantPayoutNeverSent(
+        failExpertPayoutNeverSent(
           "0190a000-0000-7000-8000-000000000001",
           "never reached the gateway",
         ),
@@ -1428,7 +1428,7 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
       // The stuck-payout job, under its own lock, parks the staged row while the request is out.
       createPayout.mockImplementationOnce(async () => {
         await expect(
-          parkConsultantPayoutForOperator(
+          parkExpertPayoutForOperator(
             "0190a000-0000-7000-8000-000000000001",
             "DEBIT_ACCOUNT_CHANGED",
             "the RazorpayX debit account changed",
@@ -1537,7 +1537,7 @@ describe("a payout held on a gateway id the gateway does not know", () => {
     expect(markedAt).toBeInstanceOf(Date);
     expect(linked()).toEqual(STILL_LINKED);
     await expect(
-      parkConsultantPayoutForOperator(
+      parkExpertPayoutForOperator(
         "0190a000-0000-7000-8000-000000000001",
         "UNKNOWN_GATEWAY_ID",
         "again",
@@ -1573,7 +1573,7 @@ describe("a payout held on a gateway id the gateway does not know", () => {
   it("not paid: an operator fails it and its earnings return", async () => {
     await heldOnUnknownId();
 
-    const out = await resolveParkedConsultantPayout(
+    const out = await resolveParkedExpertPayout(
       "0190a000-0000-7000-8000-000000000001",
       {
         outcome: "NOT_PAID",
@@ -1602,14 +1602,11 @@ describe("a payout held on a gateway id the gateway does not know", () => {
       throw new RazorpayXHttpError("not found", "BAD_REQUEST_ERROR", 404);
     });
 
-    await resolveParkedConsultantPayout(
-      "0190a000-0000-7000-8000-000000000001",
-      {
-        outcome: "PAID",
-        gatewayPayoutId: "pout_real",
-        reason: "the statement shows it under this id",
-      },
-    );
+    await resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
+      outcome: "PAID",
+      gatewayPayoutId: "pout_real",
+      reason: "the statement shows it under this id",
+    });
 
     expect(mockPayout).toMatchObject({
       status: "PROCESSING",
@@ -1646,7 +1643,7 @@ describe("a payout held on a gateway id the gateway does not know", () => {
       arrange();
 
       await expect(
-        resolveParkedConsultantPayout(
+        resolveParkedExpertPayout(
           "0190a000-0000-7000-8000-000000000001",
           outcome === "PAID"
             ? { outcome, gatewayPayoutId: "pout_typo", reason: "typed it" }
@@ -1980,7 +1977,7 @@ describe("a gateway read runs only under the debit account the payout's first se
       const before = mockCopy(mockPayout);
 
       await expect(
-        resolveParkedConsultantPayout(
+        resolveParkedExpertPayout(
           "0190a000-0000-7000-8000-000000000001",
           outcome === "PAID"
             ? { outcome, gatewayPayoutId: "pout_G2", reason: "statement" }
@@ -2011,7 +2008,7 @@ describe("a gateway read runs only under the debit account the payout's first se
       },
     ]) {
       await expect(
-        resolveParkedConsultantPayout(
+        resolveParkedExpertPayout(
           "0190a000-0000-7000-8000-000000000001",
           resolution,
         ),
@@ -2039,7 +2036,7 @@ describe("not paid asks the gateway by reference first", () => {
     });
 
     await expect(
-      resolveParkedConsultantPayout("0190a000-0000-7000-8000-000000000001", {
+      resolveParkedExpertPayout("0190a000-0000-7000-8000-000000000001", {
         outcome: "NOT_PAID",
         reason: "no debit on the statement",
       }),

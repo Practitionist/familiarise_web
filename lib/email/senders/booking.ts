@@ -117,10 +117,10 @@ function humanType(appointmentType: string): string {
 export interface AppointmentBookedEmailArgs {
   appointmentId: string;
   learnerUserId: string;
-  consultantUserId?: string | null;
+  expertUserId?: string | null;
   collaboratorUserIds?: string[];
   learnerName: string;
-  consultantName: string;
+  expertName: string;
   planTitle: string;
   appointmentType: string;
   /** Null only for `subscribed`. */
@@ -138,7 +138,7 @@ export interface AppointmentBookedEmailArgs {
 function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
   const type = humanType(args.appointmentType);
   const role = (r: EmailRecipient) =>
-    r.userId === args.learnerUserId ? "learner" : "consultant";
+    r.userId === args.learnerUserId ? "learner" : "expert";
   return {
     emailType: "APPOINTMENT_BOOKED",
     category: "APPOINTMENTS",
@@ -146,7 +146,7 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
     entityRef: `appointment:${args.appointmentId}`,
     subject: (r) =>
       role(r) === "learner"
-        ? `Your ${type} with ${args.consultantName} is confirmed`
+        ? `Your ${type} with ${args.expertName} is confirmed`
         : args.subscribed
           ? `New mentorship: ${args.learnerName} for ${args.planTitle}`
           : `New booking: ${args.learnerName} for ${args.planTitle}`,
@@ -155,7 +155,7 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
         role: role(r),
         recipientName: greet(r),
         otherPartyName:
-          role(r) === "learner" ? args.consultantName : args.learnerName,
+          role(r) === "learner" ? args.expertName : args.learnerName,
         planTitle: args.planTitle,
         appointmentType: type,
         startsAtText: args.startsAt ? whenText(args.startsAt, r.zone) : null,
@@ -182,7 +182,7 @@ function buildBookedEmail(args: AppointmentBookedEmailArgs) {
     new Set(
       [
         args.subscribed ? null : args.learnerUserId,
-        args.consultantUserId,
+        args.expertUserId,
         ...(args.collaboratorUserIds ?? []),
       ].filter((id): id is string => !!id),
     ),
@@ -438,8 +438,8 @@ export interface AppointmentReminderEmailArgs {
   userIds: string[];
   collaboratorUserIds?: string[];
   windowLabel: ReminderWindowLabel;
-  consultantUserId?: string | null;
-  consultantName: string;
+  expertUserId?: string | null;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   appointmentType: string;
@@ -453,8 +453,7 @@ export function reminderSpec(
 ): RecipientEmailSpec {
   const type = humanType(args.appointmentType);
   const collabSet = new Set(args.collaboratorUserIds ?? []);
-  const hosts = (id: string) =>
-    id === args.consultantUserId || collabSet.has(id);
+  const hosts = (id: string) => id === args.expertUserId || collabSet.has(id);
   const isHostOrCollaborator = (r: EmailRecipient) => hosts(r.userId);
   // Only the day-before reminder is service mail, and only for the attendees.
   const attendees =
@@ -523,7 +522,7 @@ export function reminderSpec(
       }
       return React.createElement(AppointmentReminderEmail, {
         recipientName: greet(r),
-        otherPartyName: args.consultantName,
+        otherPartyName: args.expertName,
         planTitle: args.planTitle,
         appointmentType: type,
         startsAtText,
@@ -546,8 +545,8 @@ export const sendAppointmentReminderEmail =
 
 export interface NewBookingRequestEmailArgs {
   requestId: string;
-  consultantUserId: string;
-  consultantName: string;
+  expertUserId: string;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   appointmentType: string;
@@ -562,7 +561,7 @@ function buildNewBookingRequestEmail(args: NewBookingRequestEmailArgs): {
 } {
   const type = humanType(args.appointmentType);
   return {
-    userIds: [args.consultantUserId],
+    userIds: [args.expertUserId],
     spec: {
       emailType: "NEW_BOOKING_REQUEST",
       category: "APPOINTMENTS",
@@ -570,7 +569,7 @@ function buildNewBookingRequestEmail(args: NewBookingRequestEmailArgs): {
       subject: () => `${args.learnerName} requested a ${type} with you`,
       render: (r) =>
         React.createElement(NewBookingRequestEmail, {
-          consultantName: greet(r),
+          expertName: greet(r),
           learnerName: args.learnerName,
           planTitle: args.planTitle,
           appointmentType: type,
@@ -609,7 +608,7 @@ export function prepareNewBookingRequestEmail(
 
 export interface UnscheduledMentorshipNudgeEmailArgs {
   mentorshipId: string;
-  consultantUserId: string;
+  expertUserId: string;
   learnerName: string;
   planTitle: string;
   nudgeHours: number;
@@ -639,7 +638,7 @@ function unscheduledNudgeSpec(
       `${args.learnerName}'s mentorship is waiting for session times`,
     render: (r) =>
       React.createElement(NewBookingRequestEmail, {
-        consultantName: greet(r),
+        expertName: greet(r),
         learnerName: args.learnerName,
         planTitle: args.planTitle,
         appointmentType: "mentorship",
@@ -664,7 +663,7 @@ export function stageUnscheduledMentorshipNudgeEmail(
   );
   return stageSpecOncePerRecipientQuietly(
     unscheduledNudgeSpec(args),
-    [args.consultantUserId],
+    [args.expertUserId],
     {
       scope: MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE,
       key: (userId) => `${entityRef}:${userId}`,
@@ -677,7 +676,7 @@ export function stageUnscheduledMentorshipNudgeEmail(
 
 export interface RequestExpiringEmailArgs {
   consultationId: string;
-  consultantUserId: string;
+  expertUserId: string;
   learnerName: string;
   planTitle: string;
   expiresAt: Date;
@@ -702,7 +701,7 @@ function requestExpiringSpec(
       `${args.learnerName}'s request lapses at ${whenText(args.expiresAt, r.zone)}`,
     render: (r) =>
       React.createElement(NewBookingRequestEmail, {
-        consultantName: greet(r),
+        expertName: greet(r),
         learnerName: args.learnerName,
         planTitle: args.planTitle,
         appointmentType: "consultation",
@@ -718,7 +717,7 @@ export function stageRequestExpiringEmail(args: RequestExpiringEmailArgs) {
   const entityRef = requestExpiringEntityRef(args.consultationId);
   return stageSpecOncePerRecipientQuietly(
     requestExpiringSpec(args),
-    [args.consultantUserId],
+    [args.expertUserId],
     {
       scope: REQUEST_EXPIRING_EMAIL_TYPE,
       key: (userId) => `${entityRef}:${userId}`,
@@ -729,7 +728,7 @@ export function stageRequestExpiringEmail(args: RequestExpiringEmailArgs) {
 
 export interface UnplacedWeekNudgeEmailArgs {
   expertProfileId: string;
-  consultantUserId: string;
+  expertUserId: string;
   /** The expert's local day: one reminder per expert per day. */
   localDay: string;
   weeks: {
@@ -746,15 +745,15 @@ export interface UnplacedWeekNudgeEmailArgs {
 export const MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE = "SUBSCRIPTION_WEEK_NUDGE";
 
 export function unplacedWeekNudgeEntityRef(
-  consultantProfileId: string,
+  expertProfileId: string,
   localDay: string,
 ): string {
-  return `consultant:${consultantProfileId}:weeks:${localDay}`;
+  return `consultant:${expertProfileId}:weeks:${localDay}`;
 }
 
 export const sendUnplacedWeekNudgeEmail =
   defineBudgetedEmailSender<UnplacedWeekNudgeEmailArgs>((args) => ({
-    userIds: [args.consultantUserId],
+    userIds: [args.expertUserId],
     spec: {
       emailType: MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
       category: "APPOINTMENTS",
@@ -768,7 +767,7 @@ export const sendUnplacedWeekNudgeEmail =
           : `${args.weeks.length} plans need session times this week`,
       render: (r) =>
         React.createElement(UnplacedWeeksEmail, {
-          consultantName: greet(r),
+          expertName: greet(r),
           weeks: args.weeks.map((w) => ({ ...w, url: absolute(w.url) })),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -780,9 +779,9 @@ export const sendUnplacedWeekNudgeEmail =
 export interface TrialScheduledEmailArgs {
   trialId: string;
   learnerUserId: string;
-  consultantUserId: string;
+  expertUserId: string;
   learnerName: string;
-  consultantName: string;
+  expertName: string;
   planTitle: string;
   startsAt: Date;
   awaitingPayment: boolean;
@@ -795,12 +794,12 @@ function buildTrialScheduledEmail(args: TrialScheduledEmailArgs): {
   spec: RecipientEmailSpec;
 } {
   const role = (r: EmailRecipient) =>
-    r.userId === args.learnerUserId ? "learner" : "consultant";
+    r.userId === args.learnerUserId ? "learner" : "expert";
   const state = args.awaitingPayment
     ? "held until payment completes"
     : "confirmed";
   return {
-    userIds: [args.learnerUserId, args.consultantUserId],
+    userIds: [args.learnerUserId, args.expertUserId],
     spec: {
       emailType: "TRIAL_SESSION_SCHEDULED",
       category: "TRIALS",
@@ -808,14 +807,14 @@ function buildTrialScheduledEmail(args: TrialScheduledEmailArgs): {
       entityRef: `trial:${args.trialId}`,
       subject: (r) =>
         role(r) === "learner"
-          ? `Your free trial with ${args.consultantName} is ${state}`
+          ? `Your free trial with ${args.expertName} is ${state}`
           : `Trial with ${args.learnerName} is ${state}`,
       render: (r) =>
         React.createElement(TrialScheduledEmail, {
           role: role(r),
           recipientName: greet(r),
           otherPartyName:
-            role(r) === "learner" ? args.consultantName : args.learnerName,
+            role(r) === "learner" ? args.expertName : args.learnerName,
           planTitle: args.planTitle,
           startsAtText: whenText(args.startsAt, r.zone),
           awaitingPayment: args.awaitingPayment,
@@ -847,7 +846,7 @@ export async function stageWindowOpenedEmail(
   args: {
     interestId: string;
     userId: string;
-    consultantName: string;
+    expertName: string;
     windowStart: Date;
     bookUrl: string;
   },
@@ -857,11 +856,11 @@ export async function stageWindowOpenedEmail(
       emailType: WINDOW_OPENED_EMAIL_TYPE,
       category: "APPOINTMENTS",
       entityRef: `window-opened:${args.interestId}`,
-      subject: () => `A time with ${args.consultantName} just opened`,
+      subject: () => `A time with ${args.expertName} just opened`,
       render: (r) =>
         React.createElement(WindowOpenedEmail, {
           recipientName: greet(r),
-          consultantName: args.consultantName,
+          expertName: args.expertName,
           windowText: whenText(args.windowStart, r.zone),
           bookUrl: absolute(args.bookUrl),
           unsubscribeUrl: r.unsubscribeUrl,
@@ -931,7 +930,7 @@ export interface ClassSessionLifecycleEmailArgs {
   attendeeUserIds: readonly (string | null | undefined)[];
   kind: ClassSessionEmailKind;
   planTitle: string;
-  consultantName?: string;
+  expertName?: string;
   appointmentType?: string;
   startsAt?: EmailTimestampInput;
   makeUpBy?: EmailTimestampInput;
@@ -970,7 +969,7 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
           kind: args.kind,
           recipientName: greet(r),
           planTitle: args.planTitle,
-          consultantName: args.consultantName,
+          expertName: args.expertName,
           appointmentType: args.appointmentType,
           startsAtText: args.startsAt
             ? whenText(args.startsAt, r.zone)
@@ -1210,9 +1209,9 @@ export interface TrialLifecycleEmailArgs {
     "TRIAL_COMPLETED" | "TRIAL_CANCELLED"
   >;
   planTitle: string;
-  consultantUserId?: string;
+  expertUserId?: string;
   learnerUserId?: string;
-  consultantName?: string;
+  expertName?: string;
   learnerName?: string;
   startsAt?: EmailTimestampInput;
   /** The learner, for whom the notice is service mail. */
@@ -1238,21 +1237,19 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
           kind: args.kind,
           planTitle: args.planTitle,
           learnerName: args.learnerName,
-          consultantName: args.consultantName,
+          expertName: args.expertName,
         }),
       render: (r) => {
-        const isConsultant =
-          (args.consultantUserId && r.userId === args.consultantUserId) ||
-          (!args.consultantUserId &&
-            Boolean(
-              args.consultantName && r.name?.trim() === args.consultantName,
-            ));
+        const isExpert =
+          (args.expertUserId && r.userId === args.expertUserId) ||
+          (!args.expertUserId &&
+            Boolean(args.expertName && r.name?.trim() === args.expertName));
         return React.createElement(TrialAndMentorshipEmail, {
           kind: args.kind,
           recipientName: greet(r),
-          recipientRole: isConsultant ? "consultant" : "learner",
+          recipientRole: isExpert ? "expert" : "learner",
           planTitle: args.planTitle,
-          consultantName: args.consultantName,
+          expertName: args.expertName,
           learnerName: args.learnerName,
           startsAtText: args.startsAt
             ? whenText(args.startsAt, r.zone)
@@ -1287,7 +1284,7 @@ export interface MentorshipLifecycleEmailArgs {
     "SUBSCRIPTION_STARTED" | "SUBSCRIPTION_RENEWED"
   >;
   planTitle: string;
-  consultantName?: string;
+  expertName?: string;
   nextBatch?: number;
   remainingSessions?: number;
   dashboardUrl: string;
@@ -1308,14 +1305,14 @@ function buildMentorshipLifecycleEmail(args: MentorshipLifecycleEmailArgs): {
         trialAndMentorshipSubject({
           kind: args.kind,
           planTitle: args.planTitle,
-          consultantName: args.consultantName,
+          expertName: args.expertName,
         }),
       render: (r) =>
         React.createElement(TrialAndMentorshipEmail, {
           kind: args.kind,
           recipientName: greet(r),
           planTitle: args.planTitle,
-          consultantName: args.consultantName,
+          expertName: args.expertName,
           nextBatch: args.nextBatch,
           remainingSessions: args.remainingSessions,
           dashboardUrl: absolute(args.dashboardUrl),

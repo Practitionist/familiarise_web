@@ -52,7 +52,7 @@ import prisma from "@/lib/prisma";
 import { getHomeExperts } from "@/lib/data/home";
 import {
   getCuratedExperts,
-  getDefaultConsultantsPage,
+  getDefaultExpertsPage,
   getTopExpertsInDomain,
 } from "@/lib/data/explore-experts";
 import { getCuratedPrograms } from "@/lib/data/explore-programs";
@@ -85,7 +85,7 @@ const cases: {
     name: "default experts page",
     oldKey: "default-consultants-page",
     args: ["rating", 12, null],
-    read: () => getDefaultConsultantsPage("rating", 12, null),
+    read: () => getDefaultExpertsPage("rating", 12, null),
     reader: () => db.expertProfile.findMany,
   },
   {
@@ -172,7 +172,7 @@ describe("Data Cache keys after the single review score", () => {
       "default-consultants-page",
       "v3",
       ["rating", 12, null],
-      () => getDefaultConsultantsPage("rating", 12, null),
+      () => getDefaultExpertsPage("rating", 12, null),
     ],
     ["home experts", "home-experts", "v3", [], () => getHomeExperts()],
     [

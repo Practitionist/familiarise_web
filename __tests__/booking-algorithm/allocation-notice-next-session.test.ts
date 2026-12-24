@@ -255,7 +255,7 @@ describe("a booking paid before its time was set gets its confirmation at the fi
       expect(args).toMatchObject({
         appointmentId: "appt-1",
         learnerUserId: "consultee-1",
-        consultantUserId: null,
+        expertUserId: null,
         startsAt: OCCURRENCES[3].startsAt,
       });
       expect(args.dashboardUrl).toContain(organizationId ?? "client");
@@ -340,7 +340,7 @@ describe("a plan's first approval stages the learner's started bell and email", 
         userIds: ["consultee-1"],
         kind: "SUBSCRIPTION_STARTED",
         planTitle: "Weekly coaching",
-        consultantName: "Host",
+        expertName: "Host",
       });
       expect(emailArgs.dashboardUrl).toContain(link);
       expect(notices.bells).toContain("started-bell");

@@ -79,12 +79,12 @@ vi.mock("../../lib/payments/ledger/post", () => ({
 const ledgerBalancePaise = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => 0),
 );
-const postConsultantPayoutClawback = vi.hoisted(() =>
+const postExpertPayoutClawback = vi.hoisted(() =>
   vi.fn(async (_tx: unknown, _i: Row) => {}),
 );
 vi.mock("../../lib/payments/operations/reversal-engine", () => ({
-  postConsultantPayoutClawback: (tx: unknown, i: Row) =>
-    postConsultantPayoutClawback(tx, i),
+  postExpertPayoutClawback: (tx: unknown, i: Row) =>
+    postExpertPayoutClawback(tx, i),
 }));
 vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: vi.fn(),
@@ -204,7 +204,7 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
       where: { releasedFromPayoutId: "po_1", status: "READY", payoutId: null },
       data: { payoutId: "po_1", status: "BATCHED" },
     });
-    expect(postConsultantPayoutClawback).not.toHaveBeenCalled();
+    expect(postExpertPayoutClawback).not.toHaveBeenCalled();
     expect(postLedgerTxn).toHaveBeenCalledWith(
       db,
       expect.objectContaining({ idempotencyKey: "payout:po_1" }),
@@ -216,10 +216,10 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
 
     await handlePayoutWebhook("RAZORPAY", "pout_1", "COMPLETED");
 
-    expect(postConsultantPayoutClawback).toHaveBeenCalledWith(
+    expect(postExpertPayoutClawback).toHaveBeenCalledWith(
       db,
       expect.objectContaining({
-        consultantPayoutId: "po_1",
+        expertPayoutId: "po_1",
         amountPaise: 40_000,
       }),
     );
@@ -382,7 +382,7 @@ describe("F4: the freeze POST accepts only this site's own origins", () => {
   const send = (origin: string | null, host = "familiarisenow.com") =>
     isSameOriginJsonRequest(
       new NextRequest(
-        "https://6ad0f1--familiarise.netlify.app/api/consultant/payout-accounts/freeze",
+        "https://6ad0f1--familiarise.netlify.app/api/expert/payout-accounts/freeze",
         {
           method: "POST",
           headers: {

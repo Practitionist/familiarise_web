@@ -32,7 +32,7 @@ import {
 
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -56,23 +56,23 @@ async function runTest() {
     category: "03-edge-cases",
     concurrentUsers: 2,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 1,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 13, 30);
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Network Delay": "500-1000ms simulated latency",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
@@ -95,14 +95,14 @@ async function runTest() {
       await new Promise((resolve) => setTimeout(resolve, networkDelay));
 
       lock = await lockSlotBooking(
-        consultantId,
+        expertId,
         slot.start,
         thirtyAfter(slot.start),
         15000,
       );
 
       // Check if slot already booked using SHARED registry
-      const slotKey = `${consultantId}:${slot.start}`;
+      const slotKey = `${expertId}:${slot.start}`;
 
       if (bookedSlots.has(slotKey)) {
         return {

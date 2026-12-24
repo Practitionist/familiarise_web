@@ -77,7 +77,7 @@ it("queues only the freeze's own markers and holds the payment another door's re
   );
   expect(mockPlaceHolds).toHaveBeenCalledWith(
     expect.anything(),
-    "consultant",
+    "expert",
     new Map([
       [
         "ce-1",

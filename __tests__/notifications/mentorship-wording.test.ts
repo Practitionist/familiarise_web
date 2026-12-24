@@ -59,11 +59,11 @@ it("no mentorship or trial email says it", () => {
     React.createElement(TrialAndMentorshipEmail, {
       kind: "SUBSCRIPTION_STARTED",
       planTitle,
-      consultantName: "Ravi",
+      expertName: "Ravi",
       dashboardUrl,
     }),
     React.createElement(AppointmentBookedEmail, {
-      role: "consultant",
+      role: "expert",
       recipientName: "Ravi",
       otherPartyName: "Asha",
       planTitle,

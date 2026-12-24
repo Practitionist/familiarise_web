@@ -77,7 +77,7 @@ export const NOVU_WORKFLOWS = {
 
   // Admin / System
   GENERAL_ANNOUNCEMENT: "general-announcement",
-  NEW_CONSULTANT_APPLICATION: "new-consultant-application",
+  NEW_EXPERT_APPLICATION: "new-consultant-application",
 
   // Moderation & Account Security
   ACCOUNT_SECURITY_NOTICE: "account-security-notice",
@@ -184,7 +184,7 @@ export type AppointmentPayload = NotificationScope & {
   appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   dateTime?: string;
@@ -230,7 +230,7 @@ export type SessionHostLivePayload = NotificationScope & {
   appointmentId?: string;
   appointmentType: string;
   planTitle: string;
-  consultantName: string;
+  expertName: string;
   dashboardUrl: string;
   /** The session's end; the relay discards the bell from then on. */
   endsAtIso?: string;
@@ -269,7 +269,7 @@ export type ChatUnreadDigestPayload = NotificationScope & {
 export type AppointmentCancelledPayload = AppointmentPayload & {
   reason: string;
   cancelledBy: string;
-  cancelledByRole?: "consultant" | "learner" | "system";
+  cancelledByRole?: "expert" | "learner" | "system";
   /** A host removed this one seat; the event itself goes ahead. */
   seatRemoved?: boolean;
   /** A conduct removal's reason and support case, shown after the removal line. */
@@ -282,7 +282,7 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
 
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
-  cancelledBy: "consultant" | "learner" | "system";
+  cancelledBy: "expert" | "learner" | "system";
   seatRemoved?: boolean;
   removalNote?: string;
   declined?: boolean;
@@ -353,7 +353,7 @@ export type PaymentSuccessPayload = NotificationScope & {
   amountFormatted: string;
   amountPaise: number;
   currency: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   planTitle: string;
@@ -373,7 +373,7 @@ export type PaymentFailedPayload = {
   amountFormatted: string;
   amountPaise: number;
   currency: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   planTitle?: string;
@@ -395,7 +395,7 @@ export type PaymentLinkPayload = Partial<NotificationScope> & {
   amountFormatted: string;
   amountPaise: number;
   currency: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   planTitle?: string;
@@ -430,7 +430,7 @@ export type RefundPayload = NotificationScope & {
   returnedTo?: RefundReturnedTo;
   appointmentType?: string;
   appointmentTypeCode?: string;
-  consultantName?: string;
+  expertName?: string;
   dashboardUrl: string;
 };
 
@@ -516,7 +516,7 @@ export type ProductReviewReminderPayload = NotificationScope & {
 };
 
 export type TrialPayload = {
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   dateTime?: string;
@@ -533,7 +533,7 @@ export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 export type MentorshipPayload = Partial<NotificationScope> & {
   mentorshipId?: string;
   planTitle: string;
-  consultantName: string;
+  expertName: string;
   learnerName?: string;
   dashboardUrl: string;
   remainingSessions?: number;
@@ -668,7 +668,7 @@ export type DisputePayload = {
   currency: string;
   reason?: string;
   status?: string;
-  consultantName?: string;
+  expertName?: string;
   learnerName?: string;
   dashboardUrl: string;
 };
@@ -681,14 +681,14 @@ export type RecordingPayload = NotificationScope & {
   appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
-  consultantName: string;
+  expertName: string;
   learnerName?: string;
   dashboardUrl: string;
 };
 
 export type RecordingRemovedPayload = NotificationScope & {
   recordingTitle: string;
-  consultantName: string;
+  expertName: string;
   dashboardUrl: string;
 };
 
@@ -721,7 +721,7 @@ export type DocumentUploadedPayload = NotificationScope & {
   fileName: string;
   isThreaded: boolean;
   versionNo: number;
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   dashboardUrl: string;
 };
@@ -733,11 +733,11 @@ export type DocumentReviewedPayload = NotificationScope & {
     "PENDING" | "IN_REVIEW" | "APPROVED" | "REJECTED" | "NEEDS_REVISION";
   reviewNotes?: string;
   originalName: string;
-  consultantName: string;
+  expertName: string;
   dashboardUrl: string;
 };
 
-export type ConsultantApplicationPayload = {
+export type ExpertApplicationPayload = {
   applicantName: string;
   applicantEmail: string;
   dashboardUrl: string;

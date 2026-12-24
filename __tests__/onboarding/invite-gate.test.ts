@@ -52,7 +52,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
 }));
 vi.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipPersonaEffects: vi.fn(),
-  recomputeConsultantIsIndependent: vi.fn(),
+  recomputeExpertIsIndependent: vi.fn(),
 }));
 vi.mock("../../lib/enterprise/transitions", () => ({
   transitionMembership: vi.fn(),
@@ -70,7 +70,7 @@ import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST as acceptInvitation } from "../../app/api/organizations/invitations/accept/route";
 import { requireNotOnboarded, requireOnboarded } from "../../lib/auth-guard";
-import { canAddConsultantIdentity } from "../../utils/onboarding-shared";
+import { canAddExpertIdentity } from "../../utils/onboarding-shared";
 import {
   InvitationAcceptBodySchema,
   invitationAcceptBody,
@@ -181,11 +181,11 @@ describe.each(["MANAGER", "EXPERT"])(
 );
 
 it("a brand-new EXPERT invitee reaches add mode once the gate has run", () => {
-  // The invite page's NOT_A_CONSULTANT link leads into the wizard's add mode.
-  expect(
-    canAddConsultantIdentity(sessionUser({ onboardingCompleted: true })),
-  ).toBe(true);
-  expect(canAddConsultantIdentity(sessionUser())).toBe(false);
+  // The invite page's NOT_AN_EXPERT link leads into the wizard's add mode.
+  expect(canAddExpertIdentity(sessionUser({ onboardingCompleted: true }))).toBe(
+    true,
+  );
+  expect(canAddExpertIdentity(sessionUser())).toBe(false);
 });
 
 describe("org members never run the B2C wizard", () => {

@@ -46,7 +46,7 @@ describe("Billing: Needs you rows", () => {
     id: "pay-1",
     type: "consultation",
     title: "Career chat",
-    consultantName: "Asha Rao",
+    expertName: "Asha Rao",
     amountPaise: 279_050,
     currency: "INR",
     paymentUrl: "",

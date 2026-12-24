@@ -69,7 +69,7 @@ function getPayoutMethod(): PayoutMethod {
 /**
  * Group earnings by expert
  */
-function groupEarningsByConsultant(
+function groupEarningsByExpert(
   earnings: Array<{
     id: string;
     expertProfileId: string;
@@ -111,8 +111,8 @@ export async function createPayouts(): Promise<void> {
   }
 
   // Group earnings by expert
-  const earningsByConsultant = groupEarningsByConsultant(paidEarnings);
-  console.log(`Grouped into ${earningsByConsultant.size} expert payouts`);
+  const earningsByExpert = groupEarningsByExpert(paidEarnings);
+  console.log(`Grouped into ${earningsByExpert.size} expert payouts`);
 
   // Get admin users for approvedBy field
   const adminUsers = await prisma.user.findMany({
@@ -129,8 +129,8 @@ export async function createPayouts(): Promise<void> {
   let earningsLinked = 0;
 
   // Create a payout for each expert with PAID earnings
-  const consultantEntries = Array.from(earningsByConsultant.entries());
-  for (const [consultantProfileId, earnings] of consultantEntries) {
+  const expertEntries = Array.from(earningsByExpert.entries());
+  for (const [expertProfileId, earnings] of expertEntries) {
     try {
       // Calculate total amount for this payout
       const totalAmount = earnings.reduce(
@@ -178,7 +178,7 @@ export async function createPayouts(): Promise<void> {
       await prisma.$transaction(async (tx) => {
         const row = await tx.expertPayout.create({
           data: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             provider,
             providerPayoutId: null,
             amountPaise: totalAmount,
@@ -208,7 +208,7 @@ export async function createPayouts(): Promise<void> {
             kind: "PAYOUT",
             payoutId: row.id,
             postings: buildSeedPayoutPostings({
-              expertProfileId: consultantProfileId,
+              expertProfileId,
               amountPaise: totalAmount,
             }),
           });
@@ -224,7 +224,7 @@ export async function createPayouts(): Promise<void> {
       }
     } catch (error) {
       console.error(
-        `Failed to create payout for expert ${consultantProfileId}:`,
+        `Failed to create payout for expert ${expertProfileId}:`,
         error,
       );
     }

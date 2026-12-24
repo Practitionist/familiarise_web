@@ -43,11 +43,11 @@ export const routeAuthModule = {
   checkOwnership: (
     session: { user: MockCaller },
     resourceOwnerId: string | null | undefined,
-    profileType: "consultant" | "learner" | "staff" | "admin",
+    profileType: "expert" | "learner" | "staff" | "admin",
   ) => {
     if (!resourceOwnerId) return false;
     const key = {
-      consultant: "expertProfileId",
+      expert: "expertProfileId",
       learner: "learnerProfileId",
       staff: "staffProfileId",
       admin: "adminProfileId",

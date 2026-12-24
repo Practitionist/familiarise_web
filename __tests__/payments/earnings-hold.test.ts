@@ -150,7 +150,7 @@ describe("recomputeEarningsHold", () => {
     ["a tenured expert's", at("2020-01-01T00:00:00Z"), "2026-09-27T11:00:00Z"],
   ])(
     "%s moved session holds to its new end plus the hold and the expert's own extra days; the organisation's gets none",
-    async (_label, firstPaidAt, consultantHold) => {
+    async (_label, firstPaidAt, expertHold) => {
       const row = {
         createdAt: at("2026-09-01T10:00:00Z"),
         holdUntilAt: at("2026-09-08T10:00:00Z"),
@@ -164,7 +164,7 @@ describe("recomputeEarningsHold", () => {
 
       expect(await recomputeEarningsHold(client, "appt-1")).toBe(2);
       expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { holdUntilAt: at(consultantHold) } }),
+        expect.objectContaining({ data: { holdUntilAt: at(expertHold) } }),
       );
       expect(orgUpdate).toHaveBeenCalledWith(
         expect.objectContaining({

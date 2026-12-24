@@ -198,7 +198,7 @@ describe("the recordings permission matrix", () => {
     // Including the shapes that are not PlatformRole values. A session minted
     // before a role rename must not index into the matrix and throw, and it
     // must certainly not be treated as an operator.
-    for (const role of ["CONSULTANT", "LEARNER", "", null, undefined]) {
+    for (const role of ["EXPERT", "LEARNER", "", null, undefined]) {
       expect(resolveOperatorRecordingAccess(role)).toEqual({
         canRead: false,
         canPlay: false,

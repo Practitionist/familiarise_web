@@ -3,18 +3,18 @@ import { ExpertVerificationStatus } from "@prisma/client";
 
 /**
  * Check if an expert is verified
- * @param consultantProfileId - The expert profile ID
+ * @param expertProfileId - The expert profile ID
  * @returns Object with isVerified status and verification details
  */
-export async function checkConsultantVerification(
-  consultantProfileId: string,
+export async function checkExpertVerification(
+  expertProfileId: string,
 ): Promise<{
   isVerified: boolean;
   status: ExpertVerificationStatus;
   message?: string;
 }> {
   const profile = await prisma.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       verificationStatus: true,
       isVerified: true,
@@ -58,9 +58,7 @@ export async function checkConsultantVerification(
  * @param userId - The user ID
  * @returns Object with isVerified status and verification details
  */
-export async function checkConsultantVerificationByUserId(
-  userId: string,
-): Promise<{
+export async function checkExpertVerificationByUserId(userId: string): Promise<{
   isVerified: boolean;
   status: ExpertVerificationStatus | null;
   expertProfileId?: string;
@@ -83,7 +81,7 @@ export async function checkConsultantVerificationByUserId(
     };
   }
 
-  const result = await checkConsultantVerification(profile.id);
+  const result = await checkExpertVerification(profile.id);
   return {
     ...result,
     expertProfileId: profile.id,

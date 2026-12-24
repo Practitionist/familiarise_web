@@ -114,10 +114,10 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
     : {}),
 });
 
-const operator = (role: string, consultantProfileId: string | null = null) => ({
+const operator = (role: string, expertProfileId: string | null = null) => ({
   id: "u-ops",
   role,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   learnerProfileId: null,
 });
 
@@ -149,7 +149,7 @@ describe.each(["REJECTED", "APPROVED"] as const)("status %s", (status) => {
 
     it("refuses the expert named on an organisation's plan once no longer its active expert, before any write", async () => {
       planOwner.organizationId = "org-1";
-      user.current = operator("CONSULTANT", "cp-1");
+      user.current = operator("EXPERT", "cp-1");
       const res = await run();
       expect(res.status).toBe(403);
       expect((await res.json()).error).toMatch(/you are a participant in$/);
@@ -159,7 +159,7 @@ describe.each(["REJECTED", "APPROVED"] as const)("status %s", (status) => {
     it("lets the expert named on an organisation's plan act while its active expert", async () => {
       planOwner.organizationId = "org-1";
       planOwner.activeExperts = 1;
-      user.current = operator("CONSULTANT", "cp-1");
+      user.current = operator("EXPERT", "cp-1");
       const res = await run();
       expect(res.status).not.toBe(403);
       expect(mockActiveExpertCount).toHaveBeenCalledTimes(1);

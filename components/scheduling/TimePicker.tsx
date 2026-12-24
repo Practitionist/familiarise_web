@@ -396,8 +396,8 @@ export function TimePicker({
     }
     return rescheduleWindow(input, releasingIds);
   }, [subject, releasingIds]);
-  const showConsultantLegend =
-    policy.kind === "RESCHEDULE_CONSULTANT" ||
+  const showExpertLegend =
+    policy.kind === "RESCHEDULE_EXPERT" ||
     policy.kind === "MANAGE_TIMINGS" ||
     policy.kind === "ALLOCATE";
 
@@ -447,12 +447,12 @@ export function TimePicker({
       className="min-h-0 flex-1"
       // Picking new times scrolls the page as one; the allocate grid keeps its frame.
       pageScroll={isSelectMode}
-      consultantId={subject.expertProfileId}
+      expertId={subject.expertProfileId}
       eventType={subject.eventType}
       eventId={subject.eventId}
       learnerUserId={subject.counterpartUserId}
       mode={policy.calendarMode}
-      showConsultantLegend={showConsultantLegend}
+      showExpertLegend={showExpertLegend}
       sessionDurationInHours={subject.sessionDurationInHours}
       durationInHours={subject.durationInHours}
       sessionsPerWeek={subject.sessionsPerWeek}
@@ -512,7 +512,7 @@ export function TimePicker({
               <MobileAutoSchedule
                 eventType={subject.eventType}
                 eventId={subject.eventId}
-                consultantId={subject.expertProfileId}
+                expertId={subject.expertProfileId}
                 zone={listZone}
                 entitlement={subject.entitlement}
                 releasing={subject.hasReleasedSlots}
@@ -535,7 +535,7 @@ export function TimePicker({
       return (
         <MobileDayListPicker
           className="min-h-0 flex-1"
-          consultantId={subject.expertProfileId}
+          expertId={subject.expertProfileId}
           learnerUserId={subject.counterpartUserId}
           mentorshipId={
             subject.eventType === "mentorship" ? subject.eventId : undefined

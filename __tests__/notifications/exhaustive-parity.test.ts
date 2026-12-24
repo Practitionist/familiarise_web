@@ -364,7 +364,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
             kind,
             recipientName: "Meera",
             planTitle: "System Design Cohort",
-            consultantName: "Dr. Rao",
+            expertName: "Dr. Rao",
             startsAtText: "Mon, 12 Oct, 7:00 PM IST",
             amountText: "INR 2,500",
             recordingUrl: "https://familiarisenow.com/recording",
@@ -418,7 +418,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         const subject = trialAndMentorshipSubject({
           kind,
           planTitle: "Backend Mentorship",
-          consultantName: "Vikram",
+          expertName: "Vikram",
           learnerName: "Rohan",
         });
         const html = renderToStaticMarkup(
@@ -426,7 +426,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
             kind,
             recipientName: "Diya",
             planTitle: "Backend Mentorship",
-            consultantName: "Vikram",
+            expertName: "Vikram",
             learnerName: "Rohan",
             startsAtText: "Fri, 16 Oct, 6:00 PM IST",
             nextBatch: 4,

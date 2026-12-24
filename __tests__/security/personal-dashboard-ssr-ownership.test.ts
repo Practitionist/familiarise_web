@@ -28,24 +28,24 @@ import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
 const CE = "app/dashboard/learner/[learnerId]/(features)";
-const CA = "app/dashboard/consultant/[consultantId]/(features)";
+const CA = "app/dashboard/expert/[expertId]/(features)";
 
 /** Every server page that fetches with the profile id from its own URL. */
-const GUARDED_PAGES: Array<[string, "learner" | "consultant", string]> = [
+const GUARDED_PAGES: Array<[string, "learner" | "expert", string]> = [
   [`${CE}/home/page.tsx`, "learner", "learnerId"],
   [`${CE}/appointments/page.tsx`, "learner", "learnerId"],
   [`${CE}/appointments/[appointmentId]/page.tsx`, "learner", "learnerId"],
   [`${CE}/payments/page.tsx`, "learner", "learnerId"],
   // #1527 Q5 — the payment detail page reads one charge by URL id.
   [`${CE}/payments/[paymentId]/page.tsx`, "learner", "learnerId"],
-  [`${CA}/home/page.tsx`, "consultant", "consultantId"],
-  [`${CA}/appointments/page.tsx`, "consultant", "consultantId"],
+  [`${CA}/home/page.tsx`, "expert", "expertId"],
+  [`${CA}/appointments/page.tsx`, "expert", "expertId"],
   // Analytics stopped being its own route when it folded onto Earnings as a
   // tab (ADR 19). The guard did not move with it — `earnings/page.tsx` became
   // a server component specifically so it could keep the SSR prefetch that
   // page owned, which means it has to hold the ownership check too.
-  [`${CA}/earnings/page.tsx`, "consultant", "consultantId"],
-  [`${CA}/appointments/[appointmentId]/page.tsx`, "consultant", "consultantId"],
+  [`${CA}/earnings/page.tsx`, "expert", "expertId"],
+  [`${CA}/appointments/[appointmentId]/page.tsx`, "expert", "expertId"],
 ];
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");

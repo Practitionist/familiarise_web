@@ -158,7 +158,7 @@ describe("adopting navs swap in the skeleton on a plain click", () => {
   it("SellPageShell: tab click highlights it and swaps the list for the skeleton", () => {
     render(
       <SellPageShell
-        consultantId="c1"
+        expertId="c1"
         title="Programs"
         description="d"
         tabs={{

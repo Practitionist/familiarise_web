@@ -27,7 +27,7 @@ it("refuses an expert with a coded 403", async () => {
     kind: "found",
     session: {
       session: { id: "s1", userId: "u1" },
-      user: { id: "u1", role: "CONSULTANT", banned: false },
+      user: { id: "u1", role: "EXPERT", banned: false },
     },
   } as unknown as Awaited<ReturnType<typeof lookupSession>>);
 

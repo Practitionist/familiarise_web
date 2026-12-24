@@ -20,7 +20,7 @@ export interface ClassSessionEmailProps {
   kind: ClassSessionEmailKind;
   recipientName?: string;
   planTitle: string;
-  consultantName?: string;
+  expertName?: string;
   appointmentType?: string;
   startsAtText?: string;
   makeUpByText?: string;
@@ -77,7 +77,7 @@ function resolveClassSessionActionHref(
 function renderClassSessionBody(args: {
   kind: ClassSessionEmailKind;
   planTitle: string;
-  consultantName?: string;
+  expertName?: string;
   appointmentType: string;
   startsAtText?: string;
   makeUpByText?: string;
@@ -88,7 +88,7 @@ function renderClassSessionBody(args: {
   const {
     kind,
     planTitle,
-    consultantName,
+    expertName,
     appointmentType,
     startsAtText,
     makeUpByText,
@@ -113,7 +113,7 @@ function renderClassSessionBody(args: {
               cancelled.
             </>
           )}{" "}
-          {consultantName ?? "Your host"} has
+          {expertName ?? "Your host"} has
           {makeUpByText ? ` until ${makeUpByText}` : " 14 days"} to schedule a
           make-up session, or that session is refunded automatically.
         </Text>
@@ -174,7 +174,7 @@ export function ClassSessionEmail({
   kind,
   recipientName = "there",
   planTitle,
-  consultantName,
+  expertName,
   appointmentType = "session",
   startsAtText,
   makeUpByText,
@@ -207,7 +207,7 @@ export function ClassSessionEmail({
       {renderClassSessionBody({
         kind,
         planTitle,
-        consultantName,
+        expertName,
         appointmentType,
         startsAtText,
         makeUpByText,

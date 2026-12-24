@@ -1,7 +1,7 @@
 /**
  * Planner event types.
  *
- * Moved out of `app/dashboard/consultant/[consultantId]/(features)/planner/`
+ * Moved out of `app/dashboard/expert/[expertId]/(features)/planner/`
  * because `lib/dashboard-queries.ts` consumes them, and a non-route layer
  * importing through a dynamic route segment inverts the dependency direction:
  * `app/` is the routing layer and should depend on `lib`, `components` and
@@ -53,7 +53,7 @@ export type ClassEvent = Omit<TClass, "classPlan"> & {
 };
 
 // Expert profile summary type for plan events
-type ConsultantProfileSummary = {
+type ExpertProfileSummary = {
   id: string;
   userId: string;
   user: {
@@ -74,7 +74,7 @@ export type ConsultationPlanEvent = {
     // From the API; `price` is the editor form's rupees.
     pricePaise: number;
     expertProfileId: string;
-    expertProfile?: ConsultantProfileSummary | null;
+    expertProfile?: ExpertProfileSummary | null;
     consultations?: TConsultation[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
@@ -92,7 +92,7 @@ export type MentorshipPlanEvent = {
     pricePaise: number;
     trialPricePaise?: number;
     expertProfileId: string;
-    expertProfile?: ConsultantProfileSummary | null;
+    expertProfile?: ExpertProfileSummary | null;
     mentorships?: TMentorship[];
     sessionDurationInHours?: number;
     // trialEnabled/trialDurationMinutes/trialPrice come from
@@ -190,13 +190,13 @@ interface BasePlannerProps {
    * operator picked, which is why it stays a plain id rather than being read
    * from the session inside the form.
    */
-  consultantId: string;
+  expertId: string;
   isSaving?: boolean;
   /**
    * Org that OWNS the plan. Absent or null means a personal B2C plan, which is
    * the default and what the expert planner passes. Only Webinar and Class
    * accept a non-null value — `ConsultationPlan`/`MentorshipPlan` require a
-   * `consultantProfileId` in the schema and so can never be solely org-owned.
+   * `expertProfileId` in the schema and so can never be solely org-owned.
    */
   organizationId?: string | null;
 }

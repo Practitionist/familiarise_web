@@ -33,7 +33,7 @@ import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/Hom
 const reviewable: ReviewableSession = {
   appointmentId: "appt_held",
   expertProfileId: "cp_pending_verification",
-  consultantName: "Michael Anderson",
+  expertName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,
   appointmentType: "CONSULTATION",
@@ -129,9 +129,7 @@ describe("learner Home rate prompt", () => {
 
   it("offers no prompt when the reviewable-sessions answer does not parse", async () => {
     reviewableAnswer = {
-      data: [
-        { appointmentId: "appt_held", consultantName: "Michael Anderson" },
-      ],
+      data: [{ appointmentId: "appt_held", expertName: "Michael Anderson" }],
     };
     renderHome();
     await screen.findByText("₹1,500.00");

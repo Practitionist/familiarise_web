@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../lib/prisma";
-import { readEarningsSchedule } from "../../lib/data/consultant-earnings-schedule";
+import { readEarningsSchedule } from "../../lib/data/expert-earnings-schedule";
 import { deriveEarningsSchedule } from "../../lib/dashboard/earnings-schedule";
 import {
   payOut,

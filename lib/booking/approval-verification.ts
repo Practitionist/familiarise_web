@@ -40,11 +40,11 @@ export async function assertUnpaidApprovalVerified(
   if ((row.appointment?.payments?.length ?? 0) > 0) return;
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
-  const consultantProfileId = plan?.expertProfileId;
-  if (!consultantProfileId) return;
+  const expertProfileId = plan?.expertProfileId;
+  if (!expertProfileId) return;
   await assertExpertStandsInTx(
     tx,
-    consultantProfileId,
+    expertProfileId,
     kind === "consultation" ? "This consultation" : "This mentorship",
   );
 }

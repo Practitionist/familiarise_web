@@ -201,8 +201,8 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       expertProfile: { select: { userId: true } },
     },
   });
-  const consultantUserId = plan?.expertProfile?.userId;
-  if (!plan || !consultantUserId) {
+  const expertUserId = plan?.expertProfile?.userId;
+  if (!plan || !expertUserId) {
     throw new Error(
       "Consultation plan has no expert user; cannot create booking",
     );
@@ -241,7 +241,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       occurrences: { create: occurrence },
       participants: {
         create: [
-          { userId: consultantUserId, role: "EXPERT", status: "CONFIRMED" },
+          { userId: expertUserId, role: "EXPERT", status: "CONFIRMED" },
           { userId: data.userId, role: "LEARNER", status: "CONFIRMED" },
         ],
       },

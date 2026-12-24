@@ -4,7 +4,7 @@
  * Single entry point for app-initiated refunds. Replaces the ad-hoc
  * inline cascade logic that used to live in
  * `scripts/refunds/cascade-refund-earnings.ts` (which only handled
- * ConsultantEarnings and ignored OrganizationEarnings, the wallet,
+ * ExpertEarnings and ignored OrganizationEarnings, the wallet,
  * BookingUtilization, PaymentLegs, and clawback).
  *
  * Two consumers:
@@ -27,7 +27,7 @@
  *     INVOICE_ACCRUAL negative sibling leg or clawback, LICENSE program
  *     restore, CARD/REFERRAL_CREDIT no-op).
  *   - BookingUtilization reversal via `reverseBookingUtilization`.
- *   - ConsultantEarnings.refundedSharePaise += proportional.
+ *   - ExpertEarnings.refundedSharePaise += proportional.
  *   - OrganizationEarnings.refundedAmountPaise += proportional;
  *     OrganizationPayout clawback when already COMPLETED.
  *   - OrgAuditLog row in PAYOUT category.
@@ -217,7 +217,7 @@ export type RefundResult = {
   paymentId: string;
   amountRefundedPaise: number;
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
   /** SUCCEEDED = gateway confirmed and the cascade ran; PENDING = the
@@ -301,7 +301,7 @@ export async function findDedupedRefund(
     paymentId: row.paymentId,
     amountRefundedPaise: Number(row.amountPaise),
     legsReversed: 0,
-    consultantEarningsReversed: 0,
+    expertEarningsReversed: 0,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
     status: row.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
@@ -1039,7 +1039,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       // An adopted webhook row may already have settled.
@@ -1058,7 +1058,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     paymentId: string;
     amountRefundedPaise: number;
     legsReversed: number;
-    consultantEarningsReversed: number;
+    expertEarningsReversed: number;
     organizationEarningsReversed: number;
     clawbackInitiated: boolean;
     status: "SUCCEEDED" | "PENDING";
@@ -1104,7 +1104,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               paymentId: payment.id,
               amountRefundedPaise: requested,
               legsReversed: 0,
-              consultantEarningsReversed: 0,
+              expertEarningsReversed: 0,
               organizationEarningsReversed: 0,
               clawbackInitiated: false,
               status:
@@ -1206,7 +1206,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       status:
@@ -1262,7 +1262,7 @@ export type ApplyRefundCascadeInput = {
 
 export type ApplyRefundCascadeResult = {
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
 };
@@ -1301,7 +1301,7 @@ export async function applyRefundCascade(
     });
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1470,7 +1470,7 @@ async function reverseSettledRefund(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1496,7 +1496,7 @@ async function reverseSettledRefund(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1709,7 +1709,7 @@ async function reverseSettledRefund(
   const {
     appliedByEarning,
     appliedByOrgEarning,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
     orgClawbackAudited,
@@ -2146,7 +2146,7 @@ async function reverseSettledRefund(
 
   return {
     legsReversed,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
   };

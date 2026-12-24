@@ -29,13 +29,13 @@ vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
 const PRICE = 100_000;
 
 async function seedPendingSale(
-  consultantProfileId: string,
+  expertProfileId: string,
   buyerId: string,
   attributionSource: PaymentAttributionSource | null,
 ) {
   const product = await prisma.digitalProduct.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",
@@ -108,9 +108,9 @@ async function capture(
   return { payment, earning };
 }
 
-function relationshipOf(consultantProfileId: string, buyerUserId: string) {
+function relationshipOf(expertProfileId: string, buyerUserId: string) {
   return prisma.expertCustomerRelationship.findMany({
-    where: { expertProfileId: consultantProfileId, buyerUserId },
+    where: { expertProfileId, buyerUserId },
     select: { source: true, firstPaymentId: true },
   });
 }

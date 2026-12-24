@@ -766,8 +766,8 @@ async function expirePendingConsultations(
             organizationId: stale.appointment.organizationId,
             learnerUserId: stale.requestedBy.user.id,
             learnerName: stale.requestedBy.user.name ?? "Learner",
-            consultantName:
-              stale.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
+            expertName:
+              stale.consultationPlan?.expertProfile?.user?.name ?? "Expert",
             planTitle: stale.consultationPlan?.title ?? "Consultation",
             appointmentType: "CONSULTATION",
             startsAt: stale.appointment.occurrences?.[0]?.startsAt ?? null,
@@ -1078,7 +1078,7 @@ async function releaseStaleRescheduledSlots(
                   appointmentId,
                   appointmentType: "mentorship session",
                   planTitle: sub.mentorshipPlan.title,
-                  consultantName: expert.name ?? "Consultant",
+                  expertName: expert.name ?? "Expert",
                   learnerName: learner.name ?? "Client",
                   cancelledBy: "Familiarise",
                   reason,
@@ -1190,7 +1190,7 @@ function expiryNoticeFor(
     organizationId: row.appointment.organizationId,
     learnerUserId: learner.id,
     learnerName: learner.name ?? "Learner",
-    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+    expertName: plan?.expertProfile?.user?.name ?? "Expert",
     planTitle:
       plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
     appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
@@ -1931,7 +1931,7 @@ async function nudgeUnscheduledMentorships(
       const capturedAt = paid.capturedAt ?? paid.createdAt;
       const stage = nudgeStageFor(Date.now() - capturedAt.getTime());
       if (!stage || !sub.appointment) return [];
-      const consultantUserId = sub.mentorshipPlan.expertProfile.user.id;
+      const expertUserId = sub.mentorshipPlan.expertProfile.user.id;
       const dedupeKey = mentorshipNudgeDedupeKey(sub.id, stage);
       const refundAt = new Date(
         capturedAt.getTime() + PAID_UNALLOCATED_HOURS * HOUR_MS,
@@ -1941,11 +1941,11 @@ async function nudgeUnscheduledMentorships(
           sub,
           stage,
           refundAt,
-          consultantUserId,
+          expertUserId,
           dedupeKey,
           transactionId: deriveTransactionId(
             NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            [consultantUserId],
+            [expertUserId],
             {},
             dedupeKey,
           ),
@@ -1987,7 +1987,7 @@ async function nudgeUnscheduledMentorships(
       sub,
       stage,
       refundAt,
-      consultantUserId,
+      expertUserId,
       dedupeKey,
       transactionId,
     } of candidates) {
@@ -2003,12 +2003,12 @@ async function nudgeUnscheduledMentorships(
       try {
         const learnerName = sub.requestedBy.user.name ?? "A learner";
         const planTitle = sub.mentorshipPlan.title;
-        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
+        const timingsUrl = `${getAppUrl()}/dashboard/expert/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
           // On a transaction, so a write failure throws here instead of reporting per plan.
           const bell = await stageBellQuietly((tx) =>
             notifyUnscheduledMentorshipNudge(
-              consultantUserId,
+              expertUserId,
               {
                 ...notificationScope(appointment.organizationId),
                 learnerName,
@@ -2028,7 +2028,7 @@ async function nudgeUnscheduledMentorships(
           // Staged under its claim; the email relay sends it.
           const mailed = await stageUnscheduledMentorshipNudgeEmail({
             mentorshipId: sub.id,
-            consultantUserId,
+            expertUserId,
             learnerName,
             planTitle,
             nudgeHours: stage,
@@ -2131,17 +2131,17 @@ async function alertExpiringRequests(
         c.requestedAt.getTime() +
           PENDING_CONSULTATION_EXPIRATION_HOURS * HOUR_MS,
       );
-      const consultantUserId = c.consultationPlan.expertProfile.user.id;
+      const expertUserId = c.consultationPlan.expertProfile.user.id;
       const dedupeKey = requestExpiringDedupeKey(c.id);
       return [
         {
           c,
           expiresAt,
-          consultantUserId,
+          expertUserId,
           dedupeKey,
           transactionId: deriveTransactionId(
             NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
-            [consultantUserId],
+            [expertUserId],
             {},
             dedupeKey,
           ),
@@ -2192,7 +2192,7 @@ async function alertExpiringRequests(
           // On a transaction, so a write failure throws here instead of reporting per request.
           const bell = await stageBellQuietly((tx) =>
             notifyRequestExpiringSoon(
-              x.consultantUserId,
+              x.expertUserId,
               {
                 ...notificationScope(x.c.appointment?.organizationId),
                 learnerName,
@@ -2211,7 +2211,7 @@ async function alertExpiringRequests(
           // Staged under its claim; the email relay sends it.
           const mailed = await stageRequestExpiringEmail({
             consultationId: x.c.id,
-            consultantUserId: x.consultantUserId,
+            expertUserId: x.expertUserId,
             learnerName,
             planTitle,
             expiresAt: x.expiresAt,

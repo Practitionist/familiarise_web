@@ -50,9 +50,9 @@ import { GET as mentorships } from "@/app/api/bookings/mentorships/check-duplica
 import { GET as webinars } from "@/app/api/bookings/webinars/check-duplicate-title/route";
 import { GET as classes } from "@/app/api/bookings/classes/check-duplicate-title/route";
 
-const req = (consultantProfileId: string) =>
+const req = (expertProfileId: string) =>
   new NextRequest(
-    `http://localhost/x?title=Intro&expertProfileId=${consultantProfileId}`,
+    `http://localhost/x?title=Intro&expertProfileId=${expertProfileId}`,
   );
 
 const ROUTES = { consultations, mentorships, webinars, classes };
@@ -60,7 +60,7 @@ const ROUTES = { consultations, mentorships, webinars, classes };
 beforeEach(() => {
   vi.clearAllMocks();
   auth.session = {
-    user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-own" },
+    user: { id: "u-1", role: "EXPERT", expertProfileId: "cp-own" },
   };
 });
 

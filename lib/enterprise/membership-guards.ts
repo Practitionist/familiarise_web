@@ -20,7 +20,7 @@ export type MembershipGuardCode =
   | "ROLE_REQUIRES_OWNER"
   | "ROLE_TRANSITION_BLOCKED"
   | "REMOVE_AND_REINVITE"
-  | "NOT_A_CONSULTANT"
+  | "NOT_AN_EXPERT"
   | "MEMBER_REQUIRES_PERSONA"
   | "EXPERT_REQUIRES_CANHOST"
   | "LEARNER_REQUIRES_CANSPONSOR"
@@ -67,9 +67,9 @@ export interface GuardedMembership {
 type MembershipReader = Pick<Tx, "orgMembership">;
 
 /** The membership that makes an expert an active expert of an organisation. */
-const activeExpertMembership = (consultantProfileId: string) =>
+const activeExpertMembership = (expertProfileId: string) =>
   ({
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     status: "ACTIVE",
     persona: "EXPERT",
   }) satisfies Prisma.OrgMembershipWhereInput;
@@ -80,23 +80,23 @@ const activeExpertMembership = (consultantProfileId: string) =>
  */
 export function activeOrgExpertWhere(
   organizationId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Prisma.OrgMembershipWhereInput {
-  return { organizationId, ...activeExpertMembership(consultantProfileId) };
+  return { organizationId, ...activeExpertMembership(expertProfileId) };
 }
 
 /**
  * The webinar or class plans an expert manages as their named expert: a
  * personal plan, or an organisation's plan while an active expert member of it.
  */
-export function managedAsNamedExpertWhere(consultantProfileId: string) {
+export function managedAsNamedExpertWhere(expertProfileId: string) {
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     OR: [
       { organizationId: null },
       {
         organization: {
-          orgMemberships: { some: activeExpertMembership(consultantProfileId) },
+          orgMemberships: { some: activeExpertMembership(expertProfileId) },
         },
       },
     ],
@@ -113,9 +113,9 @@ export const NOT_ACTIVE_ORG_EXPERT_REFUSAL = {
 export async function orgPlanEditRefusal(
   db: PrismaLike,
   plan: { organizationId: string | null },
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<typeof NOT_ACTIVE_ORG_EXPERT_REFUSAL | null> {
-  return (await mayDeliverPlan(db, plan, consultantProfileId))
+  return (await mayDeliverPlan(db, plan, expertProfileId))
     ? null
     : NOT_ACTIVE_ORG_EXPERT_REFUSAL;
 }
@@ -127,10 +127,10 @@ export async function orgPlanEditRefusal(
 export async function mayDeliverPlan(
   db: MembershipReader,
   plan: { organizationId: string | null } | null | undefined,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<boolean> {
   if (!plan?.organizationId) return true;
-  return isActiveOrgExpert(db, plan.organizationId, consultantProfileId);
+  return isActiveOrgExpert(db, plan.organizationId, expertProfileId);
 }
 
 /**
@@ -179,7 +179,7 @@ export async function barredFromHosting(
 }
 
 /**
- * Whether `consultantProfileId` is the expert a plan names. On an organisation's
+ * Whether `expertProfileId` is the expert a plan names. On an organisation's
  * plan of any kind that holds only while they are its active expert.
  */
 export async function isNamedExpertOfPlan(
@@ -188,16 +188,12 @@ export async function isNamedExpertOfPlan(
     | { expertProfileId: string | null; organizationId: string | null }
     | null
     | undefined,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): Promise<boolean> {
-  if (
-    !plan ||
-    !consultantProfileId ||
-    consultantProfileId !== plan.expertProfileId
-  ) {
+  if (!plan || !expertProfileId || expertProfileId !== plan.expertProfileId) {
     return false;
   }
-  return mayDeliverPlan(db, plan, consultantProfileId);
+  return mayDeliverPlan(db, plan, expertProfileId);
 }
 
 /** A trial's plan for `isNamedExpertOfPlan`: the trial names its own expert, the mentorship plan its organisation. */
@@ -237,10 +233,10 @@ export async function managesGroupPlanAsNamedExpert(
 export async function isActiveOrgExpert(
   db: MembershipReader,
   organizationId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<boolean> {
   const count = await db.orgMembership.count({
-    where: activeOrgExpertWhere(organizationId, consultantProfileId),
+    where: activeOrgExpertWhere(organizationId, expertProfileId),
   });
   return count > 0;
 }
@@ -441,7 +437,7 @@ export async function assertRoleChangeAllowed(
       });
       if (!profile) {
         throw new MembershipGuardError(
-          "NOT_A_CONSULTANT",
+          "NOT_AN_EXPERT",
           "This account has no expert profile yet, so it cannot become an Expert.",
           400,
         );

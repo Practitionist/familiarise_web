@@ -43,7 +43,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import { getConsultantDashboard } from "@/lib/data/consultant-dashboard";
+import { getExpertDashboard } from "@/lib/data/expert-dashboard";
 
 const m = prisma as unknown as Record<string, Record<string, Mock>>;
 const NOW = new Date("2026-10-31T20:00:00Z"); // 1 Nov 01:30 in Kolkata
@@ -133,7 +133,7 @@ afterAll(() => {
 
 describe("expert Home loader", () => {
   it("returns exactly the fields Home renders", async () => {
-    const payload = await getConsultantDashboard("cp-1", NOW);
+    const payload = await getExpertDashboard("cp-1", NOW);
     expect(Object.keys(payload).sort()).toEqual([
       "appointments",
       "clientBookings",
@@ -160,14 +160,14 @@ describe("expert Home loader", () => {
       ...incomplete,
       user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
     });
-    const payload = await getConsultantDashboard("cp-1", NOW);
+    const payload = await getExpertDashboard("cp-1", NOW);
     expect(
       payload.firstRun?.steps.filter((s) => !s.done).map((s) => s.key),
     ).toEqual(["verify"]);
   });
 
   it("never runs the reads nobody renders", async () => {
-    await getConsultantDashboard("cp-1", NOW);
+    await getExpertDashboard("cp-1", NOW);
     expect(m.expertReview.aggregate).not.toHaveBeenCalled();
     expect(m.expertEarnings.aggregate).not.toHaveBeenCalled();
     expect(m.trial.groupBy).not.toHaveBeenCalled();
@@ -178,12 +178,12 @@ describe("expert Home loader", () => {
   });
 
   it("keeps one read in flight on a one-connection pool", async () => {
-    await getConsultantDashboard("cp-1", NOW);
+    await getExpertDashboard("cp-1", NOW);
     expect(peak).toBe(1);
   });
 
   it("counts this month's sessions from the 1st in the expert's zone", async () => {
-    const payload = await getConsultantDashboard("cp-1", NOW);
+    const payload = await getExpertDashboard("cp-1", NOW);
     const monthCall = m.appointmentOccurrence.count.mock.calls.find(
       ([args]) => args.where.startsAt,
     );

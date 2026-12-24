@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const mockExpertDetails = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/dashboard-queries", () => ({
-  consultantFetchers: { details: (id: string) => mockExpertDetails(id) },
+  expertFetchers: { details: (id: string) => mockExpertDetails(id) },
 }));
 vi.mock("../../components/notifications/NotificationInbox", () => ({
   NotificationInbox: () => null,
@@ -38,8 +38,8 @@ vi.mock("../../components/appointments/NextUpHero", () => ({
 
 import { AppointmentsShell } from "../../components/appointments/AppointmentsShell";
 import { DashboardContextBar } from "../../components/dashboard/DashboardContextBar";
-import { OperatorHomeHeader } from "../../app/dashboard/consultant/[consultantId]/(features)/home/OperatorHomeHeader";
-import { settingsSectionGroups } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/settings";
+import { OperatorHomeHeader } from "../../app/dashboard/expert/[expertId]/(features)/home/OperatorHomeHeader";
+import { settingsSectionGroups } from "../../app/dashboard/expert/[expertId]/(features)/settings/settings";
 import { personalHomeTitle } from "../../lib/dashboard/operator-view";
 import type { AppointmentActionAdapter } from "../../lib/appointments/adapter";
 
@@ -61,7 +61,7 @@ describe("an expert's Home in operator view", () => {
     mockExpertDetails.mockResolvedValue({ user: { name: "Lauren Anderson" } });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <OperatorHomeHeader consultantId="cp_expert" />
+        <OperatorHomeHeader expertId="cp_expert" />
       </QueryClientProvider>,
     );
     expect(

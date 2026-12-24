@@ -53,7 +53,7 @@ type Candidate = {
   appointmentId: string;
   organizationId: string | null;
   learnerUserId: string;
-  consultantUserId: string;
+  expertUserId: string;
   slots: { id: string; startsAt: Date; endsAt: Date }[];
 };
 
@@ -134,9 +134,9 @@ async function loadConsultationCandidates(
 
   return appointments.flatMap((appointment) => {
     const learnerUserId = appointment.consultation?.requestedBy.userId;
-    const consultantUserId =
+    const expertUserId =
       appointment.consultation?.consultationPlan.expertProfile.userId;
-    if (!learnerUserId || !consultantUserId) return [];
+    if (!learnerUserId || !expertUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
     return [
@@ -144,7 +144,7 @@ async function loadConsultationCandidates(
         appointmentId: appointment.id,
         organizationId: appointment.organizationId,
         learnerUserId,
-        consultantUserId,
+        expertUserId,
         // A consultation is one session, so the whole booking moves.
         slots: appointment.occurrences.slice(0, 1),
       },
@@ -188,9 +188,9 @@ async function loadMentorshipCandidates(
 
   return appointments.flatMap((appointment) => {
     const learnerUserId = appointment.mentorship?.requestedBy.userId;
-    const consultantUserId =
+    const expertUserId =
       appointment.mentorship?.mentorshipPlan.expertProfile.userId;
-    if (!learnerUserId || !consultantUserId) return [];
+    if (!learnerUserId || !expertUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
     return [
@@ -198,7 +198,7 @@ async function loadMentorshipCandidates(
         appointmentId: appointment.id,
         organizationId: appointment.organizationId,
         learnerUserId,
-        consultantUserId,
+        expertUserId,
         // A mentorship moves individual sessions, not the whole plan.
         slots: appointment.occurrences.slice(
           0,
@@ -235,7 +235,7 @@ async function openProposal(
   const initiatedById =
     args.initiatorRole === "LEARNER"
       ? candidate.learnerUserId
-      : candidate.consultantUserId;
+      : candidate.expertUserId;
 
   const openingRound = proposeReplacements(
     candidate.slots,
@@ -303,7 +303,7 @@ async function resolvedProposal(
   const initiatedById =
     initiatorRole === "LEARNER"
       ? candidate.learnerUserId
-      : candidate.consultantUserId;
+      : candidate.expertUserId;
 
   const proposed =
     status === "AUTO_ACCEPTED"

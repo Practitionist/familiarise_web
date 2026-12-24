@@ -82,7 +82,7 @@ const AWAITING_PLACEMENT = {
  * time-bounded count passes its `now`, so both read one clock.
  */
 export async function checkActiveAppointments(
-  consultantId: string,
+  expertId: string,
   db: ActiveAppointmentsDb,
   rule: ActiveAppointmentsRule,
   now: Date = new Date(),
@@ -111,21 +111,21 @@ export async function checkActiveAppointments(
   ] = await Promise.all([
     db.consultation.count({
       where: {
-        consultationPlan: { expertProfileId: consultantId },
+        consultationPlan: { expertProfileId: expertId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.ConsultationWhereInput,
     }),
     db.mentorship.count({
       where: {
-        mentorshipPlan: { expertProfileId: consultantId },
+        mentorshipPlan: { expertProfileId: expertId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.MentorshipWhereInput,
     }),
     db.webinar.count({
       where: {
-        webinarPlan: { expertProfileId: consultantId },
+        webinarPlan: { expertProfileId: expertId },
         status: "SCHEDULED",
         appointment: {
           occurrences: {
@@ -136,14 +136,14 @@ export async function checkActiveAppointments(
     }),
     db.class.count({
       where: {
-        classPlan: { expertProfileId: consultantId },
+        classPlan: { expertProfileId: expertId },
         status: "SCHEDULED",
         ...(needsHours ? classNeedsHours : {}),
       } satisfies Prisma.ClassWhereInput,
     }),
     db.trial.count({
       where: {
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     }),
@@ -152,14 +152,14 @@ export async function checkActiveAppointments(
         status: { in: RESCHEDULE_OPEN_STATUSES },
         appointment: {
           deletedAt: null,
-          occurrences: { some: { expertProfileId: consultantId } },
+          occurrences: { some: { expertProfileId: expertId } },
         },
       },
     }),
     db.collaborator?.count
       ? db.collaborator.count({
           where: {
-            expertProfileId: consultantId,
+            expertProfileId: expertId,
             status: "ACCEPTED",
             OR: [
               {

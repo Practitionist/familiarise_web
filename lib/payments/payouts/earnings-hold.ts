@@ -59,14 +59,14 @@ type NewExpertDb = {
  */
 export async function withNewExpertHold(
   db: NewExpertDb,
-  consultantProfileId: string | null,
+  expertProfileId: string | null,
   holdUntilAt: Date | null,
   now = new Date(),
 ): Promise<Date | null> {
-  if (!holdUntilAt || !consultantProfileId) return holdUntilAt;
+  if (!holdUntilAt || !expertProfileId) return holdUntilAt;
   const first = await db.expertEarnings.findFirst({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       payment: { paymentStatus: "SUCCEEDED" },
     },
     orderBy: { createdAt: "asc" },
@@ -79,7 +79,7 @@ export async function withNewExpertHold(
   if (!isNew) {
     const lifetime = await db.expertEarnings.aggregate({
       where: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         status: { not: EarningStatus.REFUNDED },
       },
       _sum: { expertSharePaise: true, refundedSharePaise: true },
@@ -101,7 +101,7 @@ export async function withNewExpertHold(
  * Stamps `holdUntilAt` on the deferred expert earnings `where` selects,
  * adding the new-expert days per payee; answers the rows stamped.
  */
-export async function stampConsultantHolds(
+export async function stampExpertHolds(
   db: {
     expertEarnings: Pick<
       Tx["expertEarnings"],
@@ -117,15 +117,11 @@ export async function stampConsultantHolds(
     distinct: ["expertProfileId"],
   });
   let stamped = 0;
-  for (const { expertProfileId: consultantProfileId } of payees) {
+  for (const { expertProfileId } of payees) {
     const res = await db.expertEarnings.updateMany({
-      where: { ...where, expertProfileId: consultantProfileId },
+      where: { ...where, expertProfileId },
       data: {
-        holdUntilAt: await withNewExpertHold(
-          db,
-          consultantProfileId,
-          holdUntilAt,
-        ),
+        holdUntilAt: await withNewExpertHold(db, expertProfileId, holdUntilAt),
       },
     });
     stamped += res.count;
@@ -197,7 +193,7 @@ export async function restoreEarningsHold(
     holdUntilAt: true,
     expertProfileId: true,
   } as const;
-  const [consultantRows, orgRows] = await Promise.all([
+  const [expertRows, orgRows] = await Promise.all([
     db.expertEarnings.findMany({ where, select }),
     db.organizationEarnings.findMany({
       where,
@@ -211,7 +207,7 @@ export async function restoreEarningsHold(
       holdHours,
     });
   let moved = 0;
-  for (const row of consultantRows) {
+  for (const row of expertRows) {
     const target = await withNewExpertHold(
       db,
       row.expertProfileId,
@@ -278,7 +274,7 @@ export async function recomputeEarningsHold(
     holdUntilAt: { not: null },
     cycleOrdinal: null,
   };
-  const [pendingConsultant, pendingOrg] = await Promise.all([
+  const [pendingExpert, pendingOrg] = await Promise.all([
     db.expertEarnings.findMany({
       where: wherePendingHold,
       select: {
@@ -294,7 +290,7 @@ export async function recomputeEarningsHold(
     }) ?? Promise.resolve([]),
   ]);
   let moved = 0;
-  for (const earning of pendingConsultant) {
+  for (const earning of pendingExpert) {
     if (!earning.holdUntilAt) continue;
     // The new-expert days follow the payee, as at mint.
     const computed = await withNewExpertHold(

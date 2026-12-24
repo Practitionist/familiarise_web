@@ -46,7 +46,7 @@ test("an expert rewrites their headline and summary, and a visitor who saw the o
   const signIn = signInScreen(theirPage);
   await signIn.open();
   await signIn.signIn(PROFILE_EXPERT.email, PASSWORD);
-  await expect(theirPage).toHaveURL(/\/dashboard\/consultant\//);
+  await expect(theirPage).toHaveURL(/\/dashboard\/expert\//);
 
   const settings = profileSettingsScreen(theirPage);
   await settings.open();

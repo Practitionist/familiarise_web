@@ -51,7 +51,7 @@ interface ReferralCode {
   weeklyVestCap?: number;
 }
 
-export interface ConsultantFeeWaiverItem {
+export interface ExpertFeeWaiverItem {
   id: string;
   reason?: string;
   sessionsRemaining: number;
@@ -160,7 +160,7 @@ export function ReferralsPage({
   persona,
   creditsHref,
 }: Readonly<ReferralsPageProps>) {
-  const isConsultant = persona === "EXPERT";
+  const isExpert = persona === "EXPERT";
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);
@@ -174,7 +174,7 @@ export function ReferralsPage({
   } = useQuery<{
     data: ReferralCode;
     terms: ReferralTerms | null;
-    feeWaivers: ConsultantFeeWaiverItem[];
+    feeWaivers: ExpertFeeWaiverItem[];
   }>({
     queryKey: ["referral-code"],
     queryFn: async () => {
@@ -183,7 +183,7 @@ export function ReferralsPage({
       const body: {
         data: ReferralCode;
         terms?: unknown;
-        feeWaivers?: ConsultantFeeWaiverItem[];
+        feeWaivers?: ExpertFeeWaiverItem[];
       } = await res.json();
       const terms = referralTermsSchema.safeParse(body.terms);
       return {
@@ -412,7 +412,7 @@ export function ReferralsPage({
       <DashboardHeader
         title="Invite & earn"
         subtitle={
-          isConsultant
+          isExpert
             ? "Invite learners for booking credit, or other experts for fee-free sessions"
             : "Invite friends and earn credit towards your next booking"
         }
@@ -442,7 +442,7 @@ export function ReferralsPage({
                   : "Friends who made their first paid booking after signing up"
               }
             />
-            {isConsultant && (
+            {isExpert && (
               <StatCard
                 title="Total Earned"
                 value={formatAmount(code?.totalEarnedPaise ?? 0)}
@@ -459,7 +459,7 @@ export function ReferralsPage({
           </DashboardGrid>
         )}
 
-        {isConsultant && feeWaivers.length > 0 && (
+        {isExpert && feeWaivers.length > 0 && (
           <div
             data-testid="consultant-fee-waivers"
             className="mt-6 rounded-xl border border-zinc-200 bg-white p-6"
@@ -528,7 +528,7 @@ export function ReferralsPage({
                       // Null terms cover not open yet, paused and budget used up alike.
                       "The referral programme is not taking new referrals right now. A friend who signs up now gets no welcome discount, and the sign-up is not counted as your referral. The offer shows here whenever new referrals are rewarded."
                     )}
-                    {isConsultant && terms && (
+                    {isExpert && terms && (
                       <span className="mt-1 block">
                         Refer another expert and you both pay no platform fee on{" "}
                         {terms.expertWaiverSessions} sessions once they have
@@ -617,7 +617,7 @@ export function ReferralsPage({
                   </Button>
                 )}
               </div>
-              {isConsultant && (
+              {isExpert && (
                 <div className="flex gap-2 mt-3">
                   <Input
                     placeholder="Set custom code (e.g. MYNAME)"

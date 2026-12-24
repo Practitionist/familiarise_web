@@ -88,7 +88,7 @@ export async function actsForRescheduleSide(
   const host = await resolveEventHostActor(session, event.type, event.id, {
     asParty: true,
   });
-  return host === "consultant" || host === "host-org";
+  return host === "expert" || host === "host-org";
 }
 
 /** The booking's learner is suspended in the organisation funding it, so moves nothing. */

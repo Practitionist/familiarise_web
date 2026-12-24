@@ -79,7 +79,7 @@ export async function stageAllocationNotices(
     // the partial notice goes to these only; the expert was
     // already shown the shortfall and confirmed it.
     learnerUserIds: string[];
-    consultantName: string;
+    expertName: string;
     learnerName: string;
     planTitle: string;
     firstStart: Date | null;
@@ -127,8 +127,7 @@ export async function stageAllocationNotices(
         row.requestedBy.user.id,
       ].filter(Boolean),
       learnerUserIds: [row.requestedBy.user.id].filter(Boolean),
-      consultantName:
-        row.consultationPlan.expertProfile.user.name || "Consultant",
+      expertName: row.consultationPlan.expertProfile.user.name || "Expert",
       learnerName: row.requestedBy.user.name || "Learner",
       planTitle: row.consultationPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
@@ -171,8 +170,7 @@ export async function stageAllocationNotices(
       learnerUserId: row.requestedBy.user.id,
       learnerName: row.requestedBy.user.name,
       planTitle: row.mentorshipPlan.title,
-      consultantName:
-        row.mentorshipPlan.expertProfile.user.name || "Consultant",
+      expertName: row.mentorshipPlan.expertProfile.user.name || "Expert",
       organizationId: row.appointment?.organizationId ?? null,
     });
     if (!row.appointment) return started;
@@ -182,8 +180,7 @@ export async function stageAllocationNotices(
         row.requestedBy.user.id,
       ].filter(Boolean),
       learnerUserIds: [row.requestedBy.user.id].filter(Boolean),
-      consultantName:
-        row.mentorshipPlan.expertProfile.user.name || "Consultant",
+      expertName: row.mentorshipPlan.expertProfile.user.name || "Expert",
       learnerName: row.requestedBy.user.name || "Learner",
       planTitle: row.mentorshipPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
@@ -240,7 +237,7 @@ export async function stageAllocationNotices(
         await collaboratorUserIds("webinar", plan.id, tx),
       ),
       learnerUserIds: [...userMap.keys()],
-      consultantName: hostUser.name || "Consultant",
+      expertName: hostUser.name || "Expert",
       learnerName:
         userMap.size === 1
           ? [...userMap.values()][0]
@@ -305,7 +302,7 @@ export async function stageAllocationNotices(
         await collaboratorUserIds("class", plan.id, tx),
       ),
       learnerUserIds: [...userMap.keys()],
-      consultantName: host.name || "Consultant",
+      expertName: host.name || "Expert",
       learnerName:
         userMap.size === 1
           ? [...userMap.values()][0]
@@ -324,7 +321,7 @@ export async function stageAllocationNotices(
     appointmentId: context.appointmentId,
     dateTime: context.firstStart?.toISOString(),
     appointmentType: eventType === "mentorship" ? "MENTORSHIP" : eventType,
-    consultantName: context.consultantName,
+    expertName: context.expertName,
     learnerName: context.learnerName,
     planTitle: context.planTitle,
     dashboardUrl: notificationHref(context.organizationId, "appointments"),
@@ -381,7 +378,7 @@ async function firstPlacementConfirmation(
   context: {
     learnerUserIds: string[];
     learnerName: string;
-    consultantName: string;
+    expertName: string;
     planTitle: string;
     firstStart: Date | null;
     organizationId: string | null;
@@ -413,9 +410,9 @@ async function firstPlacementConfirmation(
   const rows = await stageAppointmentBookedEmail(tx, {
     appointmentId,
     learnerUserId: buyer,
-    consultantUserId: null,
+    expertUserId: null,
     learnerName: context.learnerName,
-    consultantName: context.consultantName,
+    expertName: context.expertName,
     planTitle: context.planTitle,
     appointmentType: eventType === "mentorship" ? "MENTORSHIP" : "CONSULTATION",
     startsAt: firstStart,

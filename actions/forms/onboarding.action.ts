@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { consentProvenance } from "@/lib/newsletter/consent-link";
 import {
-  addConsultantIdentity,
+  addExpertIdentity,
   processOnboardingData,
 } from "@/utils/onboarding-server";
 import { resolveOnboardingEmailUpdate } from "@/utils/onboarding-shared";
@@ -75,7 +75,7 @@ export async function updateOnboardingInformationAction(
  * Add an expert identity to an onboarded LEARNER / ORG_OPERATOR account
  * (the wizard's add mode). Same email and rate-limit checks as first-time onboarding.
  */
-export async function addConsultantIdentityAction(
+export async function addExpertIdentityAction(
   userId: string,
   body: unknown,
 ): Promise<{
@@ -117,11 +117,7 @@ export async function addConsultantIdentityAction(
       error: "Too many requests. Please try again later.",
     };
   }
-  return addConsultantIdentity(
-    userId,
-    body,
-    consentProvenance(await headers()),
-  );
+  return addExpertIdentity(userId, body, consentProvenance(await headers()));
 }
 
 /**

@@ -235,7 +235,7 @@ export interface BookingPresentationInput {
   } | null;
   /** False for a plan nobody approved: its progress names no plan total. */
   planSold?: boolean;
-  names: { payer: string; consultant: string };
+  names: { payer: string; expert: string };
   /** a mentorship's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
     remaining: number;
@@ -563,7 +563,7 @@ function deriveMoney(
   now: Date,
   zone?: string | null,
 ): MoneyState {
-  const c = input.names.consultant;
+  const c = input.names.expert;
   const p = input.names.payer;
   const you = viewer === "LEARNER";
   const paid = input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
@@ -803,7 +803,7 @@ function deriveNext(
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
       (move.by === "REQUESTER" && viewer === "EXPERT") ||
-      (move.by === "CONSULTANT" && viewer === "LEARNER");
+      (move.by === "EXPERT" && viewer === "LEARNER");
     return counterparty
       ? {
           kind: "RESPOND_TO_MOVE",
@@ -923,11 +923,11 @@ function deriveTimeline(
   zone: string | null | undefined,
   now: Date,
 ): TimelineEvent[] {
-  const c = input.names.consultant;
+  const c = input.names.expert;
   const p = input.names.payer;
   const me = (name: string, isMe: boolean) => (isMe ? "you" : name);
   const payer = me(p, viewer === "LEARNER");
-  const consultant = me(c, viewer === "EXPERT");
+  const expert = me(c, viewer === "EXPERT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // The timeline names when the booking was made, not the hold clock a move restarts.
   const requestedAt = toDateOrNull(
@@ -945,14 +945,14 @@ function deriveTimeline(
     ? {
         at: toDateOrNull(approval.createdAt),
         actor: c,
-        label: `Approved (${consultant})`,
+        label: `Approved (${expert})`,
         done: true,
       }
     : booking === "REQUESTED"
       ? {
           at: null,
           actor: c,
-          label: `${cap(consultant)} approve${consultant === "you" ? "" : "s"}`,
+          label: `${cap(expert)} approve${expert === "you" ? "" : "s"}`,
           done: false,
         }
       : null;
@@ -1004,7 +1004,7 @@ function deriveTimeline(
 
   const terminal: TimelineEvent | null =
     booking === "DECLINED"
-      ? { at: null, actor: c, label: `Declined (${consultant})`, done: true }
+      ? { at: null, actor: c, label: `Declined (${expert})`, done: true }
       : booking === "CANCELLED"
         ? { at: null, actor: "", label: "Cancelled", done: true }
         : booking === "PAYMENT_LAPSED"

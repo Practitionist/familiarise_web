@@ -19,7 +19,7 @@ export const recordingKeys = {
 export const libraryKeys = {
   personal: (
     artifact: "documents" | "recordings",
-    tree: "learner" | "consultant",
+    tree: "learner" | "expert",
     profileId: string,
   ) =>
     [

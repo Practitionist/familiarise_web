@@ -153,7 +153,7 @@ it("stages one row when the last live occurrence completes with 8 left", async (
     expect.objectContaining({
       remainingSessions: 8,
       nextBatch: 4,
-      consultantName: "Asha",
+      expertName: "Asha",
       planTitle: "Intensive",
     }),
   );
@@ -197,7 +197,7 @@ it("stages the subscriber's required email on the settling transaction, and no o
     userIds: ["consultee-user"],
     kind: "SUBSCRIPTION_RENEWED",
     planTitle: "Intensive",
-    consultantName: "Asha",
+    expertName: "Asha",
     nextBatch: 4,
     remainingSessions: 8,
     dashboardUrl: expect.any(String),
@@ -291,7 +291,7 @@ it("words the cycle notice as the next batch being ready to book, with no comple
     (t) => t.workflowId === NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
   );
   expect(bell?.inApp.body).toContain(
-    "{{payload.consultantName}} can now schedule your next",
+    "{{payload.expertName}} can now schedule your next",
   );
   expect(bell?.inApp.body).not.toMatch(/done|complete|Week/i);
 
@@ -299,7 +299,7 @@ it("words the cycle notice as the next batch being ready to book, with no comple
     React.createElement(TrialAndMentorshipEmail, {
       kind: "SUBSCRIPTION_RENEWED",
       planTitle: "Intensive",
-      consultantName: "Asha",
+      expertName: "Asha",
       nextBatch: 2,
       remainingSessions: 6,
       dashboardUrl: "https://example.test/dashboard",

@@ -21,7 +21,7 @@ import { supportsProposals } from "@/lib/booking/reschedule-proposals";
 export type TimePickerPolicyKind =
   | "ALLOCATE"
   | "RESCHEDULE_LEARNER"
-  | "RESCHEDULE_CONSULTANT"
+  | "RESCHEDULE_EXPERT"
   | "MANAGE_TIMINGS"
   | "REBOOK_INCIDENT";
 
@@ -234,12 +234,12 @@ export function rescheduleLearnerPolicy(
 }
 
 /** An expert moving a booking they deliver. */
-export function rescheduleConsultantPolicy(
+export function rescheduleExpertPolicy(
   handlers: PolicyHandlers,
   { settled }: { settled: boolean },
 ): TimePickerPolicy {
   return {
-    kind: "RESCHEDULE_CONSULTANT",
+    kind: "RESCHEDULE_EXPERT",
     minLeadHours: 0,
     lead: { purpose: "allocate", unpaid: !settled },
     showReleasedSlots: true,

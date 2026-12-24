@@ -119,7 +119,7 @@ const cancelQuote = (delivered: number, refunded: number, returned: number) =>
     slotsTotal: delivered,
     sessionsRemaining: 0,
     isMentorship: true,
-    isConsultantInitiated: true,
+    isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: A,
     refundablePaise: A - returned,

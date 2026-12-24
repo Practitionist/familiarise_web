@@ -181,7 +181,7 @@ async function collectWork(
         )
       : [],
     hosted: target?.expertProfileId
-      ? await collectConsultantWork(target.expertProfileId, futureSlot)
+      ? await collectExpertWork(target.expertProfileId, futureSlot)
       : [],
   };
 }
@@ -312,15 +312,15 @@ async function collectLearnerWork(
 // Engagements the target hosts (expert): exclusive engagements plus whole
 // group events they run — every attendee is refunded when these cancel.
 // A plan is collected while it is live, whether or not a session is placed ahead.
-async function collectConsultantWork(
-  consultantProfileId: string,
+async function collectExpertWork(
+  expertProfileId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
   const [consultations, mentorships, webinars, classes, extras] =
     await Promise.all([
       prisma.consultation.findMany({
         where: {
-          consultationPlan: { expertProfileId: consultantProfileId },
+          consultationPlan: { expertProfileId },
           status: { in: [...CANCELLABLE_FROM] },
           appointment: { occurrences: { some: futureSlot } },
         },
@@ -328,14 +328,14 @@ async function collectConsultantWork(
       }),
       prisma.mentorship.findMany({
         where: {
-          mentorshipPlan: { expertProfileId: consultantProfileId },
+          mentorshipPlan: { expertProfileId },
           status: { in: [...CANCELLABLE_FROM] },
         },
         select: { id: true },
       }),
       prisma.webinar.findMany({
         where: {
-          webinarPlan: { expertProfileId: consultantProfileId },
+          webinarPlan: { expertProfileId },
           status: { in: EVENT_ALLOWED_FROM.CANCELLED },
           appointment: { occurrences: { some: futureSlot } },
         },
@@ -343,7 +343,7 @@ async function collectConsultantWork(
       }),
       prisma.class.findMany({
         where: {
-          classPlan: { expertProfileId: consultantProfileId },
+          classPlan: { expertProfileId },
           status: { in: EVENT_ALLOWED_FROM.CANCELLED },
           appointment: { occurrences: { some: futureSlot } },
         },
@@ -354,7 +354,7 @@ async function collectConsultantWork(
         where: {
           occurrences: { some: { ...futureSlot, deletedAt: null } },
           extraOf: {
-            class: { classPlan: { expertProfileId: consultantProfileId } },
+            class: { classPlan: { expertProfileId } },
             NOT: {
               class: { status: { in: EVENT_ALLOWED_FROM.CANCELLED } },
               occurrences: { some: futureSlot },
@@ -448,7 +448,7 @@ async function runWorkItem(
 
 interface NormalizedEngagement {
   planTitle?: string;
-  consultantUser?: { id: string; name: string | null } | null;
+  expertUser?: { id: string; name: string | null } | null;
   learnerUser?: { id: string; name: string | null } | null;
   appointments: Array<{
     id: string;
@@ -495,7 +495,7 @@ async function loadExclusiveEngagement(
     if (!row) return null;
     return {
       planTitle: row.consultationPlan?.title,
-      consultantUser: row.consultationPlan?.expertProfile?.user,
+      expertUser: row.consultationPlan?.expertProfile?.user,
       learnerUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
@@ -513,7 +513,7 @@ async function loadExclusiveEngagement(
   if (!row) return null;
   return {
     planTitle: row.mentorshipPlan?.title,
-    consultantUser: row.mentorshipPlan?.expertProfile?.user,
+    expertUser: row.mentorshipPlan?.expertProfile?.user,
     learnerUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
@@ -559,7 +559,7 @@ async function quoteModerationRefund(
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
     outageVoids: bookingCtx.outageVoids,
     isMentorship: kind === "mentorship",
-    isConsultantInitiated: true,
+    isExpertInitiated: true,
     isFreeCreditFunded:
       paid.amountPaise === 0 && paid.paymentIntent.startsWith("free_"),
     grossPaise: paid.amountPaise,
@@ -786,7 +786,7 @@ async function notifyExclusiveCancellation(
   engagement: NormalizedEngagement,
 ): Promise<void> {
   const userIds = [
-    engagement.consultantUser?.id,
+    engagement.expertUser?.id,
     engagement.learnerUser?.id,
   ].filter((id): id is string => !!id);
   if (userIds.length === 0) return;
@@ -801,7 +801,7 @@ async function notifyExclusiveCancellation(
       ...notificationScope(engagementOrgId),
       appointmentId: engagement.appointments[0]?.id,
       appointmentType,
-      consultantName: engagement.consultantUser?.name || "Consultant",
+      expertName: engagement.expertUser?.name || "Expert",
       learnerName: engagement.learnerUser?.name || "Learner",
       // #536 — never show the customer a placeholder as the session's name.
       planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
@@ -1125,7 +1125,7 @@ async function cancelGroupEvent(
         ...notificationScope(eventOrgId),
         appointmentId: eventAppointment?.id,
         appointmentType: isWebinar ? "WEBINAR" : "CLASS",
-        consultantName: "Consultant",
+        expertName: "Expert",
         learnerName: "Attendee",
         // #536 — the event's own title is not loaded on this path, so the
         // session label stands in rather than a placeholder.

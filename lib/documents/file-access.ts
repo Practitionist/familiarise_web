@@ -23,7 +23,7 @@ export interface AuthorizedFile {
   mimeType: string;
   previewable: boolean;
   viewerIsUploader: boolean;
-  viewerRole: "learner" | "consultant";
+  viewerRole: "learner" | "expert";
   /** The booking this file belongs to; null for plan materials. */
   appointmentId: string | null;
 }
@@ -105,7 +105,7 @@ export async function authorizeAppointmentDocument(
         document.originalName,
       ),
       viewerIsUploader,
-      viewerRole: party.role === "expert" ? "consultant" : "learner",
+      viewerRole: party.role === "expert" ? "expert" : "learner",
       appointmentId: document.appointmentId,
     },
   };
@@ -238,7 +238,7 @@ export async function authorizePlanMaterial(
         material.originalName,
       ),
       viewerIsUploader,
-      viewerRole: viewerIsUploader ? "consultant" : "learner",
+      viewerRole: viewerIsUploader ? "expert" : "learner",
       appointmentId: null,
     },
   };
@@ -293,7 +293,7 @@ export async function authorizeVerificationDocument(
         document.originalName,
       ),
       viewerIsUploader: isOwner,
-      viewerRole: isOwner ? "consultant" : "learner",
+      viewerRole: isOwner ? "expert" : "learner",
       appointmentId: null,
     },
   };
@@ -335,7 +335,7 @@ export async function authorizeCertificateFile(
       mimeType,
       previewable: isPreviewableMimeType(mimeType, originalName),
       viewerIsUploader: isOwner,
-      viewerRole: isOwner ? "consultant" : "learner",
+      viewerRole: isOwner ? "expert" : "learner",
       appointmentId: null,
     },
   };

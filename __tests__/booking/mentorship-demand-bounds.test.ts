@@ -49,7 +49,7 @@ import {
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
 } from "@/schemas/plan-feasibility";
-import { planClientsLine } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/BookingRequestsSection";
+import { planClientsLine } from "@/app/dashboard/expert/[expertId]/(features)/settings/sections/BookingRequestsSection";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

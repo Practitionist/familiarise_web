@@ -111,7 +111,7 @@ export function imminentSessionItem(
   return null;
 }
 
-export interface ConsultantActionInput {
+export interface ExpertActionInput {
   /** The Requests badge's number: everything in the inbox waiting on them. */
   pendingApprovals: number;
   /** Documents uploaded by learners and awaiting this expert's review. */
@@ -137,7 +137,7 @@ export interface ConsultantActionInput {
   now?: Date;
 }
 
-export function deriveConsultantActionItems({
+export function deriveExpertActionItems({
   pendingApprovals,
   documentsAwaitingReview = 0,
   rescheduleReplies = [],
@@ -150,7 +150,7 @@ export function deriveConsultantActionItems({
   livePayoutsEnabled = true,
   viewerTimezone,
   now,
-}: ConsultantActionInput): ActionItem[] {
+}: ExpertActionInput): ActionItem[] {
   const items: ActionItem[] = [];
 
   const imminent = imminentSessionItem(
@@ -257,7 +257,7 @@ export interface LearnerActionInput {
   upcomingSessions: ImminentSession[];
   basePath: string;
   /** #1527 — pay links that lapsed recently; the fix is asking again. */
-  lapsedPayLinks?: { id: string; consultantName: string; href: string }[];
+  lapsedPayLinks?: { id: string; expertName: string; href: string }[];
   /** #1527 — an expert proposed new times and is waiting on this learner. */
   rescheduleProposals?: {
     appointmentId: string;
@@ -267,7 +267,7 @@ export interface LearnerActionInput {
   /** #1300 — held sessions with no review yet; the prompt lives here, not in the room. */
   sessionsToRate?: {
     appointmentId: string;
-    consultantName: string;
+    expertName: string;
     profileIsPublic: boolean;
   }[];
   /** The expert asked for a revised upload (review status NEEDS_REVISION). */
@@ -369,7 +369,7 @@ export function deriveLearnerActionItems({
     items.push({
       key: `lapsed:${link.id}`,
       severity: "info",
-      title: `Your payment link for ${link.consultantName} expired`,
+      title: `Your payment link for ${link.expertName} expired`,
       body: "Ask for a new link, or book another time.",
       ctaLabel: "Request again",
       ctaHref: link.href,
@@ -380,7 +380,7 @@ export function deriveLearnerActionItems({
     items.push({
       key: `rate:${session.appointmentId}`,
       severity: "info",
-      title: `How was your session with ${session.consultantName}?`,
+      title: `How was your session with ${session.expertName}?`,
       body: session.profileIsPublic
         ? "A short review helps other learners choose."
         : "Your review will appear on their profile once it is live.",

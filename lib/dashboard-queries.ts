@@ -10,9 +10,9 @@
  * 5. Prefetch strategies for predictive loading
  */
 
-import type { TConsultantDashboardResponse } from "@/types/consultant-events";
+import type { TExpertDashboardResponse } from "@/types/expert-events";
 import type { TAppointment } from "@/types/appointment";
-import type { TConsultantProfile } from "@/types/consultant";
+import type { TExpertProfile } from "@/types/expert";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 import type {
   TLearnerProfile,
@@ -61,15 +61,15 @@ async function fetchWithErrorHandling<T>(
 }
 
 // Expert fetchers
-export const consultantFetchers = {
-  dashboard: (consultantId: string) =>
-    fetchWithErrorHandling<TConsultantDashboardResponse>(
-      `/api/dashboard/consultant/${consultantId}`,
+export const expertFetchers = {
+  dashboard: (expertId: string) =>
+    fetchWithErrorHandling<TExpertDashboardResponse>(
+      `/api/dashboard/expert/${expertId}`,
       "Dashboard fetch failed",
     ),
 
-  appointments: (consultantId: string, orgScope?: string | null) => {
-    const params = new URLSearchParams({ expertProfileId: consultantId });
+  appointments: (expertId: string, orgScope?: string | null) => {
+    const params = new URLSearchParams({ expertProfileId: expertId });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);
     return fetchWithErrorHandling<TAppointment[]>(
       `/api/scheduling/appointments?${params}`,
@@ -79,12 +79,12 @@ export const consultantFetchers = {
 
   /** One "Load older" page; a null cursor starts right after the recent read. */
   olderAppointments: async (
-    consultantId: string,
+    expertId: string,
     orgScope: string | null | undefined,
     before: string | null,
   ): Promise<OlderAppointmentsPage> => {
     const params = new URLSearchParams({
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       window: "older",
     });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);
@@ -97,17 +97,17 @@ export const consultantFetchers = {
     return { rows: body.data ?? [], nextCursor: body.meta?.nextCursor ?? null };
   },
 
-  details: (consultantId: string) =>
-    fetchWithErrorHandling<TConsultantProfile>(
-      `/api/user/consultants/${consultantId}`,
+  details: (expertId: string) =>
+    fetchWithErrorHandling<TExpertProfile>(
+      `/api/user/experts/${expertId}`,
       "Expert details fetch failed",
     ),
 
-  planner: (consultantId: string, orgScope?: string | null) =>
+  planner: (expertId: string, orgScope?: string | null) =>
     fetchWithErrorHandling<PlannerData>(
       orgScope && orgScope !== "personal"
-        ? `/api/dashboard/consultant/${consultantId}/planner?orgScope=${encodeURIComponent(orgScope)}`
-        : `/api/dashboard/consultant/${consultantId}/planner`,
+        ? `/api/dashboard/expert/${expertId}/planner?orgScope=${encodeURIComponent(orgScope)}`
+        : `/api/dashboard/expert/${expertId}/planner`,
       "Planner fetch failed",
     ),
 };
@@ -161,8 +161,8 @@ const GC_TIME = 10 * 60 * 1000; // 10 minutes
 /**
  * Expert Dashboard Queries
  */
-export function createConsultantQueries(
-  consultantId: string,
+export function createExpertQueries(
+  expertId: string,
   /**
    * B1-personal-retrofit: org-scope filter for the expert's
    * requests / planner / documents queries. Threaded into queryKey
@@ -174,8 +174,8 @@ export function createConsultantQueries(
   return {
     // Primary data for home dashboard
     dashboard: {
-      queryKey: ["consultant-dashboard", consultantId] as const,
-      queryFn: () => consultantFetchers.dashboard(consultantId),
+      queryKey: ["consultant-dashboard", expertId] as const,
+      queryFn: () => expertFetchers.dashboard(expertId),
       staleTime: STALE_TIMES.MEDIUM,
       gcTime: GC_TIME,
       retry: 2,
@@ -183,8 +183,8 @@ export function createConsultantQueries(
 
     // Appointments with all statuses, last 12 months + future (#1703 B12).
     appointments: {
-      queryKey: ["consultant-appointments", consultantId, scopeKey] as const,
-      queryFn: () => consultantFetchers.appointments(consultantId, orgScope),
+      queryKey: ["consultant-appointments", expertId, scopeKey] as const,
+      queryFn: () => expertFetchers.appointments(expertId, orgScope),
       staleTime: STALE_TIMES.SHORT,
       gcTime: GC_TIME,
       retry: 2,
@@ -194,12 +194,12 @@ export function createConsultantQueries(
     appointmentsOlder: {
       queryKey: [
         "consultant-appointments",
-        consultantId,
+        expertId,
         scopeKey,
         "older",
       ] as const,
       queryFn: ({ pageParam }: { pageParam: string | null }) =>
-        consultantFetchers.olderAppointments(consultantId, orgScope, pageParam),
+        expertFetchers.olderAppointments(expertId, orgScope, pageParam),
       initialPageParam: null as string | null,
       getNextPageParam: (lastPage: OlderAppointmentsPage): string | null =>
         lastPage.nextCursor,
@@ -210,8 +210,8 @@ export function createConsultantQueries(
 
     // Expert profile details
     details: {
-      queryKey: ["consultant-details", consultantId] as const,
-      queryFn: () => consultantFetchers.details(consultantId),
+      queryKey: ["consultant-details", expertId] as const,
+      queryFn: () => expertFetchers.details(expertId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,
       retry: 2,
@@ -219,8 +219,8 @@ export function createConsultantQueries(
 
     // Planner/calendar data
     planner: {
-      queryKey: ["consultant-planner", consultantId, scopeKey] as const,
-      queryFn: () => consultantFetchers.planner(consultantId, orgScope),
+      queryKey: ["consultant-planner", expertId, scopeKey] as const,
+      queryFn: () => expertFetchers.planner(expertId, orgScope),
       // Slot freshness without realtime: a booking/cancellation made in another
       // tab, on another device, or by another user shows up when this view
       // regains focus. Reconnect refetch is already global (ReactQueryProvider).

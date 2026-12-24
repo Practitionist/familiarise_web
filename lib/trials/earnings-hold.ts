@@ -2,7 +2,7 @@ import type { Tx } from "@/lib/prisma";
 import {
   computeHoldUntil,
   holdHoursFor,
-  stampConsultantHolds,
+  stampExpertHolds,
 } from "@/lib/payments/payouts/earnings-hold";
 
 /**
@@ -23,7 +23,7 @@ export async function stampTrialEarningsHold(
     holdHours: holdHoursFor("MENTORSHIP"),
   });
   const waiting = { paymentId, holdUntilAt: null };
-  await stampConsultantHolds(db, waiting, holdUntilAt);
+  await stampExpertHolds(db, waiting, holdUntilAt);
   await db.organizationEarnings.updateMany({
     where: waiting,
     data: { holdUntilAt },

@@ -362,7 +362,7 @@ describe("the search's time budget", () => {
     expect(budgetWarnings()).toHaveLength(1);
     expect(budgetWarnings()[0][1]).toMatchObject({
       budgetMs: 10_000,
-      consultantUserId: "consultant-user-1",
+      expertUserId: "consultant-user-1",
       expertProfileId: "consultant-profile-1",
       eventType: "class",
       eventId: "class-1",

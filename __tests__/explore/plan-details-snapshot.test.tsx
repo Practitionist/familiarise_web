@@ -16,7 +16,7 @@ import {
   type PlanDetailsSnapshotProps,
   type SnapshotConsultationPlan,
   type SnapshotMentorshipPlan,
-} from "@/app/explore/experts/[consultantId]/components/PlanDetailsSnapshot";
+} from "@/app/explore/experts/[expertId]/components/PlanDetailsSnapshot";
 
 const consultation = (
   id: string,

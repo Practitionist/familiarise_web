@@ -104,7 +104,7 @@ import {
   readOverlappingOutages,
   toOutageWindows,
 } from "./outage-windows";
-import { confirmConsultantNoShow } from "./consultant-no-show";
+import { confirmExpertNoShow } from "./expert-no-show";
 import {
   applyPlanNoShowTx,
   finishPlanNoShow,
@@ -1544,7 +1544,7 @@ async function confirmPage(
         else if (result === "outage") run.weak++;
         continue;
       }
-      const result = await confirmConsultantNoShow(row.id, {
+      const result = await confirmExpertNoShow(row.id, {
         now,
         guard: confirmGuard(where, row),
         // Another proposed session of the booking is cancelled with this one only when this page judged it strong, closed or agreed, and undisputed too.

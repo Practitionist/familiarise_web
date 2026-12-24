@@ -57,30 +57,30 @@ describe("readOneOnOnePlanList", () => {
     expertProfile: { verificationStatus: "VERIFIED", deletedAt: null },
   };
 
-  it("filters as the public marketplace without a consultantId, and never reads the session", async () => {
+  it("filters as the public marketplace without an expertId, and never reads the session", async () => {
     const out = await read("");
     expect(out.where).toEqual(DISCOVERABLE);
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
-  it("filters for the owner's planner when the viewer owns the consultantId: drafts and archived rows stay in", async () => {
+  it("filters for the owner's planner when the viewer owns the expertId: drafts and archived rows stay in", async () => {
     mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-1" } });
-    const out = await read("consultantId=cp-1");
+    const out = await read("expertId=cp-1");
     expect(out.where).toEqual({
       expertProfileId: "cp-1",
       visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] },
     });
   });
 
-  it("gives a viewer who does not own the consultantId the discovery filter of that expert", async () => {
+  it("gives a viewer who does not own the expertId the discovery filter of that expert", async () => {
     mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-2" } });
-    const out = await read("consultantId=cp-1");
+    const out = await read("expertId=cp-1");
     expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
   });
 
   it("degrades to the public list when the session read fails", async () => {
     mockGetSession.mockRejectedValue(new Error("session store down"));
-    const out = await read("consultantId=cp-1");
+    const out = await read("expertId=cp-1");
     expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
   });
 });
@@ -89,7 +89,7 @@ describe("oneOnOnePlanListResponse", () => {
   it("answers the page with its totals and the marketplace cache headers", async () => {
     const res = oneOnOnePlanListResponse(
       [{ id: "p1" }],
-      { consultantId: null, page: 2, limit: 10 },
+      { expertId: null, page: 2, limit: 10 },
       25,
     );
 

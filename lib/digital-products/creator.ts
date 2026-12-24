@@ -143,10 +143,10 @@ export async function requireProductManager(
   const auth = await requireApiAuth();
   if (auth.error) return { ok: false, error: auth.error };
   const userId = auth.session.user.id;
-  const consultantProfileId = auth.session.user.expertProfileId;
-  const own = consultantProfileId
+  const expertProfileId = auth.session.user.expertProfileId;
+  const own = expertProfileId
     ? await prisma.digitalProduct.findFirst({
-        where: { id: productId, expertProfileId: consultantProfileId },
+        where: { id: productId, expertProfileId },
         select: OWNED_PRODUCT_SELECT,
       })
     : null;

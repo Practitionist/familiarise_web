@@ -113,15 +113,14 @@ export async function GET(
     });
 
     // Check authorization: must be a participant or privileged
-    const consultantProfileId =
+    const expertProfileId =
       consultationData.consultationPlan?.expertProfile?.id;
     const learnerProfileId = consultationData.requestedBy?.id;
-    const isConsultant =
-      !!consultantProfileId &&
-      consultantProfileId === session.user.expertProfileId;
+    const isExpert =
+      !!expertProfileId && expertProfileId === session.user.expertProfileId;
     const isLearner =
       !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isLearner;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -272,7 +271,7 @@ export async function PATCH(
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant = await answersAsPlanExpert(
+    const isExpert = await answersAsPlanExpert(
       prisma,
       existingConsultation.consultationPlan,
       session.user.expertProfileId,
@@ -280,7 +279,7 @@ export async function PATCH(
     const isLearner =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isLearner;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -309,14 +308,14 @@ export async function PATCH(
 
     const patchError = validateDetailRequestStatusPatch(
       status,
-      isConsultant,
+      isExpert,
       isPrivileged(session.user.role),
       false,
     );
     if (patchError) return patchError;
 
     // LAYER 1: Distributed lock (only for APPROVED status changes)
-    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    const actor = isExpert ? "EXPERT" : "PLATFORM";
     // Notices commit with the decision, so their reads and renders run before it opens.
     const preparedDecline =
       status === AppointmentStatus.REJECTED
@@ -467,7 +466,7 @@ export async function PATCH(
                   // creates the appointment has not landed (or died mid-flight).
                   // The old fallback fabricated a confirmed slot at now+1h on
                   // the GLOBAL client — no availability check, no lock, no
-                  // consultantProfileId, and it survived this transaction's
+                  // expertProfileId, and it survived this transaction's
                   // rollback (#1169 PR 2 / CORE-3). Refuse instead: the
                   // reconcile-orphaned-confirmations sweep (#830) settles this
                   // exact state, after which approval succeeds normally.
@@ -892,7 +891,7 @@ async function checkConsultationPayment(
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.
 // It fabricated a confirmed slot at now+1h with no availability check, no
-// lock, no consultantProfileId, using the GLOBAL client from inside the
+// lock, no expertProfileId, using the GLOBAL client from inside the
 // Serializable approval transaction (the row survived rollback). The paid-
 // without-appointment state it papered over is settled by
 // scripts/payments/reconcile-orphaned-confirmations.ts (#830); the approval

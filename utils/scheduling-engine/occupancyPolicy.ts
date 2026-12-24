@@ -83,78 +83,66 @@ export const NOT_DRAFT_EVENT = {
  * Build a Prisma OR clause for filtering appointments by occupied status.
  * Use this in any query that needs to determine slot occupancy/conflicts.
  *
- * @param consultantProfileId - Optional expert profile ID to scope the query
+ * @param expertProfileId - Optional expert profile ID to scope the query
  * @returns Prisma OR clause array for appointment filtering
  */
 export function buildOccupiedAppointmentFilter(
-  consultantProfileId?: string,
+  expertProfileId?: string,
 ): Prisma.AppointmentWhereInput[] {
   const filters: Prisma.AppointmentWhereInput[] = [
     {
       consultation: {
-        ...(consultantProfileId
-          ? { consultationPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { consultationPlan: { expertProfileId } } : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
     },
     {
       mentorship: {
-        ...(consultantProfileId
-          ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { mentorshipPlan: { expertProfileId } } : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
     },
     {
       webinar: {
-        ...(consultantProfileId
-          ? { webinarPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { webinarPlan: { expertProfileId } } : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       class: {
-        ...(consultantProfileId
-          ? { classPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { classPlan: { expertProfileId } } : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       webinar: {
-        ...(consultantProfileId
-          ? { webinarPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { webinarPlan: { expertProfileId } } : {}),
         status: ScheduledEventStatus.DRAFT,
       },
       occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
     {
       class: {
-        ...(consultantProfileId
-          ? { classPlan: { expertProfileId: consultantProfileId } }
-          : {}),
+        ...(expertProfileId ? { classPlan: { expertProfileId } } : {}),
         status: ScheduledEventStatus.DRAFT,
       },
       occurrences: HOLDS_THROUGH_CONFIRMED_SESSION,
     },
     // An extra holds its time through its own session: it may run after its class or mentorship has completed.
     {
-      ...(consultantProfileId
+      ...(expertProfileId
         ? {
             extraOf: {
               is: {
                 OR: [
                   {
                     class: {
-                      classPlan: { expertProfileId: consultantProfileId },
+                      classPlan: { expertProfileId },
                     },
                   },
                   {
                     mentorship: {
-                      mentorshipPlan: { expertProfileId: consultantProfileId },
+                      mentorshipPlan: { expertProfileId },
                     },
                   },
                 ],
@@ -179,11 +167,11 @@ export function buildOccupiedAppointmentFilter(
     TrialStatus.AWAITING_PAYMENT,
   ];
 
-  if (consultantProfileId) {
+  if (expertProfileId) {
     filters.push({
       trial: {
         is: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           status: { in: OCCUPYING_TRIAL_STATUSES },
         },
       },
@@ -224,35 +212,35 @@ export function buildOccupiedAppointmentFilter(
  * saw a green cell that every allocation mode then rejected as booked. Both
  * sides now call this.
  */
-export function buildConsultantOccupancyWhere(
-  consultantProfileId: string | undefined,
-  consultantUserId: string,
+export function buildExpertOccupancyWhere(
+  expertProfileId: string | undefined,
+  expertUserId: string,
   now: Date,
 ): Prisma.AppointmentWhereInput {
-  const reachesConsultant: Prisma.AppointmentWhereInput[] = [
+  const reachesExpert: Prisma.AppointmentWhereInput[] = [
     {
       // The expert holds a seat (as learner elsewhere) on an
       // appointment with a row that still holds its time; a lapsed seat hold
       // holds nothing.
-      participants: { some: timeHoldingParticipant(now, consultantUserId) },
+      participants: { some: timeHoldingParticipant(now, expertUserId) },
       occurrences: { some: OCCUPYING_OCCURRENCE_WHERE },
     },
   ];
 
-  if (consultantProfileId) {
-    reachesConsultant.push(
-      { OR: buildOccupiedAppointmentFilter(consultantProfileId) },
+  if (expertProfileId) {
+    reachesExpert.push(
+      { OR: buildOccupiedAppointmentFilter(expertProfileId) },
       // Co-host commitments (webinar/class plans with an ACCEPTED seat).
       // Occupying-state scoping rides the outer AND's
       // buildOccupiedAppointmentFilter(), same as the ownership arm.
-      { OR: buildCohostCommitmentFilter(consultantProfileId) },
+      { OR: buildCohostCommitmentFilter(expertProfileId) },
     );
   }
 
   return {
     AND: [
       { OR: buildOccupiedAppointmentFilter() },
-      { OR: reachesConsultant },
+      { OR: reachesExpert },
       { NOT: buildDeadHoldFilter(now) },
     ],
   };
@@ -266,11 +254,11 @@ export function buildConsultantOccupancyWhere(
  * builder. Keep the two in sync: both mean "ACCEPTED on a webinar/class plan".
  */
 export function buildCohostCommitmentFilter(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Prisma.AppointmentWhereInput[] {
   const acceptedSeat = {
     some: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: CollaboratorStatus.ACCEPTED,
     },
   };

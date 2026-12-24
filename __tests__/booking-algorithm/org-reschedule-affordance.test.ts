@@ -106,25 +106,25 @@ describe("returnTo hop safety (#1166)", () => {
 });
 
 describe("expert reschedule legend wiring", () => {
-  it("TimePicker sets showConsultantLegend for expert propose, not learner", () => {
+  it("TimePicker sets showExpertLegend for expert propose, not learner", () => {
     const src = readFileSync(
       path.join(root, "components/scheduling/TimePicker.tsx"),
       "utf8",
     );
-    expect(src).toContain('policy.kind === "RESCHEDULE_CONSULTANT"');
-    expect(src).toContain("showConsultantLegend");
+    expect(src).toContain('policy.kind === "RESCHEDULE_EXPERT"');
+    expect(src).toContain("showExpertLegend");
     // Must not key the expert legend solely on eventId (learner also has it).
     expect(src).not.toMatch(
-      /showConsultantLegend=\{\s*Boolean\(subject\.eventId\)\s*\}/,
+      /showExpertLegend=\{\s*Boolean\(subject\.eventId\)\s*\}/,
     );
   });
 
-  it("SafeUnifiedCalendar honours showConsultantLegend over mode alone", () => {
+  it("SafeUnifiedCalendar honours showExpertLegend over mode alone", () => {
     const src = readFileSync(
       path.join(root, "components/scheduling/SafeUnifiedCalendar.tsx"),
       "utf8",
     );
-    expect(src).toContain("showConsultantLegend");
-    expect(src).toContain("CONSULTANT_LEGEND_KEYS");
+    expect(src).toContain("showExpertLegend");
+    expect(src).toContain("EXPERT_LEGEND_KEYS");
   });
 });

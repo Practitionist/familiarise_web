@@ -63,7 +63,7 @@ export async function GET(
       appointmentId: trial.appointmentId,
       paymentId: trial.paymentId,
       // DELETE's own rule: only the learner's cancel is consultee-initiated.
-      isConsultantInitiated: !actor.isLearner,
+      isExpertInitiated: !actor.isLearner,
     });
 
     // A `free_` ₹0 payment covers a free trial and a credit-funded one; only credit still held tells them apart.

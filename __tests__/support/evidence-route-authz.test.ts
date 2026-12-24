@@ -93,14 +93,14 @@ it("returns 404 to a signed-in user who is not the evidence recipient", async ()
 });
 
 it("returns 404 to a named recipient who is no longer an eligible party", async () => {
-  mockRequireApiAuth.mockResolvedValue(session("expert", "CONSULTANT"));
+  mockRequireApiAuth.mockResolvedValue(session("expert", "EXPERT"));
   vi.mocked(evidenceRecipients, { deep: true }).mockResolvedValueOnce([]);
   const res = await call();
   expect(res.status).toBe(404);
 });
 
 it("gives the recipient the prompt and outcome without the complainant's correspondence", async () => {
-  mockRequireApiAuth.mockResolvedValue(session("expert", "CONSULTANT"));
+  mockRequireApiAuth.mockResolvedValue(session("expert", "EXPERT"));
   const res = await call();
   expect(res.status).toBe(200);
   const { data } = await res.json();

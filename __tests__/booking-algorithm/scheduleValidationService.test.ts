@@ -29,7 +29,7 @@ import {
 } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
   BEING_MOVED_COUNTS,
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
@@ -39,7 +39,7 @@ import {
   type Prisma,
 } from "@prisma/client";
 import {
-  makeConsultantData,
+  makeExpertData,
   makeWeeklyAvailabilitySlot,
   makeCustomAvailabilitySlot,
 } from "../fixtures/booking.mockData";
@@ -96,7 +96,7 @@ function futureSlots(
   return slots;
 }
 
-const weeklyConsultant = makeConsultantData({
+const weeklyExpert = makeExpertData({
   scheduleType: ScheduleType.WEEKLY,
   availabilityWindowsWeekly: [
     // Sunday June 1 2025 is a Sunday, so June 2 is Monday
@@ -106,7 +106,7 @@ const weeklyConsultant = makeConsultantData({
   ],
 }) as never;
 
-const customConsultant = makeConsultantData({
+const customExpert = makeExpertData({
   scheduleType: ScheduleType.CUSTOM,
   availabilityWindowsCustom: [
     makeCustomAvailabilitySlot(
@@ -195,7 +195,7 @@ describe("checkSlotAvailability", () => {
         slot: slots[0].toISOString().slice(0, 19),
         appointmentId: "existing-apt",
         type: "Consultation",
-        onConsultantCalendar: true,
+        onExpertCalendar: true,
       },
     ]);
     const detail = result.conflicts?.[0];
@@ -204,7 +204,7 @@ describe("checkSlotAvailability", () => {
       describeConflict(
         detail!.slot,
         detail,
-        { userId: "c-1", isEventConsultant: true },
+        { userId: "c-1", isEventExpert: true },
         "Consultation",
       ).existingAppointment,
     ).toMatchObject({ with: "you", appointmentId: "existing-apt" });
@@ -213,7 +213,7 @@ describe("checkSlotAvailability", () => {
       describeConflict(
         detail!.slot,
         detail,
-        { userId: "c-1", isEventConsultant: false },
+        { userId: "c-1", isEventExpert: false },
         "Consultation",
       ).existingAppointment,
     ).toEqual({
@@ -251,12 +251,12 @@ describe("checkSlotAvailability", () => {
       "consultee-1",
     );
     const detail = result.conflicts?.[0];
-    expect(detail).toMatchObject({ onConsultantCalendar: false });
+    expect(detail).toMatchObject({ onExpertCalendar: false });
     expect(JSON.stringify(result)).not.toMatch(/title|name/i);
     const view = describeConflict(
       detail!.slot,
       detail,
-      { userId: "c-1", isEventConsultant: true },
+      { userId: "c-1", isEventExpert: true },
       "Consultation",
     ).existingAppointment;
     expect(view).toEqual({
@@ -625,7 +625,7 @@ describe("validate: future slot validation", () => {
       "consultation",
       "event-1",
       pastSlots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(false);
@@ -639,7 +639,7 @@ describe("validate: future slot validation", () => {
       "consultation",
       "event-1",
       tooSoonSlot,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(false);
@@ -650,7 +650,7 @@ describe("validate: future slot validation", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -666,7 +666,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"), // Monday
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -678,7 +678,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T20:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -691,7 +691,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-05T10:00:00Z"), // Thursday
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -703,7 +703,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T09:00:00Z"),
-      customConsultant,
+      customExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -715,7 +715,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T13:00:00Z"),
-      customConsultant,
+      customExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -731,7 +731,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       slots,
-      customConsultant,
+      customExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -747,7 +747,7 @@ describe("validate: scheduling period", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       {
         durationInHours: 1,
         schedulingPeriodStartsAt: new Date("2025-07-01"),
@@ -763,7 +763,7 @@ describe("validate: scheduling period", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       {
         durationInHours: 1,
         schedulingPeriodStartsAt: new Date("2025-06-01"),
@@ -782,7 +782,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -793,7 +793,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -809,7 +809,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -825,7 +825,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -836,7 +836,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: -1 },
     );
     expect(result.isValid).toBe(false);
@@ -854,7 +854,7 @@ describe("validate: per-day session cap (#898)", () => {
       "class",
       "class-1",
       futureSlots(4, "2025-06-02T09:00:00Z"), // 09:00–10:00 + 10:00–11:00, Monday
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 3, sessionDurationInHours: 1 },
     );
     expect(result.errors.some((e) => e.includes("DAILY_LIMIT"))).toBe(false);
@@ -865,7 +865,7 @@ describe("validate: per-day session cap (#898)", () => {
       "class",
       "class-1",
       futureSlots(6, "2025-06-02T09:00:00Z"), // three 1h sessions, all Monday
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 3, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -895,7 +895,7 @@ describe("validate: per-day session cap (#898)", () => {
       "class",
       "class-1",
       futureSlots(2, "2025-06-02T14:00:00Z"), // one more session, same Monday
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 5, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -909,7 +909,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(4, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 2 },
     );
     expect(result.isValid).toBe(true);
@@ -920,7 +920,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 2 },
     );
     expect(result.isValid).toBe(false);
@@ -936,7 +936,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -947,7 +947,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(true);
@@ -958,7 +958,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       {},
     );
     expect(result.isValid).toBe(false);
@@ -973,7 +973,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -985,7 +985,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2 },
     );
     expect(result.isValid).toBe(false);
@@ -998,7 +998,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -1009,7 +1009,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -1027,7 +1027,7 @@ describe("validate: class event", () => {
         ...futureSlots(4, "2025-06-02T10:00:00Z"),
         ...futureSlots(2, "2025-06-03T10:00:00Z"),
       ],
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.errors).toEqual([]);
@@ -1039,7 +1039,7 @@ describe("validate: class event", () => {
     // Slot 1: Saturday 23:30, Slot 2: Sunday 00:00
     // The old per-day grouping would incorrectly flag Sunday as non-consecutive
     // if another session also had slots on Sunday.
-    const crossMidnightConsultant = makeConsultantData({
+    const crossMidnightExpert = makeExpertData({
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [
         makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 23, 24), // Mon 23:00-24:00 UTC
@@ -1063,7 +1063,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       slots,
-      crossMidnightConsultant,
+      crossMidnightExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -1080,7 +1080,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -1096,7 +1096,7 @@ describe("validate: invalid event type", () => {
       "unknown" as never,
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(false);
@@ -1114,7 +1114,7 @@ describe("Slot duration fix", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     // If slot duration was wrong, the conflict check query would use wrong time range
@@ -1132,7 +1132,7 @@ describe("validate: mentorship slot count modulo", () => {
       "mentorship",
       "sub-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -1156,7 +1156,7 @@ describe("validate: mentorship slot count modulo", () => {
       "mentorship",
       "sub-1",
       futureSlots(4, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 1 },
     );
     // Modulo check passes; downstream may fail on other rules but not modulo
@@ -1181,7 +1181,7 @@ describe("validate: mentorship slot count modulo", () => {
       "mentorship",
       "sub-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 0.5 },
     );
     // Should not fail with modulo error
@@ -1198,7 +1198,7 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
       undefined,
       { learnerUserId: "consultee-ae1" },
@@ -1214,7 +1214,7 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
       undefined,
       { learnerUserId },
@@ -1236,7 +1236,7 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
     });
     // The same occupancy checkout and the grid read for an expert buyer.
     expect(conflictReach()).toContainEqual(
-      buildConsultantOccupancyWhere("cp-buyer", "consultee-ae1", new Date()),
+      buildExpertOccupancyWhere("cp-buyer", "consultee-ae1", new Date()),
     );
   });
 
@@ -1251,7 +1251,7 @@ describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () 
       "webinar",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(

@@ -384,7 +384,7 @@ export async function cancelClassSession(
       const { bells, emails } = noNotices();
       const cancelBell = (url: string) => (zone: string) => ({
         planTitle: hosted.cls.classPlan.title,
-        consultantName: hostName,
+        expertName: hostName,
         dateTime: zoned(session.startsAt, zone),
         makeUpBy: zoned(makeUpBy, zone),
         dashboardUrl: url,
@@ -537,7 +537,7 @@ function seatVoidEmailArgs(args: {
     kind: "CANCELLED",
     voided: true,
     planTitle: args.planTitle,
-    consultantName: args.hostName,
+    expertName: args.hostName,
     startsAt: args.startsAt,
     makeUpBy: makeUpDeadline(args.windowStart),
     dashboardUrl: goHref("client", "appointments"),
@@ -641,7 +641,7 @@ async function stageVoidMakeUpNotice(
       voided: true,
       appointmentId: args.appointmentId,
       planTitle: args.planTitle,
-      consultantName: args.hostName,
+      expertName: args.hostName,
       dateTime: zoned(args.startsAt, zone),
       makeUpBy: zoned(makeUpDeadline(args.windowStart), zone),
       // Every seat holder here is a learner.
@@ -918,7 +918,7 @@ export async function verifyHostFreeForMove(
   tx: Tx,
   args: {
     expertProfileId: string;
-    consultantUserId: string;
+    expertUserId: string;
     startsAt: Date;
     endsAt: Date;
     appointmentId: string | null;
@@ -934,7 +934,7 @@ export async function verifyHostFreeForMove(
   }
   const check = await new ScheduleValidationService(tx).revalidateConflicts(
     slots,
-    args.consultantUserId,
+    args.expertUserId,
     args.appointmentId ? [args.appointmentId] : [],
     undefined,
     undefined,
@@ -1146,7 +1146,7 @@ export async function scheduleClassMakeUp(
               startsAt.getTime() +
                 (source.endsAt.getTime() - source.startsAt.getTime()),
             );
-            const consultantProfileId =
+            const expertProfileId =
               source.expertProfileId ?? hosted.cls.classPlan.expertProfileId;
             await verifyCohostsFreeForMove(tx, {
               planType: "CLASS",
@@ -1155,10 +1155,10 @@ export async function scheduleClassMakeUp(
               appointmentId,
               viewer: opts.viewer,
             });
-            if (consultantProfileId) {
+            if (expertProfileId) {
               await verifyHostFreeForMove(tx, {
-                expertProfileId: consultantProfileId,
-                consultantUserId: plan.expertProfile?.user.id ?? "",
+                expertProfileId,
+                expertUserId: plan.expertProfile?.user.id ?? "",
                 startsAt,
                 endsAt,
                 appointmentId,
@@ -1169,7 +1169,7 @@ export async function scheduleClassMakeUp(
               ordinal: source.ordinal,
               startsAt,
               endsAt,
-              expertProfileId: consultantProfileId,
+              expertProfileId,
               movedAt: now,
             });
             // #1569 — the hold anchors on the last live session's end.

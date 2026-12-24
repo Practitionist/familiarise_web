@@ -3,7 +3,7 @@
  * the classifier's incident and occurrence-window checks deterministic.
  */
 
-export const CONSULTANT_USER = "user-consultant";
+export const EXPERT_USER = "user-consultant";
 export const LEARNER_USER = "user-consultee";
 
 type Presence = { userId: string; joinedAt: Date; leftAt: Date };

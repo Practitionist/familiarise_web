@@ -298,7 +298,7 @@ async function loadActiveAssignmentsForSupersede(
   return [];
 }
 
-async function copyConsultantAllowlistToSuccessor(
+async function copyExpertAllowlistToSuccessor(
   tx: TxClient,
   old: {
     id: string;
@@ -502,7 +502,7 @@ async function executeProgramSupersedeTx(
     migratedAssignmentCount,
   });
 
-  await copyConsultantAllowlistToSuccessor(tx, old, successor.id);
+  await copyExpertAllowlistToSuccessor(tx, old, successor.id);
 
   await closeOldProgramSeatsAndBalanceSubscription({
     tx,

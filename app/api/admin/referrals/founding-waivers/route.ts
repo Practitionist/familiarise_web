@@ -80,14 +80,14 @@ export const POST = withOpsAction(
       });
       if (!profile) {
         throw new OpsRefusal(
-          "CONSULTANT_NOT_FOUND",
+          "EXPERT_NOT_FOUND",
           "Expert profile not found.",
           404,
         );
       }
       if (profile.verificationStatus !== "VERIFIED") {
         throw new OpsRefusal(
-          "CONSULTANT_NOT_VERIFIED",
+          "EXPERT_NOT_VERIFIED",
           "Only verified experts can receive a founding waiver.",
           409,
         );

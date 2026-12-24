@@ -11,7 +11,7 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 const mockHold = vi.hoisted(() =>
   vi.fn(async function (..._args: unknown[]) {
     return {
-      consultantEarningIds: ["earning-1"],
+      expertEarningIds: ["earning-1"],
       orgEarningIds: [],
       cancelledPayoutIds: [],
     };

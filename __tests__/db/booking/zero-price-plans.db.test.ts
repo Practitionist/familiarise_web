@@ -78,12 +78,12 @@ afterAll(() => {
 beforeEach(() => vi.clearAllMocks());
 
 /** A ₹0 mentorship plan of the host's. */
-const seedFreeMentorshipPlan = (consultantProfileId: string, title: string) =>
+const seedFreeMentorshipPlan = (expertProfileId: string, title: string) =>
   prisma.mentorshipPlan.create({
     data: {
       title,
       pricePaise: BigInt(0),
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,

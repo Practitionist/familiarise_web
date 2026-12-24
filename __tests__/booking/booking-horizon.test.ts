@@ -10,7 +10,7 @@ import "../booking-algorithm/setup";
 import { ScheduleType } from "@prisma/client";
 import type { ZodSafeParseResult } from "zod";
 
-import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import { refusalCopyFor } from "@/lib/booking/allocation/refusal-copy";
 import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { isTerminalSlotRefusal } from "@/lib/errors/classification/payment-error-classification";

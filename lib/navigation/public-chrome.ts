@@ -71,7 +71,7 @@ export function isChromeHidden(pathname: string): boolean {
 
 /**
  * Exact match, not prefix: `/explore/experts` has a dark hero but its detail
- * page `/explore/experts/[consultantId]` does not. Query strings never reach
+ * page `/explore/experts/[expertId]` does not. Query strings never reach
  * here — callers pass `usePathname()`.
  */
 export function hasDarkHero(pathname: string): boolean {

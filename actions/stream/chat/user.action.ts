@@ -491,7 +491,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     }
 
     // Batch: find all related user IDs in a few queries instead of N+1
-    const resultConsultantProfileIds = users
+    const resultExpertProfileIds = users
       .map((u) => u.expertProfileId)
       .filter((id): id is string => !!id);
     const resultLearnerProfileIds = users
@@ -556,13 +556,13 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     }
 
     // Current user is learner → find experts among results
-    if (currentUser.learnerProfileId && resultConsultantProfileIds.length > 0) {
+    if (currentUser.learnerProfileId && resultExpertProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                expertProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultExpertProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
@@ -575,7 +575,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               mentorshipPlan: {
-                expertProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultExpertProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),

@@ -124,7 +124,7 @@ const bellsTo = (workflowId: string, userId: string) =>
     select: { recipients: true, payload: true },
   });
 
-async function consultantProductWithBuyer() {
+async function expertProductWithBuyer() {
   const host = await seedHost();
   const product = await seedProduct({
     expertProfileId: host.expertProfileId,
@@ -140,7 +140,7 @@ beforeEach(() => {
 
 describe("a new review rings its seller", () => {
   it("stages one bell to the expert, in the review's transaction", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     await prisma.user.update({
       where: { id: buyer.userId },
       data: { name: "Priya Sharma" },
@@ -172,7 +172,7 @@ describe("a new review rings its seller", () => {
   });
 
   it("stages nothing when the review's transaction rolls back", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     mockFailAfterStage = true;
     await expect(
       writeOwnReview({
@@ -191,7 +191,7 @@ describe("a new review rings its seller", () => {
   });
 
   it("stages none for an edit, and one for two concurrent creates", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     const write = (rating: number) =>
       writeOwnReview({
         productId: product.id,
@@ -261,7 +261,7 @@ describe("a new review rings its seller", () => {
 
 describe("the seller's first reply rings the review's author", () => {
   async function reviewed() {
-    const { product, buyer } = await consultantProductWithBuyer();
+    const { product, buyer } = await expertProductWithBuyer();
     const written = await writeOwnReview({
       productId: product.id,
       buyerId: buyer.userId,
@@ -490,7 +490,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
     });
 
   it("links the bell to the review on a page the expert can open, and no one else can", async () => {
-    const { host, product, buyer } = await consultantProductWithBuyer();
+    const { host, product, buyer } = await expertProductWithBuyer();
     await archive(product.id);
     const written = await writeOwnReview({
       productId: product.id,
@@ -590,8 +590,8 @@ describe("the seller reaches a review of an archived product from its bell", () 
   });
 
   it("reads one live review of the product, never a removed or another product's", async () => {
-    const first = await consultantProductWithBuyer();
-    const other = await consultantProductWithBuyer();
+    const first = await expertProductWithBuyer();
+    const other = await expertProductWithBuyer();
     const write = (p: { id: string }, buyerId: string) =>
       writeOwnReview({ productId: p.id, buyerId, rating: 4, body: "Fine" });
     const mine = await write(first.product, first.buyer.userId);

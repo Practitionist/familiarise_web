@@ -418,7 +418,7 @@ describe("every learner screen says the same thing about one payment", () => {
       const expertPage = deriveBookingPresentation(
         toPresentationInput(detail!, {
           viewerId: "u-e",
-          names: presentationNames(detail!, { role: "consultant", name: null }),
+          names: presentationNames(detail!, { role: "expert", name: null }),
           sponsorOrgName: null,
         }),
         "EXPERT",

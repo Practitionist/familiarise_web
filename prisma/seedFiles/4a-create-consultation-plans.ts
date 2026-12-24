@@ -10,21 +10,19 @@ import {
   pick,
 } from "./plan-content";
 
-export async function createConsultationPlans(consultants: UserWithProfiles[]) {
-  console.log(
-    `Creating consultation plans for ${consultants.length} experts...`,
-  );
-  for (let i = 0; i < consultants.length; i++) {
-    const consultant = consultants[i];
-    if (!consultant.expertProfile) {
-      console.warn(`Skipping expert ${consultant.id} - no profile found`);
+export async function createConsultationPlans(experts: UserWithProfiles[]) {
+  console.log(`Creating consultation plans for ${experts.length} experts...`);
+  for (let i = 0; i < experts.length; i++) {
+    const expert = experts[i];
+    if (!expert.expertProfile) {
+      console.warn(`Skipping expert ${expert.id} - no profile found`);
       continue;
     }
     try {
       await prisma.consultationPlan.createMany({
         data: [
           {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Basic Consultation",
             description:
               "A focused one-hour session designed to address your immediate questions and provide actionable guidance. Ideal for first-time clients looking for expert advice on a specific topic.",
@@ -51,7 +49,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Extended Consultation",
             description:
               "An in-depth two-hour session for clients who need a thorough review of their goals and a detailed action plan. Includes follow-up notes and personalised recommendations.",
@@ -79,7 +77,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Comprehensive Consultation",
             description:
               "A half-day deep-dive session covering strategy, implementation, and review. Best suited for clients ready to commit to significant progress and needing hands-on expert guidance.",
@@ -111,7 +109,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
 
       // createMany cannot write nested relations; attach the FAQ separately.
       const created = await prisma.consultationPlan.findMany({
-        where: { expertProfileId: consultant.expertProfile.id },
+        where: { expertProfileId: expert.expertProfile.id },
         select: { id: true },
       });
       for (const [planIndex, plan] of created.entries()) {
@@ -129,11 +127,11 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
       }
     } catch (error) {
       console.error(
-        `Failed to create consultation plans for expert ${consultant.id}:`,
+        `Failed to create consultation plans for expert ${expert.id}:`,
         error,
       );
     }
-    if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
+    if ((i + 1) % 10 === 0 || i === experts.length - 1) {
       console.log(`Created consultation plans for ${i + 1} experts`);
     }
   }

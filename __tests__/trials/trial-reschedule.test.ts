@@ -230,7 +230,7 @@ describe("confirmTrialProposal", () => {
       to: "AUTO_ACCEPTED",
       now: NOW,
     });
-    expect(out).toEqual({ confirmed: false, reason: "CONSULTANT_INITIATED" });
+    expect(out).toEqual({ confirmed: false, reason: "EXPERT_INITIATED" });
     expect(lockTrialPick).not.toHaveBeenCalled();
   });
 

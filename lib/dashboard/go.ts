@@ -20,7 +20,7 @@ export interface GoViewer {
 
 /** The viewer's side of one appointment; null when unknown or not a party. */
 export interface GoParticipation {
-  asConsultant: boolean;
+  asExpert: boolean;
   asLearner: boolean;
   /** The appointment's organisation; its active members open the booking there. */
   organizationId: string | null;
@@ -63,7 +63,7 @@ function join(base: string, path: readonly string[]): string {
 
 function expertHref(viewer: GoViewer, path: readonly string[]): string | null {
   return viewer.expertProfileId
-    ? join(`/dashboard/consultant/${viewer.expertProfileId}`, path)
+    ? join(`/dashboard/expert/${viewer.expertProfileId}`, path)
     : null;
 }
 
@@ -139,7 +139,7 @@ export function resolveGoHref(
       const page = path[2];
       return page && ORG_APPOINTMENT_PAGES.has(page) ? `${base}/${page}` : base;
     }
-    if (participation.asConsultant) {
+    if (participation.asExpert) {
       const href = expertHref(viewer, path);
       if (href) return href;
     }

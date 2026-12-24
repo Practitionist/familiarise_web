@@ -40,11 +40,11 @@ const sellPath = (page: SellPage, tab?: SellTab) =>
   tab ? `sell/${page}?tab=${tab}` : `sell/${page}`;
 
 export function sellPageHref(
-  consultantId: string,
+  expertId: string,
   page: SellPage,
   tab?: SellTab,
 ): string {
-  return `/dashboard/consultant/${consultantId}/${sellPath(page, tab)}`;
+  return `/dashboard/expert/${expertId}/${sellPath(page, tab)}`;
 }
 
 /** The list for an `offerings/<kind>` segment, relative to the expert's dashboard. */
@@ -57,6 +57,6 @@ export function sellHomePath(segment: string | undefined): string {
 }
 
 /** Where an editor returns after a save: the list that shows this kind. */
-export function sellHomeHref(consultantId: string, kind: SellableKind): string {
-  return `/dashboard/consultant/${consultantId}/${sellHomePath(kind)}`;
+export function sellHomeHref(expertId: string, kind: SellableKind): string {
+  return `/dashboard/expert/${expertId}/${sellHomePath(kind)}`;
 }

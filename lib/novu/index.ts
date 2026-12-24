@@ -62,7 +62,7 @@ export {
   notifyAccountSuspended,
   notifyAccountBanned,
   // Admin & Compliance
-  notifyNewConsultantApplication,
+  notifyNewExpertApplication,
   notifyComplianceAlert,
   // Disputes
   notifyDisputeCreated,

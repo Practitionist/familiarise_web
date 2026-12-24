@@ -27,9 +27,9 @@ vi.mock("../../components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
+    useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
       handleRetime: vi.fn(),
       isLoading: false,
@@ -49,7 +49,7 @@ import type {
   OccurrenceLike,
 } from "../../lib/appointments/view-model";
 import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
-import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 import { AppointmentSheet } from "../../components/appointments/AppointmentSheet";
 import { newTimeDoor } from "../../lib/appointments/new-time-door";
 import { rescheduleReleasable } from "../../lib/booking/reschedule-proposals";
@@ -117,8 +117,8 @@ function wrapper({ children }: Readonly<{ children: React.ReactNode }>) {
 const keys = (items: { key: string }[]) => items.map((item) => item.key);
 const learnerAdapter = () =>
   renderHook(() => useLearnerAppointmentsAdapter(), { wrapper }).result.current;
-const consultantAdapter = () =>
-  renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), { wrapper })
+const expertAdapter = () =>
+  renderHook(() => useExpertAppointmentsAdapter("ca-expert"), { wrapper })
     .result.current;
 
 beforeEach(() => {
@@ -148,29 +148,29 @@ describe("newTimeDoor", () => {
   it("opens the allocation grid for an approved request", () => {
     expect(
       newTimeDoor({
-        consultantId: "ca-expert",
+        expertId: "ca-expert",
         status: "APPROVED",
         consultationId: "cr-1",
       }),
     ).toEqual({
       label: "Place a new time",
-      href: "/dashboard/consultant/ca-expert/requests/cr-1/allocate?type=consultation",
+      href: "/dashboard/expert/ca-expert/requests/cr-1/allocate?type=consultation",
     });
     expect(
       newTimeDoor({
-        consultantId: "ca-expert",
+        expertId: "ca-expert",
         status: "APPROVED",
         mentorshipId: "sub-1",
       }).href,
     ).toBe(
-      "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=mentorship",
+      "/dashboard/expert/ca-expert/requests/sub-1/allocate?type=mentorship",
     );
   });
 
   it("sends a booking that is not allocatable to support", () => {
     expect(
       newTimeDoor({
-        consultantId: "ca-expert",
+        expertId: "ca-expert",
         status: "SCHEDULED",
         consultationId: "cr-1",
       }),
@@ -217,7 +217,7 @@ describe("expert overflow", () => {
   });
 
   it("routes a parked booking on a scheduled parent to support, not Reschedule", () => {
-    const items = consultantAdapter().overflowItems(
+    const items = expertAdapter().overflowItems(
       vm([row(72, "RESCHEDULED", true)], {
         status: "SCHEDULED",
         needsActionReason: "NEEDS_RESCHEDULING",
@@ -229,7 +229,7 @@ describe("expert overflow", () => {
   });
 
   it("offers no Reschedule once every session is cancelled", () => {
-    const items = consultantAdapter().overflowItems(
+    const items = expertAdapter().overflowItems(
       vm([row(72, "CANCELLED")], { needsActionReason: "NEEDS_RESCHEDULING" }),
     );
     expect(keys(items)).not.toContain("reschedule");
@@ -237,7 +237,7 @@ describe("expert overflow", () => {
 });
 
 describe("sheet note for a booking with no session left", () => {
-  const sheet = (role: "learner" | "consultant", status = "APPROVED") =>
+  const sheet = (role: "learner" | "expert", status = "APPROVED") =>
     render(
       <AppointmentSheet
         vm={vm([], { status, needsActionReason: "NEEDS_RESCHEDULING" })}
@@ -264,7 +264,7 @@ describe("sheet note for a booking with no session left", () => {
   });
 
   it("points an expert with no allocatable request to support", () => {
-    sheet("consultant", "SCHEDULED");
+    sheet("expert", "SCHEDULED");
     expect(
       screen
         .getByRole("link", { name: "Contact support" })

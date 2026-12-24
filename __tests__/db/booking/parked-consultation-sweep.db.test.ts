@@ -70,9 +70,9 @@ async function seedParked(opts: {
   return { host, learner, booking };
 }
 
-async function strikesFor(consultantProfileId: string) {
+async function strikesFor(expertProfileId: string) {
   return prisma.systemEvent.count({
-    where: { correlationId: `expert-reliability:${consultantProfileId}` },
+    where: { correlationId: `expert-reliability:${expertProfileId}` },
   });
 }
 

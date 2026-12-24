@@ -102,7 +102,7 @@ describe("readEventListQuery", () => {
   ) =>
     readEventListQuery({
       searchParams: new URLSearchParams(query),
-      user: { id: "u1", role: "CONSULTANT", ...user },
+      user: { id: "u1", role: "EXPERT", ...user },
       noun: options.noun ?? "webinars",
       refuseDatesOnUnscheduled: options.refuse ?? true,
     });

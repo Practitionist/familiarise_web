@@ -40,7 +40,7 @@ export async function notifySeatRemoved(args: {
   if (!appointment) return;
   const plan =
     appointment.webinar?.webinarPlan ?? appointment.class?.classPlan ?? null;
-  const consultantName = plan?.expertProfile?.user?.name || "The organiser";
+  const expertName = plan?.expertProfile?.user?.name || "The organiser";
   const startsAt = appointment.occurrences[0]?.startsAt ?? null;
   const dashboardUrl =
     args.removal?.href ??
@@ -52,7 +52,7 @@ export async function notifySeatRemoved(args: {
         ...notificationScope(appointment.organizationId),
         appointmentId: args.appointmentId,
         appointmentType: appointment.appointmentType,
-        consultantName,
+        expertName,
         learnerName: attendee?.name || "Attendee",
         planTitle: planTitleOrSessionLabel(
           plan?.title,
@@ -60,7 +60,7 @@ export async function notifySeatRemoved(args: {
         ),
         dateTime: startsAt?.toISOString(),
         dashboardUrl,
-        cancelledBy: "consultant",
+        cancelledBy: "expert",
         seatRemoved: true,
         ...(args.removal ? { removalNote: args.removal.note } : {}),
       },
@@ -85,7 +85,7 @@ export async function notifySeatRemoved(args: {
         ),
       },
       startsAt,
-      cancelledBy: consultantName,
+      cancelledBy: expertName,
       dashboardUrl,
     }),
   ]);

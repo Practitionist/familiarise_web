@@ -44,8 +44,8 @@ const PAYOUT_CSV_COLUMNS: CsvColumn<OperatorPayout>[] = [
   { header: "Created (IST)", cell: (p) => csvOperatorTime(p.createdAt) },
   { header: "Approved (IST)", cell: (p) => csvOperatorTime(p.approvedAt) },
   { header: "Paid (IST)", cell: (p) => csvOperatorTime(p.processedAt) },
-  { header: "Expert name", cell: (p) => p.consultantName },
-  { header: "Expert email", cell: (p) => p.consultantEmail },
+  { header: "Expert name", cell: (p) => p.expertName },
+  { header: "Expert email", cell: (p) => p.expertEmail },
   { header: "Amount", cell: (p) => csvRupees(p.amountPaise) },
   { header: "Currency", cell: (p) => p.currency },
   { header: "Status", cell: (p) => payoutStatusBadge(p.status).label },
@@ -161,7 +161,7 @@ export const POST = withOpsAction(
     target: () => ({ kind: "PayoutBatch", id: "new" }),
     run: async ({ body, actor }) => {
       await assertMoneyOpsBudget(actor.userId);
-      const run = await createPayoutBatch(body.consultantProfileIds, {
+      const run = await createPayoutBatch(body.expertProfileIds, {
         createdBy: actor.userId,
       });
       const payouts = await prisma.expertPayout.findMany({
@@ -183,7 +183,7 @@ export const POST = withOpsAction(
           payoutsCreated: payouts.length,
           payouts: payouts.map((p) => ({
             id: p.id,
-            consultantName: p.expertProfile.user.name,
+            expertName: p.expertProfile.user.name,
             amountPaise: p.amountPaise,
             status: p.status,
           })),

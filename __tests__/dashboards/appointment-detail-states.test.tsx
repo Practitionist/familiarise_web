@@ -140,7 +140,7 @@ function mentorshipDetail(over: {
   } as unknown as TAppointmentDetail;
 }
 
-const adapter = (role: "learner" | "consultant"): AppointmentActionAdapter => ({
+const adapter = (role: "learner" | "expert"): AppointmentActionAdapter => ({
   role,
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
@@ -155,7 +155,7 @@ const adapter = (role: "learner" | "consultant"): AppointmentActionAdapter => ({
   renderDialogs: () => null,
 });
 
-function render(role: "learner" | "consultant", operatorView = false) {
+function render(role: "learner" | "expert", operatorView = false) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
@@ -167,7 +167,7 @@ function render(role: "learner" | "consultant", operatorView = false) {
         recordings: "/back/appt-1/recordings",
       }}
       supportRequestsBase="/support/requests"
-      consultantId="cp-1"
+      expertId="cp-1"
       operatorView={operatorView}
     />,
   );
@@ -177,7 +177,7 @@ describe("expert · REQUESTED mentorship", () => {
   it("Approve/Decline own the slot; no money word on a session row; no progress bar; no Cancel", () => {
     viewerId = "u-ethan";
     currentDetail = mentorshipDetail({ status: "PENDING" });
-    const html = render("consultant");
+    const html = render("expert");
     expect(html).toContain("Requested");
     expect(html).toContain("Rachel Anderson is waiting for your answer.");
     expect(html).toContain(">Approve<");
@@ -275,7 +275,7 @@ describe("learner · COMPLETED mentorship", () => {
       {
         appointmentId: "appt-1",
         expertProfileId: "cp-1",
-        consultantName: "Ethan",
+        expertName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
         appointmentType: "MENTORSHIP",
@@ -386,7 +386,7 @@ describe("expert · paid mentorship with no session scheduled yet", () => {
         },
       ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
-    const html = render("consultant").replace(/<!-- -->/g, "");
+    const html = render("expert").replace(/<!-- -->/g, "");
     expect(html).toMatch(/\d+h \d+m to schedule/);
     expect(html).not.toContain("Slot held");
   });
@@ -438,15 +438,13 @@ describe("expert · hosted webinar header", () => {
   it("never reads 'with Registered attendees'; a 1:1 keeps the learner's name", () => {
     viewerId = "u-ethan";
     currentDetail = hostedWebinarDetail();
-    const webinar = headerText(render("consultant"));
+    const webinar = headerText(render("expert"));
     expect(webinar).toContain("Expert Workshop Webinar");
     expect(webinar).not.toContain("Registered attendees");
     expect(webinar).not.toMatch(/\bwith\b/);
 
     currentDetail = mentorshipDetail({ status: "PENDING" });
-    expect(headerText(render("consultant"))).toMatch(
-      /\bwith Rachel Anderson\b/,
-    );
+    expect(headerText(render("expert"))).toMatch(/\bwith Rachel Anderson\b/);
   });
 });
 
@@ -461,7 +459,7 @@ describe("Resources card: which reads the page sends", () => {
     (closed.appointment as Record<string, unknown>).deletedAt = new Date(NOW);
     currentDetail = closed;
     render("learner");
-    render("consultant");
+    render("expert");
     viewerId = "u-staff";
     currentDetail = paid();
     render("learner", true);

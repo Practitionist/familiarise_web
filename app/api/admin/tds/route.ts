@@ -46,13 +46,13 @@ function deducteeKey(row: {
   expertProfileId: string | null;
   organizationId: string | null;
 }): string {
-  if (row.expertProfileId) return `consultant:${row.expertProfileId}`;
+  if (row.expertProfileId) return `expert:${row.expertProfileId}`;
   if (row.organizationId) return `org:${row.organizationId}`;
   return "unknown";
 }
 
 /** The experts view pages on the server; its filters run before the page is cut. */
-const ConsultantsQuerySchema = z.object({
+const ExpertsQuerySchema = z.object({
   page: pageNumberSchema,
   pageSize: z.coerce
     .number()
@@ -68,9 +68,9 @@ const ConsultantsQuerySchema = z.object({
  * One page of deductees for a financial year. The groupings are one row per
  * deductee; names and PAN digits are read for the page only.
  */
-async function readConsultantsPage(
+async function readExpertsPage(
   fy: string,
-  query: z.infer<typeof ConsultantsQuerySchema>,
+  query: z.infer<typeof ExpertsQuerySchema>,
   showPii: boolean,
 ) {
   const [deducteeGroups, unfiledGroups] = await Promise.all([
@@ -129,7 +129,7 @@ async function readConsultantsPage(
         : [],
     ]);
     matched = new Set([
-      ...profileHits.map((p) => `consultant:${p.id}`),
+      ...profileHits.map((p) => `expert:${p.id}`),
       ...orgHits.map((o) => `org:${o.id}`),
     ]);
   }
@@ -189,20 +189,20 @@ async function readConsultantsPage(
 
   return {
     financialYear: fy,
-    consultants: pageRows.map(({ g, key }) => {
+    experts: pageRows.map(({ g, key }) => {
       const profile = g.expertProfileId
         ? profileById.get(g.expertProfileId)
         : undefined;
       const org = g.organizationId ? orgById.get(g.organizationId) : undefined;
       return {
         deducteeKey: key,
-        deducteeType: g.expertProfileId ? "CONSULTANT" : "ORGANIZATION",
+        deducteeType: g.expertProfileId ? "EXPERT" : "ORGANIZATION",
         expertProfileId: g.expertProfileId,
         organizationId: g.organizationId,
         userId: profile?.userId ?? null,
-        consultantName:
+        expertName:
           profile?.user.name ?? org?.taxInfo?.legalName ?? org?.name ?? null,
-        consultantEmail: showPii ? (profile?.user.email ?? null) : null,
+        expertEmail: showPii ? (profile?.user.email ?? null) : null,
         panLast4: profile?.taxInfo?.panLast4 ?? null,
         isPanVerified: profile?.taxInfo?.isPanVerified ?? false,
         totalCredited: Number(g._max.cumulativeAmountCreditedPaise ?? 0),
@@ -322,24 +322,24 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    if (view === "consultants") {
-      const consultantsQuery = ConsultantsQuerySchema.safeParse({
+    if (view === "experts") {
+      const expertsQuery = ExpertsQuerySchema.safeParse({
         page: searchParams.get("page") ?? undefined,
         pageSize: searchParams.get("pageSize") ?? undefined,
         filing: searchParams.get("filing") ?? undefined,
         q: searchParams.get("q") ?? undefined,
       });
-      if (!consultantsQuery.success) {
+      if (!expertsQuery.success) {
         return NextResponse.json(
           {
             error: "Invalid query parameters",
-            details: consultantsQuery.error.issues,
+            details: expertsQuery.error.issues,
           },
           { status: 400 },
         );
       }
       return NextResponse.json(
-        await readConsultantsPage(fy, consultantsQuery.data, showPii),
+        await readExpertsPage(fy, expertsQuery.data, showPii),
       );
     }
 
@@ -388,7 +388,7 @@ export async function GET(req: NextRequest) {
       const { decryptPAN } = await import("@/lib/payments/tax/pan-crypto");
       const form26qData = records.map((r) => ({
         id: r.id,
-        deducteeType: r.expertProfileId ? "CONSULTANT" : "ORGANIZATION",
+        deducteeType: r.expertProfileId ? "EXPERT" : "ORGANIZATION",
         expertProfileId: r.expertProfileId,
         organizationId: r.organizationId,
         deducteeName:
@@ -402,7 +402,7 @@ export async function GET(req: NextRequest) {
         tdsRatePercent: r.tdsRateBps / 100,
         cumulativeAmountCreditedPaise: r.cumulativeAmountCreditedPaise,
         isReversal: r.isReversal,
-        consultantPAN: r.expertProfile?.taxInfo?.panEncrypted
+        expertPAN: r.expertProfile?.taxInfo?.panEncrypted
           ? decryptPAN(Buffer.from(r.expertProfile.taxInfo.panEncrypted))
           : null,
         organizationPAN: r.organization?.taxInfo?.panEncrypted
@@ -452,7 +452,7 @@ export async function GET(req: NextRequest) {
       return {
         financialYear: fy,
         quarter: q,
-        totalConsultants: groupsForQ.length,
+        totalExperts: groupsForQ.length,
         totalAmountCredited: quarterCredited,
         totalTDSDeducted: groupsForQ.reduce(
           (sum, g) => sum + Number(g._sum.tdsAmountPaise ?? 0),

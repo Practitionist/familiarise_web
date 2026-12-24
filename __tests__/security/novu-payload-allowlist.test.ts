@@ -42,7 +42,7 @@ const CONTENT_FIELDS = [
   "storagePath",
   "requestNotes",
   "feedbackFromLearner",
-  "feedbackFromConsultant",
+  "feedbackFromExpert",
   "cancellationNotes",
   "transcript",
 ];
@@ -190,7 +190,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
   const appointmentBase = {
     organizationId: null,
     scope: "personal" as const,
-    consultantName: "Sarah Chen",
+    expertName: "Sarah Chen",
     learnerName: "Aarav Anderson",
     planTitle: "Basic Consultation",
     dashboardUrl: "https://example.test/dashboard",
@@ -302,7 +302,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     await notifyAppointmentCancelled(["u_kolkata", "u_newyork"], {
       ...appointmentBase,
       appointmentType: "CONSULTATION",
-      cancelledBy: "consultant",
+      cancelledBy: "expert",
     });
 
     // One payload reaches both parties, so a relative phrase would be false for
@@ -310,7 +310,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     // sentence with this field, and ends it on "Reason: ".
     expect(payloadOf(0)).toMatchObject({
       cancelledBy: "Sarah Chen",
-      cancelledByRole: "consultant",
+      cancelledByRole: "expert",
       reason: "No reason given",
     });
   });
@@ -340,7 +340,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
   ] as Array<
     [
       string,
-      "consultant" | "learner" | "system",
+      "expert" | "learner" | "system",
       string | undefined,
       string,
       string,

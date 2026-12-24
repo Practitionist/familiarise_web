@@ -51,7 +51,7 @@ export async function handleConsultationCheckout(
   assertExpertTakesDirectCheckout("CONSULTATION", plan.expertProfile);
 
   // userId is the learner's user ID (passed by caller — no extra DB lookup needed)
-  const consultantUserId = plan.expertProfile.user.id;
+  const expertUserId = plan.expertProfile.user.id;
   const learnerUserId = userId;
 
   // Validate slot availability
@@ -61,7 +61,7 @@ export async function handleConsultationCheckout(
     tx,
     data,
     learnerUserId,
-    consultantUserId,
+    expertUserId,
     paymentOrganizationId,
     plan.expertProfile.id,
   );
@@ -109,7 +109,7 @@ export async function handleConsultationCheckout(
     tx,
     appointment.id,
     [
-      { userId: consultantUserId, role: "EXPERT" },
+      { userId: expertUserId, role: "EXPERT" },
       { userId: learnerUserId, role: "LEARNER" },
     ],
     { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },

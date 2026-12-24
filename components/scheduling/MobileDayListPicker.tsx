@@ -32,7 +32,7 @@ import { noLengthFreeInTwoWeeks } from "@/lib/scheduling/no-free-time";
 import { cn } from "@/utils/tailwind";
 
 export interface MobileDayListPickerProps {
-  consultantId: string;
+  expertId: string;
   learnerUserId?: string;
   /** The mentorship being moved, so the plan's limits show. */
   mentorshipId?: string;
@@ -114,7 +114,7 @@ function NoTimesNote({
  * component only edits `value`, which survives paging.
  */
 export function MobileDayListPicker({
-  consultantId,
+  expertId,
   learnerUserId,
   mentorshipId,
   releasingIds,
@@ -163,7 +163,7 @@ export function MobileDayListPicker({
     [startIso, endIso],
   );
   const query = useAvailabilityAnswer({
-    consultantId,
+    expertId,
     startUtc: range.start,
     endUtc: range.end,
     timezone: zone,

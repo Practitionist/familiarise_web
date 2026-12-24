@@ -2,7 +2,7 @@
 title: When and how do I get paid?
 excerpt: Weekly Tuesday payouts, holds, bank setup, TDS, and bank-return errors.
 updated: December 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/booking-requests
   - payments/gst-invoices

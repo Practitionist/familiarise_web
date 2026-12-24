@@ -126,7 +126,7 @@ export interface ModerationCapabilities {
 /** Who removed a review or its reply — `lib/moderation/side-effects.ts` writes MODERATION; the author writes their own. */
 export type ModerationReviewActor = "AUTHOR" | "MODERATION";
 
-/** One row of `ConsultantReview.moderationActions`, newest first (#1562). */
+/** One row of `ExpertReview.moderationActions`, newest first. */
 export interface ModerationReviewAction {
   actionType: string;
   notes: string | null;
@@ -144,7 +144,7 @@ export interface ModerationReview {
   id: string;
   rating: number;
   reviewDescription: string | null;
-  consultant: {
+  expert: {
     profileId: string;
     name: string | null;
     email: string;

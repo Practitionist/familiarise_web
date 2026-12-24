@@ -88,7 +88,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
             verificationStatus: "VERIFIED",
             // NOT filtered on `isIndependent: false`. That column is derived —
             // "true iff zero ACTIVE EXPERT memberships at canHost orgs" — and is
-            // only recomputed by recomputeConsultantIsIndependent() after a
+            // only recomputed by recomputeExpertIsIndependent() after a
             // membership mutation. Anything that writes memberships directly
             // (the seed, a backfill, a manual fix) leaves it stale, and a stale
             // `true` hid every expert on this page even though the membership

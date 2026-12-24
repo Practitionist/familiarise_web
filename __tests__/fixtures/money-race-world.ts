@@ -71,8 +71,8 @@ export const earningsTable = {
       }
       const floor = args.having?.expertSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
-        .map(([consultantProfileId, rows]) => ({
-          expertProfileId: consultantProfileId,
+        .map(([expertProfileId, rows]) => ({
+          expertProfileId,
           _sum: { expertSharePaise: sum(rows, "expertSharePaise") },
         }))
         .filter((g) => g._sum.expertSharePaise >= floor);

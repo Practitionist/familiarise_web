@@ -64,7 +64,7 @@ import { UnifiedCalendar } from "@/components/scheduling/UnifiedCalendar";
 function calendarData(starts: number[]) {
   const booked = { bookingStatus: "fully-booked" } as const;
   return calendarAtRest({
-    consultantDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
     serverCells: cellMap([
       serverCell(FIRST, booked),
       serverCell(FIRST + ATOM, booked),
@@ -99,7 +99,7 @@ function calendarData(starts: number[]) {
 function renderClassGrid() {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
+      expertId="c1"
       eventType="class"
       eventId="class-1"
       sessionDurationInHours={1}

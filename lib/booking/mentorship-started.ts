@@ -14,7 +14,7 @@ export interface MentorshipStartedArgs {
   learnerUserId: string;
   learnerName: string | null;
   planTitle: string;
-  consultantName: string;
+  expertName: string;
   /** The funding organisation; its appointments page is the learner's link. */
   organizationId: string | null;
 }
@@ -25,7 +25,7 @@ function emailArgs(args: MentorshipStartedArgs): MentorshipLifecycleEmailArgs {
     userIds: [args.learnerUserId],
     kind: "SUBSCRIPTION_STARTED",
     planTitle: args.planTitle,
-    consultantName: args.consultantName,
+    expertName: args.expertName,
     dashboardUrl: buyerBookingsHref(args.organizationId),
   };
 }
@@ -73,7 +73,7 @@ export async function stageMentorshipStartedTx(
     {
       mentorshipId: args.mentorshipId,
       planTitle: args.planTitle,
-      consultantName: args.consultantName,
+      expertName: args.expertName,
       learnerName: args.learnerName ?? undefined,
       dashboardUrl: email.dashboardUrl,
       ...notificationScope(args.organizationId),

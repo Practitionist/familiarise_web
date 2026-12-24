@@ -47,7 +47,7 @@ const payment: Row = {
 };
 const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
-const consultantRows = expertEarnings.rows;
+const expertRows = expertEarnings.rows;
 const orgRows = organizationEarnings.rows;
 
 function seed(status: "PENDING" | "PENDING_TRUST") {
@@ -79,7 +79,7 @@ it("holds both arms past their hold while the marker is set, releases them once 
     releasedCount: 0,
     organizationEarningsReleased: 0,
   });
-  expect(consultantRows[0].status).toBe("PENDING");
+  expect(expertRows[0].status).toBe("PENDING");
   expect(orgRows[0].status).toBe("PENDING");
   for (const table of [expertEarnings, organizationEarnings]) {
     const claim = table.updateMany.mock.calls[0][0];
@@ -95,7 +95,7 @@ it("holds both arms past their hold while the marker is set, releases them once 
     releasedCount: 1,
     organizationEarningsReleased: 1,
   });
-  expect(consultantRows[0].status).toBe("READY");
+  expect(expertRows[0].status).toBe("READY");
   expect(orgRows[0].status).toBe("READY");
 });
 
@@ -103,7 +103,7 @@ it("a sponsor's trust-park release parks an owed payment's matured rows as PENDI
   seed("PENDING_TRUST");
   const out = await releaseSponsorTrustPark(prisma as never, "org_sponsor");
   expect(out).toMatchObject({ ready: 0, pending: 2 });
-  expect(consultantRows[0].status).toBe("PENDING");
+  expect(expertRows[0].status).toBe("PENDING");
   expect(orgRows[0].status).toBe("PENDING");
 });
 

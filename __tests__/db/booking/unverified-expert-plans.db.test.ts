@@ -136,10 +136,10 @@ const viewAs = (host: SeededHost | null) => {
 async function listedIds(
   list: (req: NextRequest) => Promise<Response>,
   path: string,
-  consultantId: string,
+  expertId: string,
 ): Promise<string[]> {
   const res = await list(
-    new NextRequest(`https://x.test${path}?consultantId=${consultantId}`),
+    new NextRequest(`https://x.test${path}?expertId=${expertId}`),
   );
   return ListIdsSchema.parse(await res.json()).data.map((p) => p.id);
 }
@@ -458,7 +458,7 @@ describe("an unverified expert's plans", () => {
     const read = async () =>
       listWebinarPlans(
         new NextRequest(
-          `https://x.test/api/plans/webinars?consultantId=${pending.expertProfileId}`,
+          `https://x.test/api/plans/webinars?expertId=${pending.expertProfileId}`,
         ),
       );
 
@@ -483,9 +483,7 @@ describe("an unverified expert's plans", () => {
     ] as const) {
       const res = await list(new NextRequest(`https://x.test${path}?page=2`));
       expect(res.headers.get("Cache-Control")).toMatch(/^public, s-maxage=/);
-      expect(res.headers.get("Netlify-Vary")).toBe(
-        "query=page|limit|consultantId",
-      );
+      expect(res.headers.get("Netlify-Vary")).toBe("query=page|limit|expertId");
     }
   }, 30_000);
 
@@ -602,7 +600,7 @@ describe("an unverified expert's plans", () => {
       expect(text).not.toContain(shown.userId);
       const listed = await kind.list(
         new NextRequest(
-          `https://x.test${kind.path}?consultantId=${owner.expertProfileId}`,
+          `https://x.test${kind.path}?expertId=${owner.expertProfileId}`,
         ),
       );
       const [card] = z.array(TeamSchema).parse((await listed.json()).data);

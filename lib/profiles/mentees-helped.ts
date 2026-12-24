@@ -1,5 +1,5 @@
 /**
- * `ConsultantProfile.learnersHelpedCount` — the number an expert's public
+ * `ExpertProfile.learnersHelpedCount` — the number an expert's public
  * profile shows as the trust stat beside their rating and their review count.
  *
  * It had exactly one writer in the whole repo: `prisma/seedFiles/1a-create-users.ts`,
@@ -161,12 +161,12 @@ type MenteesDb = Pick<
  */
 export async function recomputeMenteesHelped(
   db: MenteesDb,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date = new Date(),
 ): Promise<number | null> {
   // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       userId: true,
       learnersHelpedCount: true,
@@ -204,7 +204,7 @@ export async function recomputeMenteesHelped(
       db.consultation.findMany({
         where: {
           consultationPlan: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
           },
           appointment: { occurrences: { some: delivered } },
         },
@@ -212,7 +212,7 @@ export async function recomputeMenteesHelped(
       }),
       db.mentorship.findMany({
         where: {
-          mentorshipPlan: { expertProfileId: consultantProfileId },
+          mentorshipPlan: { expertProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },
@@ -223,7 +223,7 @@ export async function recomputeMenteesHelped(
       // occurrence is excluded by `delivered` on its own.
       db.trial.findMany({
         where: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           appointment: { occurrences: { some: delivered } },
         },
         select: { learnerProfile: { select: { userId: true } } },
@@ -235,7 +235,7 @@ export async function recomputeMenteesHelped(
       // the 1:1 arms above would not be counting that shape.
       db.appointment.findMany({
         where: {
-          webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
+          webinar: { webinarPlan: { expertProfileId } },
           occurrences: { some: delivered },
           participants: { some: seat },
         },
@@ -243,7 +243,7 @@ export async function recomputeMenteesHelped(
       }),
       db.appointment.findMany({
         where: {
-          class: { classPlan: { expertProfileId: consultantProfileId } },
+          class: { classPlan: { expertProfileId } },
           occurrences: { some: delivered },
           participants: { some: seat },
         },
@@ -261,7 +261,7 @@ export async function recomputeMenteesHelped(
 
   if (total !== profile.learnersHelpedCount) {
     await db.expertProfile.update({
-      where: { id: consultantProfileId },
+      where: { id: expertProfileId },
       data: { learnersHelpedCount: total },
     });
   }

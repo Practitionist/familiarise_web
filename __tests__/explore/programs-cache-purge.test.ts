@@ -94,7 +94,7 @@ vi.mock("next/cache", () => ({
 vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: vi.fn().mockResolvedValue({
-    user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+    user: { id: "user-1", role: "EXPERT", expertProfileId: "cp-1" },
   }),
 }));
 
@@ -105,7 +105,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
   )),
   requireApiAuth: async () => ({
     session: {
-      user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "user-1", role: "EXPERT", expertProfileId: "cp-1" },
     },
   }),
   requireOrgAccess: async () => ({ member: { id: "member-1" } }),
@@ -114,7 +114,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
 
 vi.mock("../../lib/verification", () => ({
   __esModule: true,
-  checkConsultantVerification: vi
+  checkExpertVerification: vi
     .fn()
     .mockResolvedValue({ isVerified: true, status: "VERIFIED" }),
 }));

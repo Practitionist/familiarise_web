@@ -204,7 +204,7 @@ export async function stageBackupInterestNotices(
       data: { status: BackupInterestStatus.NOTIFIED, notifiedAt: now },
     });
     if (claimed.count === 0) continue;
-    const consultantName = row.expertProfile.user.name ?? "your expert";
+    const expertName = row.expertProfile.user.name ?? "your expert";
     const href = backupBookHref({
       ...row,
       windowStart: row.windowStart.toISOString(),
@@ -218,7 +218,7 @@ export async function stageBackupInterestNotices(
       workflowId: NOVU_WORKFLOWS.WINDOW_OPENED,
       recipients: [row.userId],
       payload: {
-        consultantName,
+        expertName,
         // In the learner's own zone, as the email renders it.
         windowText: whenText(
           row.windowStart,
@@ -233,7 +233,7 @@ export async function stageBackupInterestNotices(
       ...(await stageWindowOpenedEmail(tx, {
         interestId: row.id,
         userId: row.userId,
-        consultantName,
+        expertName,
         windowStart: row.windowStart,
         bookUrl: href,
       })),
@@ -363,7 +363,7 @@ export async function stageNoticesForAppointmentHolds(
  */
 export async function stageNoticesForFreedWindows(
   tx: Tx,
-  consultantProfileId: string,
+  expertProfileId: string,
   freed: readonly { startsAt: Date; endsAt: Date }[],
   retaken: readonly { startsAt: Date; endsAt: Date }[] = [],
   now = new Date(),
@@ -379,7 +379,7 @@ export async function stageNoticesForFreedWindows(
     const staged = await stageBackupInterestNotices(
       tx,
       {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         windowStart: window.startsAt,
         windowEnd: window.endsAt,
       },

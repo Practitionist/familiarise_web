@@ -88,27 +88,27 @@ export function hostProfileIds(
  * but never hold the recording controls.
  *
  * @param appointment - The appointment with plan relations
- * @param consultantProfileId - The expert's profile ID to check against
- * @param occurrenceConsultantProfileId - Optional occurrence-level assigned expert profile ID
+ * @param expertProfileId - The expert's profile ID to check against
+ * @param occurrenceExpertProfileId - Optional occurrence-level assigned expert profile ID
  * @returns true if the expert owns, delivers, or co-presents the appointment
  */
 export function isAppointmentOwner(
   appointment: AppointmentWithOwnership | null | undefined,
-  consultantProfileId: string | null | undefined,
-  occurrenceConsultantProfileId?: string | null,
+  expertProfileId: string | null | undefined,
+  occurrenceExpertProfileId?: string | null,
 ): boolean {
-  if (!consultantProfileId) return false;
+  if (!expertProfileId) return false;
   if (
-    occurrenceConsultantProfileId &&
-    occurrenceConsultantProfileId === consultantProfileId
+    occurrenceExpertProfileId &&
+    occurrenceExpertProfileId === expertProfileId
   ) {
     return true;
   }
   const plan = resolveAppointmentPlan(appointment);
   if (!plan) return false;
-  if (plan.expertProfileId === consultantProfileId) return true;
+  if (plan.expertProfileId === expertProfileId) return true;
   return (plan.collaborators ?? []).some(
-    (c) => c.expertProfileId === consultantProfileId && isPresenterRole(c.role),
+    (c) => c.expertProfileId === expertProfileId && isPresenterRole(c.role),
   );
 }
 
@@ -126,7 +126,7 @@ export function isRecordingEnabledForAppointment(
  * Get ownership info from a recording with nested relations
  *
  * @param recording - Recording with meeting -> occurrence -> appointment relations
- * @param consultantProfileId - The expert's profile ID to check against
+ * @param expertProfileId - The expert's profile ID to check against
  * @returns Object with isOwner and recordingEnabled flags
  */
 export function getRecordingOwnershipInfo(
@@ -138,7 +138,7 @@ export function getRecordingOwnershipInfo(
       } | null;
     } | null;
   } | null,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): { isOwner: boolean; recordingEnabled: boolean } {
   const occurrence = recording?.meeting?.occurrence;
   const appointment = occurrence?.appointment;
@@ -146,7 +146,7 @@ export function getRecordingOwnershipInfo(
   return {
     isOwner: isAppointmentOwner(
       appointment,
-      consultantProfileId,
+      expertProfileId,
       occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
@@ -157,7 +157,7 @@ export function getRecordingOwnershipInfo(
  * Get ownership info from a meeting session with nested relations
  *
  * @param meeting - Meeting with occurrence -> appointment relations
- * @param consultantProfileId - The expert's profile ID to check against
+ * @param expertProfileId - The expert's profile ID to check against
  * @returns Object with isOwner and recordingEnabled flags
  */
 /**
@@ -342,7 +342,7 @@ export function getMeetingOwnershipInfo(
       appointment?: AppointmentWithOwnership | null;
     } | null;
   } | null,
-  consultantProfileId: string | null | undefined,
+  expertProfileId: string | null | undefined,
 ): { isOwner: boolean; recordingEnabled: boolean } {
   const occurrence = meeting?.occurrence;
   const appointment = occurrence?.appointment;
@@ -350,7 +350,7 @@ export function getMeetingOwnershipInfo(
   return {
     isOwner: isAppointmentOwner(
       appointment,
-      consultantProfileId,
+      expertProfileId,
       occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),

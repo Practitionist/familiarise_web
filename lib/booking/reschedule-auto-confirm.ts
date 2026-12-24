@@ -69,7 +69,7 @@ export async function tryAutoConfirmProposal(
     return { confirmed: false, reason: "PROPOSAL_NOT_OPEN" };
   }
   if (!mayAutoConfirm(request.initiatorRole)) {
-    return { confirmed: false, reason: "CONSULTANT_INITIATED" };
+    return { confirmed: false, reason: "EXPERT_INITIATED" };
   }
   // A move from or to a time under 24 hours away waits for the other side.
   const released = ReleasedSessionsSchema.safeParse(request.releasedSessions);

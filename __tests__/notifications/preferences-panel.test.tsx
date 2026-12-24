@@ -105,7 +105,7 @@ it.each([
     ["Hold planning reminders", "Billing & payouts"],
   ],
   [
-    "consultant",
+    "expert",
     { role: "USER", expertProfileId: "cp1" },
     ["Bookings & sessions", "Hold planning reminders"],
     ["Billing & payouts"],

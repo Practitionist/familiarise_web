@@ -223,7 +223,7 @@ export function gridSnapNotice(
 }
 
 /**
- * API format for weekly slots (dashboard → PUT /api/user/consultants/[id])
+ * API format for weekly slots (dashboard → PUT /api/user/experts/[id])
  */
 export interface WeeklySlotApiFormat {
   dayOfWeekforStartTimeInUTC: string;

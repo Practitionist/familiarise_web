@@ -8,11 +8,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import { reviewerCountLabel } from "@/lib/reviews-display";
 import { Marquee } from "./Marquee";
 
-function ExpertCard({ expert }: { expert: IConsultantCardData }) {
+function ExpertCard({ expert }: { expert: IExpertCardData }) {
   return (
     <Link
       href={`/explore/experts/${expert.id}`}
@@ -86,7 +86,7 @@ function ExpertLoadingSkeleton() {
 }
 
 interface FeaturedExpertsSectionProps {
-  experts: IConsultantCardData[];
+  experts: IExpertCardData[];
   isLoading: boolean;
 }
 

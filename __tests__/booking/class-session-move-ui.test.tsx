@@ -82,11 +82,11 @@ const SESSIONS = [
 
 function Harness({
   sessions = SESSIONS,
-  role = "consultant",
+  role = "expert",
   liveSeats = 1,
 }: Readonly<{
   sessions?: ClassSessionRow[];
-  role?: "consultant" | "learner";
+  role?: "expert" | "learner";
   liveSeats?: number;
 }>) {
   const moves = useClassSessionMoves({

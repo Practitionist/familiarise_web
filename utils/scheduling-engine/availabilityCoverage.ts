@@ -110,12 +110,12 @@ export async function loadPublishedCoverage(
     Tx,
     "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
   >,
-  consultantProfileId: string,
+  expertProfileId: string,
   start: Date,
   end: Date,
 ): Promise<PublishedCoverage> {
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: { scheduleType: true, deletedAt: true },
   });
   // A soft-deleted expert publishes nothing, whatever rows survived the
@@ -129,20 +129,20 @@ export async function loadPublishedCoverage(
   const storedWeekly =
     scheduleType === "WEEKLY"
       ? await db.availabilityWindowWeekly.findMany({
-          where: { expertProfileId: consultantProfileId },
+          where: { expertProfileId },
           select: WEEKLY_COVERAGE_SELECT,
         })
       : [];
   const { usable: weeklyRows, refused } = partitionWeeklyRows(storedWeekly);
   reportIncompleteWeeklyRows(refused, {
     op: "load-published-coverage",
-    expertProfileId: consultantProfileId,
+    expertProfileId,
   });
   const customRows =
     scheduleType === "CUSTOM"
       ? await db.availabilityWindowCustom.findMany({
           where: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             startsAt: { lt: end },
             endsAt: { gt: start },
           },

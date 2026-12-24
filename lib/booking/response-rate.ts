@@ -60,8 +60,8 @@ export function computeResponseRate(
   };
 }
 
-export async function getConsultantResponseRate(
-  consultantProfileId: string,
+export async function getExpertResponseRate(
+  expertProfileId: string,
   now = new Date(),
 ): Promise<ResponseRate> {
   const since = new Date(
@@ -85,12 +85,12 @@ export async function getConsultantResponseRate(
         OR: [
           {
             consultation: {
-              consultationPlan: { expertProfileId: consultantProfileId },
+              consultationPlan: { expertProfileId },
             },
           },
           {
             mentorship: {
-              mentorshipPlan: { expertProfileId: consultantProfileId },
+              mentorshipPlan: { expertProfileId },
             },
           },
         ],

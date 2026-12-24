@@ -75,7 +75,7 @@ export async function prepareRecordingRemovedNotice(args: {
     bell: {
       ...notificationScope(appointment.organizationId),
       recordingTitle: args.recordingTitle,
-      consultantName: args.removedBy,
+      expertName: args.removedBy,
       dashboardUrl,
     },
     email,

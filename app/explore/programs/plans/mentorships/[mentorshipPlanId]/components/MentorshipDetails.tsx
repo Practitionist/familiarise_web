@@ -80,8 +80,8 @@ export function MentorshipDetails({
   /** Null when the plan offers this viewer no trial. */
   trialOffer: TrialOffer | null;
 }>) {
-  const consultant = plan.expertProfile;
-  const mentorName = consultant?.user?.name ?? "This expert";
+  const expert = plan.expertProfile;
+  const mentorName = expert?.user?.name ?? "This expert";
 
   return (
     <div className="min-h-screen bg-background">
@@ -207,24 +207,18 @@ export function MentorshipDetails({
                   />
                 )}
 
-                {consultant && (
+                {expert && (
                   <div className="pt-5 border-t border-border">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground mb-3">
                       Your mentor
                     </p>
                     <Link
-                      href={expertPlanHref(
-                        consultant.id,
-                        "mentorship",
-                        plan.id,
-                      )}
+                      href={expertPlanHref(expert.id, "mentorship", plan.id)}
                       className="flex items-center gap-3 group"
                     >
                       <div className="relative w-11 h-11 flex-shrink-0">
                         <Image
-                          src={
-                            consultant.user?.image ?? "/placeholder-user.jpg"
-                          }
+                          src={expert.user?.image ?? "/placeholder-user.jpg"}
                           alt={mentorName}
                           fill
                           className="rounded-xl object-cover"
@@ -234,9 +228,9 @@ export function MentorshipDetails({
                         <p className="font-medium text-sm text-foreground group-hover:underline truncate">
                           {mentorName}
                         </p>
-                        {consultant.headline && (
+                        {expert.headline && (
                           <p className="text-xs text-muted-foreground truncate">
-                            {consultant.headline}
+                            {expert.headline}
                           </p>
                         )}
                       </div>

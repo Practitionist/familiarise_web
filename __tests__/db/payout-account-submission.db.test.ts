@@ -80,7 +80,7 @@ vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
   }),
 }));
 
-import { POST } from "../../app/api/consultant/payout-accounts/route";
+import { POST } from "../../app/api/expert/payout-accounts/route";
 import { PUT } from "../../app/api/organizations/[orgId]/payout-account/route";
 import { settleReversePennyDrop } from "../../lib/payments/payouts/reverse-penny-drop";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "../../lib/payments/payouts/payout-requirements";
@@ -104,7 +104,7 @@ const upi = (upiId: string) => ({
 
 async function addExpertAccount(body: Record<string, string>) {
   const res = await POST(
-    new NextRequest("http://localhost/api/consultant/payout-accounts", {
+    new NextRequest("http://localhost/api/expert/payout-accounts", {
       method: "POST",
       body: JSON.stringify(body),
     }),

@@ -130,7 +130,7 @@ function firstUser(...refs: (UserRef | null | undefined)[]): UserRef | null {
   return refs.find((u) => u?.id) ?? null;
 }
 
-function consultantUserOf(vm: AppointmentVM): UserRef | null {
+function expertUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         consultationPlan?: PlanRef;
@@ -175,8 +175,8 @@ function learnerUserOf(vm: AppointmentVM): UserRef | null {
   );
 }
 
-export function consultantUserIdOf(vm: AppointmentVM): string | null {
-  return consultantUserOf(vm)?.id ?? null;
+export function expertUserIdOf(vm: AppointmentVM): string | null {
+  return expertUserOf(vm)?.id ?? null;
 }
 
 export function learnerUserIdOf(vm: AppointmentVM): string | null {
@@ -186,11 +186,11 @@ export function learnerUserIdOf(vm: AppointmentVM): string | null {
 /** "Message <name>" for the DM's other person, else the role label. */
 export function messageLabel(
   name: string | null | undefined,
-  role: "consultant" | "learner",
+  role: "expert" | "learner",
 ): string {
   const trimmed = name?.trim();
   if (trimmed) return `Message ${trimmed}`;
-  return role === "consultant" ? "Message Learner" : "Message Expert";
+  return role === "expert" ? "Message Learner" : "Message Expert";
 }
 
 export function eventChannelIdOf(vm: AppointmentVM): string | null {
@@ -214,7 +214,7 @@ export function eventChannelIdOf(vm: AppointmentVM): string | null {
 export function chatAffordancesForVm(options: {
   vm: AppointmentVM;
   messagesBasePath: string;
-  role: "consultant" | "learner";
+  role: "expert" | "learner";
   push: (href: string) => void;
 }): OverflowItem[] {
   const { vm, messagesBasePath, role, push } = options;
@@ -253,7 +253,7 @@ export function chatAffordancesForVm(options: {
       : DM_ELIGIBLE_SET.has(vm.status);
   if (dmOpen && vm.appointmentId) {
     const counterparty =
-      role === "consultant" ? learnerUserOf(vm) : consultantUserOf(vm);
+      role === "expert" ? learnerUserOf(vm) : expertUserOf(vm);
     const counterpartyUserId = counterparty?.id;
     if (counterpartyUserId) {
       const dmHref = `${messagesBasePath}?contextAppointmentId=${encodeURIComponent(vm.appointmentId)}&counterpartyUserId=${encodeURIComponent(counterpartyUserId)}`;
@@ -346,7 +346,7 @@ export function useLearnerAppointmentsAdapter(options?: {
     rawOccurrences: (activeVm?.raw.rawOccurrences ??
       []) as AppointmentOccurrence[],
     title: activeVm?.title ?? "",
-    consultant: activeVm?.counterpart.name ?? "",
+    expert: activeVm?.counterpart.name ?? "",
     type: typeLabel,
     // The hook falls back to useParams, which the org detail route lacks —
     // thread the id this adapter already resolved. #1163
@@ -401,7 +401,7 @@ export function useLearnerAppointmentsAdapter(options?: {
     Boolean(
       viewer &&
       ((viewer.learnerProfileId && viewer.learnerProfileId === learnerId) ||
-        [learnerUserIdOf(vm), consultantUserIdOf(vm)].includes(viewer.id)),
+        [learnerUserIdOf(vm), expertUserIdOf(vm)].includes(viewer.id)),
     );
 
   const primaryAction = (vm: AppointmentVM): PrimaryAction => {
@@ -771,7 +771,7 @@ export function useLearnerAppointmentsAdapter(options?: {
           onConfirm={(quote) => void confirmDestructive(quote)}
           onCancel={closeDialog}
           title={activeVm.title}
-          consultant={activeVm.counterpart.name}
+          expert={activeVm.counterpart.name}
           appointmentType={typeLabel}
           isLoading={actions.isLoading || actionLoading}
           isPendingPayment={isPendingPayment}

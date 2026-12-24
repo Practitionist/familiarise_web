@@ -42,7 +42,7 @@ it("reads only custom rows still ending in the future, and selects rather than i
 });
 
 it("an expert whose custom rows have all ended still reads as configured: a shortage, not NO_AVAILABILITY", async () => {
-  const consultant = {
+  const expert = {
     userId: "consultant-1",
     scheduleType: "CUSTOM" as const,
     availabilityWindowsWeekly: [],
@@ -54,7 +54,7 @@ it("an expert whose custom rows have all ended still reads as configured: a shor
   } as unknown as PrismaLike;
 
   await expect(
-    findAvailableSlots(db, consultant, 2, 2, "consultation", {
+    findAvailableSlots(db, expert, 2, 2, "consultation", {
       durationInHours: 1,
     }),
   ).rejects.toBeInstanceOf(SlotShortageError);

@@ -28,7 +28,7 @@ const serverError = (digest: string) =>
 const props = {
   scope: "dashboard/test",
   event: "test_dashboard_error",
-  entityKey: "consultantId",
+  entityKey: "expertId",
   entityId: "c1",
   title: "Something went wrong",
   devFallbackMessage: "boom",

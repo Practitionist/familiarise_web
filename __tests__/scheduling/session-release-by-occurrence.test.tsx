@@ -36,7 +36,7 @@ import { groupReleasableSessions } from "@/components/scheduling/SessionReleaseP
 import { TimePicker } from "@/components/scheduling/TimePicker";
 import {
   rescheduleLearnerPolicy,
-  rescheduleConsultantPolicy,
+  rescheduleExpertPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
 
@@ -186,8 +186,8 @@ describe("the reschedule grid offers only what the route accepts", () => {
   it.each([
     ["learner", rescheduleLearnerPolicy, true],
     ["learner", rescheduleLearnerPolicy, false],
-    ["expert", rescheduleConsultantPolicy, true],
-    ["expert", rescheduleConsultantPolicy, false],
+    ["expert", rescheduleExpertPolicy, true],
+    ["expert", rescheduleExpertPolicy, false],
   ] as const)(
     "%s, settled %s: the grid's lead is the route's",
     (_side, policyFor, settled) => {
@@ -204,7 +204,7 @@ describe("the reschedule grid offers only what the route accepts", () => {
 describe("the reschedule pages agree with the server inside 24 hours", () => {
   it.each([
     ["learner", rescheduleLearnerPolicy],
-    ["expert", rescheduleConsultantPolicy],
+    ["expert", rescheduleExpertPolicy],
   ])(
     "the %s may pick a session and a new time under 24 hours away",
     (_side, policyFor) => {
@@ -224,7 +224,7 @@ describe("the reschedule pages agree with the server inside 24 hours", () => {
 
   it("the expert always names times", () => {
     expect(
-      rescheduleConsultantPolicy({ onSubmit: vi.fn() }, { settled: true })
+      rescheduleExpertPolicy({ onSubmit: vi.fn() }, { settled: true })
         .allowReleaseWithoutTime,
     ).toBe(false);
   });

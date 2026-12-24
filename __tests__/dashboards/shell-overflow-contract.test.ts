@@ -245,8 +245,8 @@ describe("dashboard shell overflow contract", () => {
       extractCssRule(css, "main > div:has(> .content-flush-bottom)"),
     ).toContain("padding-bottom: 0");
     for (const rel of [
-      "app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/new/page.tsx",
-      "app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/[offeringId]/edit/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/offerings/[type]/new/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/offerings/[type]/[offeringId]/edit/page.tsx",
       // ORG-01 (#1527): the page is a server gate; the chrome is its client.
       "app/dashboard/organization/[orgId]/catalog/[type]/new/NewOrgOfferingClient.tsx",
     ]) {
@@ -267,7 +267,7 @@ describe("dashboard shell overflow contract", () => {
     expect(rule).toContain("--dashboard-banner-height");
     for (const rel of [
       "app/dashboard/organization/[orgId]/messages/page.tsx",
-      "app/dashboard/consultant/[consultantId]/(features)/messages/MessagesTab.tsx",
+      "app/dashboard/expert/[expertId]/(features)/messages/MessagesTab.tsx",
       "app/dashboard/learner/[learnerId]/(features)/messages/MessagesTab.tsx",
       "components/dashboard/DashboardViewportFill.tsx",
       "components/dashboard/DashboardSkeletons.tsx",
@@ -320,7 +320,7 @@ describe("dashboard shell overflow contract", () => {
     expect(editor).not.toContain("scrollIntoView");
     // The sticky band is the page's only title: no second h1 from the page.
     for (const rel of [
-      "app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/new/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/offerings/[type]/new/page.tsx",
       // ORG-01 (#1527): the page is a server gate; the chrome is its client.
       "app/dashboard/organization/[orgId]/catalog/[type]/new/NewOrgOfferingClient.tsx",
     ]) {
@@ -339,7 +339,7 @@ describe("dashboard shell overflow contract", () => {
 
   it("ProfileSection summary column does not use h-full / % height", () => {
     const src = read(
-      "app/dashboard/consultant/[consultantId]/(features)/settings/sections/ProfileSection.tsx",
+      "app/dashboard/expert/[expertId]/(features)/settings/sections/ProfileSection.tsx",
     );
     const summaryIdx = src.indexOf("Professional Summary");
     expect(summaryIdx).toBeGreaterThan(0);

@@ -43,7 +43,7 @@ import {
   type BookingRequestInput,
   type BookingRequestPayload,
   type ComplianceAlertPayload,
-  type ConsultantApplicationPayload,
+  type ExpertApplicationPayload,
   type DisputeInput,
   type DisputePayload,
   type DocumentReviewedPayload,
@@ -886,10 +886,8 @@ export const notifyOrgExpertRemoved =
   }));
 
 // Admin / System
-export const notifyNewConsultantApplication =
-  defineMultiNotifier<ConsultantApplicationPayload>(
-    W.NEW_CONSULTANT_APPLICATION,
-  );
+export const notifyNewExpertApplication =
+  defineMultiNotifier<ExpertApplicationPayload>(W.NEW_EXPERT_APPLICATION);
 
 // Disputes
 export const notifyDisputeCreated = defineMultiNotifier(

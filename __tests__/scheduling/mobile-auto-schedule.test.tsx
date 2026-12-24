@@ -21,7 +21,7 @@ function renderDoor() {
     <MobileAutoSchedule
       eventType="mentorship"
       eventId="sub-1"
-      consultantId="cp-1"
+      expertId="cp-1"
       zone="Asia/Kolkata"
       topUp
       onDone={vi.fn()}

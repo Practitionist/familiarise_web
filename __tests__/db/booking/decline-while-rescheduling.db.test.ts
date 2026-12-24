@@ -98,7 +98,7 @@ async function movingBooking(kind: "consultation" | "mentorship") {
   expect(released.status).toBe(200);
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
@@ -277,7 +277,7 @@ describe("a booking being moved is not a new request", () => {
           }
         : {
             id: host.userId,
-            role: "CONSULTANT",
+            role: "EXPERT",
             expertProfileId: host.expertProfileId,
             learnerProfileId: null,
             name: "Host",

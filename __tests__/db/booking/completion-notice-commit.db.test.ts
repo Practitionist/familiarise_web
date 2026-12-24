@@ -236,7 +236,7 @@ it.each(EMAIL_FAULTS)(
     const trial = await deliveredTrial();
     sessionUser.current = {
       id: trial.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: trial.host.expertProfileId,
       learnerProfileId: null,
       name: "Expert",

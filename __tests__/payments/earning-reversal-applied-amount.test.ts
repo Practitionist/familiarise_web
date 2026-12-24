@@ -189,7 +189,7 @@ function partlyReversedEarning(): Earn {
 }
 
 /**
- * A `consultantEarnings` delegate whose `updateMany` really evaluates the
+ * An `expertEarnings` delegate whose `updateMany` really evaluates the
  * WHERE — a mock that ignored the predicates would pass regardless of the code
  * under test. `refuseAlways` models a row a concurrent writer keeps outrunning.
  */
@@ -315,7 +315,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     );
 
     // The payable is debited by the applied figure too — this is the posting
-    // reconcile-ledgers reads against ConsultantEarnings.
+    // reconcile-ledgers reads against ExpertEarnings.
     expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       direction: "DEBIT",
       amountPaise: 50_000,

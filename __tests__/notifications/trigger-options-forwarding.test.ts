@@ -72,7 +72,7 @@ const payload = {
   appointmentId: "appt-1",
   dateTime: "2026-12-01T10:00:00.000Z",
   appointmentType: "CONSULTATION",
-  consultantName: "Arjun",
+  expertName: "Arjun",
   learnerName: "Riya",
   planTitle: "Intro call",
   dashboardUrl: "/dashboard/appointments",
@@ -161,7 +161,7 @@ describe("notifier options forwarding", () => {
       {
         mentorshipId: "sub-1",
         planTitle: "Weekly",
-        consultantName: "Arjun",
+        expertName: "Arjun",
         dashboardUrl: "/dashboard/appointments",
       },
       undefined,

@@ -13,7 +13,7 @@ import {
 /** Every chosen interval start still sits inside the host's published availability. */
 export async function assertSlotsStillPublished(
   tx: Tx,
-  consultantProfileId: string,
+  expertProfileId: string,
   slotStarts: readonly Date[],
 ): Promise<void> {
   if (slotStarts.length === 0) return;
@@ -21,7 +21,7 @@ export async function assertSlotsStillPublished(
   const last = sorted[sorted.length - 1];
   const { weeklyRows, customRows } = await loadPublishedCoverage(
     tx,
-    consultantProfileId,
+    expertProfileId,
     sorted[0],
     new Date(last.getTime() + SCHEDULING_INTERVAL_MS),
   );

@@ -1450,7 +1450,7 @@ async function stagePlanEndedBell(
       ...notificationScope(organizationId),
       appointmentId: sub.appointment?.id,
       appointmentType: "mentorship",
-      consultantName: expert.name ?? "Consultant",
+      expertName: expert.name ?? "Expert",
       learnerName: learner.name ?? "Client",
       planTitle: sub.mentorshipPlan.title,
       dashboardUrl: notificationHref(organizationId, "appointments"),

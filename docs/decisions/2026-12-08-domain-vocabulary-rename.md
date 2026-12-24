@@ -358,6 +358,21 @@ The baseline rebuilds the database, so each new member is also the stored value:
 
 Not renamed, because they are other vocabularies that share a spelling: the expert-reliability strike cause and the session outcome `CONSULTANT_NO_SHOW` (stored in `SystemEvent.context`, read by the reliability card), and the `PROPOSED_CONSULTANT_NO_SHOW` filter. The history reason `EXPERT_UNAVAILABLE` for a lapsed approval already existed under that spelling, so the trace now words it like the cancellation reason of the same name.
 
+## The post-cutover sweep, word 4
+
+Code, file names, page URLs, API paths, parameters, JSON keys and error codes now say `expert`. The wire rows are in section 6.33 of the [wire-change ledger](../api/wire-change-ledger.md). There are no redirects and no aliases.
+
+What keeps the old spelling, because stored rows or a vendor already carry it:
+
+- the audit `target.kind` values that begin `Consultant`, and the keys `consultantProfileId`, `consultantEarningsId` and `consultantBps` inside audit and `SystemEvent` JSON;
+- the values `CONSULTANT_NO_SHOW` (session outcome and strike cause) and `WITHDRAWN_BY_CONSULTANT`;
+- stored refund reasons ending `consultant-initiated`, and the contact category value `consultant`, which the help articles' front matter names;
+- refund and email dedupe keys, including the entity ref `consultantPayout:<id>`;
+- the cron job name `detect-consultant-no-shows`, the storage prefix `consultant-<profileId>`, the Stream custom keys `consultantUserId` and `dm_consultant_user_id`, the Novu workflow id `new-consultant-application` and the database constraint names;
+- `scripts/db/recompute-consultant-ratings.ts`, which a deny rule names, and the GitHub secret and variable names `LOAD_GATE_CONSULTANT_*`.
+
+Comments, prose and copy that say "consultant" are changed in a later pull request.
+
 ## Leftover names on the cutover baseline
 
 Owner decision, 9 December. Five schema names still said subscription or consultant after words 3 and 4, because each was either a stored name or a join-table name that the shared database still carried. The baseline rebuilds the database, so it renames them with no `@map`; the migration creates the new names.

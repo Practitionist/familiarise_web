@@ -26,10 +26,7 @@ import {
   sharedAtoms,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import {
-  generateConsultantId,
-  generateUserId,
-} from "../../utilities/fixtures.js";
+import { generateExpertId, generateUserId } from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 // A contended acquisition burns the full retry backoff (~7s), so a run this
@@ -39,14 +36,14 @@ const NO_WAIT_CEILING_MS = 3000;
 async function runTest() {
   const earlier = utcInterval("10:00", "10:30");
   const later = utcInterval("10:30", "11:00");
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   const config: TestConfig = {
     testName: "Adjacent Intervals Do Not Contend",
     category: "10-interval-lock-semantics",
     concurrentUsers: 2,
     slotTime: earlier.start.toISOString(),
-    consultantId,
+    expertId,
     // 2 winners + 2 structural assertions.
     expectedSuccesses: 4,
     expectedConflicts: 0,
@@ -55,7 +52,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Interval A": `${earlier.label} → [${atomIsos(earlier).join(", ")}]`,
     "Interval B": `${later.label} → [${atomIsos(later).join(", ")}]`,
     "Shared Atoms": sharedAtoms(earlier, later).length,
@@ -68,13 +65,13 @@ async function runTest() {
   const results: BookingResult[] = await Promise.all([
     attemptIntervalLock({
       userId: generateUserId(1),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: earlier,
       barrier,
     }),
     attemptIntervalLock({
       userId: generateUserId(2),
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: later,
       barrier,
     }),

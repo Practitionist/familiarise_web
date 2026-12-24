@@ -131,7 +131,7 @@ vi.mock("@/lib/payments/payouts/cancel-open-payouts", () => ({
 }));
 vi.mock("@/lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
-  consultantClawbackKey: (refundId: string, payoutId: string) =>
+  expertClawbackKey: (refundId: string, payoutId: string) =>
     `clawback:${refundId}:${payoutId}`,
 }));
 vi.mock("@/lib/payments/payouts", () => ({
@@ -254,7 +254,7 @@ async function mockRunTransaction(fn: (t: Tx) => Promise<unknown>) {
   const before = structuredClone({
     disputes: world.disputes,
     events: world.events,
-    consultant: holds.consultant,
+    expert: holds.expert,
     holds: holds.holds,
   });
   txDepth++;
@@ -264,7 +264,7 @@ async function mockRunTransaction(fn: (t: Tx) => Promise<unknown>) {
       abortNextCommit = false;
       world.disputes.splice(0, Infinity, ...before.disputes);
       world.events.splice(0, Infinity, ...before.events);
-      holds.consultant.splice(0, Infinity, ...before.consultant);
+      holds.expert.splice(0, Infinity, ...before.expert);
       holds.holds.splice(0, Infinity, ...before.holds);
       throw new Prisma.PrismaClientKnownRequestError("could not serialize", {
         code: "P2034",
@@ -308,7 +308,7 @@ function bookingJournal(paymentId: string) {
   if (bookingJournalMissing) return null;
   const payment = world.payments.find((p) => p.id === paymentId);
   const amount = Number(payment?.amountPaise ?? 0);
-  const share = holds.consultant
+  const share = holds.expert
     .filter((e) => e.paymentId === paymentId)
     .reduce((s, e) => s + e.expertSharePaise, 0);
   const account = (kind: string) => ({
@@ -439,7 +439,7 @@ beforeEach(() => {
   mockBookingCalls.length = 0;
   abortNextCommit = false;
   bookingJournalMissing = false;
-  holds.consultant.length = 0;
+  holds.expert.length = 0;
   holds.org.length = 0;
   holds.holds.length = 0;
   tx = makeTx();
@@ -488,7 +488,7 @@ function earning(
 function seedMentorship(): void {
   seedPayment("pay_sub", 600_000);
   for (let i = 1; i <= 4; i++) {
-    holds.consultant.push(
+    holds.expert.push(
       earning(`ce_sub_${i}`, "pay_sub", { expertSharePaise: 120_000 }),
     );
   }
@@ -497,7 +497,7 @@ function seedMentorship(): void {
 /** A ₹113 trial payment whose 9,040-paise share was paid out. */
 function seedPaidTrial(): void {
   seedPayment("pay_trial", 11_300);
-  holds.consultant.push(
+  holds.expert.push(
     earning("ce_trial", "pay_trial", {
       status: "PAID",
       expertSharePaise: 9_040,
@@ -549,7 +549,7 @@ const infoEvents = () =>
   world.events.filter(
     (e) => e.severity === "INFO" && e.category === "razorpay_webhook",
   );
-const ce = (id: string) => holds.consultant.find((e) => e.id === id);
+const ce = (id: string) => holds.expert.find((e) => e.id === id);
 const disputeStatus = (disputeId: string) =>
   world.disputes.find((d) => d.disputeId === disputeId)?.status;
 
@@ -564,7 +564,7 @@ describe("a dispute first seen already decided", () => {
       (c) => (c[1] as { idempotencyKey: string }).idempotencyKey,
     );
   const shares = () =>
-    holds.consultant.map((e) => [e.status, e.refundedSharePaise]);
+    holds.expert.map((e) => [e.status, e.refundedSharePaise]);
   const firstSeen = (status: string, amountDeducted: number) =>
     deliver("payment.dispute.created", {
       ...SUB,
@@ -1184,9 +1184,9 @@ describe("a terminal dispute that the gateway reports differently", () => {
     });
 
     expect(disputeStatus("disp_sub")).toBe("WON");
-    expect(
-      holds.consultant.map((e) => [e.status, e.refundedSharePaise]),
-    ).toEqual(Array(4).fill(["PENDING", 0]));
+    expect(holds.expert.map((e) => [e.status, e.refundedSharePaise])).toEqual(
+      Array(4).fill(["PENDING", 0]),
+    );
     expect(holds.holds.every((h) => h.releasedAt !== null)).toBe(true);
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
     expect(mockApplyReversal).not.toHaveBeenCalled();
@@ -1222,7 +1222,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
 
     expect(world.disputes).toHaveLength(1);
     expect(disputeStatus("disp_sub")).toBe("WON");
-    expect(holds.consultant.every((e) => e.status === "PENDING")).toBe(true);
+    expect(holds.expert.every((e) => e.status === "PENDING")).toBe(true);
     expect(errorEvents()).toHaveLength(1);
     expect(errorEvents()[0].context).toMatchObject({
       disputeId: "disp_sub",

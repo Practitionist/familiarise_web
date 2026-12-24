@@ -14,7 +14,7 @@ import {
   readEventListQuery,
 } from "@/lib/api/bookings/event-list-query";
 import { withListPaymentCurrency } from "@/lib/booking/list-selects";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 
 /** The unscheduled side list is a to-do list, not a history. */
@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     if (!query.ok) return query.response;
     const {
       learnerProfileId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       startDateStr,
       endDateStr,
       unscheduled,
@@ -88,10 +88,10 @@ export async function GET(request: NextRequest) {
           },
         })
         .then((rows) => rows.map(withListPaymentCurrency));
-    } else if (consultantProfileId) {
+    } else if (expertProfileId) {
       const whereClause: Prisma.WebinarWhereInput = {
         webinarPlan: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...(webinarPlanOrgWhere ?? {}),
         },
         ...(unscheduled && {
@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
         include: {
           webinarPlan: {
             include: {
-              expertProfile: { select: consultantPublicScalars },
+              expertProfile: { select: expertPublicScalars },
               topics: true,
             },
           },
@@ -140,7 +140,7 @@ export async function GET(request: NextRequest) {
         include: {
           webinarPlan: {
             include: {
-              expertProfile: { select: consultantPublicScalars },
+              expertProfile: { select: expertPublicScalars },
               topics: true,
             },
           },

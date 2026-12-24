@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import { decideSlotOutcome } from "../../../lib/booking/session-outcome-sweep";
 import { rereadSessionAttendance } from "../../../lib/backoffice/session-outcomes";
 import { recordMeetingEndedSynchronously } from "../../../lib/stream/session-handlers";
-import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
 import { ATTENDANCE_SETTLE_DELAY_MS } from "../../../lib/meetings/settle-attendance";
 import { fakeStream } from "./harness-stream";
 import { withAppointmentLock } from "../../../utils/appointmentlock";
@@ -241,7 +241,7 @@ it("an expert no-show whose record settles only at the six-hour fallback is left
   });
   expect(decision).toEqual({ kind: "deferred", reason: "no-show-detector" });
 
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   await expectProposed(room);
 });
 
@@ -317,7 +317,7 @@ it("a learner's announced device check never settles an expert no-show early; at
     }),
   ).toEqual({ kind: "deferred", reason: "no-show-detector" });
 
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   await expectProposed(room);
 });
 

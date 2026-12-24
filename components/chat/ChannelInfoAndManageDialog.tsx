@@ -123,7 +123,7 @@ export const ChannelInfoAndManageDialog = ({
   //
   // Dropping the conjunct rather than swapping in the app role: for an event
   // channel, `created_by_id` IS the host expert (channel.action.ts sets it
-  // from the plan's consultantProfile), so the ownership test already implies
+  // from the plan's expertProfile), so the ownership test already implies
   // the role. Adding a second source of truth would only create a way for the
   // two to disagree.
   // Queried channels expose the creator as `created_by` (object);

@@ -53,7 +53,7 @@ async function landing(
     organizationId: null,
     scope: "personal",
     appointmentType: "Consultation",
-    consultantName: "Host",
+    expertName: "Host",
     learnerName: "Learner",
     planTitle: "Plan",
     dashboardUrl: "https://app.example/dashboard/go/auto/appointments",
@@ -120,7 +120,7 @@ describe("a booking bell's link on an organisation-funded booking", () => {
 
     const orgView = `/dashboard/organization/${org.id}/appointments/${appointmentId}`;
     expect(await landing(host.userId, appointmentId)).toBe(
-      `/dashboard/consultant/${host.expertProfileId}/appointments/${appointmentId}`,
+      `/dashboard/expert/${host.expertProfileId}/appointments/${appointmentId}`,
     );
     expect(await landing(learner.userId, appointmentId)).toBe(orgView);
     expect(await landing(owner.userId, appointmentId)).toBe(orgView);
@@ -169,7 +169,7 @@ describe("a booking bell's link for the plan's team", () => {
     const gone = await team("MODERATOR", "CREW", "REMOVED");
 
     const hosted = (expertProfileId: string) =>
-      `/dashboard/consultant/${expertProfileId}/appointments/${appointmentId}`;
+      `/dashboard/expert/${expertProfileId}/appointments/${appointmentId}`;
     expect(await landing(host.userId, appointmentId)).toBe(
       hosted(host.expertProfileId),
     );
@@ -182,7 +182,7 @@ describe("a booking bell's link for the plan's team", () => {
     // The same URL shape, but the expert page admits only the plan's
     // owner and ACCEPTED collaborators, so it answers 404.
     expect(await readGoParticipation(gone.userId, appointmentId)).toMatchObject(
-      { asConsultant: false, asLearner: false },
+      { asExpert: false, asLearner: false },
     );
     expect(await landing(gone.userId, appointmentId)).toBe(
       hosted(gone.expertProfileId),
@@ -251,7 +251,7 @@ describe("a recording-ready bell on an organisation-hosted webinar", () => {
 
     const recordings = `/appointments/${appointmentId}/recordings`;
     const expected = new Map<string, [string, string]>([
-      [webinar.host.userId, ["consultant", "host"]],
+      [webinar.host.userId, ["expert", "host"]],
       [individual.userId, ["learner", "learner"]],
       [member.userId, ["organization", "learner"]],
     ]);
@@ -306,7 +306,7 @@ describe("a bell's link for a seat another organisation paid for", () => {
     for (const seat of [payerOnly, both]) {
       // Their own seat is what they could always open; no organisation page is offered.
       expect(await readGoParticipation(seat.userId, appointmentId)).toEqual({
-        asConsultant: false,
+        asExpert: false,
         asLearner: true,
         organizationId: null,
       });

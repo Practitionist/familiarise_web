@@ -35,7 +35,7 @@ describe("personalAccessDecision", () => {
       personalAccessDecision({
         ...input,
         verified: true,
-        pathname: "/dashboard/consultant/cp-1/home",
+        pathname: "/dashboard/expert/cp-1/home",
       }),
     ).toBe("hold");
     // A sibling id sharing the prefix is not this tree.

@@ -9,7 +9,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface NewBookingRequestEmailProps {
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   appointmentType: string;
@@ -27,7 +27,7 @@ export interface NewBookingRequestEmailProps {
 }
 
 export default function NewBookingRequestEmail({
-  consultantName,
+  expertName,
   learnerName,
   planTitle,
   appointmentType,
@@ -44,7 +44,7 @@ export default function NewBookingRequestEmail({
     return (
       <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
         <Text style={heading}>{title}</Text>
-        <Text style={paragraph}>Hi {consultantName},</Text>
+        <Text style={paragraph}>Hi {expertName},</Text>
         <Text style={paragraph}>
           {learnerName}&apos;s request for <strong>{planTitle}</strong> is still
           waiting for your answer. Approve or decline it by{" "}
@@ -64,7 +64,7 @@ export default function NewBookingRequestEmail({
     return (
       <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
         <Text style={heading}>{title}</Text>
-        <Text style={paragraph}>Hi {consultantName},</Text>
+        <Text style={paragraph}>Hi {expertName},</Text>
         <Text style={paragraph}>
           {learnerName} paid for <strong>{planTitle}</strong> {nudgeHours} hours
           ago and still has no session times.{" "}
@@ -89,7 +89,7 @@ export default function NewBookingRequestEmail({
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
-      <Text style={paragraph}>Hi {consultantName},</Text>
+      <Text style={paragraph}>Hi {expertName},</Text>
       <Text style={paragraph}>
         {learnerName} requested a {appointmentType} for{" "}
         <strong>{planTitle}</strong>

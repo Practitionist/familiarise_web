@@ -27,13 +27,13 @@ export class ConsultationService {
    */
   static async checkDuplicateTitle(
     title: string,
-    consultantId: string,
+    expertId: string,
     excludeId: string = "",
   ): Promise<boolean> {
     try {
       const params = new URLSearchParams({
         title,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -63,11 +63,11 @@ export class ConsultationService {
    * API returns topics as string[] - no transformation needed
    */
   static async fetchConsultationPlans(
-    consultantId: string,
+    expertId: string,
   ): Promise<ConsultationPlanEvent[]> {
     try {
       const response = await fetch(
-        `/api/plans/consultations?consultantId=${consultantId}`,
+        `/api/plans/consultations?expertId=${expertId}`,
       );
 
       if (!response.ok) {
@@ -96,7 +96,7 @@ export class ConsultationService {
    */
   static async saveConsultationPlan(
     planData: Partial<ConsultationPlanEvent>,
-    consultantId: string,
+    expertId: string,
   ): Promise<
     ConsultationPlanEvent & { feasibilityWarnings: { message: string }[] }
   > {
@@ -129,7 +129,7 @@ export class ConsultationService {
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 

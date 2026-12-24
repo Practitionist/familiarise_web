@@ -92,7 +92,7 @@ beforeEach(() => {
   toastMock.mockClear();
   window.sessionStorage.clear();
   calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "consultant-1", name: "Ada" },
     serverCells: openDays(),
     cellsWindow: null,
     availableSlots: [],
@@ -133,7 +133,7 @@ beforeEach(() => {
 function gridElement(overrides: Partial<UnifiedCalendarProps> = {}) {
   return (
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="consultant-1"
       eventType="consultation"
       eventId="consultation-1"
       mode="allocate"
@@ -502,7 +502,7 @@ describe("UnifiedCalendar N fit", () => {
     calendarData.serverCells = cells;
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="mentorship"
         eventId="subscription-1"
         mode="allocate"
@@ -626,7 +626,7 @@ describe("UnifiedCalendar session tray", () => {
   it("holds the save actions, and leaves the legend to the Key button", () => {
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="consultation"
         eventId="consultation-1"
         mode="allocate"
@@ -658,7 +658,7 @@ describe("UnifiedCalendar context row", () => {
     calendarData.leadMs = 2 * 60 * 60 * 1000;
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="class"
         eventId="class-1"
         mode="allocate"
@@ -1106,7 +1106,7 @@ describe("UnifiedCalendar ways forward", () => {
       const link = within(tray()).getByRole("link", { name: /^Edit my hours/ });
       expect(link).toHaveAttribute(
         "href",
-        "/dashboard/consultant/consultant-1/availability",
+        "/dashboard/expert/consultant-1/availability",
       );
       expect(link).toHaveAttribute("target", "_blank");
       expect(link.getAttribute("rel")).toContain("noopener");

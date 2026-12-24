@@ -117,7 +117,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
 
   // The parent payment's one expert earning, waiting out its hold.
   const holds = createEarningsHoldStore();
-  holds.consultant.push({
+  holds.expert.push({
     id: "ce-1",
     paymentId: "pay-1",
     status: "PENDING",
@@ -460,7 +460,7 @@ describe("a LICENSED_SEAT subscription that charges the member", () => {
     expect(w.s.intents.size).toBe(2);
     // The parent's earning waits on the unpaid member charges: one OVERAGE
     // hold keyed on the parent, however many batches went over the cap.
-    expect(w.holds.consultant[0]).toMatchObject({
+    expect(w.holds.expert[0]).toMatchObject({
       status: "HELD",
       preHoldStatus: "PENDING",
     });

@@ -177,7 +177,7 @@ export async function retimeWebinar(args: {
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
                   expertProfileId: hostProfileId,
-                  consultantUserId: plan.expertProfile?.user.id ?? "",
+                  expertUserId: plan.expertProfile?.user.id ?? "",
                   startsAt,
                   endsAt,
                   appointmentId,
@@ -252,7 +252,7 @@ export async function retimeWebinar(args: {
                 oldDateTime: session.startsAt.toISOString(),
                 newDateTime: startsAt.toISOString(),
                 appointmentType: "webinar" as const,
-                consultantName: plan.expertProfile?.user.name ?? "Your host",
+                expertName: plan.expertProfile?.user.name ?? "Your host",
                 learnerName: "Participant",
                 planTitle: planTitleOrSessionLabel(plan.title, "webinar"),
                 dashboardUrl,

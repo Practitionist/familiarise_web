@@ -30,7 +30,7 @@ import type { EventType } from "@/utils/scheduling-engine/types";
 
 // Minimal expert profile so fetchEventData resolves past its
 // "expert profile not found" guard — the tests only assert organizationId.
-const CONSULTANT = {
+const EXPERT = {
   user: { id: "consultant-1", timezone: null },
   scheduleType: "WEEKLY",
   availabilityWindowsWeekly: [],
@@ -53,7 +53,7 @@ async function resolveOrg(
 describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
   it("CONSULTATION inherits the existing Appointment org (reschedule-safe)", async () => {
     const base = {
-      consultationPlan: { expertProfile: CONSULTANT, durationInHours: 1 },
+      consultationPlan: { expertProfile: EXPERT, durationInHours: 1 },
       requestedBy: { user: { id: "consultee-1" } },
     };
     await expect(
@@ -74,7 +74,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
 
   it("MENTORSHIP inherits the placeholder Appointment org", async () => {
     const event = {
-      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: EXPERT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: "wipro-org-id",
@@ -91,7 +91,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     // The exact #768 Comment 5 bug: org-funded booker, placeholder Appointment
     // missing the tag → must recover it from Payment.organizationId.
     const event = {
-      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: EXPERT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
@@ -106,7 +106,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
 
   it("MENTORSHIP stays null for a PERSONAL booking", async () => {
     const event = {
-      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: EXPERT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
@@ -123,7 +123,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     await expect(
       resolveOrg("webinar", "webinar", {
         webinarPlan: {
-          expertProfile: CONSULTANT,
+          expertProfile: EXPERT,
           durationInHours: 1,
           organizationId: "tata-org-id",
         },
@@ -133,7 +133,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     await expect(
       resolveOrg("webinar", "webinar", {
         webinarPlan: {
-          expertProfile: CONSULTANT,
+          expertProfile: EXPERT,
           durationInHours: 1,
           organizationId: null,
         },
@@ -149,7 +149,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       resolveOrg("class", "class", {
         ...base,
         classPlan: {
-          expertProfile: CONSULTANT,
+          expertProfile: EXPERT,
           classContents: [],
           totalSessions: 4,
           organizationId: "infosys-org-id",
@@ -161,7 +161,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       resolveOrg("class", "class", {
         ...base,
         classPlan: {
-          expertProfile: CONSULTANT,
+          expertProfile: EXPERT,
           classContents: [],
           totalSessions: 4,
           organizationId: null,

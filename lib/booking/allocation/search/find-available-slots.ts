@@ -7,7 +7,7 @@ import { Prisma, ScheduleType } from "@prisma/client";
 import { addMonths } from "date-fns";
 import {
   EventType,
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
   isRecurringEventType,
 } from "@/utils/scheduling-engine/types";
@@ -24,7 +24,7 @@ import {
 } from "@/utils/scheduling-engine/preferenceScoring";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildOccupiedAppointmentFilter,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
@@ -144,7 +144,7 @@ export async function findAvailableSlots(
   // #908 — accepts the base client so slot discovery can run OUTSIDE the write
   // transaction (under the locks). Reads only — no writes happen here.
   db: PrismaLike,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   totalSlotsNeeded: number,
   slotsPerCall: number,
   eventType: EventType,
@@ -158,7 +158,7 @@ export async function findAvailableSlots(
   learnerUserId?: string,
   // Lets the occupancy predicate include appointments delivered under this
   // expert's own plans, matching what the availability grid counts.
-  consultantProfileId?: string,
+  expertProfileId?: string,
   // how the learner would like the replacement placed. Scores
   // candidates; absent (or all-null) leaves selection exactly as it was.
   preference?: AllocationPreference,
@@ -182,13 +182,13 @@ export async function findAvailableSlots(
   const walk: AllocationWalkContext = {
     eventType,
     eventId,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     reportedTruncations: new Set(),
   };
-  if (consultant.scheduleType === ScheduleType.WEEKLY) {
+  if (expert.scheduleType === ScheduleType.WEEKLY) {
     reportIncompleteWeeklyRows(
-      partitionWeeklyRows(consultant.availabilityWindowsWeekly).refused,
-      { op: "auto-allocate", expertProfileId: consultantProfileId },
+      partitionWeeklyRows(expert.availabilityWindowsWeekly).refused,
+      { op: "auto-allocate", expertProfileId },
     );
   }
   // Only FUTURE occupancy can collide with a candidate: buildConsecutiveBlock
@@ -202,13 +202,9 @@ export async function findAvailableSlots(
   // Get all existing booked slots for this expert
   // FIX Bug #15: Use centralized occupancy policy for consistent conflict detection
   // Shared with the availability grid so the two cannot disagree about who
-  // is busy — see buildConsultantOccupancyWhere.
+  // is busy — see buildExpertOccupancyWhere.
   const appointmentFilter: Prisma.AppointmentWhereInput[] = [
-    buildConsultantOccupancyWhere(
-      consultantProfileId,
-      consultant.userId,
-      occupancyClock,
-    ),
+    buildExpertOccupancyWhere(expertProfileId, expert.userId, occupancyClock),
     // Bounded read — see occupancyClock above.
     {
       occurrences: {
@@ -338,13 +334,13 @@ export async function findAvailableSlots(
   for (const iso of heldSlotStarts) bookedSlots.add(iso);
 
   // Validate availability exists
-  const projectableWeekly = projectableWeeklyRows(consultant);
+  const projectableWeekly = projectableWeeklyRows(expert);
   const hasWeeklySlots = projectableWeekly.length > 0;
   const hasCustomSlots =
-    consultant.hasCustomRows ?? consultant.availabilityWindowsCustom.length > 0;
+    expert.hasCustomRows ?? expert.availabilityWindowsCustom.length > 0;
   if (
-    (consultant.scheduleType === ScheduleType.WEEKLY && !hasWeeklySlots) ||
-    (consultant.scheduleType === ScheduleType.CUSTOM && !hasCustomSlots)
+    (expert.scheduleType === ScheduleType.WEEKLY && !hasWeeklySlots) ||
+    (expert.scheduleType === ScheduleType.CUSTOM && !hasCustomSlots)
   ) {
     throw new AllocationValidationError(
       "No availability slots configured for expert",
@@ -367,7 +363,7 @@ export async function findAvailableSlots(
   // so auto-allocation picks the chronologically earliest slot first.
   // Without this, Tue 08:00 (480min) would sort before Mon 09:00 (540min).
   const sortedWeekly =
-    consultant.scheduleType === ScheduleType.WEEKLY
+    expert.scheduleType === ScheduleType.WEEKLY
       ? sortWeeklyByNextOccurrence(projectableWeekly, now)
       : [];
 
@@ -380,12 +376,12 @@ export async function findAvailableSlots(
   if (eventType === "consultation" || eventType === "webinar") {
     const singleSession = bestBlockForSingleSession(
       eventType,
-      consultant,
+      expert,
       slotsPerCall,
       bookedSlots,
       now,
       sortedWeekly,
-      consultant.availabilityWindowsCustom,
+      expert.availabilityWindowsCustom,
       config.schedulingTimezone,
       preference,
       walk,
@@ -486,7 +482,7 @@ export async function findAvailableSlots(
     spans.push(span);
     rowSpansByUtcDay.set(dayMs, spans);
   };
-  if (consultant.scheduleType === ScheduleType.WEEKLY) {
+  if (expert.scheduleType === ScheduleType.WEEKLY) {
     const periodEnd = new Date(endDate.getTime() + DAY_MS);
     for (const slot of sortedWeekly) {
       for (const occurrence of weeklyRowIntervalsInRange(
@@ -505,7 +501,7 @@ export async function findAvailableSlots(
     // period, it is walked as one slice per scheduling-zone day, so every day
     // it covers is a candidate, including the tail of a row begun earlier.
     for (const span of customSpansInStartOrder(
-      consultant.availabilityWindowsCustom,
+      expert.availabilityWindowsCustom,
       config.schedulingTimezone,
       { startMs: startDate.getTime(), endMs: endDate.getTime() },
     )) {
@@ -613,7 +609,7 @@ export async function findAvailableSlots(
       const candidate = bestFittingBlockInRow(
         rowStart,
         slotsPerCall,
-        consultant,
+        expert,
         bookedSlots,
         {
           now,
@@ -719,7 +715,7 @@ export async function findAvailableSlots(
     ) {
       if (searchBudget.exhausted()) {
         budgetSpent = true;
-        reportSearchBudgetSpent(searchBudget, consultant, walk);
+        reportSearchBudgetSpent(searchBudget, expert, walk);
         return;
       }
       if (preference && searchBudget.spentMs() >= preferenceCutoffMs) return;

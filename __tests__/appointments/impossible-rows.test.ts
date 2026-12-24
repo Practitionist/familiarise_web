@@ -12,7 +12,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
@@ -25,7 +25,7 @@ import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
-const CONSULTANT = "cp-1";
+const EXPERT = "cp-1";
 
 function session(
   id: string,
@@ -56,8 +56,8 @@ const offGrid = session(
 const plan = {
   id: "plan-1",
   title: "Career call",
-  expertProfileId: CONSULTANT,
-  expertProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
+  expertProfileId: EXPERT,
+  expertProfile: { id: EXPERT, user: { name: "Coach", image: null } },
 };
 const learner = { user: { name: "Buyer", image: null } };
 
@@ -65,7 +65,7 @@ const bigClass = Array.from({ length: 10_000 }, (_, i) =>
   session(`class-${i}`, inFuture(i * 24), inFuture(i * 24 + 1)),
 );
 
-const consultantRows = [
+const expertRows = [
   {
     id: "appt-inverted",
     appointmentType: "CONSULTATION",
@@ -118,8 +118,8 @@ const consultantRows = [
 
 describe("expert list mapper", () => {
   it("maps impossible rows without throwing and draws only real sessions", () => {
-    const vms = mapConsultantAppointments(
-      { appointments: consultantRows, consultantId: CONSULTANT },
+    const vms = mapExpertAppointments(
+      { appointments: expertRows, expertId: EXPERT },
       NOW,
     );
     const byId = new Map(vms.map((vm) => [vm.appointmentId ?? vm.id, vm]));
@@ -195,7 +195,7 @@ function detailOf(appointment: Record<string, unknown>): TAppointmentDetail {
 }
 
 describe("detail mapper and presentation input", () => {
-  const names = { payer: "Buyer", consultant: "Coach" };
+  const names = { payer: "Buyer", expert: "Coach" };
 
   it("an approved consultation that lost its session says so and never throws", () => {
     const detail = detailOf({
@@ -242,7 +242,7 @@ describe("detail mapper and presentation input", () => {
         requestedBy: learner,
       },
     });
-    const { vm } = mapAppointmentDetail(detail, "consultant", NOW);
+    const { vm } = mapAppointmentDetail(detail, "expert", NOW);
     expect(vm.occurrences.map((o) => o.occurrenceId)).toEqual(["off-grid"]);
     expect(vm.raw.rawOccurrences?.map((o) => o.id)).toEqual(["off-grid"]);
     const input = toPresentationInput(detail, {
@@ -286,7 +286,7 @@ describe("detail mapper and presentation input", () => {
       appointmentType: "MENTORSHIP",
       occurrences: [],
     });
-    expect(() => mapAppointmentDetail(detail, "consultant", NOW)).not.toThrow();
+    expect(() => mapAppointmentDetail(detail, "expert", NOW)).not.toThrow();
     expect(() =>
       toPresentationInput(detail, {
         viewerId: null,

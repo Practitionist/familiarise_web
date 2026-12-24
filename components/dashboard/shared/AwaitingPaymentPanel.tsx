@@ -29,7 +29,7 @@ interface ApprovalPayment {
   appointmentId: string | null;
   type: "consultation" | "mentorship" | "trial";
   title: string;
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   learnerEmail: string;
   amountPaise: number;
@@ -95,7 +95,7 @@ export function AwaitingPaymentPanel({
         <div>
           <p className="font-medium">{p.title}</p>
           <p className="text-xs text-muted-foreground">
-            {humanizeEnum(p.type)} · {p.consultantName}
+            {humanizeEnum(p.type)} · {p.expertName}
           </p>
         </div>
       ),
@@ -157,7 +157,7 @@ export function AwaitingPaymentPanel({
               <KeyValueList
                 items={[
                   { label: "Type", value: humanizeEnum(request.type) },
-                  { label: "Expert", value: request.consultantName },
+                  { label: "Expert", value: request.expertName },
                   {
                     label: "Learner",
                     value: request.learnerName,

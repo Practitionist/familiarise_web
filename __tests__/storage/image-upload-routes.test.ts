@@ -71,7 +71,7 @@ const post = (handler: (r: Request) => Promise<Response>, body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockGetSession.mockResolvedValue({ user: { id: "u1", role: "CONSULTANT" } });
+  mockGetSession.mockResolvedValue({ user: { id: "u1", role: "EXPERT" } });
   mockCreate.mockResolvedValue({
     ok: true,
     path: `avatars/u1/${KEY}.png`,
@@ -157,7 +157,7 @@ describe("authorisers", () => {
   });
 
   it("answers 400 for an unknown target", async () => {
-    expect((await upload({ target: "CONSULTANT_COVER" })).status).toBe(400);
+    expect((await upload({ target: "EXPERT_COVER" })).status).toBe(400);
   });
 
   it("scopes an avatar to the session's user whatever the body names", async () => {

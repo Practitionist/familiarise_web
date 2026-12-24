@@ -9,7 +9,7 @@
 import { expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GetPaidNowRows } from "@/app/dashboard/consultant/[consultantId]/(features)/earnings/GetPaidNowSheet";
+import { GetPaidNowRows } from "@/app/dashboard/expert/[expertId]/(features)/earnings/GetPaidNowSheet";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 const inr = (rupees: number) => formatCurrencyAmount(rupees * 100, "INR");

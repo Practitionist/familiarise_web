@@ -288,9 +288,9 @@ export async function GET(
           appointmentId: consultation.appointment?.id ?? null,
           type: "consultation" as const,
           title: consultation.consultationPlan?.title || "Consultation",
-          consultantName:
+          expertName:
             consultation.consultationPlan?.expertProfile?.user?.name ||
-            "Consultant",
+            "Expert",
           amountPaise:
             frozen?.amountPaise ??
             (consultation.consultationPlan?.pricePaise || 0),
@@ -323,9 +323,8 @@ export async function GET(
           appointmentId: mentorship.appointment?.id ?? null,
           type: "mentorship" as const,
           title: mentorship.mentorshipPlan?.title || "Mentorship",
-          consultantName:
-            mentorship.mentorshipPlan?.expertProfile?.user?.name ||
-            "Consultant",
+          expertName:
+            mentorship.mentorshipPlan?.expertProfile?.user?.name || "Expert",
           amountPaise:
             frozen?.amountPaise ?? (mentorship.mentorshipPlan?.pricePaise || 0),
           currency: SETTLEMENT_CURRENCY,
@@ -356,8 +355,8 @@ export async function GET(
           appointmentId: trial.appointment?.id ?? null,
           type: "trial" as const,
           title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
-          consultantName:
-            trial.mentorshipPlan?.expertProfile?.user?.name || "Consultant",
+          expertName:
+            trial.mentorshipPlan?.expertProfile?.user?.name || "Expert",
           amountPaise:
             frozen?.amountPaise ??
             Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
@@ -399,12 +398,12 @@ export async function GET(
         apt?.webinar?.webinarPlan?.title ??
         apt?.class?.classPlan?.title ??
         "Payment";
-      const consultantName =
+      const expertName =
         apt?.consultation?.consultationPlan?.expertProfile?.user?.name ??
         apt?.mentorship?.mentorshipPlan?.expertProfile?.user?.name ??
         apt?.webinar?.webinarPlan?.expertProfile?.user?.name ??
         apt?.class?.classPlan?.expertProfile?.user?.name ??
-        "Consultant";
+        "Expert";
       const type =
         (apt?.appointmentType?.toLowerCase() as
           "consultation" | "mentorship" | "webinar" | "class" | undefined) ||
@@ -420,7 +419,7 @@ export async function GET(
         id: payment.id,
         type,
         title: planTitle,
-        consultantName,
+        expertName,
         amountPaise: payment.amountPaise,
         currency: SETTLEMENT_CURRENCY,
         referralCreditPaise: payment.creditUsages

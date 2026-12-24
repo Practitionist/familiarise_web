@@ -182,7 +182,7 @@ it.each([
     expect(recordSystemEventSafe).toHaveBeenCalledWith(
       expect.objectContaining({
         category: "PAYOUT",
-        context: expect.objectContaining({ consultantPayoutIds: ["po-1"] }),
+        context: expect.objectContaining({ expertPayoutIds: ["po-1"] }),
       }),
     );
   },

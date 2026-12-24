@@ -10,12 +10,12 @@ import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-swee
 import {
   claimNoShowTx,
   readNoShowClaim,
-} from "../../../lib/booking/consultant-no-show";
+} from "../../../lib/booking/expert-no-show";
 import { IllegalTransitionError } from "../../../lib/enterprise/transitions";
 import { readOverlappingOutages } from "../../../lib/booking/outage-windows";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
-import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
 import { createOrReuseSupportCase } from "../../../lib/support/case-service";
 import { intakeFor } from "../seed";
 import { refundOnRowsEachTest } from "../booking/harness-refunds";
@@ -105,7 +105,7 @@ async function seedNoShow(endedHoursAgo = 7): Promise<Room> {
 
 /** The detector's run, then the row it proposed. */
 async function propose(room: Room) {
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   return prisma.appointmentOccurrence.findUniqueOrThrow({
     where: { id: room.occurrenceId },
   });

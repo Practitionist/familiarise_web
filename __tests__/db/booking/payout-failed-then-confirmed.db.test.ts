@@ -31,10 +31,10 @@ import {
   recoverClawbackOnPayout,
   type ClawbackPayee,
 } from "../../../lib/payments/payouts/clawback-recovery";
-import { planConsultantPayoutTds } from "../../../lib/payments/payouts/consultant-tds";
+import { planExpertPayoutTds } from "../../../lib/payments/payouts/expert-tds";
 import {
   handlePayoutWebhook,
-  markConsultantPayoutReversed,
+  markExpertPayoutReversed,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   markOrgPayoutCompleted,
@@ -69,7 +69,7 @@ async function seedPayment(userId: string) {
 
 /** The payee owes OWED from an earlier refund, and the payout nets it. */
 async function owe(payee: ClawbackPayee, payoutId: string) {
-  const expert = payee.rail === "CONSULTANT";
+  const expert = payee.rail === "EXPERT";
   const receivable = expert
     ? {
         kind: "EXPERT_RECEIVABLE" as const,
@@ -155,7 +155,7 @@ describe("an expert payout", () => {
       },
     });
     const payee = {
-      rail: "CONSULTANT" as const,
+      rail: "EXPERT" as const,
       expertProfileId: host.expertProfileId,
     };
     await owe(payee, payout.id);
@@ -203,7 +203,7 @@ describe("an expert payout", () => {
     await fail(gatewayId);
     await confirm(gatewayId);
 
-    await markConsultantPayoutReversed(gatewayId, "account closed");
+    await markExpertPayoutReversed(gatewayId, "account closed");
 
     expect(await journal(`payout-reversal:${payout.id}`)).toEqual({
       EXPERT_PAYABLE: -(GROSS - OWED),
@@ -220,7 +220,7 @@ describe("an expert payout", () => {
     await fail(gatewayId);
 
     // The failed payout's amounts are history: they neither reduce nor carry into the retry.
-    const plan = await planConsultantPayoutTds(prisma, {
+    const plan = await planExpertPayoutTds(prisma, {
       expertProfileId: payee.expertProfileId,
       payoutId: null,
       netSharePaise: GROSS,

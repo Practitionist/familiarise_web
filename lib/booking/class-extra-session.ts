@@ -164,7 +164,7 @@ const extraBell = (hosted: HostedClass, startsAt: Date) => {
     ...notificationScope(hosted.appointment.organizationId),
     appointmentId: hosted.appointment.id,
     appointmentType: EXTRA_KIND,
-    consultantName: plan.expertProfile?.user.name ?? "Your host",
+    expertName: plan.expertProfile?.user.name ?? "Your host",
     learnerName: "Participant",
     planTitle: planTitleOrSessionLabel(plan.title, "class"),
     dateTime: startsAt.toISOString(),
@@ -426,7 +426,7 @@ export async function cancelClassExtraSession(args: {
     const bell = {
       ...extraBell(hosted, session.startsAt),
       reason: byStaff ? "MODERATION" : goesAhead,
-      cancelledBy: byStaff ? ("system" as const) : ("consultant" as const),
+      cancelledBy: byStaff ? ("system" as const) : ("expert" as const),
     };
     const opts = {
       tx,
@@ -456,7 +456,7 @@ export async function cancelClassExtraSession(args: {
             attendeeUserIds: learners,
             requiredFor: learners,
             startsAt: session.startsAt,
-            cancelledBy: byStaff ? "Familiarise" : bell.consultantName,
+            cancelledBy: byStaff ? "Familiarise" : bell.expertName,
             reason: byStaff ? "Account moderation" : goesAhead,
             dashboardUrl: bell.dashboardUrl,
           })

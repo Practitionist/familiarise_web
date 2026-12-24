@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { PaymentDetailClient } from "@/app/dashboard/learner/[learnerId]/(features)/payments/[paymentId]/PaymentDetailClient";
 import { OrgActorDetail } from "@/app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
-import Review from "@/app/explore/experts/[consultantId]/components/Review";
+import Review from "@/app/explore/experts/[expertId]/components/Review";
 import type { LearnerPaymentDetail } from "@/lib/data/learner-payment-detail";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
@@ -80,7 +80,7 @@ it("the learner's payment page prints the charge date in their zone", () => {
       refundedPaise: 0,
       currency: "INR",
       planTitle: "Career chat",
-      consultantName: "Expert",
+      expertName: "Expert",
       appointmentId: null,
       fundingBreakdown: [],
       discount: null,

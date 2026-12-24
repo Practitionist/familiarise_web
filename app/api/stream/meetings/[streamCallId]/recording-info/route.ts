@@ -143,7 +143,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const appointment = meeting.occurrence?.appointment;
 
     // Authorization check - verify user has access to this meeting
-    const consultantProfileId =
+    const expertProfileId =
       meeting.occurrence?.expertProfileId ||
       appointment?.webinar?.webinarPlan?.expertProfileId ||
       appointment?.class?.classPlan?.expertProfileId ||
@@ -178,7 +178,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
       !hasAccess &&
-      (session.user.expertProfileId === consultantProfileId ||
+      (session.user.expertProfileId === expertProfileId ||
         isAppointmentOwner(
           appointment,
           session.user.expertProfileId,

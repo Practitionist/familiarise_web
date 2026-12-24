@@ -187,7 +187,7 @@ describe("overlapping sweeps", () => {
     const due = await seedRequest(43);
     const args = {
       consultationId: due.consultationId,
-      consultantUserId: due.host.userId,
+      expertUserId: due.host.userId,
       learnerName: "Learner",
       planTitle: "Plan",
       expiresAt: new Date(Date.now() + 5 * HOUR_MS),

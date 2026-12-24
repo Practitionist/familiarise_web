@@ -142,7 +142,7 @@ async function paidBooking() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const consultantEarning = await prisma.expertEarnings.create({
+  const expertEarning = await prisma.expertEarnings.create({
     data: {
       expertProfileId: host.expertProfileId,
       paymentId,
@@ -177,7 +177,7 @@ async function paidBooking() {
   const asExpert = () => {
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Expert",
@@ -186,7 +186,7 @@ async function paidBooking() {
   const holds = async () => {
     const [ce, oe] = await Promise.all([
       prisma.expertEarnings.findUniqueOrThrow({
-        where: { id: consultantEarning.id },
+        where: { id: expertEarning.id },
         select: { holdUntilAt: true },
       }),
       prisma.organizationEarnings.findUniqueOrThrow({
@@ -194,7 +194,7 @@ async function paidBooking() {
         select: { holdUntilAt: true },
       }),
     ]);
-    return { consultant: ce.holdUntilAt, org: oe.holdUntilAt };
+    return { expert: ce.holdUntilAt, org: oe.holdUntilAt };
   };
   return {
     booking,
@@ -209,7 +209,7 @@ async function paidBooking() {
 
 type Booking = Awaited<ReturnType<typeof paidBooking>>;
 
-const both = (at: Date) => ({ consultant: at, org: at });
+const both = (at: Date) => ({ expert: at, org: at });
 
 describe("the earnings hold across a reschedule's endings", () => {
   it("an auto-confirmed move holds to the new end plus 48 hours", async () => {
@@ -315,7 +315,7 @@ describe("the earnings hold across a reschedule's endings", () => {
         { proposedSlots: hourAt(b.newStart) },
       );
       expect(opened.status).toBe(200);
-      expect((await b.holds()).consultant).not.toEqual(b.original);
+      expect((await b.holds()).expert).not.toEqual(b.original);
 
       expect(await endings[ending](b)).toBe(200);
       expect(await b.holds()).toEqual(both(b.original));

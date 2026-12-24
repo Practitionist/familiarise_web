@@ -696,8 +696,7 @@ async function completeConsultations(
     if (pastDeadline()) break;
     try {
       const lastSlot = consultation.appointment?.occurrences[0];
-      const consultantUserId =
-        consultation.consultationPlan?.expertProfile?.userId;
+      const expertUserId = consultation.consultationPlan?.expertProfile?.userId;
       const learnerUserId = consultation.requestedBy?.userId;
       console.log(`\nCompleting consultation ${consultation.id}`);
       console.log(`   Title: ${consultation.consultationPlan.title}`);
@@ -723,7 +722,7 @@ async function completeConsultations(
         continue;
       }
 
-      const userIds = [consultantUserId, learnerUserId].filter(
+      const userIds = [expertUserId, learnerUserId].filter(
         (id): id is string => !!id,
       );
       const dashboardUrl = consultation.appointment
@@ -771,9 +770,9 @@ async function completeConsultations(
             ...notificationScope(consultation.appointment?.organizationId),
             appointmentId: consultation.appointment?.id,
             appointmentType: "consultation",
-            consultantName:
+            expertName:
               consultation.consultationPlan?.expertProfile?.user?.name ??
-              "Consultant",
+              "Expert",
             learnerName: consultation.requestedBy?.user?.name ?? "Learner",
             planTitle: consultation.consultationPlan.title,
             dashboardUrl,
@@ -905,9 +904,9 @@ async function completeMentorships(
       // holds are stamped first in the same commit: a session-count refund
       // can end the entitlement with no delivery left to stamp them.
       const appointmentId = mentorship.appointment?.id;
-      const consultantUserId = mentorship.mentorshipPlan?.expertProfile?.userId;
+      const expertUserId = mentorship.mentorshipPlan?.expertProfile?.userId;
       const learnerUserId = mentorship.requestedBy?.userId;
-      const userIds = [consultantUserId, learnerUserId].filter(
+      const userIds = [expertUserId, learnerUserId].filter(
         (id): id is string => !!id,
       );
       const dashboardUrl = mentorship.appointment
@@ -962,9 +961,8 @@ async function completeMentorships(
             ...notificationScope(mentorship.appointment?.organizationId),
             appointmentId: mentorship.appointment?.id,
             appointmentType: "MENTORSHIP",
-            consultantName:
-              mentorship.mentorshipPlan?.expertProfile?.user?.name ??
-              "Consultant",
+            expertName:
+              mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
             learnerName: mentorship.requestedBy?.user?.name ?? "Learner",
             planTitle: mentorship.mentorshipPlan.title,
             dashboardUrl,
@@ -1070,16 +1068,16 @@ async function completeTrials(
         `   Last slot ended: ${lastSlot?.endsAt?.toISOString() || "Unknown"}`,
       );
 
-      const consultantUserId = trial.mentorshipPlan?.expertProfile?.userId;
+      const expertUserId = trial.mentorshipPlan?.expertProfile?.userId;
       const learnerUserId = trial.learnerProfile?.user?.id;
       const parties: TrialCompletedParties | null =
-        consultantUserId || learnerUserId
+        expertUserId || learnerUserId
           ? {
               trialId: trial.id,
-              consultantUserId,
+              expertUserId,
               learnerUserId,
-              consultantName:
-                trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant",
+              expertName:
+                trial.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
               learnerName: trial.learnerProfile?.user?.name ?? "Learner",
               planTitle: trial.mentorshipPlan.title,
               mentorshipPlanId: trial.mentorshipPlanId,
@@ -1160,7 +1158,7 @@ function tallyDecision(tally: SlotTally, decision: SlotDecision): void {
 }
 
 /**
- * Recompute `ConsultantProfile.learnersHelpedCount` for every expert whose
+ * Recompute `ExpertProfile.learnersHelpedCount` for every expert whose
  * session this pass actually decided.
  *
  * The stat is a stored column (see lib/profiles/mentees-helped.ts for the

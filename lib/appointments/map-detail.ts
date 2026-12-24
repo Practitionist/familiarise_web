@@ -47,7 +47,7 @@ import {
   type OccurrenceLike,
 } from "./view-model";
 
-type Role = "learner" | "consultant";
+type Role = "learner" | "expert";
 
 function person(
   user: { name?: string | null; image?: string | null } | null | undefined,
@@ -59,7 +59,7 @@ function person(
 function eventOf(appointment: TDetailAppointment): {
   title: string;
   status: string;
-  consultant: PersonVM;
+  expert: PersonVM;
   expertProfileId: string | null;
   learner: PersonVM | null;
   pendingPaymentUrl: string | null;
@@ -75,7 +75,7 @@ function eventOf(appointment: TDetailAppointment): {
     return {
       title: trial.mentorshipPlan?.title ?? "Trial",
       status: normalizeStatus(trial.status?.toString()),
-      consultant: person(
+      expert: person(
         trial.mentorshipPlan?.expertProfile?.user,
         "Unknown Expert",
       ),
@@ -89,7 +89,7 @@ function eventOf(appointment: TDetailAppointment): {
     return {
       title: consultation.consultationPlan?.title ?? "Consultation",
       status: normalizeStatus(consultation.status?.toString()),
-      consultant: person(
+      expert: person(
         consultation.consultationPlan?.expertProfile?.user,
         "Unknown Expert",
       ),
@@ -103,7 +103,7 @@ function eventOf(appointment: TDetailAppointment): {
     return {
       title: mentorship.mentorshipPlan?.title ?? "Mentorship",
       status: normalizeStatus(mentorship.status?.toString()),
-      consultant: person(
+      expert: person(
         mentorship.mentorshipPlan?.expertProfile?.user,
         "Unknown Expert",
       ),
@@ -117,7 +117,7 @@ function eventOf(appointment: TDetailAppointment): {
   return {
     title: plan?.title ?? (webinar ? "Webinar" : "Class"),
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
-    consultant: person(plan?.expertProfile?.user, "Unknown Expert"),
+    expert: person(plan?.expertProfile?.user, "Unknown Expert"),
     expertProfileId: plan?.expertProfile?.id ?? plan?.expertProfileId ?? null,
     learner: null,
     pendingPaymentUrl: null,
@@ -134,7 +134,7 @@ export function mapAppointmentDetail(
   detail: TAppointmentDetail & { rosterVisible?: boolean },
   role: Role,
   now: Date = new Date(),
-  viewerConsultantId?: string,
+  viewerExpertId?: string,
   /** The signed-in user: their own seat is the only one a learner's view reads. */
   viewerUserId?: string | null,
 ): { vm: AppointmentVM } {
@@ -166,7 +166,7 @@ export function mapAppointmentDetail(
     (p) => p.role === "LEARNER",
   ).length;
   const classPlanSessions =
-    role === "consultant" &&
+    role === "expert" &&
     detail.rosterVisible !== false &&
     classTakesSessions(appointment.class, liveSeats, now)
       ? appointment.class?.classPlan?.totalSessions
@@ -177,25 +177,25 @@ export function mapAppointmentDetail(
       : classProgress(occurrences, classPlanSessions);
 
   const isCollaboratorViewer =
-    role === "consultant" &&
+    role === "expert" &&
     Boolean(
-      viewerConsultantId &&
+      viewerExpertId &&
       facts.expertProfileId &&
-      facts.expertProfileId !== viewerConsultantId,
+      facts.expertProfileId !== viewerExpertId,
     );
 
   const counterpart =
     role === "learner"
-      ? facts.consultant
+      ? facts.expert
       : (facts.learner ??
         (isCollaboratorViewer
-          ? facts.consultant
+          ? facts.expert
           : {
               name:
                 appointment.appointmentType === "WEBINAR"
                   ? "Registered attendees"
                   : "Enrolled learners",
-              image: facts.consultant.image,
+              image: facts.expert.image,
               audience: true,
             }));
 
@@ -241,7 +241,7 @@ export function mapAppointmentDetail(
         appointment,
       })
     : listStatusFacts(appointment, occurrences, {
-        side: role === "learner" ? "REQUESTER" : "CONSULTANT",
+        side: role === "learner" ? "REQUESTER" : "EXPERT",
       });
   const bucketInput = bucketFactsOf(
     {

@@ -18,8 +18,8 @@ import { DEFAULT_VIDEO_CONFIG } from "@/lib/stream/video-quality";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import {
   assertCollaboratorsAvailable,
-  assertConsultantAvailableForWindows,
-  ConsultantScheduleConflictError,
+  assertExpertAvailableForWindows,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import {
   scheduleClassMakeUp,
@@ -162,7 +162,7 @@ describe("Issue #2010 Part 1 — Webinar & Class Stream Video Settings Contract"
 });
 
 describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () => {
-  it("includes TrialSession and direct occurrence.consultantProfileId in collaborator commitmentClauses", async () => {
+  it("includes TrialSession and direct occurrence.expertProfileId in collaborator commitmentClauses", async () => {
     const findFirst = vi.fn().mockResolvedValue(null);
     const db = {
       collaborator: {
@@ -212,7 +212,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
     );
   });
 
-  it("assertConsultantAvailableForWindows throws ConsultantScheduleConflictError when an overlapping session exists", async () => {
+  it("assertExpertAvailableForWindows throws ExpertScheduleConflictError when an overlapping session exists", async () => {
     const db = {
       appointmentOccurrence: {
         findFirst: vi.fn().mockResolvedValue({ id: "occ-conflict-1" }),
@@ -220,9 +220,9 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
     };
 
     await expect(
-      assertConsultantAvailableForWindows(db as never, {
+      assertExpertAvailableForWindows(db as never, {
         expertProfileId: "cp-host-1",
-        consultantUserId: "user-host-1",
+        expertUserId: "user-host-1",
         windows: [
           {
             startsAt: new Date("2026-10-06T12:00:00.000Z"),
@@ -231,10 +231,10 @@ describe("Issue #2010 Part 2 — Single-Active-Session Expert Concurrency", () =
         ],
         excludeAppointmentIds: ["appt-self"],
       }),
-    ).rejects.toBeInstanceOf(ConsultantScheduleConflictError);
+    ).rejects.toBeInstanceOf(ExpertScheduleConflictError);
   });
 
-  it("scheduleClassMakeUp falls back to classPlan.consultantProfileId and maps 23P01 overlap to 409 BookingRuleError", async () => {
+  it("scheduleClassMakeUp falls back to classPlan.expertProfileId and maps 23P01 overlap to 409 BookingRuleError", async () => {
     const now = new Date();
     const missedStart = new Date(now.getTime() - 3_600_000);
     const missedEnd = new Date(missedStart.getTime() + 3_600_000);

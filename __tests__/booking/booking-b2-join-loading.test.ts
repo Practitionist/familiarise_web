@@ -65,11 +65,11 @@ import { GET as trialDetail } from "@/app/api/trials/[trialId]/route";
 import { GET as trialList } from "@/app/api/trials/route";
 import { GET as consultationList } from "@/app/api/bookings/consultations/route";
 import { GET as consultationDetail } from "@/app/api/bookings/consultations/[consultationId]/route";
-import { GET as availability } from "@/app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET as availability } from "@/app/api/scheduling/availability-with-allocation/[expertId]/route";
 import TrialCheckoutPage from "@/app/checkout/plans/trial/[trialId]/page";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-const CONSULTANT_ID = "22222222-2222-4222-8222-222222222222";
+const EXPERT_ID = "22222222-2222-4222-8222-222222222222";
 const req = (path: string) => new NextRequest(`http://localhost${path}`);
 const params = <K extends string>(key: K) => ({
   params: Promise.resolve({ [key]: ID } as Record<K, string>),
@@ -84,13 +84,13 @@ const learner: Caller = {
 };
 const expert: Caller = {
   id: "u2",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp1",
 };
 const admin: Caller = { id: "u3", role: "ADMIN" };
 
-const consultantRow = {
-  id: CONSULTANT_ID,
+const expertRow = {
+  id: EXPERT_ID,
   deletedAt: null,
   scheduleType: "WEEKLY",
   firstName: "Test",
@@ -168,18 +168,18 @@ it("trial checkout page reads the trial in one joined statement", async () => {
 
 it("availability grid (public, webinar) reads in joined statements", async () => {
   mockCaller = admin;
-  rows["expertProfile.findUnique"] = consultantRow;
+  rows["expertProfile.findUnique"] = expertRow;
   rows["webinar.findFirst"] = {
     appointment: { id: "appt-1" },
     webinarPlan: { collaborators: [] },
   };
   await availability(
     req(
-      `/api/scheduling/availability-with-allocation/${CONSULTANT_ID}${gridParams(
+      `/api/scheduling/availability-with-allocation/${EXPERT_ID}${gridParams(
         `&webinarId=${ID}`,
       )}`,
     ),
-    { params: Promise.resolve({ consultantId: CONSULTANT_ID }) },
+    { params: Promise.resolve({ expertId: EXPERT_ID }) },
   );
   expect(expectJoinedCalls("webinar", "findFirst")).toBeGreaterThan(0);
   expect(expectJoinedCalls("appointment", "findMany")).toBeGreaterThan(0);
@@ -189,17 +189,17 @@ it("availability grid (detail + learner) reads in joined statements", async () =
   mockCaller = expert;
   mockSessionUser = {
     id: "owner-1",
-    role: "CONSULTANT",
-    expertProfileId: CONSULTANT_ID,
+    role: "EXPERT",
+    expertProfileId: EXPERT_ID,
   };
-  rows["expertProfile.findUnique"] = consultantRow;
+  rows["expertProfile.findUnique"] = expertRow;
   await availability(
     req(
-      `/api/scheduling/availability-with-allocation/${CONSULTANT_ID}${gridParams(
+      `/api/scheduling/availability-with-allocation/${EXPERT_ID}${gridParams(
         `&includeAppointmentDetails=true&learnerUserId=owner-1`,
       )}`,
     ),
-    { params: Promise.resolve({ consultantId: CONSULTANT_ID }) },
+    { params: Promise.resolve({ expertId: EXPERT_ID }) },
   );
   const matching = callsTo("appointment", "findMany");
   expect(matching.length).toBeGreaterThan(1);

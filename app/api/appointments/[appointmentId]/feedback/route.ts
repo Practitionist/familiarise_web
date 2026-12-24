@@ -1,6 +1,6 @@
 /**
  * #appt-support — private per-participant CSAT (1–5 + note), distinct from the
- * public ConsultantReview. Re-submitting edits.
+ * public ExpertReview. Re-submitting edits.
  *
  * #1554 — a rating is about ONE CALL (`occurrenceId` names it) or about the
  * WHOLE BOOKING (no `occurrenceId`; the row's occurrence is NULL). A mentorship

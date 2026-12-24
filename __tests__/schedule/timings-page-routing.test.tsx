@@ -29,12 +29,12 @@ vi.mock("../../lib/data/appointment-detail", () => ({
 }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient",
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient",
   () => ({ ManageTimingsClient: () => <p>timings grid</p> }),
 );
 
 import { render, screen } from "@testing-library/react";
-import ManageTimingsPage from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/page";
+import ManageTimingsPage from "../../app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/page";
 import { ALREADY_SCHEDULED_COPY } from "../../lib/scheduling/allocationMessages";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
@@ -96,9 +96,9 @@ function detail(
   };
 }
 
-const open = (consultantId = "ca-expert") =>
+const open = (expertId = "ca-expert") =>
   ManageTimingsPage({
-    params: Promise.resolve({ consultantId, appointmentId: APPT }),
+    params: Promise.resolve({ expertId, appointmentId: APPT }),
   });
 
 beforeEach(() => {
@@ -114,7 +114,7 @@ describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
       expect(screen.getByText(ALREADY_SCHEDULED_COPY)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Reschedule" })).toHaveAttribute(
         "href",
-        `/dashboard/consultant/ca-expert/appointments/${APPT}/reschedule`,
+        `/dashboard/expert/ca-expert/appointments/${APPT}/reschedule`,
       );
       expect(screen.queryByText("timings grid")).toBeNull();
     });
@@ -124,7 +124,7 @@ describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
       await expect(open("ca-other")).rejects.toThrow("NOT_FOUND");
     });
 
-    const allocatePage = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=${
+    const allocatePage = `/dashboard/expert/ca-expert/requests/${REQUEST}/allocate?type=${
       kind === "CONSULTATION" ? "consultation" : "mentorship"
     }`;
 

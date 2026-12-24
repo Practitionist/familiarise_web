@@ -52,18 +52,14 @@ export async function GET(req: NextRequest) {
         context: { route: ROUTE },
       });
     }
-    const {
-      expertProfileId: consultantProfileId,
-      appointmentId,
-      unreviewed,
-    } = query.data;
+    const { expertProfileId, appointmentId, unreviewed } = query.data;
     const onlyUnreviewed = unreviewed === "1";
 
-    if (consultantProfileId) {
+    if (expertProfileId) {
       const items = await listReviewableSessions(
         learnerProfileId,
         session.user.id,
-        consultantProfileId,
+        expertProfileId,
         { unreviewedOnly: onlyUnreviewed },
       );
       return NextResponse.json({

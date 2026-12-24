@@ -166,7 +166,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
 }
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultant",
+  role: "expert",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [
@@ -181,7 +181,7 @@ function pageFor(viewer: DetailViewer, seats = true) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultant"
+      role="expert"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{
@@ -191,7 +191,7 @@ function pageFor(viewer: DetailViewer, seats = true) {
       participantsHref={() => ROSTER_HREF}
       supportRequestsBase="/support/requests"
       operatorView={false}
-      consultantId="cp-1"
+      expertId="cp-1"
     />,
   );
 }

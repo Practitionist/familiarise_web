@@ -120,10 +120,10 @@ describe("resolveEventHostActor", () => {
     expect(await actor({})).toBeNull();
   });
 
-  const NAMED_EXPERT = { role: "CONSULTANT", expertProfileId: "cp-host" };
+  const NAMED_EXPERT = { role: "EXPERT", expertProfileId: "cp-host" };
 
   it("admits the plan's own expert while an active expert of the organisation that owns the plan", async () => {
-    expect(await actor(NAMED_EXPERT)).toBe("consultant");
+    expect(await actor(NAMED_EXPERT)).toBe("expert");
     expect(activeExpertCount).toHaveBeenCalledWith({
       where: {
         organizationId: "org-host",
@@ -143,14 +143,14 @@ describe("resolveEventHostActor", () => {
     consultationFindUnique.mockResolvedValue({
       consultationPlan: { expertProfileId: "cp-host", organizationId: null },
     });
-    expect(await actor(NAMED_EXPERT)).toBe("consultant");
+    expect(await actor(NAMED_EXPERT)).toBe("expert");
     expect(activeExpertCount).not.toHaveBeenCalled();
     expect(membershipFindUnique).not.toHaveBeenCalled();
   });
 
   it("refuses an expert who is this booking's learner", async () => {
     expect(
-      await actor({ role: "CONSULTANT", expertProfileId: "cp-other" }),
+      await actor({ role: "EXPERT", expertProfileId: "cp-other" }),
     ).toBeNull();
   });
 
@@ -162,7 +162,7 @@ describe("resolveEventHostActor", () => {
 
 describe("a former expert of the organisation that owns the plan", () => {
   const allocateWith = (body: Record<string, unknown>) => {
-    apiUser = { id: "u-cp", role: "CONSULTANT", expertProfileId: "cp-host" };
+    apiUser = { id: "u-cp", role: "EXPERT", expertProfileId: "cp-host" };
     activeExpertCount.mockResolvedValue(0);
     return handleAllocate(
       new NextRequest("http://localhost/x", {
@@ -262,7 +262,7 @@ describe("allocate rule-waiving flags", () => {
   it("honours them for the plan's own expert", async () => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
     };
     expect((await patch()).status).toBe(200);
@@ -293,7 +293,7 @@ describe("the zone a refusal names a time in", () => {
   ])("is %s", async (_case, displayZone, zone, own) => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
       timezone: "Asia/Kolkata",
     };
@@ -484,7 +484,7 @@ describe("a booking re-placed through the allocate route", () => {
   it("tells the learners waiting on the time it freed, in the allocation's transaction, and sends after the commit", async () => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
     };
     const tx = { marker: "allocation-tx" };
@@ -524,7 +524,7 @@ describe("an allocation refusal carries what the client acts on", () => {
   const viaExpert = () => {
     apiUser = {
       id: "u-cp",
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: "cp-host",
     };
     return handleAllocate(

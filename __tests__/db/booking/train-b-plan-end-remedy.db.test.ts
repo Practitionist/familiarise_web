@@ -331,7 +331,7 @@ describe("cancel vs a session-count remedy", () => {
       scheduledStarts: ctx.scheduledStarts,
       alreadyRefundedPaise: ctx.alreadyRefundedPaise,
       isMentorship: true,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
       isFreeCreditFunded: false,
       grossPaise: ctx.paidPayment?.amountPaise ?? 0,
       refundablePaise: ctx.paidPayment?.refundablePaise ?? 0,

@@ -139,7 +139,7 @@ import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes
 import redis from "../../../lib/redis";
 import { readBookingOps } from "../../../lib/backoffice/booking-ops-read";
 import { readLearnerEvents } from "../../../lib/data/learner-events-read";
-import { readConsultantAppointmentsPage } from "../../../lib/data/consultant-appointments";
+import { readExpertAppointmentsPage } from "../../../lib/data/expert-appointments";
 import {
   readAppointmentDetail,
   scopeAppointmentDetail,
@@ -153,7 +153,7 @@ import { getStaffAppointments } from "../../../lib/data/staff-appointments";
 import { readCaseBooking } from "../../../lib/support/case-workspace";
 import { caseBookingStatus } from "../../../lib/support/case-booking-status";
 import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
-import { mapConsultantAppointments } from "../../../lib/appointments/map-consultant";
+import { mapExpertAppointments } from "../../../lib/appointments/map-expert";
 import { mapAppointmentDetail } from "../../../lib/appointments/map-detail";
 import { toPresentationInput } from "../../../lib/appointments/presentation-input";
 import {
@@ -179,7 +179,7 @@ const pastWindow = () => {
 
 async function deliveredSession(
   appointmentId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
 ) {
   const { startsAt, endsAt } = pastWindow();
   return prisma.appointmentOccurrence.create({
@@ -189,7 +189,7 @@ async function deliveredSession(
       startsAt,
       endsAt,
       isTentative: false,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       completionStatus: "COMPLETED",
       completedAt: endsAt,
     },
@@ -622,15 +622,15 @@ async function labelsEverywhere(
     }),
     now,
   ).find((vm) => vm.appointmentId === b.appointmentId);
-  const expertPage = await readConsultantAppointmentsPage({
+  const expertPage = await readExpertAppointmentsPage({
     expertProfileId: b.host.expertProfileId,
     scope: { kind: "personal" },
-  } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-  const expertRow = mapConsultantAppointments(
+  } as Parameters<typeof readExpertAppointmentsPage>[0]);
+  const expertRow = mapExpertAppointments(
     {
-      consultantId: b.host.expertProfileId,
+      expertId: b.host.expertProfileId,
       appointments: expertPage.rows,
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     now,
   ).find((vm) => vm.appointmentId === b.appointmentId);
   const detail = scopeAppointmentDetail(
@@ -640,7 +640,7 @@ async function labelsEverywhere(
   const page = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: b.learner.userId,
-      names: { payer: "you", consultant: "the expert" },
+      names: { payer: "you", expert: "the expert" },
       sponsorOrgName: null,
     }),
     "LEARNER",
@@ -682,8 +682,7 @@ async function labelsEverywhere(
   return {
     learnerList:
       learnerRow && appointmentStatusChip(learnerRow, "learner").label,
-    expertList:
-      expertRow && appointmentStatusChip(expertRow, "consultant").label,
+    expertList: expertRow && appointmentStatusChip(expertRow, "expert").label,
     page: page.bookingState.label,
     pageChip: appointmentStatusChip(pageVm, "learner").label,
     orgList: orgRow && rowStatus(orgRow as unknown as AppointmentRow).label,

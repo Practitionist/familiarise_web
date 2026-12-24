@@ -161,15 +161,15 @@ describe("resolveWeeklyUtcOffsetMinutes (#1326)", () => {
     expect(resolveWeeklyTimezone(NEW_YORK)).toBe(NEW_YORK);
   });
 
-  it.each([
-    "utils/onboarding-server.ts",
-    "app/api/user/consultants/[id]/route.ts",
-  ])("%s resolves the offset through the shared resolver", (file) => {
-    const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
-    expect(source).toContain("resolveWeeklyUtcOffsetMinutes(");
-    // A writer that derives the offset itself skips the resolver's launch-zone fallback.
-    expect(source).not.toContain("getTimezoneOffsetMinutes(");
-  });
+  it.each(["utils/onboarding-server.ts", "app/api/user/experts/[id]/route.ts"])(
+    "%s resolves the offset through the shared resolver",
+    (file) => {
+      const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
+      expect(source).toContain("resolveWeeklyUtcOffsetMinutes(");
+      // A writer that derives the offset itself skips the resolver's launch-zone fallback.
+      expect(source).not.toContain("getTimezoneOffsetMinutes(");
+    },
+  );
 });
 
 // ─── 3. The grid and the validator agree (#1342) ────────────────────────────

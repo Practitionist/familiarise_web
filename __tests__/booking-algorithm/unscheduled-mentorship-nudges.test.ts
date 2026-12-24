@@ -149,7 +149,7 @@ describe("nudgeUnscheduledMentorships", () => {
         planTitle: "Mentorship",
         nudgeHours: 24,
         dashboardUrl: expect.stringMatching(
-          /\/dashboard\/consultant\/cp_1\/appointments\/apt_1\/timings$/,
+          /\/dashboard\/expert\/cp_1\/appointments\/apt_1\/timings$/,
         ),
       }),
       dedupeKey,

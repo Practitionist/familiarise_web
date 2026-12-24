@@ -229,7 +229,7 @@ export const TagSchema = z.object({
   domainId: z.string(),
 });
 
-export const ConsultantProfileSchema = z.object({
+export const ExpertProfileSchema = z.object({
   id: z.string().optional(),
   description: z.string().optional(),
   qualifications: z.string().optional(),
@@ -573,8 +573,8 @@ export const ClassPlanBodySchema = ClassPlanSchema.omit({
   certificateProvided: certificateNotOffered,
 });
 
-// Add ConsultantPlans schema
-export const ConsultantPlansSchema = z.object({
+// Add ExpertPlans schema
+export const ExpertPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
   mentorshipPlans: z.array(MentorshipPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
@@ -584,7 +584,7 @@ export const ConsultantPlansSchema = z.object({
 export type Domain = z.infer<typeof DomainSchema>;
 export type SubDomain = z.infer<typeof SubDomainSchema>;
 export type Tag = z.infer<typeof TagSchema>;
-export type ConsultantProfile = z.infer<typeof ConsultantProfileSchema>;
+export type ExpertProfile = z.infer<typeof ExpertProfileSchema>;
 export type ConsultationPlan = z.infer<typeof ConsultationPlanSchema>;
 export type MentorshipPlan = z.infer<typeof MentorshipPlanSchema>;
 export type WebinarPlan = z.infer<typeof WebinarPlanSchema>;

@@ -92,7 +92,7 @@ describe("the one status on every surface", () => {
       status: "PENDING",
       paid: true,
       planWait: "CYCLE_1" as const,
-      names: { payer: "Charlotte", consultant: "Hannah" },
+      names: { payer: "Charlotte", expert: "Hannah" },
     };
     const line = (allocateBy: Date) =>
       bookingStatus({ ...plan, allocateBy }, "LEARNER", {
@@ -113,13 +113,13 @@ describe("the one status on every surface", () => {
         kind: "CONSULTATION",
         status: "PENDING",
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           mine: false,
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
         },
-        names: { payer: "Charlotte", consultant: "Hannah" },
+        names: { payer: "Charlotte", expert: "Hannah" },
       },
       "EXPERT",
     );
@@ -303,13 +303,13 @@ describe("a session parked for ops holds its booking's status", () => {
       {
         ...plan,
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           mine: false,
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
         },
-        names: { payer: "Charlotte", consultant: "Hannah" },
+        names: { payer: "Charlotte", expert: "Hannah" },
       },
       "LEARNER",
     );

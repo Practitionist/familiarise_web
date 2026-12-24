@@ -87,7 +87,7 @@ const quote = (db: Tx) =>
     {
       appointmentId: "appt-trial",
       paymentId: "pay-1",
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     },
     db,
   );

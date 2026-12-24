@@ -170,9 +170,9 @@ import { endUnpaidSalesInTx } from "../../../lib/booking/unverified-expert-sales
 const PRICE_PAISE = 80_000;
 /** The learner's notice: neutral, the expert named, no reason given; no charge promised once an order existed. */
 const CLOSED_NO_ORDER =
-  "Database tier consultant isn't taking bookings right now, so your request was closed. No payment was taken.";
+  "Database tier expert isn't taking bookings right now, so your request was closed. No payment was taken.";
 const CLOSED_AFTER_ORDER =
-  "Database tier consultant isn't taking bookings right now, so your request was closed. If you were charged, the money is refunded automatically.";
+  "Database tier expert isn't taking bookings right now, so your request was closed. If you were charged, the money is refunded automatically.";
 const PAY_PAGE_AFTER_ORDER =
   "This expert isn't taking bookings right now. If you were charged, the money is refunded automatically.";
 
@@ -770,7 +770,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       select: { sideEffects: true },
     });
     expect(row.sideEffects).toMatchObject({
-      unverifiedConsultantProfileId: host.expertProfileId,
+      unverifiedExpertProfileId: host.expertProfileId,
       unpaidSales: "failed",
       unpaidSalesAttempts: 0,
     });
@@ -874,7 +874,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     // The released seat puts its holder on neither side of the booking.
     expect(
       await readGoParticipation(buyer.userId, webinar.appointmentId),
-    ).toMatchObject({ asConsultant: false, asLearner: false });
+    ).toMatchObject({ asExpert: false, asLearner: false });
     const list = {
       href: expect.stringMatching(/\/dashboard\/go\/client\/appointments$/),
       about: `appointment:${webinar.appointmentId}`,
@@ -974,7 +974,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
           createdAt: new Date(Date.now() - (ageMinutes ?? 10) * 60_000),
           sideEffects: {
             profilesUnverified: 1,
-            unverifiedConsultantProfileId: host.expertProfileId,
+            unverifiedExpertProfileId: host.expertProfileId,
             unpaidSales: "failed",
             unpaidSalesAttempts: 1,
           },

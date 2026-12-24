@@ -5,7 +5,7 @@
  * 1. slotAtomStarts makes OVERLAPPING intervals share lock keys even when
  *    their start instants differ (the double-charge shape: 10:00–12:00 vs
  *    11:00–12:00).
- * 2. The trial route writes consultantProfileId on its slot (without it the
+ * 2. The trial route writes expertProfileId on its slot (without it the
  *    slot escapes the occurrence_no_confirmed_overlap exclusion constraint, #1093
  *    §1) and locks under the SHARED slot-booking namespace (the retired
  *    trial-slot-booking namespace contended with nothing).
@@ -129,7 +129,7 @@ describe("trial time writer source contract", () => {
     "utf8",
   );
 
-  it("stamps consultantProfileId on the trial session create", () => {
+  it("stamps expertProfileId on the trial session create", () => {
     expect(writerSource).toContain("expertProfileId: args.expertProfileId");
   });
 
@@ -151,7 +151,7 @@ describe("trial time writer source contract", () => {
   });
 
   it("checks both calendars with checkout's own predicates", () => {
-    expect(checkSource).toContain("buildConsultantOccupancyWhere(");
+    expect(checkSource).toContain("buildExpertOccupancyWhere(");
     expect(checkSource).toContain("learnerHasOverlappingSession(");
   });
 
@@ -243,7 +243,7 @@ describe("lockSlotInterval — one atomic batch over every atom", () => {
 
     expect(err).toBeInstanceOf(SlotLockError);
     expect(err).toMatchObject({
-      consultantId: CID,
+      expertId: CID,
       slotTime: heldISO,
       retryAfterSeconds: 60,
     });

@@ -64,7 +64,7 @@ function staffBookingStatus(appointment: StaffAppointment) {
         ? {
             by:
               appointment.reschedule.initiatorRole === "EXPERT"
-                ? "CONSULTANT"
+                ? "EXPERT"
                 : "REQUESTER",
             proposedStartsAt: null,
             originalStartsAt: null,

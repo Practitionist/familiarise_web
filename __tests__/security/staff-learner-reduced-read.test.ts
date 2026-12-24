@@ -56,9 +56,9 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({}));
 
 import { GET as listLearners } from "../../app/api/user/learners/route";
 import { GET as readTrial } from "../../app/api/trials/[trialId]/route";
-import { withPublicRequesterForStaff } from "../../lib/data/consultant-appointments";
-import { publicProfileUserSelect } from "../../lib/data/consultant-public";
-import type { ConsultantListAppointment } from "../../lib/data/consultant-appointments";
+import { withPublicRequesterForStaff } from "../../lib/data/expert-appointments";
+import { publicProfileUserSelect } from "../../lib/data/expert-public";
+import type { ExpertListAppointment } from "../../lib/data/expert-appointments";
 
 const PUBLIC_REQUESTER = {
   id: "cee-1",
@@ -133,7 +133,7 @@ describe("the trial detail read", () => {
       "STAFF who is the learner",
       () => as("STAFF", { learnerProfileId: "cee-1" }),
     ],
-    ["the expert", () => as("CONSULTANT", { expertProfileId: "cp-1" })],
+    ["the expert", () => as("EXPERT", { expertProfileId: "cp-1" })],
   ])("shows %s the whole requester", async (_who, become) => {
     become();
     expect(await trial()).toMatchObject(LEARNER_ONLY);
@@ -147,7 +147,7 @@ describe("the expert appointments rows", () => {
       requestedBy: requester(),
     },
     mentorship: null,
-  } as unknown as ConsultantListAppointment;
+  } as unknown as ExpertListAppointment;
 
   it("narrow the requester for STAFF who are not a party", () => {
     const seen = withPublicRequesterForStaff(row, { role: "STAFF" });

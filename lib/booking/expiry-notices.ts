@@ -13,7 +13,7 @@ import type { Tx } from "@/lib/prisma";
 interface EndedRequestFields {
   /** Whose bookings list the notice links when there is no booking to open; null is the learner's own. */
   organizationId: string | null;
-  consultantName: string;
+  expertName: string;
   learnerName: string;
   planTitle: string;
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
@@ -156,7 +156,7 @@ function bellPayload(notice: EndedRequestNotice) {
     ...notificationScope(notice.organizationId),
     ...noticeLink(notice),
     appointmentType: notice.appointmentType,
-    consultantName: notice.consultantName,
+    expertName: notice.expertName,
     learnerName: notice.learnerName,
     planTitle: notice.planTitle,
     ...(notice.startsAt ? { dateTime: notice.startsAt.toISOString() } : {}),

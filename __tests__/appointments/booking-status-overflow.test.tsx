@@ -44,9 +44,9 @@ vi.mock("@/components/appointments/learner/useEventActions", () => ({
   useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 vi.mock(
-  "@/app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+  "@/app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
+    useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
       handleRetime: vi.fn(),
       isLoading: false,
@@ -85,14 +85,14 @@ vi.mock("@/lib/appointments/report-anomalies", () => ({
 }));
 
 import { readLearnerEvents } from "@/lib/data/learner-events-read";
-import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
+import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
-import { useConsultantAppointmentsAdapter } from "@/app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "@/app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 
 /** Items that change nothing: reading the booking or asking for help. */
 const NEUTRAL = new Set(["report", "documents"]);
@@ -133,25 +133,22 @@ async function expertRow(seed: () => { rows?: Row[]; trials?: Row[] }) {
   reset();
   const { rows = [], trials = [] } = seed();
   mockRows.appointment = rows;
-  const page = await readConsultantAppointmentsPage({
+  const page = await readExpertAppointmentsPage({
     expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
-  } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-  const [vm] = mapConsultantAppointments(
+  } as Parameters<typeof readExpertAppointmentsPage>[0]);
+  const [vm] = mapExpertAppointments(
     {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       appointments: page.rows.slice(0, 1),
       scheduledTrials: trials,
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     NOW,
   );
-  const { result } = renderHook(
-    () => useConsultantAppointmentsAdapter("cp-1"),
-    {
-      wrapper,
-    },
-  );
+  const { result } = renderHook(() => useExpertAppointmentsAdapter("cp-1"), {
+    wrapper,
+  });
   return offered(result.current, vm);
 }
 

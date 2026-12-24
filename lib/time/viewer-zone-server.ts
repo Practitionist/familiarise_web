@@ -23,7 +23,7 @@ export async function getViewerZone(
 
 /** `getViewerZone` for a page under a personal dashboard: labelled when the viewer does not own the profile. */
 export async function getPersonalViewerZone(
-  kind: "learner" | "consultant",
+  kind: "learner" | "expert",
   profileId: string,
   fallbackZone?: string | null,
 ): Promise<ViewerZone> {

@@ -30,10 +30,7 @@ import {
   utcIntervalFromMinutes,
   type TestInterval,
 } from "../../utilities/interval-helpers.js";
-import {
-  generateConsultantId,
-  generateUserId,
-} from "../../utilities/fixtures.js";
+import { generateExpertId, generateUserId } from "../../utilities/fixtures.js";
 import type { TestConfig } from "../../utilities/types.js";
 
 const TEST_NAME = "Overlap-Heavy Mixed Load";
@@ -54,7 +51,7 @@ interface Assignment {
 async function runTest() {
   resetIntervalRegistry();
 
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
   const window = utcIntervalFromMinutes(
     WINDOW_START_MINUTES,
     WINDOW_END_MINUTES,
@@ -77,7 +74,7 @@ async function runTest() {
   logTestStart(TEST_NAME, {
     Category: CATEGORY,
     "Concurrent Users": assignments.length,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     Window: `${window.label} (${atomIsos(window).length} atoms)`,
     Intervals: `${INTERVAL_COUNT} × ${INTERVAL_MINUTES}min, every ${INTERVAL_STEP_MINUTES}min`,
     "Expected Outcome":
@@ -90,7 +87,7 @@ async function runTest() {
     assignments.map((assignment) =>
       attemptIntervalBooking({
         userId: assignment.userId,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: assignment.interval,
       }),
     ),
@@ -140,7 +137,7 @@ async function runTest() {
     category: CATEGORY,
     concurrentUsers: assignments.length,
     slotTime: window.start.toISOString(),
-    consultantId,
+    expertId,
     // Derived, not pinned: the split between winners and losers is ordering
     // dependent. The two assertions above carry the actual contract, and any
     // unexpected failure still lands in `errors` and fails the run.

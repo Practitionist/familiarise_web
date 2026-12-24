@@ -281,7 +281,7 @@ describe("what it shows", () => {
     expect(expert.getByText("Expert")).toBeInTheDocument();
     expect(expert.getByText("Banned")).toBeInTheDocument();
     expect(expert.getByText("Not verified")).toBeInTheDocument();
-    expect(table().queryByText(/CONSULTANT|LEARNER|STAFF/)).toBeNull();
+    expect(table().queryByText(/EXPERT|LEARNER|STAFF/)).toBeNull();
   });
 
   it("opens User 360 from the row, and copies the email without following the row", async () => {

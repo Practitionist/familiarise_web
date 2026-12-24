@@ -12,8 +12,8 @@ import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
-import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
-import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
+import { readEarningsSchedule } from "../../../lib/data/expert-earnings-schedule";
+import { buildExpertEarningsPayload } from "../../../lib/data/expert-earnings-analytics";
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
 import { derivePayoutPresentation } from "../../../lib/dashboard/earnings-state";
 import {
@@ -348,7 +348,7 @@ async function linesRead(expertProfileId: string) {
       perPayoutCapPaise: null,
     },
   ).groups.flatMap((g) => g.lines.map((l) => l.line));
-  const { payouts } = await buildConsultantEarningsPayload(expertProfileId);
+  const { payouts } = await buildExpertEarningsPayload(expertProfileId);
   const list = Object.fromEntries(
     payouts.map((p) => [p.id, derivePayoutPresentation(p).line]),
   );

@@ -25,7 +25,7 @@ vi.mock("@/app/explore/programs/components/ProgramRow", async () => {
 });
 
 import type { Program } from "@/lib/explore/programs";
-import { ClassesAndWebinars } from "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars";
+import { ClassesAndWebinars } from "@/app/explore/experts/[expertId]/components/ClassesAndWebinars";
 
 const plan = (id: string, title: string) =>
   ({ id, title, description: "", imageUrl: null, pricePaise: 1000 }) as never;

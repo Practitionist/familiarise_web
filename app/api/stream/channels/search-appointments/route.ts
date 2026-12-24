@@ -191,14 +191,14 @@ function classMatch(
  */
 function resolveCounterparty(
   viewerUserId: string,
-  consultant: Party,
+  expert: Party,
   learner: Party,
 ): {
   counterpartyUserId: string;
   counterpartyName: string;
   counterpartyImage?: string;
 } {
-  const other = consultant.id === viewerUserId ? learner : consultant;
+  const other = expert.id === viewerUserId ? learner : expert;
   return {
     counterpartyUserId: other.id,
     counterpartyName: other.name || "Unknown",
@@ -210,7 +210,7 @@ type DirectHit = {
   kind: "consultation" | "mentorship";
   id: string;
   title: string;
-  consultant: Party;
+  expert: Party;
   learner: Party & { email: string | null };
   organizationId: string | null;
   startsAt: Date | undefined;
@@ -223,11 +223,11 @@ function directRow(
 ): AppointmentSearchResult | null {
   // `getDmChannelId` throws on a self-pair, and one legacy self-booked row must
   // not fail the whole search.
-  if (hit.consultant.id === hit.learner.id) return null;
+  if (hit.expert.id === hit.learner.id) return null;
 
   const emailMatched =
     query !== "" &&
-    hit.consultant.id === userId &&
+    hit.expert.id === userId &&
     Boolean(hit.learner.email?.toLowerCase().includes(query)) &&
     !hit.learner.name?.toLowerCase().includes(query) &&
     !hit.title.toLowerCase().includes(query);
@@ -236,12 +236,12 @@ function directRow(
     id: hit.id,
     type: hit.kind,
     name: hit.title,
-    ...resolveCounterparty(userId, hit.consultant, hit.learner),
+    ...resolveCounterparty(userId, hit.expert, hit.learner),
     organizationId: hit.organizationId,
     // The funding context is part of the DM key, so the id must come from the
     // same resolver the channel creators use.
     channelId: getDmChannelId(
-      hit.consultant.id,
+      hit.expert.id,
       hit.learner.id,
       hit.organizationId,
     ),
@@ -569,7 +569,7 @@ export async function GET(request: NextRequest) {
             kind: "consultation",
             id: consultation.id,
             title: consultation.consultationPlan.title,
-            consultant: consultation.consultationPlan.expertProfile.user,
+            expert: consultation.consultationPlan.expertProfile.user,
             learner: consultation.requestedBy.user,
             organizationId: bookingOrgId(consultation),
             startsAt: consultation.appointment?.occurrences[0]?.startsAt,
@@ -588,7 +588,7 @@ export async function GET(request: NextRequest) {
             kind: "mentorship",
             id: mentorship.id,
             title: mentorship.mentorshipPlan.title,
-            consultant: mentorship.mentorshipPlan.expertProfile.user,
+            expert: mentorship.mentorshipPlan.expertProfile.user,
             learner: mentorship.requestedBy.user,
             organizationId: bookingOrgId(mentorship),
             startsAt: mentorship.appointment?.occurrences[0]?.startsAt,

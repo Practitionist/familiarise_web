@@ -224,7 +224,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
         id: "consultant-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -287,7 +287,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
         id: "consultant-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -344,7 +344,7 @@ describe("Reschedule — 24-hour policy", () => {
         id: "user-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });
@@ -431,7 +431,7 @@ describe("Reschedule — Response shape", () => {
         id: "consultant-1",
         expertProfileId: "cp-001",
         learnerProfileId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
       },
     });
   });

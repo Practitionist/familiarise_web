@@ -20,8 +20,7 @@ export interface AccountHrefUser {
 /** The viewer's personal dashboard base: the first persona's tree, expert first. */
 function personalBase(user: AccountHrefUser): string | null {
   const [persona] = personasOf(user);
-  if (persona === "EXPERT")
-    return `/dashboard/consultant/${user.expertProfileId}`;
+  if (persona === "EXPERT") return `/dashboard/expert/${user.expertProfileId}`;
   if (persona === "LEARNER")
     return `/dashboard/learner/${user.learnerProfileId}`;
   return null;

@@ -73,12 +73,12 @@ export async function lockBuyerSeatAtoms(
  * busy plan checkout, which the client retries once.
  */
 export async function lockExpertPlanSales(
-  consultantProfileId: string,
+  expertProfileId: string,
   lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
   try {
     return await lockRequestCap(
-      consultantProfileId,
+      expertProfileId,
       CHECKOUT_LOCK_TTL_MS.MENTORSHIP,
       lockBudget,
     );
@@ -94,9 +94,9 @@ export async function lockExpertPlanSales(
  * Get plan data needed for lock acquisition
  * Returns expert profile info for slot-based locking
  *
- * FIX Bug #04: Changed from userId to id (consultantProfileId) to match
+ * FIX Bug #04: Changed from userId to id (expertProfileId) to match
  * the lock key used in request-for-approval flow. All slot locks must use
- * the same identity (consultantProfileId) to prevent parallel bypass.
+ * the same identity (expertProfileId) to prevent parallel bypass.
  */
 export async function getPlanDataForLock(
   data: CheckoutInput,
@@ -162,11 +162,11 @@ export async function readEventCapacity(
       },
     });
     if (!webinar) return { isFull: false }; // not-found → let the lock path report it
-    const consultantUserId = webinar.webinarPlan.expertProfile?.userId;
+    const expertUserId = webinar.webinarPlan.expertProfile?.userId;
     return getWebinarCapacity({
       webinar,
       plan: webinar.webinarPlan,
-      excludeUserIds: consultantUserId ? [consultantUserId] : [],
+      excludeUserIds: expertUserId ? [expertUserId] : [],
     });
   }
 
@@ -202,22 +202,22 @@ export async function acquireCheckoutLock(
   data: CheckoutInput,
   planData: { expertProfile?: { id: string } },
   /** The buyer's own expert profile: an expert booking another expert is busy on both calendars. */
-  buyerConsultantProfileId: string | null = null,
+  buyerExpertProfileId: string | null = null,
   /** The checkout's shared lock deadline across its tiers. */
   lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<ApprovalLock | ApprovalLock[] | null> {
   const appointmentType = data.appointmentType;
 
   // Strategy A: Slot-based locking (CONSULTATION + direct MENTORSHIP)
-  // FIX Bug #04: Use consultantProfileId (not userId) to match request-for-approval lock key
+  // FIX Bug #04: Use expertProfileId (not userId) to match request-for-approval lock key
   if (data.startsAt && data.endsAt) {
-    let consultantProfileId: string;
+    let expertProfileId: string;
 
     if (
       appointmentType === "CONSULTATION" ||
       appointmentType === "MENTORSHIP"
     ) {
-      consultantProfileId = planData.expertProfile!.id;
+      expertProfileId = planData.expertProfile!.id;
     } else {
       // The schema refuses this first; a direct caller gets the same 400.
       throw new Refusal({
@@ -233,7 +233,7 @@ export async function acquireCheckoutLock(
         event: "checkout_lock_acquiring",
         type: "slot-based",
         appointmentType,
-        consultantProfileId,
+        expertProfileId,
         slot: data.startsAt,
         timestamp: new Date().toISOString(),
       }),
@@ -245,10 +245,9 @@ export async function acquireCheckoutLock(
     const window = { startsAt: data.startsAt, endsAt: data.endsAt };
     return await lockSlotBatch(
       [
-        { expertProfileId: consultantProfileId, ...window },
-        ...(buyerConsultantProfileId &&
-        buyerConsultantProfileId !== consultantProfileId
-          ? [{ expertProfileId: buyerConsultantProfileId, ...window }]
+        { expertProfileId, ...window },
+        ...(buyerExpertProfileId && buyerExpertProfileId !== expertProfileId
+          ? [{ expertProfileId: buyerExpertProfileId, ...window }]
           : []),
       ],
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget

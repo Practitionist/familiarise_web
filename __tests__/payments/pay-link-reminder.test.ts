@@ -97,7 +97,7 @@ const tx = db.__tx;
 
 const inSixHours = new Date(Date.now() + 6 * 60 * 60 * 1000);
 const learner = { id: "u_consultee", name: "Sam", email: "sam@x.test" };
-const consultantUser = { user: { name: "Olivia" } };
+const expertUser = { user: { name: "Olivia" } };
 
 function reminderCandidate(id = "cons_1", ageMs = 0) {
   return {
@@ -105,7 +105,7 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
     updatedAt: new Date(Date.now() - ageMs),
     pendingPaymentUrl: "https://pay/1",
     requestedBy: { user: learner },
-    consultationPlan: { expertProfile: consultantUser },
+    consultationPlan: { expertProfile: expertUser },
     appointment: {
       id: `apt_${id}`,
       payments: [
@@ -212,7 +212,7 @@ describe("remindApprovalPaymentsDue", () => {
       unseen([
         {
           ...reminderCandidate("sub_mid", 2000),
-          mentorshipPlan: { expertProfile: consultantUser },
+          mentorshipPlan: { expertProfile: expertUser },
         },
       ]),
     );
@@ -245,7 +245,7 @@ describe("the 24 h expiry tells the learner", () => {
       {
         id: "cons_1",
         requestedBy: { user: learner },
-        consultationPlan: { title: "Plan", expertProfile: consultantUser },
+        consultationPlan: { title: "Plan", expertProfile: expertUser },
         appointment: {
           id: "apt_1",
           organizationId: null,
@@ -285,7 +285,7 @@ describe("the 24 h expiry tells the learner", () => {
       {
         id: "sub_1",
         requestedBy: { user: learner },
-        mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", expertProfile: expertUser },
         appointment: {
           id: "apt_s1",
           organizationId: null,
@@ -330,7 +330,7 @@ describe("the 24 h expiry tells the learner", () => {
       {
         id: "sub_2",
         requestedBy: { user: learner },
-        mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", expertProfile: expertUser },
         appointment: {
           id: "apt_s2",
           organizationId: null,
@@ -370,7 +370,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
       id: "cons_1",
       status,
       requestedBy: { user: learner },
-      consultationPlan: { title: "Plan", expertProfile: consultantUser },
+      consultationPlan: { title: "Plan", expertProfile: expertUser },
     };
     const appointment = {
       id: "apt_1",

@@ -129,13 +129,13 @@ async function settleTrial(args: {
   appointmentId: string | null;
   paymentId: string | null;
   initiatedByUserId: string;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
 }) {
   const quote = await quoteTrialRefund(args);
   const owed = trialRefundOwed({
     trialId: args.trialId,
     quote,
-    side: args.isConsultantInitiated ? "consultant" : "learner",
+    side: args.isExpertInitiated ? "expert" : "learner",
   });
   return refundCancelledTrial({
     trialId: args.trialId,
@@ -225,7 +225,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockRefundPayment).toHaveBeenCalledWith(
@@ -251,7 +251,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result?.refundPct).toBe(100);
@@ -269,7 +269,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: null,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result).toBeNull();
@@ -287,7 +287,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     vi.clearAllMocks();
@@ -295,16 +295,16 @@ describe("refundCancelledTrial", () => {
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 
-    const consultant = await settleTrial({
+    const expert = await settleTrial({
       trialId: TRIAL_ID,
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
     });
 
     // The learner is not penalised for a decision that wasn't theirs.
-    expect(consultant!.refundPct).toBeGreaterThan(learner!.refundPct);
+    expect(expert!.refundPct).toBeGreaterThan(learner!.refundPct);
   });
 
   it("clamps to what is still refundable", async () => {
@@ -324,7 +324,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
     });
 
     expect(mockRefundPayment).toHaveBeenCalledWith(
@@ -344,7 +344,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result?.failed).toBe(true);
@@ -365,7 +365,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: null,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockPaymentFindFirst).toHaveBeenCalledWith(

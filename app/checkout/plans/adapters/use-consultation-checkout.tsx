@@ -4,11 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import {
   chooseAnotherTimeHref,
   useChooseAnotherTime,
-} from "@/app/explore/experts/[consultantId]/hooks/useChooseAnotherTime";
+} from "@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
@@ -55,7 +55,7 @@ import {
 import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
-type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
+type ConsultationPlanWithExpert = Omit<ConsultationPlan, "pricePaise"> & {
   pricePaise: number;
   expertProfile: ExpertProfile & {
     user: {
@@ -73,7 +73,7 @@ type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
 };
 
 type ConsultationResponse = {
-  data: ConsultationPlanWithConsultant;
+  data: ConsultationPlanWithExpert;
 };
 
 const SLOT_TOO_SOON_ON_LOAD =
@@ -225,9 +225,9 @@ export function useConsultationCheckout(
     },
   });
   const eventData = checkoutPlanQuery.data?.plan ?? null;
-  const consultantDetails = eventData?.data.expertProfile;
-  const userDetails = consultantDetails?.user;
-  const consultantProfileId = eventData?.data?.expertProfile?.id;
+  const expertDetails = eventData?.data.expertProfile;
+  const userDetails = expertDetails?.user;
+  const expertProfileId = eventData?.data?.expertProfile?.id;
   // Undefined until the plan loads; the live checks below run only for a bookable time.
   const slotTooSoon = checkoutPlanQuery.data?.slotTooSoon;
 
@@ -271,7 +271,7 @@ export function useConsultationCheckout(
     [validatedSearchParams, planId],
   );
 
-  const chooseAnotherTime = useChooseAnotherTime(consultantProfileId, planId);
+  const chooseAnotherTime = useChooseAnotherTime(expertProfileId, planId);
   // A time that can never be bought as picked (taken, too soon, off the grid) sends the
   // buyer back to the plan's refreshed grid; contention and payment failures toast in place.
   const onCheckoutRefusal = useCallback(
@@ -297,12 +297,12 @@ export function useConsultationCheckout(
   const slotOfferedQuery = useQuery({
     queryKey: [
       "checkout-slot-offered",
-      consultantProfileId,
+      expertProfileId,
       validatedSearchParams?.startsAt,
       validatedSearchParams?.endsAt,
     ],
     enabled:
-      !!consultantProfileId && !!validatedSearchParams && slotTooSoon === false,
+      !!expertProfileId && !!validatedSearchParams && slotTooSoon === false,
     // Re-asked on every mount, never answered from an earlier visit's cache.
     gcTime: 0,
     refetchOnMount: "always",
@@ -312,7 +312,7 @@ export function useConsultationCheckout(
       const free = { offered: true, ownPaymentId: null };
       if (
         holdMarkerLive(holdMarkerKey) ||
-        !consultantProfileId ||
+        !expertProfileId ||
         !checkoutPlanFields
       ) {
         return free;
@@ -320,7 +320,7 @@ export function useConsultationCheckout(
       const { startsAt, endsAt } = checkoutPlanFields;
       if (
         await isSlotStillOffered(
-          consultantProfileId,
+          expertProfileId,
           new Date(startsAt),
           new Date(endsAt),
         )
@@ -398,18 +398,18 @@ export function useConsultationCheckout(
     isLoading: checkoutPlanQuery.isPending,
     error: slotGoneMessage ?? loadErrorMessage(checkoutPlanQuery.error),
     errorRecovery:
-      slotGoneMessage && consultantProfileId
+      slotGoneMessage && expertProfileId
         ? {
             title: "This time can't be booked",
             label: "Choose another time",
-            href: chooseAnotherTimeHref(consultantProfileId, planId),
+            href: chooseAnotherTimeHref(expertProfileId, planId),
           }
         : null,
     missingMessage: null,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     header: {
       user: userDetails,
-      headline: consultantDetails?.headline || "Consultant",
+      headline: expertDetails?.headline || "Expert",
       typeLabel: "Consultation",
       title: eventData?.data?.title || "One-on-One Session",
     },

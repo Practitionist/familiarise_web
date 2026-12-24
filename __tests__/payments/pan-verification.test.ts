@@ -33,8 +33,8 @@ vi.mock("../../lib/auth-helpers", async () => {
 });
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 const signedInAt = vi.hoisted(() => ({ current: new Date() }));
-vi.mock("../../lib/api/consultant-profile", () => ({
-  requireOwnConsultantProfile: async () => ({
+vi.mock("../../lib/api/expert-profile", () => ({
+  requireOwnExpertProfile: async () => ({
     profileId: "cp_1",
     session: { session: { createdAt: signedInAt.current } },
   }),
@@ -86,7 +86,7 @@ vi.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
-import { PUT } from "../../app/api/consultant/tax-info/route";
+import { PUT } from "../../app/api/expert/tax-info/route";
 import { panReviewVersion } from "../../lib/payments/payouts/review-versions";
 
 /** What the administrator's page showed: the PAN on file, the name stated on it and the record's stamp. */
@@ -238,7 +238,7 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
   });
 });
 
-describe("PUT /api/consultant/tax-info", () => {
+describe("PUT /api/expert/tax-info", () => {
   it("asks a session signed in over 15 minutes ago to sign in again, before any write", async () => {
     signedInAt.current = new Date(Date.now() - 16 * 60_000);
     const res = await putTaxInfo({

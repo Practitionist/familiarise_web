@@ -194,11 +194,11 @@ vi.mock("../../../lib/collaborators/availability", async () => {
   >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (
-      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    assertExpertAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertExpertAvailableForWindows>
     ) => {
       await parkOnce(classGate);
-      return actual.assertConsultantAvailableForWindows(...args);
+      return actual.assertExpertAvailableForWindows(...args);
     },
   };
 });
@@ -606,7 +606,7 @@ describe("allocator × class creation on one host", () => {
 
 describe("an atom after the first", () => {
   it("a writer holding 10:30 refuses one asking for 10:00 to 11:00, and names 10:30", async () => {
-    const consultantProfileId = randomUUID();
+    const expertProfileId = randomUUID();
     const startsAt = futureAt(12, 10);
     const half = new Date(startsAt.getTime() + HOUR_MS / 2);
     const endsAt = new Date(startsAt.getTime() + HOUR_MS);
@@ -614,7 +614,7 @@ describe("an atom after the first", () => {
     const holder = prisma.$transaction(async (tx) => {
       await lockHostTimeInTx(
         tx,
-        [{ expertProfileId: consultantProfileId, startsAt: half, endsAt }],
+        [{ expertProfileId, startsAt: half, endsAt }],
         () => new Error("the holder was refused"),
       );
       await holding.park();
@@ -626,7 +626,7 @@ describe("an atom after the first", () => {
         let refusedOn: HeldHostTime | null = null;
         await lockHostTimeInTx(
           tx,
-          [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
+          [{ expertProfileId, startsAt, endsAt }],
           (atom) => {
             refusedOn = atom;
             return new Error("held");
@@ -634,7 +634,7 @@ describe("an atom after the first", () => {
         ).catch(() => undefined);
         return refusedOn as HeldHostTime | null;
       });
-      expect(held?.expertProfileId).toBe(consultantProfileId);
+      expect(held?.expertProfileId).toBe(expertProfileId);
       expect(held?.startsAt.toISOString()).toBe(half.toISOString());
     } finally {
       holding.open();

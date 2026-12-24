@@ -44,7 +44,7 @@ async function titleTaken(
 }
 
 /**
- * GET `?title&consultantProfileId[&excludeId]` for the plan editors. Signed-in
+ * GET `?title&expertProfileId[&excludeId]` for the plan editors. Signed-in
  * only, and an expert may ask only about their own plans (staff excepted).
  */
 export async function checkDuplicateTitle(
@@ -63,13 +63,9 @@ export async function checkDuplicateTitle(
       { status: 400 },
     );
   }
-  const {
-    title,
-    expertProfileId: consultantProfileId,
-    excludeId,
-  } = parsed.data;
+  const { title, expertProfileId, excludeId } = parsed.data;
   if (
-    consultantProfileId !== session.user.expertProfileId &&
+    expertProfileId !== session.user.expertProfileId &&
     !isPrivileged(session.user.role)
   ) {
     return NextResponse.json(
@@ -83,7 +79,7 @@ export async function checkDuplicateTitle(
   try {
     const isDuplicate = await titleTaken(kind, {
       title: { equals: title, mode: "insensitive" },
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...(excludeId ? { id: { not: excludeId } } : {}),
     });
     return NextResponse.json({ isDuplicate }, { status: 200 });

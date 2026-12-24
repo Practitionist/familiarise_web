@@ -63,46 +63,40 @@ vi.mock("@/lib/time/use-display-zone", () => ({
 vi.mock("@/lib/scheduling/use-availability-window", () => ({
   invalidateAvailability: vi.fn(),
 }));
-vi.mock("@/app/explore/experts/[consultantId]/use-next-available", () => ({
+vi.mock("@/app/explore/experts/[expertId]/use-next-available", () => ({
   useNextAvailableLabel: () => null,
 }));
 // The sections around the plans are not under test.
-vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ProfileHeader",
-  () => ({
-    ProfileHeader: () => null,
-  }),
-);
-vi.mock("@/app/explore/experts/[consultantId]/components/AboutSection", () => ({
+vi.mock("@/app/explore/experts/[expertId]/components/ProfileHeader", () => ({
+  ProfileHeader: () => null,
+}));
+vi.mock("@/app/explore/experts/[expertId]/components/AboutSection", () => ({
   AboutSection: () => null,
 }));
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ExperienceSection",
+  "@/app/explore/experts/[expertId]/components/ExperienceSection",
   () => ({ ExperienceSection: () => null }),
 );
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars",
+  "@/app/explore/experts/[expertId]/components/ClassesAndWebinars",
   () => ({ ClassesAndWebinars: () => null }),
 );
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/DigitalProductsSection",
+  "@/app/explore/experts/[expertId]/components/DigitalProductsSection",
   () => ({ DigitalProductsSection: () => null }),
 );
-vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ReviewsSection",
-  () => ({
-    ReviewsSection: () => null,
-  }),
-);
+vi.mock("@/app/explore/experts/[expertId]/components/ReviewsSection", () => ({
+  ReviewsSection: () => null,
+}));
 vi.mock("@/components/reviews/ProfileReviewComposer", () => ({
   ProfileReviewComposer: () => null,
 }));
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs",
+  "@/app/explore/experts/[expertId]/components/ProfileAnchorTabs",
   async () => ({
     ...(await vi.importActual<
-      typeof import("@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs")
-    >("@/app/explore/experts/[consultantId]/components/ProfileAnchorTabs")),
+      typeof import("@/app/explore/experts/[expertId]/components/ProfileAnchorTabs")
+    >("@/app/explore/experts/[expertId]/components/ProfileAnchorTabs")),
     ProfileAnchorTabs: ({ present }: { present: Record<string, boolean> }) => (
       <nav aria-label="Profile sections">
         {Object.keys(present)
@@ -164,7 +158,7 @@ function mockSidebar(kind: string) {
   };
 }
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle",
+  "@/app/explore/experts/[expertId]/components/ConsultationPricingToggle",
   () => {
     const Sidebar = mockSidebar("consultation");
     return {
@@ -176,7 +170,7 @@ vi.mock(
   },
 );
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/MentorshipPricingToggle",
+  "@/app/explore/experts/[expertId]/components/MentorshipPricingToggle",
   () => {
     const Sidebar = mockSidebar("mentorship");
     return {
@@ -188,9 +182,9 @@ vi.mock(
   },
 );
 
-import { ExpertProfileClient } from "@/app/explore/experts/[consultantId]/ExpertProfileClient";
+import { ExpertProfileClient } from "@/app/explore/experts/[expertId]/ExpertProfileClient";
 import { planSelection } from "@/lib/explore/plan-selection";
-import type { ConsultantDetailData } from "@/app/explore/experts/[consultantId]/types";
+import type { ExpertDetailData } from "@/app/explore/experts/[expertId]/types";
 
 const consultationPlan = (
   id: string,
@@ -235,7 +229,7 @@ const mentorshipPlan = (
   level: "BEGINNER",
 });
 
-const consultant = () =>
+const expert = () =>
   ({
     id: "cp-1",
     userId: "u-expert",
@@ -261,13 +255,13 @@ const consultant = () =>
       educations: [],
       certifications: [],
     },
-  }) as unknown as ConsultantDetailData;
+  }) as unknown as ExpertDetailData;
 
 function renderProfile() {
-  const details = consultant();
+  const details = expert();
   render(
     <ExpertProfileClient
-      consultantDetails={details}
+      expertDetails={details}
       userDetails={details.user}
       reviews={{ reviews: [], nextCursor: null }}
       reviewSummary={{

@@ -243,7 +243,7 @@ describe("a voided session whose verdict is not yet confirmed", () => {
     const learner = await cancelRequest(booking.appointmentId);
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Host",

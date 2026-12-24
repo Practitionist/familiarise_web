@@ -76,10 +76,10 @@ vi.mock(
 );
 
 import { readPendingCheckout } from "@/lib/data/pending-checkout";
-import { readConsultantPayoutDetail } from "@/lib/data/consultant-payout-detail";
+import { readExpertPayoutDetail } from "@/lib/data/expert-payout-detail";
 import { getMyProgramData } from "@/lib/data/org-member-program";
 import { getMyArrangementData } from "@/lib/data/org-member-arrangement";
-import { getConsultantDashboard } from "@/lib/data/consultant-dashboard";
+import { getExpertDashboard } from "@/lib/data/expert-dashboard";
 import { buildSupportContext } from "@/lib/support/context";
 import { readCaseBooking } from "@/lib/support/case-workspace";
 import { readBookingOps } from "@/lib/backoffice/booking-ops-read";
@@ -95,8 +95,8 @@ import {
 } from "@/lib/collaborators/queries";
 import { GET as privacyExport } from "@/app/api/user/privacy/export/route";
 import { GET as approvalPayments } from "@/app/api/dashboard/admin/approval-payments/route";
-import { GET as planner } from "@/app/api/dashboard/consultant/[consultantId]/planner/route";
-import { GET as consultantProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as planner } from "@/app/api/dashboard/expert/[expertId]/planner/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { readBookingMaterials } from "@/lib/plans/booking-materials";
 import { readAllocationRequest } from "@/lib/data/allocation-request";
 import { readEventCapacity } from "@/lib/payments/checkout/locks";
@@ -110,7 +110,7 @@ import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readReviewReportContext } from "@/lib/moderation/review-context";
 import { GET as mentorshipsList } from "@/app/api/bookings/mentorships/route";
 import { GET as orgMaterials } from "@/app/api/organizations/[orgId]/materials/route";
-import { GET as consultantByUser } from "@/app/api/profiles/consultant/route";
+import { GET as expertByUser } from "@/app/api/profiles/expert/route";
 import { GET as eventSeats } from "@/app/api/participants/event-seats/route";
 import { POST as report } from "@/app/api/report/route";
 import { GET as learnerDetail } from "@/app/api/user/learners/[id]/route";
@@ -124,7 +124,7 @@ import { GET as topics } from "@/app/api/topics/route";
 import { GET as staffDocuments } from "@/app/api/staff/appointments/[appointmentId]/documents/route";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-const CONSULTANT_ID = "22222222-2222-4222-8222-222222222222";
+const EXPERT_ID = "22222222-2222-4222-8222-222222222222";
 const ORG = "33333333-3333-4333-8333-333333333333";
 const orgParams = { params: Promise.resolve({ orgId: ORG }) };
 const req = (
@@ -164,13 +164,13 @@ const arrangementRun = () =>
   });
 const plannerRun = () =>
   planner(req("/x"), {
-    params: Promise.resolve({ consultantId: CONSULTANT_ID }),
+    params: Promise.resolve({ expertId: EXPERT_ID }),
   });
 const arrangePlanner = () => {
   mockAuthState.caller = {
     id: "u2",
-    role: "CONSULTANT",
-    expertProfileId: CONSULTANT_ID,
+    role: "EXPERT",
+    expertProfileId: EXPERT_ID,
   };
 };
 const arrangeSeats = () =>
@@ -201,8 +201,7 @@ const reads: Case[] = [
     "expert payout detail",
     "expertPayout",
     "findFirst",
-    () =>
-      readConsultantPayoutDetail({ payoutId: "po-1", expertProfileId: "cp1" }),
+    () => readExpertPayoutDetail({ payoutId: "po-1", expertProfileId: "cp1" }),
   ],
   [
     "org member program assignments",
@@ -236,7 +235,7 @@ const reads: Case[] = [
     "expert dashboard profile",
     "expertProfile",
     "findUnique",
-    () => getConsultantDashboard(CONSULTANT_ID),
+    () => getExpertDashboard(EXPERT_ID),
   ],
   [
     "support context",
@@ -326,9 +325,9 @@ const reads: Case[] = [
     "expert profile",
     "expertProfile",
     "findUnique",
-    () => consultantProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
+    () => expertProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
     () => {
-      mockAuthState.sessionUser = { id: "owner", role: "CONSULTANT" };
+      mockAuthState.sessionUser = { id: "owner", role: "EXPERT" };
       rows["expertProfile.findUnique"] = {
         userId: "owner",
         verificationStatus: "VERIFIED",
@@ -447,7 +446,7 @@ const reads: Case[] = [
     "expert by user",
     "expertProfile",
     "findFirst",
-    () => consultantByUser(req("/api/profiles/consultant?userId=u9")),
+    () => expertByUser(req("/api/profiles/expert?userId=u9")),
   ],
   ["event seats", "appointmentParticipant", "findMany", () => eventSeats()],
   [
@@ -516,7 +515,7 @@ const reads: Case[] = [
     () => {
       mockAuthState.caller = {
         id: "u2",
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: "cp1",
       };
     },
@@ -643,20 +642,20 @@ it("orders each nested list read first or cut with take", async () => {
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],
   };
-  await settled(getConsultantDashboard(CONSULTANT_ID));
+  await settled(getExpertDashboard(EXPERT_ID));
   expect(
     sel(callsTo("expertProfile", "findUnique")[0].args)?.payoutAccounts
       ?.orderBy,
   ).toEqual({ id: "asc" });
 
   resetRecording();
-  mockAuthState.sessionUser = { id: "owner", role: "CONSULTANT" };
+  mockAuthState.sessionUser = { id: "owner", role: "EXPERT" };
   rows["expertProfile.findUnique"] = {
     userId: "owner",
     verificationStatus: "VERIFIED",
   };
   await settled(
-    consultantProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
+    expertProfile(req("/x"), { params: Promise.resolve({ id: ID }) }),
   );
   const reviewsCall = callsTo("expertProfile", "findUnique").find(
     (c) => sel(c.args)?.reviews,

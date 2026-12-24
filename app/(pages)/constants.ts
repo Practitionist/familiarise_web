@@ -48,7 +48,7 @@ export const INQUIRY_CATEGORIES = [
   { value: "technical", label: "Technical Support" },
   { value: "billing", label: "Billing & Payments" },
   { value: "booking", label: "Booking Issues" },
-  { value: "consultant", label: "Expert Support" },
+  { value: "expert", label: "Expert Support" },
   { value: "grievance", label: "Grievance Redressal" },
   { value: "enterprise", label: "Enterprise / Platform demo" },
   { value: "team-training", label: "Team training program" },

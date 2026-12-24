@@ -73,7 +73,7 @@ import {
   type InboxType,
   type RequestsInboxPayload,
 } from "@/lib/dashboard/requests-inbox-state";
-import RequestsPage from "@/app/dashboard/consultant/[consultantId]/(features)/requests/page";
+import RequestsPage from "@/app/dashboard/expert/[expertId]/(features)/requests/page";
 import {
   RequestsInbox,
   type RequestsInboxProps,
@@ -177,7 +177,7 @@ function propsOf<P>(node: ReactNode, type: JSXElementConstructor<P>): P | null {
 /** What a Requests URL without `type` shows: the tab passed down and the tabs seeded. */
 async function openRequests(search: Record<string, string> = {}) {
   const tree = await RequestsPage({
-    params: Promise.resolve({ consultantId: CP }),
+    params: Promise.resolve({ expertId: CP }),
     searchParams: Promise.resolve(search),
   });
   const inbox = propsOf<RequestsInboxProps>(tree, RequestsInbox);

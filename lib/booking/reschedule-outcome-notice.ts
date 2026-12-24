@@ -47,7 +47,7 @@ type PlanSide = {
 
 export interface RescheduleParties {
   planTitle: string;
-  consultantUser: PartyUser;
+  expertUser: PartyUser;
   learnerUser: PartyUser;
 }
 
@@ -68,7 +68,7 @@ export function rescheduleParties(appointment: {
 }): RescheduleParties | null {
   const pick = (learner: PartyUser, plan: PlanSide): RescheduleParties => ({
     planTitle: plan.title,
-    consultantUser: plan.expertProfile.user,
+    expertUser: plan.expertProfile.user,
     learnerUser: learner,
   });
   if (appointment.consultation) {
@@ -128,10 +128,10 @@ export async function notifyRescheduleRestored(
     const parties = appt ? rescheduleParties(appt) : null;
     if (!detail || !parties || !appt) return;
 
-    const { planTitle, consultantUser, learnerUser } = parties;
+    const { planTitle, expertUser, learnerUser } = parties;
     const userIds = [
       detail.initiatedById,
-      consultantUser.id,
+      expertUser.id,
       learnerUser.id,
     ].filter((id, i, arr) => arr.indexOf(id) === i);
 
@@ -160,7 +160,7 @@ export async function notifyRescheduleRestored(
         ...notificationScope(appt.organizationId),
         appointmentId: appt.id,
         appointmentType: appt.appointmentType,
-        consultantName: consultantUser.name || "Consultant",
+        expertName: expertUser.name || "Expert",
         learnerName: learnerUser.name || "Learner",
         planTitle,
         dashboardUrl,

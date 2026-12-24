@@ -24,11 +24,11 @@ export const CONFLICT_WITH = {
 export function describeConflict(
   slot: string,
   detail: ConflictDetail | undefined,
-  viewer: { userId: string; isEventConsultant: boolean },
+  viewer: { userId: string; isEventExpert: boolean },
   fallbackType: string,
 ): ConflictEntry {
   const time = `${slot}Z`;
-  if (!detail || !viewer.isEventConsultant) {
+  if (!detail || !viewer.isEventExpert) {
     return {
       slot,
       existingAppointment: {
@@ -38,7 +38,7 @@ export function describeConflict(
       },
     };
   }
-  if (detail.onConsultantCalendar) {
+  if (detail.onExpertCalendar) {
     return {
       slot,
       existingAppointment: {
@@ -91,7 +91,7 @@ export function categorizeValidationErrors(args: {
   errors: string[];
   slots: string[];
   conflictDetails: Map<string, ConflictDetail>;
-  viewer: { userId: string; isEventConsultant: boolean };
+  viewer: { userId: string; isEventExpert: boolean };
   resolveFallbackType: (message: string) => string;
 }): SlotConflictResult {
   const conflicts: SlotConflictResult["conflicts"] = [];

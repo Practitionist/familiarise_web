@@ -109,7 +109,7 @@ const ANSWER_TOAST_TITLE: Record<RescheduleAnswer, string> = {
  */
 export function useRescheduleAnswer(
   appointmentId: string,
-  role: "learner" | "consultant",
+  role: "learner" | "expert",
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -210,7 +210,7 @@ interface RescheduleProposalCardProps {
   /** `viewerMayWithdraw` is the detail read's answer: the withdraw route accepts this viewer. */
   proposal: OpenRescheduleProposal & { viewerMayWithdraw?: boolean };
   /** Which detail page hosts the card — copy only, never authorization. */
-  role: "learner" | "consultant";
+  role: "learner" | "expert";
   /** The answers the routes accept from this viewer (`rescheduleAnswersFor`). */
   answers: RescheduleAnswer[];
   control: RescheduleAnswerControl;
@@ -237,7 +237,7 @@ export function RescheduleProposalCard({
   // Before the session loads, the page's side stands in for the viewer.
   const isInitiator = viewerId
     ? viewerId === proposal.initiatedById
-    : (role === "consultant") === (proposal.initiatorRole === "EXPERT");
+    : (role === "expert") === (proposal.initiatorRole === "EXPERT");
   // The viewer's own side, moved by their organisation: the server said the
   // withdraw route takes it back from them too.
   const keepsOwnTime =
@@ -259,7 +259,7 @@ export function RescheduleProposalCard({
     // LEARNER-role proposals include org admins acting on the payer side,
     // so a learner counterparty must not be told "you asked".
     heading =
-      role === "consultant"
+      role === "expert"
         ? "Your learner asked for new times"
         : "New times were proposed for this booking";
   }

@@ -65,7 +65,7 @@ export function PersonalSupportRequestPage({
   intent,
   occurrence,
 }: Readonly<{
-  tree: "learner" | "consultant";
+  tree: "learner" | "expert";
   profileId: string;
   caseKey: string;
   intent?: string | string[];

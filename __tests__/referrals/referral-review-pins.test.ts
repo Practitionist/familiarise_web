@@ -96,7 +96,7 @@ it("gives a waived order no welcome discount and no credit room", async () => {
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
     expertProfileId: "cp-1",
-    consultantUserId: "expert",
+    expertUserId: "expert",
     viaToken: null,
     orgFunded: false,
     hasDiscountCode: false,
@@ -118,7 +118,7 @@ it("pauses new referees at 90% of budget but keeps an in-flight referee's welcom
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
     expertProfileId: "cp-1",
-    consultantUserId: "expert",
+    expertUserId: "expert",
     viaToken: null,
     orgFunded: false,
     hasDiscountCode: false,

@@ -66,8 +66,8 @@ export const ErrorTypes = {
   // Org money funds LEARNER memberships only.
   SPONSOR_SEAT_ROLE: "SPONSOR_SEAT_ROLE_ERROR",
   ORG_CREDIT_LIMIT_REACHED: "ORG_CREDIT_LIMIT_REACHED_ERROR",
-  CONSULTANT_NOT_ON_PANEL: "CONSULTANT_NOT_ON_PANEL_ERROR",
-  CONSULTANT_EXCLUSIVE_ENGAGEMENT: "CONSULTANT_EXCLUSIVE_ENGAGEMENT_ERROR",
+  EXPERT_NOT_ON_PANEL: "EXPERT_NOT_ON_PANEL_ERROR",
+  EXPERT_EXCLUSIVE_ENGAGEMENT: "EXPERT_EXCLUSIVE_ENGAGEMENT_ERROR",
   // #1766 — the buyer already holds this plan with entitlement left.
   MENTORSHIP_ALREADY_ACTIVE: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
   // The expert's hours can't hold even the first week of the plan.
@@ -485,15 +485,15 @@ const BUSINESS_ERROR_ENTRIES = [
     httpStatus: 402,
   },
   {
-    code: "CONSULTANT_NOT_ON_PANEL",
-    errorType: ErrorTypes.CONSULTANT_NOT_ON_PANEL,
+    code: "EXPERT_NOT_ON_PANEL",
+    errorType: ErrorTypes.EXPERT_NOT_ON_PANEL,
     httpStatus: 409,
     userMessage:
       "This expert is not on your organisation's approved panel for this programme. Choose a listed expert or ask your organisation admin.",
   },
   {
-    code: "CONSULTANT_EXCLUSIVE_ENGAGEMENT",
-    errorType: ErrorTypes.CONSULTANT_EXCLUSIVE_ENGAGEMENT,
+    code: "EXPERT_EXCLUSIVE_ENGAGEMENT",
+    errorType: ErrorTypes.EXPERT_EXCLUSIVE_ENGAGEMENT,
     httpStatus: 409,
     userMessage:
       "This expert works exclusively through their organisation; their independent plans cannot be booked.",

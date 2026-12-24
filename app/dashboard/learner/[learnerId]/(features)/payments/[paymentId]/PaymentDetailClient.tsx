@@ -81,7 +81,7 @@ function chargeFacts(
       : []),
     { label: "Payer", value: detail.payer },
     { label: "Date", value: formatWhen(row.createdAt) },
-    { label: "For", value: `${row.planTitle} with ${row.consultantName}` },
+    { label: "For", value: `${row.planTitle} with ${row.expertName}` },
   ];
 }
 

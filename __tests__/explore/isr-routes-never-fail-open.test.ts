@@ -123,7 +123,7 @@ describe("#1119 — a cacheable route must never fail open", () => {
     // name, and a comment is not a regression.
     const renders = files
       .filter((f) =>
-        /<ConsultantUnavailable|from ".*ConsultantUnavailable"/.test(f.src),
+        /<ExpertUnavailable|from ".*ExpertUnavailable"/.test(f.src),
       )
       .map((f) => f.rel);
     expect(renders).toEqual([]);
@@ -131,7 +131,7 @@ describe("#1119 — a cacheable route must never fail open", () => {
       existsSync(
         path.join(
           APP_DIR,
-          "explore/experts/[consultantId]/components/ConsultantUnavailable.tsx",
+          "explore/experts/[expertId]/components/ExpertUnavailable.tsx",
         ),
       ),
     ).toBe(false);

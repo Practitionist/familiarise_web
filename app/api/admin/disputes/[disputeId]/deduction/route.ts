@@ -11,7 +11,7 @@ import {
   DisputeDeductionRefusal,
   recordDeductionMismatch,
   recordDisputeDeductionTx,
-  reportConsultantClawbackPage,
+  reportExpertClawbackPage,
 } from "@/app/api/webhooks/utils";
 
 export const POST = withOpsAction(
@@ -43,8 +43,8 @@ export const POST = withOpsAction(
             if (settlement.deductionMismatch) {
               await recordDeductionMismatch(settlement.deductionMismatch);
             }
-            if (settlement.consultantClawbackPage) {
-              reportConsultantClawbackPage(settlement.consultantClawbackPage);
+            if (settlement.expertClawbackPage) {
+              reportExpertClawbackPage(settlement.expertClawbackPage);
             }
           },
         };

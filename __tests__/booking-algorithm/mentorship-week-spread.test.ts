@@ -16,7 +16,7 @@ import {
 } from "../../lib/booking/allocation/search/find-available-slots";
 import { ScheduleCalculationService } from "../../utils/scheduling-engine/ScheduleCalculationService";
 import type {
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
   EventType,
 } from "../../utils/scheduling-engine/types";
@@ -36,7 +36,7 @@ const DAYS: DayOfWeek[] = [
 ];
 
 /** IST 10:00–12:00 on each of `days`. */
-function consultantOn(days: DayOfWeek[]): ConsultantAllocationData {
+function expertOn(days: DayOfWeek[]): ExpertAllocationData {
   return {
     userId: "consultant-user",
     scheduleType: "WEEKLY",
@@ -66,13 +66,13 @@ const weekConfig: EventConfig = {
 };
 
 const place = (
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   eventType: EventType,
   preference?: AllocationPreference,
 ) =>
   findAvailableSlots(
     emptySearchDb(),
-    consultant,
+    expert,
     6,
     2,
     eventType,
@@ -95,7 +95,7 @@ beforeAll(() => {
 afterAll(() => vi.useRealTimers());
 
 it("places 3 a week on alternate days when every day is open", async () => {
-  const slots = await place(consultantOn(DAYS), "mentorship");
+  const slots = await place(expertOn(DAYS), "mentorship");
   expect(slots).toHaveLength(6);
   // 1 = Monday … 5 = Friday (Sunday = 0).
   expect(weekdaysOf(slots)).toEqual([1, 3, 5]);
@@ -103,7 +103,7 @@ it("places 3 a week on alternate days when every day is open", async () => {
 
 it("still places every session when only consecutive days are open", async () => {
   const slots = await place(
-    consultantOn(["MONDAY", "TUESDAY", "WEDNESDAY"]),
+    expertOn(["MONDAY", "TUESDAY", "WEDNESDAY"]),
     "mentorship",
   );
   expect(slots).toHaveLength(6);
@@ -111,7 +111,7 @@ it("still places every session when only consecutive days are open", async () =>
 });
 
 it("keeps the free day between sessions when a preference is set too", async () => {
-  const slots = await place(consultantOn(DAYS), "mentorship", {
+  const slots = await place(expertOn(DAYS), "mentorship", {
     preferredDays: "WEEKDAYS",
   });
   expect(slots).toHaveLength(6);

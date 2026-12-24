@@ -90,7 +90,7 @@ describe("org payout TDS construction", () => {
   it("Resident host org with valid PAN → 194-O 0.1%", () => {
     const r = computeTdsForPayout({
       grossAmountPaise: 1_000_000,
-      consultant: { panOnFile: true },
+      expert: { panOnFile: true },
     });
     expect(r.tdsSection).toBe("194O");
     expect(r.tdsRate).toBeCloseTo(0.001, 6);
@@ -101,7 +101,7 @@ describe("org payout TDS construction", () => {
   it("Resident host org with missing PAN → 194-O 5% no-PAN carve-out", () => {
     const r = computeTdsForPayout({
       grossAmountPaise: 1_000_000,
-      consultant: { panOnFile: false },
+      expert: { panOnFile: false },
     });
     expect(r.tdsRate).toBeCloseTo(0.05, 6);
     expect(r.tdsAmountPaise).toBe(50_000);
@@ -112,7 +112,7 @@ describe("org payout TDS construction", () => {
     // org-payout-service passes panOnFile: !!panEncrypted.
     const r = computeTdsForPayout({
       grossAmountPaise: 4_000_000,
-      consultant: { panOnFile: true },
+      expert: { panOnFile: true },
     });
     expect(r.tdsSection).toBe("194O");
     expect(r.tdsRate).toBeCloseTo(0.001, 6);
@@ -123,7 +123,7 @@ describe("org payout TDS construction", () => {
   it("rounds down (Math.floor) — never over-withholds", () => {
     const r = computeTdsForPayout({
       grossAmountPaise: 9_999, // 0.1% = 9.999 paise → 9
-      consultant: { panOnFile: true },
+      expert: { panOnFile: true },
     });
     expect(r.tdsAmountPaise).toBe(9);
   });

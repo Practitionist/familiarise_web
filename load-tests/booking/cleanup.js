@@ -3,7 +3,7 @@
 // This is not optional housekeeping. A preview or branch-deploy target writes to
 // familiarise-dev, which other people use, so every row it leaves is a real
 // appointment on a real consultant's calendar, a real seat on a real event, and
-// — because a mock purchase commits as SUCCEEDED and creates ConsultantEarnings
+// — because a mock purchase commits as SUCCEEDED and creates ExpertEarnings
 // in the same request — a real earnings line. The run is not finished until this
 // script has.
 //

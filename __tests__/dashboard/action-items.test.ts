@@ -7,12 +7,12 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  deriveConsultantActionItems,
+  deriveExpertActionItems,
   deriveLearnerActionItems,
   imminentSessionItem,
 } from "@/lib/dashboard/action-items";
 
-const CONSULTANT_BASE = "/dashboard/consultant/c1";
+const EXPERT_BASE = "/dashboard/expert/c1";
 const LEARNER_BASE = "/dashboard/learner/e1";
 
 const inMinutes = (m: number) => new Date(Date.now() + m * 60_000);
@@ -154,45 +154,45 @@ describe("imminentSessionItem", () => {
   });
 });
 
-describe("deriveConsultantActionItems", () => {
+describe("deriveExpertActionItems", () => {
   it("is empty when nothing is blocked on the expert", () => {
     expect(
-      deriveConsultantActionItems({
+      deriveExpertActionItems({
         pendingApprovals: 0,
         upcomingSessions: [{ startsAt: inMinutes(600), title: "Far off" }],
-        basePath: CONSULTANT_BASE,
+        basePath: EXPERT_BASE,
       }),
     ).toEqual([]);
   });
 
   it("counts the requests to answer and links to Requests", () => {
-    const [item] = deriveConsultantActionItems({
+    const [item] = deriveExpertActionItems({
       pendingApprovals: 3,
       upcomingSessions: [],
-      basePath: CONSULTANT_BASE,
+      basePath: EXPERT_BASE,
     });
     expect(item.title).toBe("3 requests to answer");
     expect(item.body).toBe(
       "Answer new requests and place the sessions learners have paid for.",
     );
-    expect(item.ctaHref).toBe(`${CONSULTANT_BASE}/requests`);
+    expect(item.ctaHref).toBe(`${EXPERT_BASE}/requests`);
   });
 
   it("uses singular wording for one item", () => {
-    const [item] = deriveConsultantActionItems({
+    const [item] = deriveExpertActionItems({
       pendingApprovals: 1,
       upcomingSessions: [],
-      basePath: CONSULTANT_BASE,
+      basePath: EXPERT_BASE,
     });
     expect(item.title).toBe("1 request to answer");
   });
 
   it("orders the imminent session ahead of the backlog", () => {
-    const items = deriveConsultantActionItems({
+    const items = deriveExpertActionItems({
       pendingApprovals: 2,
       documentsAwaitingReview: 1,
       upcomingSessions: [{ startsAt: inMinutes(5), title: "Now" }],
-      basePath: CONSULTANT_BASE,
+      basePath: EXPERT_BASE,
     });
     expect(items.map((i) => i.key)).toEqual([
       "session-imminent",
@@ -202,42 +202,42 @@ describe("deriveConsultantActionItems", () => {
   });
 
   it("adds a collaboration-invite row that links to Collaborations", () => {
-    const [item] = deriveConsultantActionItems({
+    const [item] = deriveExpertActionItems({
       pendingApprovals: 0,
       collabInvites: 2,
       upcomingSessions: [],
-      basePath: CONSULTANT_BASE,
+      basePath: EXPERT_BASE,
     });
     expect(item).toMatchObject({
       key: "collab-invites",
       severity: "info",
       title: "2 collaboration invites to answer",
-      ctaHref: `${CONSULTANT_BASE}/collaborations`,
+      ctaHref: `${EXPERT_BASE}/collaborations`,
     });
   });
 
   it("adds a review-reply row that opens the Needs reply tab", () => {
-    const [item] = deriveConsultantActionItems({
+    const [item] = deriveExpertActionItems({
       pendingApprovals: 0,
       reviewsToReply: 1,
       upcomingSessions: [],
-      basePath: CONSULTANT_BASE,
+      basePath: EXPERT_BASE,
     });
     expect(item).toMatchObject({
       key: "reviews-reply",
       severity: "info",
       title: "1 review awaits your reply",
-      ctaHref: `${CONSULTANT_BASE}/reviews?tab=needs-reply`,
+      ctaHref: `${EXPERT_BASE}/reviews?tab=needs-reply`,
     });
   });
 
   it("keeps both new rows info-level, after the warning rows", () => {
-    const items = deriveConsultantActionItems({
+    const items = deriveExpertActionItems({
       pendingApprovals: 1,
       collabInvites: 1,
       reviewsToReply: 3,
       upcomingSessions: [],
-      basePath: CONSULTANT_BASE,
+      basePath: EXPERT_BASE,
     });
     expect(items.map((i) => [i.key, i.severity])).toEqual([
       ["pending-requests", "warning"],
@@ -248,12 +248,12 @@ describe("deriveConsultantActionItems", () => {
 
   it("omits both rows at zero", () => {
     expect(
-      deriveConsultantActionItems({
+      deriveExpertActionItems({
         pendingApprovals: 0,
         collabInvites: 0,
         reviewsToReply: 0,
         upcomingSessions: [],
-        basePath: CONSULTANT_BASE,
+        basePath: EXPERT_BASE,
       }),
     ).toEqual([]);
   });

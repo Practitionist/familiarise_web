@@ -41,7 +41,7 @@ function show(change: Partial<Parameters<typeof MobileAutoSchedule>[0]> = {}) {
     <MobileAutoSchedule
       eventType="mentorship"
       eventId="sub-1"
-      consultantId="cp-1"
+      expertId="cp-1"
       zone="Asia/Kolkata"
       entitlement={entitlement(2)}
       topUp
@@ -120,7 +120,7 @@ it("offers the hours page, not a part, when nothing fits", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(
     screen.getByRole("link", { name: "Edit my hours" }).getAttribute("href"),
-  ).toBe("/dashboard/consultant/cp-1/availability");
+  ).toBe("/dashboard/expert/cp-1/availability");
 });
 
 it("never offers part of a released session's new time, which the server refuses", async () => {

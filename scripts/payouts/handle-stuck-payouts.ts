@@ -38,15 +38,15 @@ import {
 import {
   type StagedPayoutRetry,
   NOT_PARKED,
-  CONSULTANT_STATUS_FOR_READ,
+  EXPERT_STATUS_FOR_READ,
   classifyPayoutStatusRead,
   retryCeilingReached,
   retryCeilingReason,
 } from "@/lib/payments/payouts/shared-lifecycle";
 import {
-  failConsultantPayoutNeverSent,
-  parkConsultantPayoutForOperator,
-  retryStagedConsultantPayout,
+  failExpertPayoutNeverSent,
+  parkExpertPayoutForOperator,
+  retryStagedExpertPayout,
 } from "@/lib/payments/payouts/payout-service";
 import {
   debitAccountFingerprint,
@@ -63,7 +63,7 @@ import {
   DEFAULT_RECONCILE_LIMIT,
   LEAST_RECENTLY_RECONCILED,
   pollInRotation,
-  stampConsultantPayoutsReconciled,
+  stampExpertPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
 import {
@@ -149,7 +149,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
           ],
         }
       : {};
-  const [consultant, org] = [
+  const [expert, org] = [
     await prisma.expertPayout.findMany({
       where: {
         status: PayoutStatus.PROCESSING,
@@ -177,7 +177,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
     }),
   ];
   const todo = [
-    ...consultant.map((p) => ({ ...p, park: parkConsultantPayoutForOperator })),
+    ...expert.map((p) => ({ ...p, park: parkExpertPayoutForOperator })),
     ...org.map((p) => ({ ...p, park: parkOrgPayoutForOperator })),
   ];
   const parked: string[] = [];
@@ -192,7 +192,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
     parked,
     remaining:
       done < todo.length ||
-      consultant.length === DEBIT_CHANGE_PAGE ||
+      expert.length === DEBIT_CHANGE_PAGE ||
       org.length === DEBIT_CHANGE_PAGE,
   };
 }
@@ -255,11 +255,11 @@ export async function hasStuckPayoutWork(
     now.getTime() - STUCK_THRESHOLD_HOURS * 60 * 60 * 1000,
   );
   if (outOfTime()) return true;
-  const consultant = await db.expertPayout.findFirst({
+  const expert = await db.expertPayout.findFirst({
     where: stuckPayoutWhere(stuckThreshold),
     select: { id: true },
   });
-  if (consultant) return true;
+  if (expert) return true;
   if (outOfTime()) return true;
   const org = await db.organizationPayout.findFirst({
     where: stuckPayoutWhere(stuckThreshold),
@@ -430,9 +430,9 @@ async function handleStuckPayoutsUnlocked(
     );
   const orgWentFirst = orgFirst ? await orgRail(firstRail) : null;
 
-  const consultantStarted = await pollInRotation(
+  const expertStarted = await pollInRotation(
     stuckPayouts,
-    stampConsultantPayoutsReconciled,
+    stampExpertPayoutsReconciled,
     orgFirst ? secondRail : firstRail,
     (payout, err) =>
       errors.push(
@@ -483,7 +483,7 @@ async function handleStuckPayoutsUnlocked(
           return;
         }
         if (ref.kind === "other_debit_account") {
-          const out = await parkConsultantPayoutForOperator(
+          const out = await parkExpertPayoutForOperator(
             payout.id,
             ref.cause,
             ref.detail,
@@ -525,7 +525,7 @@ async function handleStuckPayoutsUnlocked(
 
         if (payout.netAmountPaise !== null) {
           // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
-          const retry = await retryStagedConsultantPayout(payout.id, failures, {
+          const retry = await retryStagedExpertPayout(payout.id, failures, {
             deadlineAt: runEndsAt,
             signal,
           });
@@ -544,7 +544,7 @@ async function handleStuckPayoutsUnlocked(
           else skippedCount++;
         } else if (retryCeilingReached(payout.retryCount)) {
           // Claimed but never staged, so nothing was ever sent: at the ceiling it fails and the expert is told.
-          const failed = await failConsultantPayoutNeverSent(
+          const failed = await failExpertPayoutNeverSent(
             payout.id,
             retryCeilingReason(payout.failureReason),
           );
@@ -607,7 +607,7 @@ async function handleStuckPayoutsUnlocked(
         lookup = await getRazorpayPayoutStatus(providerPayoutId, payout);
       }
       if (lookup?.kind === "other_debit_account") {
-        const out = await parkConsultantPayoutForOperator(
+        const out = await parkExpertPayoutForOperator(
           payout.id,
           lookup.cause,
           lookup.detail,
@@ -640,7 +640,7 @@ async function handleStuckPayoutsUnlocked(
           { level: "error" },
         );
         // Marked once, so an operator can list it and settle it through the door.
-        await parkConsultantPayoutForOperator(
+        await parkExpertPayoutForOperator(
           payout.id,
           "UNKNOWN_GATEWAY_ID",
           `RazorpayX does not know ${providerPayoutId}: ${read.detail}`,
@@ -658,7 +658,7 @@ async function handleStuckPayoutsUnlocked(
       }
 
       // The webhook engine records the money for every transition and is idempotent against a live webhook.
-      const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
+      const mappedStatus = EXPERT_STATUS_FOR_READ[read.kind];
       console.log(`   Gateway status: ${read.gatewayStatus}`);
       if (mappedStatus !== payout.status) {
         const gatewayFailure =
@@ -695,7 +695,7 @@ async function handleStuckPayoutsUnlocked(
   held.push(...org.held);
   parked.push(...org.parked);
   errors.push(...org.errors);
-  const totalProcessed = consultantStarted + org.processed;
+  const totalProcessed = expertStarted + org.processed;
 
   // Summary
   console.log("\n📊 Stuck Payouts Summary:");

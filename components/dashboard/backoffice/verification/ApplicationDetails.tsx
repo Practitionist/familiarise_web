@@ -16,7 +16,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import { linkedinProfileUrlSchema } from "@/schemas/user";
 import { calendarYear } from "@/utils/calendar-day";
 
-type Applicant = VerificationItem["consultant"];
+type Applicant = VerificationItem["expert"];
 
 interface BackgroundEntry {
   id: string;
@@ -63,7 +63,7 @@ const certificationEntries = (applicant: Applicant): BackgroundEntry[] =>
 
 /** What the applicant says about themselves, as label and value. */
 function claimedItems(application: VerificationItem): KeyValueItem[] {
-  const applicant = application.consultant;
+  const applicant = application.expert;
   const items: KeyValueItem[] = [
     {
       label: "Email",
@@ -162,7 +162,7 @@ export function ApplicationDetails({
   /** The applicant's account page, when the viewer may open it. */
   accountHref?: string;
 }>) {
-  const applicant = application.consultant;
+  const applicant = application.expert;
   return (
     <Section
       variant="card"

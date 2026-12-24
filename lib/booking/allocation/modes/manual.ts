@@ -45,7 +45,7 @@ import {
 } from "@/lib/booking/allocation/refusal-copy";
 import {
   getLearnerUserId,
-  getConsultantProfileId,
+  getExpertProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
   updateEventStatus,
@@ -163,9 +163,9 @@ export async function manualAllocate(
   );
   if (replay) return replay;
 
-  // Pre-fetch consultantProfileId for lock key (lightweight, outside transaction)
-  const consultantProfileId = await getConsultantProfileId(eventType, eventId);
-  if (!consultantProfileId) {
+  // Pre-fetch expertProfileId for lock key (lightweight, outside transaction)
+  const expertProfileId = await getExpertProfileId(eventType, eventId);
+  if (!expertProfileId) {
     return {
       success: false,
       error: `${eventType} not found or has no expert`,
@@ -183,17 +183,12 @@ export async function manualAllocate(
   // last-seat race pay one read for their 409 instead of a lock, a
   // validation and a transaction. Advisory only: a clean answer proves
   // nothing (the in-txn re-check and the constraint stay authoritative).
-  await probeConfirmedOverlap(
-    consultantProfileId,
-    eventType,
-    eventId,
-    slotStrings,
-  );
+  await probeConfirmedOverlap(expertProfileId, eventType, eventId, slotStrings);
 
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
-    consultantProfileId,
+    expertProfileId,
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
@@ -235,14 +230,8 @@ export async function manualAllocate(
       throw new AllocationNotFoundError(`${eventType} not found`);
     }
 
-    const {
-      consultant,
-      config,
-      learnerUserId,
-      organizationId,
-      planId,
-      settled,
-    } = eventData;
+    const { expert, config, learnerUserId, organizationId, planId, settled } =
+      eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
 
     // Convert to Date objects with validation
@@ -481,7 +470,7 @@ export async function manualAllocate(
       eventType,
       eventId,
       slots,
-      consultant,
+      expert,
       config,
       appointmentIdsToExclude,
       // #676 AE-1 — also check the learner's calendar
@@ -489,7 +478,7 @@ export async function manualAllocate(
         learnerUserId,
         excludeOccurrenceIds: occurrenceIdsToExclude,
         // Co-host arm: the expert's own ACCEPTED seats occupy too.
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         leadTimeMs,
         // The expert explicitly accepting these times as-is.
         overrideAvailabilityWindow: override,
@@ -525,7 +514,7 @@ export async function manualAllocate(
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       learnerUserId,
     });
     slotGrant = await lockPickedSlots(slots, batchProfiles);
@@ -563,18 +552,18 @@ export async function manualAllocate(
           tx,
         ).revalidateConflicts(
           slots,
-          consultant.userId,
+          expert.userId,
           appointmentIdsToExclude,
           learnerUserId,
           occurrenceIdsToExclude,
-          consultantProfileId,
+          expertProfileId,
         );
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
         }
         // The expert's explicit override waives availability, here as out of tx.
         if (!override) {
-          await assertSlotsStillPublished(tx, consultantProfileId, newSlots);
+          await assertSlotsStillPublished(tx, expertProfileId, newSlots);
         }
 
         // AE-2 (#784) — a webinar/class co-host is not a slot participant, so
@@ -588,7 +577,7 @@ export async function manualAllocate(
           ownAppointmentIds,
         );
         // The batch holds every co-host, so a lone host has no one to re-read.
-        if (batchProfiles.some((id) => id !== consultantProfileId)) {
+        if (batchProfiles.some((id) => id !== expertProfileId)) {
           await assertInsideCohostHours(tx, cohostHours);
         }
 
@@ -641,7 +630,7 @@ export async function manualAllocate(
           eventType,
           eventId,
           slots,
-          consultant.userId,
+          expert.userId,
           learnerUserId,
           config,
           organizationId,
@@ -663,7 +652,7 @@ export async function manualAllocate(
             tx,
             appointments,
             enrolledUserIds,
-            consultant.userId,
+            expert.userId,
             organizationId,
           );
         }
@@ -688,7 +677,7 @@ export async function manualAllocate(
           excludeRescheduleRequestId,
         );
         await txOptions.inTx?.(tx, {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           freedWindows: isReschedule ? freedWindows : [],
           placed: appointments.flatMap((a) => a.occurrences ?? []),
         });

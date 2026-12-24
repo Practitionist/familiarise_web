@@ -105,7 +105,7 @@ function ComposerHarness({
   return (
     <ReviewComposer
       appointmentId="appt_1"
-      consultantName="Michael Anderson"
+      expertName="Michael Anderson"
       existing={existing}
       profileIsPublic
       invalidateKeys={[]}

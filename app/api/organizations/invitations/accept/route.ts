@@ -24,7 +24,7 @@ import { transitionMembership } from "@/lib/enterprise/transitions";
 import {
   applyMembershipPersonaEffects,
   type PersonaEffectResult,
-  recomputeConsultantIsIndependent,
+  recomputeExpertIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgInviteAccepted } from "@/lib/novu/org-workflows";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
@@ -323,17 +323,17 @@ export async function POST(req: NextRequest) {
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).
       if (persona === "EXPERT") {
-        const existingConsultant = await tx.expertProfile.findUnique({
+        const existingExpert = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         });
-        if (!existingConsultant) {
+        if (!existingExpert) {
           // Deliberately strict (not a lazy placeholder): an expert identity
           // carries domain/rates/verification/payout prerequisites no invite
-          // click can substitute for. Emits the NOT_A_CONSULTANT code (not
+          // click can substitute for. Emits the NOT_AN_EXPERT code (not
           // free-form copy) so lib/labels/org-errors.ts humanizes it; the
           // invite page links the (already onboarded) user to add mode.
-          throw Object.assign(new Error("NOT_A_CONSULTANT"), {
+          throw Object.assign(new Error("NOT_AN_EXPERT"), {
             httpStatus: 400,
           });
         }
@@ -490,7 +490,7 @@ export async function POST(req: NextRequest) {
       where: { id: orgMembershipId },
     });
     if (rejoined.persona === "EXPERT" && rejoined.expertProfileId) {
-      await recomputeConsultantIsIndependent(tx, rejoined.expertProfileId);
+      await recomputeExpertIsIndependent(tx, rejoined.expertProfileId);
     }
     return rejoined;
   }

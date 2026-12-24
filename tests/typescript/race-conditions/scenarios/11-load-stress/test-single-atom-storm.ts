@@ -26,10 +26,7 @@ import {
   saveScenarioReports,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import {
-  generateConsultantId,
-  generateUserId,
-} from "../../utilities/fixtures.js";
+import { generateExpertId, generateUserId } from "../../utilities/fixtures.js";
 import type { TestConfig } from "../../utilities/types.js";
 
 const CONCURRENT_USERS = 50;
@@ -38,14 +35,14 @@ async function runTest() {
   resetIntervalRegistry();
 
   const slot = utcInterval("10:00", "10:30");
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   const config: TestConfig = {
     testName: "Single-Atom Storm",
     category: "11-load-stress",
     concurrentUsers: CONCURRENT_USERS,
     slotTime: slot.start.toISOString(),
-    consultantId,
+    expertId,
     // 1 booking + 1 structural assertion.
     expectedSuccesses: 2,
     expectedConflicts: CONCURRENT_USERS - 1,
@@ -55,7 +52,7 @@ async function runTest() {
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": CONCURRENT_USERS,
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     Slot: `${slot.label} (1 atom)`,
     "Expected Outcome": `1 booking, ${CONCURRENT_USERS - 1} conflicts`,
   });
@@ -66,7 +63,7 @@ async function runTest() {
     Array.from({ length: CONCURRENT_USERS }, (_, index) =>
       attemptIntervalBooking({
         userId: generateUserId(index + 1),
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: slot,
       }),
     ),
@@ -74,7 +71,7 @@ async function runTest() {
 
   const duration = Date.now() - startTime;
 
-  const [atomKey] = atomKeys(consultantId, slot);
+  const [atomKey] = atomKeys(expertId, slot);
   results.push(
     assertionResult(
       "storm-left-no-zombie-key",

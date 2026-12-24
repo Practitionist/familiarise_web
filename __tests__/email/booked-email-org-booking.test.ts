@@ -89,7 +89,7 @@ it("links the host of an organisation's booking to the booking, and tells only t
     );
   }
   expect(byRole.learner.paidBy).toBe("Acme Corp");
-  expect(byRole.consultant.paidBy).toBeUndefined();
+  expect(byRole.expert.paidBy).toBeUndefined();
 });
 
 it("tells only the expert when a mentorship is bought before any session", async () => {
@@ -109,6 +109,6 @@ it("tells only the expert when a mentorship is bought before any session", async
 
   expect(mockRecipients).toHaveBeenCalledWith(["host"]);
   expect(rendered()).toEqual([
-    expect.objectContaining({ role: "consultant", subscribed: true }),
+    expect.objectContaining({ role: "expert", subscribed: true }),
   ]);
 });

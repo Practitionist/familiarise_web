@@ -21,7 +21,7 @@
 // it. That is why it was extracted out of the server action.
 import { describe, expect, it } from "vitest";
 import { resolveMaxCallDurationSeconds } from "../../lib/meetings/duration-cap";
-import { CONSULTANT_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";
+import { EXPERT_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";
 
 const MIN = 60;
 const start = new Date("2026-09-01T10:00:00Z");
@@ -29,14 +29,14 @@ const after = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 
 describe("resolveMaxCallDurationSeconds", () => {
   it("always leaves room for the earliest legitimate arrival", () => {
-    // The expert may be in the room CONSULTANT_JOIN_WINDOW_MS before the
+    // The expert may be in the room EXPERT_JOIN_WINDOW_MS before the
     // booked start, and the clock starts when they arrive. A cap that did not
     // cover that window would eat the end of the session.
     const booked = 120;
     const cap = resolveMaxCallDurationSeconds({ endsAt: after(booked) }, start);
 
     expect((cap as number) * 1000).toBeGreaterThanOrEqual(
-      booked * MIN * 1000 + CONSULTANT_JOIN_WINDOW_MS,
+      booked * MIN * 1000 + EXPERT_JOIN_WINDOW_MS,
     );
   });
 

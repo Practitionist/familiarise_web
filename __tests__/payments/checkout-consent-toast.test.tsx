@@ -40,8 +40,8 @@ describe("useHandleApiError consent link", () => {
   });
 
   it("links an expert to their own Account data-consent section", () => {
-    expect(consentHrefFor({ role: "CONSULTANT", expertProfileId: "c1" })).toBe(
-      "/dashboard/consultant/c1/settings/account#data-consent",
+    expect(consentHrefFor({ role: "EXPERT", expertProfileId: "c1" })).toBe(
+      "/dashboard/expert/c1/settings/account#data-consent",
     );
   });
 

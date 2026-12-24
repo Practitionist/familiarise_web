@@ -62,7 +62,7 @@ function renderGrid(
   allocation.partialOffer = offer;
   render(
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="consultant-1"
       eventType={eventType}
       eventId="event-1"
       mode="allocate"

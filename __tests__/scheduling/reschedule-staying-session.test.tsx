@@ -113,7 +113,7 @@ function calendarData() {
     cell(STAYING + HOUR, "available"),
   ];
   return {
-    consultantDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
     serverCells: new Map(cells.map((c) => [c.startMs, c])),
     cellsWindow: {
       startMs: Date.UTC(2026, 10, 21, 18, 30),
@@ -140,7 +140,7 @@ function calendarData() {
 function renderReschedule() {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
+      expertId="c1"
       eventType="mentorship"
       eventId="sub-1"
       sessionDurationInHours={1}

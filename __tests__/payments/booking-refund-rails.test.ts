@@ -545,7 +545,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     mockTxPaymentFindUnique.mockResolvedValueOnce({
       refundOwedKey: "cancel:appt-1:pay-1",
       refundOwedPaise: null,
-      refundOwedReason: cancelRefundReason(100, "consultant"),
+      refundOwedReason: cancelRefundReason(100, "expert"),
       refundOwedAttempts: 0,
     });
 

@@ -14,7 +14,7 @@ interface Option {
 }
 // The toggle prints each option's words and feature list as the panel hands them over.
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle",
+  "@/app/explore/experts/[expertId]/components/ConsultationPricingToggle",
   () => ({
     __esModule: true,
     default: ({ consultationOptions }: { consultationOptions: Option[] }) => (
@@ -33,7 +33,7 @@ vi.mock(
   }),
 );
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/MentorshipPricingToggle",
+  "@/app/explore/experts/[expertId]/components/MentorshipPricingToggle",
   () => ({
     __esModule: true,
     default: ({ autoOpenTrial }: { autoOpenTrial?: boolean }) => (
@@ -42,8 +42,8 @@ vi.mock(
   }),
 );
 
-import { ExpertPricing } from "@/app/explore/experts/[consultantId]/components/ExpertPricing";
-import type { ConsultantDetailData } from "@/app/explore/experts/[consultantId]/types";
+import { ExpertPricing } from "@/app/explore/experts/[expertId]/components/ExpertPricing";
+import type { ExpertDetailData } from "@/app/explore/experts/[expertId]/types";
 
 const plan = (
   id: string,
@@ -86,11 +86,11 @@ function panel(
     mentorshipPlans,
     isAcceptingRequests: true,
     bookingMode: "INSTANT",
-  } as unknown as ConsultantDetailData;
+  } as unknown as ExpertDetailData;
   return render(
     <ExpertPricing
       userDetails={{ image: null }}
-      consultantDetails={details}
+      expertDetails={details}
       handleConsultationBooking={vi.fn()}
       handleMentorshipBooking={vi.fn(async () => undefined)}
       displayZone={{

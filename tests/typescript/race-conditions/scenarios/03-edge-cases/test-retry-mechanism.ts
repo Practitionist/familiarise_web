@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -38,25 +38,25 @@ async function runTest() {
     category: "03-edge-cases",
     concurrentUsers: 2,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 1,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 15, 30);
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
   const user1 = generateUserId(1);
   const user2 = generateUserId(2);
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Test Users": "User 1 (immediate), User 2 (concurrent then retry)",
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Expert ID": consultantId,
+    "Expert ID": expertId,
     "Retry Delay": "After 500ms",
     "Expected Outcome":
       "User 1 succeeds, User 2 conflicts (then could retry on different slot)",
@@ -67,8 +67,8 @@ async function runTest() {
   // Phase 1: Concurrent attempts (User 1 should win, User 2 should conflict)
   console.log("   Phase 1: Concurrent booking attempts...");
   const [result1, result2] = await Promise.all([
-    simulateBookingAttempt(slot.start, consultantId, user1),
-    simulateBookingAttempt(slot.start, consultantId, user2),
+    simulateBookingAttempt(slot.start, expertId, user1),
+    simulateBookingAttempt(slot.start, expertId, user2),
   ]);
 
   const results: BookingResult[] = [result1, result2];
@@ -87,7 +87,7 @@ async function runTest() {
     const slot2 = generateTestSlot(7, 16, 0); // Different slot
     const retryResult = await simulateBookingAttempt(
       slot2.start,
-      consultantId,
+      expertId,
       user2,
     );
 

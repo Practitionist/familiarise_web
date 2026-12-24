@@ -46,7 +46,7 @@ import {
   seedCompletedPayout,
   tdsReversedPaise,
 } from "./harness-payouts";
-import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
+import { earningsGrossPaise } from "../../../lib/payments/payouts/expert-tds";
 import { prorate } from "../../../lib/payments/utils/money";
 
 // The database tier stubs the refund doors; this suite drives the real ones.

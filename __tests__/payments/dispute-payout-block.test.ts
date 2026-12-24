@@ -199,7 +199,7 @@ describe("expert rail — TDS_ENGINE defaults to 194O", () => {
 
     // ₹5,000 payout under the ₹50K LEGACY gate would withhold nothing; pure
     // 194-O taxes the full amount — at the 5 % no-PAN rate here, since the
-    // fixture has no ConsultantTaxInfo on file.
+    // fixture has no ExpertTaxInfo on file.
     // #1846 — the TDS outcome is staged by CAS before the gateway call.
     const processingWrite = (
       mocks.expertPayout.updateMany.mock.calls as [

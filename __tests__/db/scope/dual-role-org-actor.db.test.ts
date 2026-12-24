@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { getConsultantDashboard } from "../../../lib/data/consultant-dashboard";
+import { getExpertDashboard } from "../../../lib/data/expert-dashboard";
 import { listAppointmentsScoped } from "../../../lib/api/scope/list-appointments";
 import { recordRelatedPartyBooking } from "../../../lib/enterprise/related-party";
 import {
@@ -43,7 +43,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
 
-  const home = await getConsultantDashboard(dual.expertProfileId);
+  const home = await getExpertDashboard(dual.expertProfileId);
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,

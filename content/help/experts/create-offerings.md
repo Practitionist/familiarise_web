@@ -2,7 +2,7 @@
 title: How do I create, publish, and duplicate offerings?
 excerpt: The four offering types, drafts, publishing, duplicating, archiving, and deleting.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - booking/session-types
   - experts/availability-and-pricing

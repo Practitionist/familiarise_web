@@ -130,7 +130,7 @@ export interface InboxRowInput {
   currency: string;
   /** Built through lifecycleOf / planOf — never by hand. */
   presentation: BookingPresentationInput;
-  names: { payer: string; consultant: string };
+  names: { payer: string; expert: string };
   hrefs: { detail: string | null; allocate: string | null };
   requestNotes: string | null;
   bookingSource: "DIRECT_CHECKOUT" | "REQUEST_SUBMITTED" | null;
@@ -215,9 +215,9 @@ const inboxRowShape = z.object({
     childPayments: records,
     sponsorOrgName: z.string().nullable(),
     holdExpiresAt: stampSchema.nullable(),
-    names: z.object({ payer: z.string(), consultant: z.string() }),
+    names: z.object({ payer: z.string(), expert: z.string() }),
   }),
-  names: z.object({ payer: z.string(), consultant: z.string() }),
+  names: z.object({ payer: z.string(), expert: z.string() }),
   hrefs: z.object({
     detail: z.string().nullable(),
     allocate: z.string().nullable(),

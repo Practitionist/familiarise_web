@@ -24,13 +24,13 @@ import { createSubmissionKeys } from "@/lib/api/submission-key";
  */
 export function TrialRescheduleClient({
   appointmentId,
-  consultantId,
+  expertId,
   trialDurationMinutes,
   title,
   backHref,
 }: Readonly<{
   appointmentId: string;
-  consultantId: string;
+  expertId: string;
   trialDurationMinutes: number;
   title: string;
   backHref: string;
@@ -45,7 +45,7 @@ export function TrialRescheduleClient({
     appointmentId,
     rawOccurrences: [],
     title,
-    consultant: "",
+    expert: "",
     type: "Trial",
   });
 
@@ -85,7 +85,7 @@ export function TrialRescheduleClient({
         times={selected ? [new Date(selected.startsAt)] : undefined}
       />
       <SingleTimePicker
-        consultantId={consultantId}
+        expertId={expertId}
         learnerUserId={session?.user?.id}
         sessionMinutes={trialDurationMinutes}
         zone={zone.zone}

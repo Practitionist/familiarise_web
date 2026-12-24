@@ -15,7 +15,7 @@ const BASE: BookingRefundQuoteInput = {
   slotsTotal: 4,
   sessionsRemaining: 2,
   isMentorship: true,
-  isConsultantInitiated: false,
+  isExpertInitiated: false,
   isFreeCreditFunded: false,
   grossPaise: 600_000,
   refundablePaise: 600_000,

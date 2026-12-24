@@ -296,7 +296,7 @@ describe("an organisation creates an offering its expert delivers", () => {
       status: 409,
       code: "HOST_OUTSIDE_HOURS",
       message: expect.stringMatching(
-        /^Database tier consultant's published hours don't cover .* 10:00 AM UTC\. Pick another time\.$/,
+        /^Database tier expert's published hours don't cover .* 10:00 AM UTC\. Pick another time\.$/,
       ),
     });
     expect(await plansOf(org)).toEqual([0, 0]);

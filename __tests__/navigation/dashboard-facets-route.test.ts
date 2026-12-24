@@ -41,7 +41,7 @@ describe("GET /api/user/dashboard-facets", () => {
     mockSession.mockResolvedValue({
       user: {
         id: "u1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         onboardingCompleted: true,
         expertProfileId: "c1",
       },

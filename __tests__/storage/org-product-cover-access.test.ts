@@ -18,7 +18,7 @@ const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
   otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
-  consultantOwner: {
+  expertOwner: {
     id: "u_cp_owner",
     role: "USER",
     expertProfileId: "cp_owner",
@@ -169,7 +169,7 @@ describe("an organisation's product cover", () => {
     expect(mockRemove).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["member", "otherOrg", "consultantOwner", "stranger"])(
+  it.each(["member", "otherOrg", "expertOwner", "stranger"])(
     "%s is refused at every door",
     async (who) => {
       mockActor = ACTORS[who];
@@ -183,7 +183,7 @@ describe("an organisation's product cover", () => {
 
 describe("an expert's product cover (unchanged)", () => {
   it("its expert uploads, replaces and removes it", async () => {
-    mockActor = ACTORS.consultantOwner;
+    mockActor = ACTORS.expertOwner;
     expect(await doors("dp_cp")).toEqual([200, 200, 200]);
   });
 

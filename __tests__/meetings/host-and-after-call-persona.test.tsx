@@ -30,7 +30,7 @@ const dual = {
 describe("useSessionInfo host fallback", () => {
   it("grants no host controls to an expert when the call carries no host data", () => {
     mockCustom = {};
-    mockUser = { ...dual, role: "CONSULTANT" };
+    mockUser = { ...dual, role: "EXPERT" };
     const { result } = renderHook(() => useSessionInfo());
     expect(result.current.isHost).toBe(false);
   });
@@ -47,13 +47,10 @@ describe("afterCallHref", () => {
   it("sends the host to the expert home and a participant to the learner home", () => {
     const call = { organizationId: null };
     expect(afterCallHref(dual, { ...call, isHost: true })).toBe(
-      "/dashboard/consultant/cp-1/home",
+      "/dashboard/expert/cp-1/home",
     );
     expect(
-      afterCallHref(
-        { ...dual, role: "CONSULTANT" },
-        { ...call, isHost: false },
-      ),
+      afterCallHref({ ...dual, role: "EXPERT" }, { ...call, isHost: false }),
     ).toBe("/dashboard/learner/ce-1/home");
   });
 
@@ -61,10 +58,10 @@ describe("afterCallHref", () => {
     // An expert guest speaker joins as a participant and holds no learner profile.
     expect(
       afterCallHref(
-        { role: "CONSULTANT", expertProfileId: "cp-2" },
+        { role: "EXPERT", expertProfileId: "cp-2" },
         { isHost: false, organizationId: null },
       ),
-    ).toBe("/dashboard/consultant/cp-2/home");
+    ).toBe("/dashboard/expert/cp-2/home");
   });
 
   it("keeps the org call's appointments, the staff inbox and the signed-out root", () => {

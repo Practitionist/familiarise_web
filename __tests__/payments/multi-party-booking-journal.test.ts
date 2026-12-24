@@ -329,7 +329,7 @@ describe("#773 multi-party booking journal", () => {
     expect(legAmount(txn, "CREDIT", "GST_PAYABLE|_|_|INR")).toBe(18_000);
 
     // The cached rows mirror the journal (EARNINGS_LEDGER_DRIFT contract):
-    // each collaborator's ConsultantEarnings carries its single-fee slice + net share.
+    // each collaborator's ExpertEarnings carries its single-fee slice + net share.
     const hostedRow = capturedEarnings.find(
       (e) => e.expertProfileId === COLLAB_HOST_PROFILE,
     );

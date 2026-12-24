@@ -103,7 +103,7 @@ export const REQUIRED_WORKFLOW_NOTICES: Readonly<Record<string, SystemNotice>> =
       label: "decisions on your blog articles",
       audience: "expert",
     },
-    [NOVU_WORKFLOWS.NEW_CONSULTANT_APPLICATION]: {
+    [NOVU_WORKFLOWS.NEW_EXPERT_APPLICATION]: {
       label: "new expert applications",
       audience: "reviewer",
     },

@@ -2,7 +2,7 @@
 title: How do trial sessions work?
 excerpt: Offering a trial on a subscription, how learners book it, and what happens after.
 updated: November 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/booking-requests
   - experts/create-offerings

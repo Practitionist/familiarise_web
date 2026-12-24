@@ -229,7 +229,7 @@ vi.mock("../../lib/prisma", async () => {
 
 import prisma from "../../lib/prisma";
 import { expireStaleRequests } from "../../scripts/appointments/expire-stale-requests";
-import { confirmConsultantNoShow } from "../../lib/booking/consultant-no-show";
+import { confirmExpertNoShow } from "../../lib/booking/expert-no-show";
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 
 const db = prisma as unknown as Record<string, Record<string, Mock>> & {
@@ -318,7 +318,7 @@ function noShowCandidate(paymentId: string) {
 
 /** The window-close pass confirming that proposal: the claim, then its refund. */
 const confirmNoShow = () =>
-  confirmConsultantNoShow("occ-1", {
+  confirmExpertNoShow("occ-1", {
     now: new Date(),
     guard: {},
     siblingGuard: () => null,

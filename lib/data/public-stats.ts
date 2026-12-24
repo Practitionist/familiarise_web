@@ -84,7 +84,7 @@ export type ProgramStatKey = "classes" | "webinars" | "learners";
 
 export interface IExpertStatsInput {
   /** Verified, non-deleted expert profiles. */
-  totalConsultants: number;
+  totalExperts: number;
   /** Review-weighted mean of the PUBLISHED scores; 0 when none qualify. */
   averageRating: number;
   /** Published reviews across the directory — the rating's denominator. */
@@ -118,12 +118,12 @@ export function buildExpertHeroStats(
 ): IPublicStat<ExpertStatKey>[] {
   const stats: IPublicStat<ExpertStatKey>[] = [];
 
-  if (input.totalConsultants > 0) {
+  if (input.totalExperts > 0) {
     stats.push({
       key: "experts",
-      value: input.totalConsultants,
-      display: formatCount(input.totalConsultants),
-      label: input.totalConsultants === 1 ? "Active Expert" : "Active Experts",
+      value: input.totalExperts,
+      display: formatCount(input.totalExperts),
+      label: input.totalExperts === 1 ? "Active Expert" : "Active Experts",
     });
   }
 

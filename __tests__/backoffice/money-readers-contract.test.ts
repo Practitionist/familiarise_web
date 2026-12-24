@@ -160,7 +160,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     expertPayout: {
       count: async () => 0,
-      findMany: mockSpy("consultantPayout", () => []),
+      findMany: mockSpy("expertPayout", () => []),
     },
     payment: {
       findMany: mockSpy("payment", () => [
@@ -360,13 +360,13 @@ it("earnings name the buyer and booking and clamp the page", async () => {
 
 it("ties on the pay-by date and creation break by id, so payout pages never overlap", async () => {
   await getOperatorPayouts({ status: "PENDING", limit: 20, offset: 20 });
-  expect(
-    (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
-  ).toEqual([
-    { mustPayByAt: { sort: "asc", nulls: "last" } },
-    { createdAt: "desc" },
-    { id: "asc" },
-  ]);
+  expect((mockCalls.expertPayout[0] as { orderBy: unknown[] }).orderBy).toEqual(
+    [
+      { mustPayByAt: { sort: "asc", nulls: "last" } },
+      { createdAt: "desc" },
+      { id: "asc" },
+    ],
+  );
 });
 
 it("disputes order each page with an id tie-break", async () => {
@@ -382,7 +382,7 @@ describe("TDS experts view", () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&filing=FILED&page=2&pageSize=1",
+      "/api/admin/tds?fy=2026-27&view=experts&filing=FILED&page=2&pageSize=1",
     );
     expect(body).toMatchObject({
       total: 2,
@@ -391,8 +391,8 @@ describe("TDS experts view", () => {
       pageSize: 1,
     });
     expect(
-      body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey),
-    ).toEqual(["consultant:cp-c"]);
+      body.experts.map((c: { deducteeKey: string }) => c.deducteeKey),
+    ).toEqual(["expert:cp-c"]);
     // Names are read for the page only.
     expect(mockCalls.expertProfile[0]).toMatchObject({
       where: { id: { in: ["cp-c"] } },
@@ -403,12 +403,12 @@ describe("TDS experts view", () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&pageSize=5000&page=x",
+      "/api/admin/tds?fy=2026-27&view=experts&pageSize=5000&page=x",
     );
     expect(body).toMatchObject({ page: 1, pageSize: 100, total: 3 });
     const far = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&page=20000",
+      "/api/admin/tds?fy=2026-27&view=experts&page=20000",
     );
     expect(far).toMatchObject({ page: 10_000 });
   });
@@ -417,7 +417,7 @@ describe("TDS experts view", () => {
     mockViewer.role = "ADMIN";
     const res = await tdsGet(
       new NextRequest(
-        `http://test/api/admin/tds?fy=2026-27&view=consultants&q=${"a".repeat(201)}`,
+        `http://test/api/admin/tds?fy=2026-27&view=experts&q=${"a".repeat(201)}`,
       ),
     );
     expect(res.status).toBe(400);

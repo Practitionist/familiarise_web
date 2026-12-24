@@ -12,7 +12,7 @@ import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import {
   computeHoldUntil,
   holdHoursFor,
-  stampConsultantHolds,
+  stampExpertHolds,
 } from "@/lib/payments/payouts/earnings-hold";
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -166,7 +166,7 @@ async function stampMaturedTranches(
     lastOccurrenceEndsAt: lastVerifiedEnd,
     holdHours: holdHoursFor("MENTORSHIP"),
   });
-  await stampConsultantHolds(
+  await stampExpertHolds(
     tx,
     {
       paymentId: { in: plan.paymentIds },
@@ -266,7 +266,7 @@ export async function redateTranchesAfterVoid(
       holdHours: holdHoursFor("MENTORSHIP"),
     });
   for (const [end, ordinals] of dates) {
-    await stampConsultantHolds(
+    await stampExpertHolds(
       tx,
       { ...stamped, cycleOrdinal: { in: ordinals } },
       holdFrom(end),
@@ -305,7 +305,7 @@ export async function stampTranchesOnCancel(
     holdHours: holdHoursFor("MENTORSHIP"),
   });
   const stamped = tx.expertEarnings
-    ? await stampConsultantHolds(
+    ? await stampExpertHolds(
         { expertEarnings: tx.expertEarnings },
         {
           paymentId: args.paymentId,
@@ -451,7 +451,7 @@ export async function settleMentorshipCycle(
   });
   if (claim.count === 0) return none;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
-  const consultantName =
+  const expertName =
     sub.mentorshipPlan.expertProfile?.user?.name ?? "Your expert";
   // Staged on `tx` only, so an unconfigured Novu raises nothing here; the caller attempts it after commit.
   const bell = await stageBell(tx, {
@@ -461,7 +461,7 @@ export async function settleMentorshipCycle(
       ...notificationScope(wrapper.organizationId, wrapper.organization?.name),
       mentorshipId: sub.id,
       planTitle: sub.mentorshipPlan.title,
-      consultantName,
+      expertName,
       remainingSessions: entitlement.remaining,
       nextBatch: entitlement.cycle.nextBatch,
       dashboardUrl,
@@ -473,7 +473,7 @@ export async function settleMentorshipCycle(
     userIds: [learnerUserId],
     kind: "SUBSCRIPTION_RENEWED",
     planTitle: sub.mentorshipPlan.title,
-    consultantName,
+    expertName,
     nextBatch: entitlement.cycle.nextBatch,
     remainingSessions: entitlement.remaining,
     dashboardUrl,

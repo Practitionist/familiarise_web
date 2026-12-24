@@ -12,12 +12,12 @@ import {
   pick,
 } from "./plan-content";
 
-export async function createClassPlans(consultants: UserWithProfiles[]) {
-  console.log(`Creating class plans for ${consultants.length} experts...`);
-  for (let i = 0; i < consultants.length; i++) {
-    const consultant = consultants[i];
-    if (!consultant.expertProfile) {
-      console.warn(`Skipping expert ${consultant.id} - no profile found`);
+export async function createClassPlans(experts: UserWithProfiles[]) {
+  console.log(`Creating class plans for ${experts.length} experts...`);
+  for (let i = 0; i < experts.length; i++) {
+    const expert = experts[i];
+    if (!expert.expertProfile) {
+      console.warn(`Skipping expert ${expert.id} - no profile found`);
       continue;
     }
     try {
@@ -27,7 +27,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       await Promise.all([
         prisma.classPlan.create({
           data: {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Beginner Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             durationInMonths: 1,
@@ -77,7 +77,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Intermediate Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             durationInMonths: 3,
@@ -127,7 +127,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            expertProfileId: consultant.expertProfile.id,
+            expertProfileId: expert.expertProfile.id,
             title: "Advanced Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             durationInMonths: 6,
@@ -178,11 +178,11 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       ]);
     } catch (error) {
       console.error(
-        `Failed to create class plans for expert ${consultant.id}:`,
+        `Failed to create class plans for expert ${expert.id}:`,
         error,
       );
     }
-    if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
+    if ((i + 1) % 10 === 0 || i === experts.length - 1) {
       console.log(`Created class plans for ${i + 1} experts`);
     }
   }

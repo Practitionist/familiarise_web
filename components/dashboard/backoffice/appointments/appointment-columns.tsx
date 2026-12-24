@@ -18,7 +18,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { OperatorTimeStack } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
-type Party = StaffAppointment["consultant"];
+type Party = StaffAppointment["expert"];
 
 /** A person on the booking, linked to their account; a webinar's or class's learners are a count. */
 export function BookingParty({ person }: Readonly<{ person: Party }>) {
@@ -108,7 +108,7 @@ export const APPOINTMENT_COLUMNS: ResponsiveColumn<StaffAppointment>[] = [
     key: "expert",
     header: "Expert",
     className: PERSON_COLUMN,
-    cell: (appointment) => <BookingParty person={appointment.consultant} />,
+    cell: (appointment) => <BookingParty person={appointment.expert} />,
   },
   {
     key: "learner",

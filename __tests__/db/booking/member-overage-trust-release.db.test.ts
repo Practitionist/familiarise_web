@@ -72,7 +72,7 @@ async function seedTrustParkedParent() {
     select: { id: true, amountPaise: true },
   });
   const matured = new Date(Date.now() - HOUR_MS);
-  const consultantEarning = await prisma.expertEarnings.create({
+  const expertEarning = await prisma.expertEarnings.create({
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: parent.id,
@@ -105,7 +105,7 @@ async function seedTrustParkedParent() {
     sponsorId: sponsor.id,
     hostOrgId: hostOrg.id,
     expertProfileId: host.expertProfileId,
-    consultantEarningId: consultantEarning.id,
+    expertEarningId: expertEarning.id,
     orgEarningId: orgEarning.id,
     sideId: side.id,
   };
@@ -114,9 +114,9 @@ async function seedTrustParkedParent() {
 type Seeded = Awaited<ReturnType<typeof seedTrustParkedParent>>;
 
 const statuses = async (s: Seeded) => ({
-  consultant: (
+  expert: (
     await prisma.expertEarnings.findUniqueOrThrow({
-      where: { id: s.consultantEarningId },
+      where: { id: s.expertEarningId },
       select: { status: true },
     })
   ).status,
@@ -135,14 +135,14 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     releaseSponsorTrustPark(tx, s.sponsorId),
   );
   expect(trust.ready).toBe(0);
-  expect(await statuses(s)).toEqual({ consultant: "PENDING", org: "PENDING" });
+  expect(await statuses(s)).toEqual({ expert: "PENDING", org: "PENDING" });
 
   await releaseEarningsFromHold();
-  expect(await statuses(s)).toEqual({ consultant: "PENDING", org: "PENDING" });
+  expect(await statuses(s)).toEqual({ expert: "PENDING", org: "PENDING" });
 
   // A row already READY when the overage was recorded is not batched either.
   await prisma.expertEarnings.update({
-    where: { id: s.consultantEarningId },
+    where: { id: s.expertEarningId },
     data: { status: "READY" },
     select: { id: true },
   });
@@ -199,5 +199,5 @@ it("once the overage is paid, the trust release moves a matured row to READY on 
   );
 
   expect(trust.ready).toBe(2);
-  expect(await statuses(s)).toEqual({ consultant: "READY", org: "READY" });
+  expect(await statuses(s)).toEqual({ expert: "READY", org: "READY" });
 });

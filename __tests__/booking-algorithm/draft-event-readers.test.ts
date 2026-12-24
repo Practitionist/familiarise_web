@@ -13,9 +13,9 @@ import { findAvailableSlots } from "@/lib/booking/allocation/search/find-availab
 import { validationRefusal } from "@/lib/booking/allocation/refusal-copy";
 import {
   assertCollaboratorsAvailableForWindows,
-  assertConsultantAvailableForWindows,
+  assertExpertAvailableForWindows,
   CollaboratorUnavailableError,
-  ConsultantScheduleConflictError,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { PrismaLike, Tx } from "@/lib/prisma";
@@ -233,11 +233,11 @@ describe("the co-host check of another event", () => {
 
 describe("publishing a draft", () => {
   const recheck = (appointments: Row[]) =>
-    assertConsultantAvailableForWindows(
+    assertExpertAvailableForWindows(
       occupancyDb(appointments) as unknown as Tx,
       {
         expertProfileId: HOST.profileId,
-        consultantUserId: HOST.userId,
+        expertUserId: HOST.userId,
         windows: [SESSION],
         excludeAppointmentIds: ["draft"],
       },
@@ -252,9 +252,7 @@ describe("publishing a draft", () => {
       editorDraft(),
       eventAppointment({ id: "another-draft" }),
     ]);
-    await expect(refused).rejects.toBeInstanceOf(
-      ConsultantScheduleConflictError,
-    );
+    await expect(refused).rejects.toBeInstanceOf(ExpertScheduleConflictError);
     await expect(refused).rejects.toMatchObject({
       message:
         "That time conflicts with another confirmed session on your calendar.",

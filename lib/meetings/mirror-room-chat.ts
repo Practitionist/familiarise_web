@@ -9,7 +9,7 @@ import type { StageQuestion } from "@/lib/meetings/stage-qa";
 export interface CanonicalMeetingChannel {
   channelType: "messaging" | "team";
   channelId: string;
-  consultantUserId?: string;
+  expertUserId?: string;
   learnerUserId?: string;
   organizationId?: string | null;
 }
@@ -78,7 +78,7 @@ export async function resolveCanonicalMeetingChannel(
     };
   }
 
-  const consultantUserId =
+  const expertUserId =
     appointment.consultation?.consultationPlan?.expertProfile?.userId ??
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
     null;
@@ -89,12 +89,12 @@ export async function resolveCanonicalMeetingChannel(
     appointment: { organizationId: appointment.organizationId ?? null },
   });
 
-  if (!consultantUserId || !appointment.id) return null;
+  if (!expertUserId || !appointment.id) return null;
 
   const learnerSeat = await db.appointmentParticipant.findFirst({
     where: {
       appointmentId: appointment.id,
-      userId: { not: consultantUserId },
+      userId: { not: expertUserId },
       ...liveParticipant(),
     },
     select: { userId: true },
@@ -104,12 +104,8 @@ export async function resolveCanonicalMeetingChannel(
 
   return {
     channelType: "messaging",
-    channelId: getDmChannelId(
-      consultantUserId,
-      learnerSeat.userId,
-      organizationId,
-    ),
-    consultantUserId,
+    channelId: getDmChannelId(expertUserId, learnerSeat.userId, organizationId),
+    expertUserId,
     learnerUserId: learnerSeat.userId,
     organizationId,
   };

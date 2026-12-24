@@ -27,7 +27,7 @@ vi.mock("../../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-owner", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "u-owner", role: "EXPERT", expertProfileId: "cp-1" },
     },
   }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",

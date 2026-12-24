@@ -276,7 +276,7 @@ describe("whole-event cancel × seat checkout", () => {
     const webinar = await seedWebinar({ capacity: 10 });
     sessionUser.current = {
       id: webinar.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: webinar.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",
