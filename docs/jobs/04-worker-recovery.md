@@ -40,6 +40,8 @@ Jobs keep no separate retry queue: the table that holds the work is the queue ([
 
 `readJobCheckpoint()` takes the newest `COMPLETED` or `FAILED` run row of that job that has a `checkpoint` key. Rows without the key are skipped however many there are, so configuration skips or a run that threw early do not reset the position. A JSON `null` means the walk reached the end and starts again. Held and skipped rows are `CANCELLED` and ignored. The walk restarts only when no row with the key is left, for example after old rows are pruned.
 
+No refund, payout or invoice row records which run touched it. To trace one, use the run rows' `result.failures`, `SystemEvent` rows and [the trace queries](10-monitoring-and-tracing-failures.md#3-read-the-evidence). The stored summary keeps ids and counts, not what a gateway answered on each try.
+
 ### Polling rotation and bounds
 
 The jobs that ask Razorpay or RazorpayX about a pending row read the least recently tried first (`lastReconciledAt`, never-tried first, then id). Every attempted lookup stamps the row: an unchanged answer, a temporary error and a timeout all count, or one slow row would take every run and starve the rest. The stamp records an attempt, not progress, and does not change `updatedAt`, so polling does not delay business ageing. A row the run never reached stays ahead. A payment lookup also needs 3 seconds of start budget, and a row skipped for that stays unstamped. A timeout is still counted as a run failure.
@@ -154,18 +156,18 @@ One line per job. "Finds it by" is what a later run reads; "ends or asks a perso
 
 The behaviour of each is described with the money rules: [refunds](../finance/30-refunds-disputes/01-refunds.md), [capture confirmation](../finance/10-money-in/02-capture-confirmation-and-webhooks.md) and [webhook recovery](../finance/70-operations/04-webhook-recovery.md).
 
-| Job                                | Finds it by                                                                          | Ends or asks a person                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `sweep-stuck-webhook-events`       | Events unprocessed for 6 minutes, oldest first, claimed on `claimedAt`, 15 s each    | Given up after 7 days; one Sentry error per run for a new failure kind               |
-| `abandoned-payments`               | Old `PENDING` payments, lapsed pay links and reminders; skipped rows go to the back  | A live gateway payment is skipped and reported                                       |
-| `reconcile-payment-status`         | `PENDING` 5 minutes to 7 days old, older orphans, orders closed in the last 72 hours | An orphan is retired only if the gateway does not know it; unresolvable ids reported |
-| `reconcile-standalone-purchases`   | Pending purchases over 15 minutes old, failed ones under 7 days                      | An order still empty after 24 hours is marked failed                                 |
-| `reconcile-orphaned-confirmations` | Paid bookings still tentative after 15 minutes                                       | A double-booking loser stays tentative and is reported for refund                    |
-| `reconcile-orphaned-payments`      | Paid rows with no appointment after 60 minutes: link or refund                       | After 7 days, escrowed with an event for an operator                                 |
-| `alert-orphaned-payments`          | Read-only, the same kind of row from the last 7 days                                 | Any orphan fails the run; one `SystemEvent` per payment                              |
-| `reconcile-refunds`                | Pending refunds, placeholder resends for up to 23 hours, missing cascades, discovery | Placeholder failed after 24 hours; cascade dead-lettered after 3 re-drives           |
-| `retry-auto-refunds`               | Auto-refund markers and owed markers, after 15 minutes                               | 3 attempts, then an operator refunds by hand                                         |
-| `sweep-orphaned-topup-captures`    | Captured wallet top-ups not credited, 5 minutes to 30 days old                       | A mismatch is never credited and is named until Razorpay shows it refunded           |
+| Job                                | Finds it by                                                                          | Ends or asks a person                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `sweep-stuck-webhook-events`       | Events unprocessed for 6 minutes, oldest first, claimed on `claimedAt`, 15 s each    | Given up after 7 days; one Sentry error per run for a new failure kind                     |
+| `abandoned-payments`               | Old `PENDING` payments, lapsed pay links and reminders; skipped rows go to the back  | A live gateway payment is skipped and reported                                             |
+| `reconcile-payment-status`         | `PENDING` 5 minutes to 7 days old, older orphans, orders closed in the last 72 hours | An orphan is retired only if the gateway does not know it; unresolvable ids reported       |
+| `reconcile-standalone-purchases`   | Pending purchases over 15 minutes old, failed ones under 7 days                      | An order still empty after 24 hours is marked failed                                       |
+| `reconcile-orphaned-confirmations` | Paid bookings still tentative after 15 minutes                                       | A double-booking loser stays tentative and is reported for refund                          |
+| `reconcile-orphaned-payments`      | Paid rows with no appointment after 60 minutes: link or refund                       | After 7 days, escrowed with an event for an operator                                       |
+| `alert-orphaned-payments`          | Read-only, the same kind of row from the last 7 days                                 | Any orphan fails the run; one `SystemEvent` per payment                                    |
+| `reconcile-refunds`                | Pending refunds, placeholder resends for up to 23 hours, missing cascades, discovery | Placeholder failed after 24 hours; cascade dead-lettered after 3 re-drives                 |
+| `retry-auto-refunds`               | Auto-refund markers and owed markers, after 15 minutes                               | 3 attempts, then an operator refunds by hand                                               |
+| `sweep-orphaned-topup-captures`    | Captured wallet top-ups not credited, 5 minutes to 30 days old                       | A mismatch is never credited and is named until Razorpay shows it refunded; no retry count |
 
 ### Earnings, payouts, disputes and ledger
 
