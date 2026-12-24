@@ -21,7 +21,7 @@ import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
  * mounts, which is what makes reschedule, cancel and report identical in both
  * places rather than a second implementation that drifts. Only `detailHref` is
  * overridden, so navigating within the detail view keeps the member inside the
- * org context instead of bouncing them to `/dashboard/consultee/...`.
+ * org context instead of bouncing them to `/dashboard/learner/...`.
  *
  * Reschedule still deep-links to the personal learner reschedule heatmap
  * (no org-native picker yet), but carries a `returnTo` back to THIS page so

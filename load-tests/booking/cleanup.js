@@ -185,7 +185,7 @@ function releaseSeat(cookie, userId) {
 function cancelPendingHolds(cookie, learnerProfileId) {
   if (!learnerProfileId) return;
   const res = get(
-    `/api/dashboard/consultee/${learnerProfileId}/pending-payments`,
+    `/api/dashboard/learner/${learnerProfileId}/pending-payments`,
     { cookie, tag: "cleanup_pending_list" },
   );
   if (res.status !== 200) {

@@ -18,9 +18,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { render, screen } from "@testing-library/react";
-import { OwnReviewsList } from "@/app/dashboard/consultee/[learnerId]/(features)/reviews/OwnReviewsList";
+import { OwnReviewsList } from "@/app/dashboard/learner/[learnerId]/(features)/reviews/OwnReviewsList";
 import { SESSION_REVIEW_ANCHOR } from "@/lib/dashboard/action-items";
-import LearnerReviewsPage from "@/app/dashboard/consultee/[learnerId]/(features)/reviews/page";
+import LearnerReviewsPage from "@/app/dashboard/learner/[learnerId]/(features)/reviews/page";
 
 const MINE = "0190a000-0000-7000-8000-0000000000a1";
 const THEIRS = "0190a000-0000-7000-8000-0000000000b2";
@@ -57,7 +57,7 @@ it("opens Edit on the session's page at the review form that page renders", () =
   });
   render(
     <OwnReviewsList
-      appointmentsHref={`/dashboard/consultee/${MINE}/appointments`}
+      appointmentsHref={`/dashboard/learner/${MINE}/appointments`}
       canChange
       reviews={[
         {
@@ -82,6 +82,6 @@ it("opens Edit on the session's page at the review form that page renders", () =
   expect(SESSION_REVIEW_ANCHOR).toBe("review");
   expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
     "href",
-    `/dashboard/consultee/${MINE}/appointments/${appointmentId}#${SESSION_REVIEW_ANCHOR}`,
+    `/dashboard/learner/${MINE}/appointments/${appointmentId}#${SESSION_REVIEW_ANCHOR}`,
   );
 });

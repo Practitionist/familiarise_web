@@ -46,7 +46,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import * as route from "@/app/api/user/consultees/[id]/route";
+import * as route from "@/app/api/user/learners/[id]/route";
 import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 
 const { DELETE, GET, PATCH } = route;
@@ -58,7 +58,7 @@ const db = prisma as unknown as {
 
 const params = { params: Promise.resolve({ id: "cee-1" }) };
 const call = (method: string, body?: unknown) =>
-  new NextRequest("http://localhost/api/user/consultees/cee-1", {
+  new NextRequest("http://localhost/api/user/learners/cee-1", {
     method,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });

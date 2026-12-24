@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PaymentsHistoryList } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/PaymentsHistoryList";
+import { PaymentsHistoryList } from "@/app/dashboard/learner/[learnerId]/(features)/payments/PaymentsHistoryList";
 import { paymentFundingBreakdown } from "@/lib/appointments/payment-display";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 import type {
@@ -131,7 +131,7 @@ describe("PaymentsHistoryList", () => {
   it("groups under a month header and links each row to its payment page", () => {
     expect(html).toContain("September 2026");
     // #1527 Q5 — the row opens the charge, not the booking.
-    expect(html).toContain('href="/dashboard/consultee/c-1/payments/paid"');
+    expect(html).toContain('href="/dashboard/learner/c-1/payments/paid"');
   });
 
   it("paid and refunded rows carry the rail; sponsored carries the org and no amount", () => {

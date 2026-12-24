@@ -3,7 +3,7 @@
  *
  * Single source of truth for the 5-booking-type union the learner
  * dashboard Home + Appointments views render. Both the API route
- * (`/api/dashboard/consultee/[learnerId]/events`) and the learner
+ * (`/api/dashboard/learner/[learnerId]/events`) and the learner
  * home server page call this directly so SSR hydration and the client
  * `useQuery` resolve byte-identical payloads — the route wraps it in
  * `{ data, success }`, the prefetch returns it raw (matching

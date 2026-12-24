@@ -40,12 +40,12 @@ test("a learner cancels a free booking, and both dashboards agree", async ({
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   await page.goto(`/explore/experts/${expert.id}`);
   await expertProfileScreen(page).bookFirstFreeTime(FREE_PLAN.title);
   await checkoutScreen(page).confirmFreeBooking();
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   await expect.poll(async () => (await booking())?.status).toBe("APPROVED");
 
   const mine = appointmentsScreen(page);

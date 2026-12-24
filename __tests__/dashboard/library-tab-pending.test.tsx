@@ -20,7 +20,7 @@ vi.mock(
 
 import { LibraryTabNav } from "@/components/dashboard/library/LibraryTabNav";
 
-const BASE = "/dashboard/consultee/c1/library";
+const BASE = "/dashboard/learner/c1/library";
 const TABS = ["purchases", "recordings", "documents"] as const;
 
 function Nav({ active }: Readonly<{ active: (typeof TABS)[number] }>) {

@@ -31,7 +31,7 @@ vi.mock("../../lib/prisma", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultee/ce_1/home",
+  usePathname: () => "/dashboard/learner/ce_1/home",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../lib/auth-client", () => ({
@@ -42,8 +42,8 @@ vi.mock("../../lib/appointments/report-anomalies", () => ({
   scheduleAnomalyReport: () => undefined,
 }));
 
-import HomeTab from "@/app/dashboard/consultee/[learnerId]/(features)/home/HomeTab";
-import { LearnerExtraActions } from "@/app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
+import HomeTab from "@/app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
+import { LearnerExtraActions } from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";

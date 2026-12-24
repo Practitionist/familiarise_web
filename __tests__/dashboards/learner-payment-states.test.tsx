@@ -41,14 +41,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { readLearnerPayments } from "@/lib/data/learner-payments";
-import { GET as getPayments } from "@/app/api/dashboard/consultee/[learnerId]/payments/route";
+import { GET as getPayments } from "@/app/api/dashboard/learner/[learnerId]/payments/route";
 import {
   toLapsedPayLinks,
   type ExpiredRequestRow,
 } from "@/lib/dashboard/lapsed-pay-links";
-import { LapsedPayLinkRow } from "@/app/dashboard/consultee/[learnerId]/(features)/home/LapsedPayLinkRow";
-import { FailedRefundNote } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/FailedRefundNote";
-import { NeedsYouBand } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/NeedsYouBand";
+import { LapsedPayLinkRow } from "@/app/dashboard/learner/[learnerId]/(features)/home/LapsedPayLinkRow";
+import { FailedRefundNote } from "@/app/dashboard/learner/[learnerId]/(features)/payments/FailedRefundNote";
+import { NeedsYouBand } from "@/app/dashboard/learner/[learnerId]/(features)/payments/NeedsYouBand";
 
 const NOW = new Date("2026-09-20T12:00:00Z");
 const expiredRow = (

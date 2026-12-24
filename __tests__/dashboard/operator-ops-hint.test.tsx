@@ -86,7 +86,7 @@ vi.mock("../../lib/scheduling/time-picker-subject", () => ({
   }),
 }));
 vi.mock(
-  "../../app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
+  "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
   () => ({ RescheduleClient: () => <p>time picker</p> }),
 );
 
@@ -97,7 +97,7 @@ import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 import LearnerReschedulePage, {
   generateMetadata as learnerRescheduleMetadata,
-} from "../../app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page";
+} from "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 const OPS = `/dashboard/staff/appointments/${APPT}`;

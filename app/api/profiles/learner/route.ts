@@ -1,0 +1,76 @@
+import { NextRequest, NextResponse } from "next/server";
+import * as Sentry from "@sentry/nextjs";
+import prisma from "@/lib/prisma";
+import { getSession } from "@/lib/auth-server";
+import { userIdQuerySchema } from "@/schemas/user";
+
+/**
+ * GET /api/profiles/learner
+ * Get learner profile by user ID. Self-or-privileged: both callers look
+ * up their own profile, and the payload carries PII (email), so unlike the
+ * public expert endpoint this is not an anonymous oracle.
+ * Query params:
+ * - userId: The user ID to get the learner profile for
+ */
+export async function GET(request: NextRequest) {
+  try {
+    const session = await getSession();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const searchParams = request.nextUrl.searchParams;
+    const userId = searchParams.get("userId");
+
+    const parsedUserId = userIdQuerySchema.safeParse({ userId });
+    if (!parsedUserId.success) {
+      return NextResponse.json({ error: "Invalid userId" }, { status: 400 });
+    }
+
+    const isPrivileged =
+      session.user.role === "ADMIN" || session.user.role === "STAFF";
+    if (parsedUserId.data.userId !== session.user.id && !isPrivileged) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const learnerProfile = await prisma.learnerProfile.findUnique({
+      where: { userId: parsedUserId.data.userId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            image: true,
+          },
+        },
+      },
+    });
+
+    if (!learnerProfile) {
+      return NextResponse.json(
+        { error: "Learner profile not found" },
+        { status: 404 },
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: learnerProfile,
+    });
+  } catch (error) {
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "auth" } },
+    );
+    console.error("Error fetching learner profile:", error);
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Failed to fetch learner profile",
+        message: error instanceof Error ? error.message : "Unknown error",
+      },
+      { status: 500 },
+    );
+  }
+}

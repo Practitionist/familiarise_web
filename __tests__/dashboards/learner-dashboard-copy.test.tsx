@@ -15,9 +15,9 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { PendingPaymentsWidget } from "@/app/dashboard/consultee/[learnerId]/(features)/home/PendingPaymentsWidget";
+import { PendingPaymentsWidget } from "@/app/dashboard/learner/[learnerId]/(features)/home/PendingPaymentsWidget";
 import { ReferralsPage } from "@/components/dashboard/shared/ReferralsPage";
-import { UnpaidRequestedBookingControls } from "@/app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
+import { UnpaidRequestedBookingControls } from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 
 function withClient(node: React.ReactNode) {
   const client = new QueryClient({

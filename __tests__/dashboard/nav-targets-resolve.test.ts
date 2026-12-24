@@ -182,8 +182,8 @@ describe("personal + workspace nav targets resolve", () => {
           "dashboard/consultant/[consultantId]/(features)",
         )
         .replace(
-          "/dashboard/consultee/ce-1",
-          "dashboard/consultee/[learnerId]/(features)",
+          "/dashboard/learner/ce-1",
+          "dashboard/learner/[learnerId]/(features)",
         )
         .replace(
           "/dashboard/org-workspace/ow-1",

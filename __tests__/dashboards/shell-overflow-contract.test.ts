@@ -268,7 +268,7 @@ describe("dashboard shell overflow contract", () => {
     for (const rel of [
       "app/dashboard/organization/[orgId]/messages/page.tsx",
       "app/dashboard/consultant/[consultantId]/(features)/messages/MessagesTab.tsx",
-      "app/dashboard/consultee/[learnerId]/(features)/messages/MessagesTab.tsx",
+      "app/dashboard/learner/[learnerId]/(features)/messages/MessagesTab.tsx",
       "components/dashboard/DashboardViewportFill.tsx",
       "components/dashboard/DashboardSkeletons.tsx",
     ]) {

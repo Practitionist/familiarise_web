@@ -23,7 +23,7 @@ function personalBase(user: AccountHrefUser): string | null {
   if (persona === "EXPERT")
     return `/dashboard/consultant/${user.expertProfileId}`;
   if (persona === "LEARNER")
-    return `/dashboard/consultee/${user.learnerProfileId}`;
+    return `/dashboard/learner/${user.learnerProfileId}`;
   return null;
 }
 

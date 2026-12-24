@@ -7,7 +7,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { PaymentDetailClient } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/[paymentId]/PaymentDetailClient";
+import { PaymentDetailClient } from "@/app/dashboard/learner/[learnerId]/(features)/payments/[paymentId]/PaymentDetailClient";
 import { OrgActorDetail } from "@/app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 import Review from "@/app/explore/experts/[consultantId]/components/Review";
 import type { LearnerPaymentDetail } from "@/lib/data/learner-payment-detail";

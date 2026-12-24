@@ -41,13 +41,13 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as listUsers } from "@/app/api/user/route";
-import { GET as learnerPayments } from "@/app/api/dashboard/consultee/[learnerId]/payments/route";
+import { GET as learnerPayments } from "@/app/api/dashboard/learner/[learnerId]/payments/route";
 
 const usersAt = (q: string) =>
   listUsers(new NextRequest(`http://localhost/api/user?${q}`));
 const paymentsAt = (q: string) =>
   learnerPayments(
-    new Request(`http://localhost/api/dashboard/consultee/ce-1/payments?${q}`),
+    new Request(`http://localhost/api/dashboard/learner/ce-1/payments?${q}`),
     { params: Promise.resolve({ learnerId: "ce-1" }) },
   );
 

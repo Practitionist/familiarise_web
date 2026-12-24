@@ -47,7 +47,7 @@ export function userRoleLabel(role: string | null | undefined): string {
  * Priority order:
  *   orgWorkspaceProfile  → /dashboard/org-workspace/:id/home
  *   consultantProfile → /dashboard/consultant/:id/home
- *   learnerProfile  → /dashboard/consultee/:id/home
+ *   learnerProfile  → /dashboard/learner/:id/home
  *   (none)            → null
  *
  * Operator identity wins over consumer identity so an org-owner who
@@ -77,7 +77,7 @@ export function resolvePersonalDashboardHref(
     return `/dashboard/consultant/${user.expertProfileId}/home`;
   }
   if (user.learnerProfileId) {
-    return `/dashboard/consultee/${user.learnerProfileId}/home`;
+    return `/dashboard/learner/${user.learnerProfileId}/home`;
   }
   return null;
 }
@@ -176,7 +176,7 @@ export function resolveDashboardFacets(
       key: "client",
       label: PERSONAL_SIDE_LABEL.learner,
       sublabel: "Your bookings & learning",
-      href: `/dashboard/consultee/${input.learnerProfileId}/home`,
+      href: `/dashboard/learner/${input.learnerProfileId}/home`,
     });
   }
 

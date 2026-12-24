@@ -117,21 +117,21 @@ export const learnerFetchers = {
   events: (learnerId: string, orgScope?: string | null) =>
     fetchWithErrorHandling<TLearnerEventsResponse>(
       orgScope && orgScope !== "personal"
-        ? `/api/dashboard/consultee/${learnerId}/events?orgScope=${encodeURIComponent(orgScope)}`
-        : `/api/dashboard/consultee/${learnerId}/events`,
+        ? `/api/dashboard/learner/${learnerId}/events?orgScope=${encodeURIComponent(orgScope)}`
+        : `/api/dashboard/learner/${learnerId}/events`,
       "Events fetch failed",
     ),
 
   profile: (learnerId: string) =>
     fetchWithErrorHandling<TLearnerProfile>(
-      `/api/user/consultees/${learnerId}`,
+      `/api/user/learners/${learnerId}`,
       "Profile fetch failed",
     ),
 
   /** Same endpoint as profile but typed with education + workExperiences includes. */
   profileWithBackground: (learnerId: string) =>
     fetchWithErrorHandling<TLearnerProfileWithBackground>(
-      `/api/user/consultees/${learnerId}`,
+      `/api/user/learners/${learnerId}`,
       "Profile fetch failed",
     ),
 };

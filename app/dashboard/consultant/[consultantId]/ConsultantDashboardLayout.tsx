@@ -201,7 +201,7 @@ function ConsultantLayoutInner({ children, params }: Readonly<PageProps>) {
           return `/dashboard/consultant/${user.expertProfileId}/home`;
         }
         if (user.learnerProfileId) {
-          return `/dashboard/consultee/${user.learnerProfileId}/home`;
+          return `/dashboard/learner/${user.learnerProfileId}/home`;
         }
         return "/dashboard";
       }}

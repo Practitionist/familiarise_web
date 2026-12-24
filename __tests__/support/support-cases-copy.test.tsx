@@ -24,7 +24,7 @@ vi.mock("@/hooks/useListParams", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  usePathname: () => "/dashboard/consultee/c1/support",
+  usePathname: () => "/dashboard/learner/c1/support",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/hooks/useSessionFeedback", () => ({
@@ -53,7 +53,7 @@ it("the personal support page says support cases, not requests", async () => {
   }) as unknown as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SupportRequestsPage basePath="/dashboard/consultee/c1" />
+      <SupportRequestsPage basePath="/dashboard/learner/c1" />
     </QueryClientProvider>,
   );
   expect(
@@ -94,7 +94,7 @@ it("notification settings call the support toggle Support Cases", async () => {
 });
 
 it.each([
-  ["app/dashboard/consultee/[learnerId]/(features)/home/HomeTab.tsx"],
+  ["app/dashboard/learner/[learnerId]/(features)/home/HomeTab.tsx"],
   ["app/support/_components/StillStuckCard.tsx"],
 ])("%s offers a support case, not a support request", (file) => {
   const src = readFileSync(join(process.cwd(), file), "utf8");

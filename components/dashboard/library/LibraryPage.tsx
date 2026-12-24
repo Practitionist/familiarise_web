@@ -186,7 +186,7 @@ export function LibraryPage({
   searchParams,
 }: Readonly<{
   title: string;
-  /** The Library route, e.g. `/dashboard/consultee/<id>/library`. */
+  /** The Library route, e.g. `/dashboard/learner/<id>/library`. */
   basePath: string;
   tabs: readonly [LibraryTab, ...LibraryTab[]];
   owner: LibraryHolder;

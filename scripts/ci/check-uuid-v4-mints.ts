@@ -36,7 +36,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     why: "log tag in a probe that imports Node built-ins only",
   },
   "app/checkout/plans/utils.ts": { count: 1, why: IDEMPOTENCY_KEY },
-  "app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/rebook/RebookClient.tsx":
+  "app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/rebook/RebookClient.tsx":
     { count: 1, why: IDEMPOTENCY_KEY },
   "app/dashboard/organization/[orgId]/billing/WalletTab.tsx": {
     count: 1,

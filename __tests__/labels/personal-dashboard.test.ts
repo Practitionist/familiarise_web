@@ -29,7 +29,7 @@ describe("resolvePersonalDashboardHref", () => {
         expertProfileId: null,
         learnerProfileId: "ce-7",
       }),
-    ).toBe("/dashboard/consultee/ce-7/home");
+    ).toBe("/dashboard/learner/ce-7/home");
   });
 
   it("returns null when no profile ids are set", () => {
@@ -49,6 +49,6 @@ describe("resolvePersonalDashboardHref", () => {
         expertProfileId: undefined,
         learnerProfileId: "ce-only",
       }),
-    ).toBe("/dashboard/consultee/ce-only/home");
+    ).toBe("/dashboard/learner/ce-only/home");
   });
 });

@@ -64,7 +64,7 @@ vi.mock(
 );
 
 import { ShareProfilePrompt } from "../../app/dashboard/consultant/[consultantId]/(features)/home/ThisMonthCard";
-import HomeTab from "../../app/dashboard/consultee/[learnerId]/(features)/home/HomeTab";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 import OrgCatalogPage from "../../app/dashboard/organization/[orgId]/catalog/page";
 import type { TLearnerEventsResponse } from "../../types/learner-events";
 

@@ -449,7 +449,7 @@ export function useLearnerAppointmentsAdapter(options?: {
     // dialog — the detail page hosts the card with accept/decline/withdraw.
     const proposalTarget = rowProposalTarget(vm);
     if (proposalTarget && learnerId && !inactive) {
-      const proposalHref = `/dashboard/consultee/${learnerId}/appointments/${proposalTarget.appointmentId}`;
+      const proposalHref = `/dashboard/learner/${learnerId}/appointments/${proposalTarget.appointmentId}`;
       items.push({
         key: "reschedule-proposal",
         label: "Review reschedule request",
@@ -485,7 +485,7 @@ export function useLearnerAppointmentsAdapter(options?: {
       // A page, not a dialog: choosing a time is a full-width task, and a
       // URL means a half-finished choice survives a refresh. The returnTo
       // query rides along literally; only the base path prefetches.
-      const rescheduleHref = `/dashboard/consultee/${learnerId}/appointments/${vm.appointmentId}/reschedule${
+      const rescheduleHref = `/dashboard/learner/${learnerId}/appointments/${vm.appointmentId}/reschedule${
         options?.rescheduleReturnTo
           ? `?returnTo=${encodeURIComponent(options.rescheduleReturnTo)}`
           : ""
@@ -549,7 +549,7 @@ export function useLearnerAppointmentsAdapter(options?: {
         label: "Documents",
         onClick: () =>
           router.push(
-            `/dashboard/consultee/${learnerId}/appointments/${vm.appointmentId}/documents`,
+            `/dashboard/learner/${learnerId}/appointments/${vm.appointmentId}/documents`,
           ),
       });
     }
@@ -557,7 +557,7 @@ export function useLearnerAppointmentsAdapter(options?: {
       items.push(
         ...chatAffordancesForVm({
           vm,
-          messagesBasePath: `/dashboard/consultee/${learnerId}/messages`,
+          messagesBasePath: `/dashboard/learner/${learnerId}/messages`,
           role: "learner",
           push: (href) => router.push(href),
         }),
@@ -566,7 +566,7 @@ export function useLearnerAppointmentsAdapter(options?: {
     if (vm.appointmentId && learnerId) {
       // #1527 — one verb for help everywhere, and one place: the booking's
       // support request page (the detail page's "Get help" goes there too).
-      const helpHref = `/dashboard/consultee/${learnerId}/support/requests/${caseKeyOf({ kind: "booking", id: vm.appointmentId })}`;
+      const helpHref = `/dashboard/learner/${learnerId}/support/requests/${caseKeyOf({ kind: "booking", id: vm.appointmentId })}`;
       items.push({
         key: "report",
         label: "Get help",
@@ -727,7 +727,7 @@ export function useLearnerAppointmentsAdapter(options?: {
         closeDialog();
         if (learnerId) {
           router.push(
-            `/dashboard/consultee/${learnerId}/appointments?tab=cancelled`,
+            `/dashboard/learner/${learnerId}/appointments?tab=cancelled`,
           );
           void queryClient.invalidateQueries({
             queryKey: ["consultee-events", learnerId],
@@ -797,7 +797,7 @@ export function useLearnerAppointmentsAdapter(options?: {
     role: "learner",
     detailHref: (vm) =>
       vm.appointmentId && learnerId
-        ? `/dashboard/consultee/${learnerId}/appointments/${vm.appointmentId}`
+        ? `/dashboard/learner/${learnerId}/appointments/${vm.appointmentId}`
         : null,
     primaryAction,
     overflowItems,

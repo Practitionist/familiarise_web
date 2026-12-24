@@ -69,7 +69,7 @@ import {
   appointmentStatusLine,
 } from "@/lib/appointments/occurrences";
 import { openProposalTarget } from "@/lib/appointments/learner-affordances";
-import { processAllEvents } from "@/app/dashboard/consultee/[learnerId]/(features)/home/event-processor";
+import { processAllEvents } from "@/app/dashboard/learner/[learnerId]/(features)/home/event-processor";
 import {
   rowStatus,
   type AppointmentRow,

@@ -46,7 +46,7 @@ export async function readTrialEligibility(
   query: { userId: string; expertProfileId: string; mentorshipPlanId: string },
 ): Promise<TrialEligibility> {
   const profileResponse = await fetchFn(
-    `/api/profiles/consultee?userId=${query.userId}`,
+    `/api/profiles/learner?userId=${query.userId}`,
   );
   // No learner profile yet (an expert's first booking): the booking creates it.
   if (profileResponse.status === 404) return { isEligible: true };

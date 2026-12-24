@@ -10,7 +10,7 @@ import {
 import {
   processAllEvents,
   getUpcomingEvents,
-} from "@/app/dashboard/consultee/[learnerId]/(features)/home/event-processor";
+} from "@/app/dashboard/learner/[learnerId]/(features)/home/event-processor";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   getAppointmentLifecycleStatus,

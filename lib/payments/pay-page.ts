@@ -164,7 +164,7 @@ function detailHref(row: PayPageRow): string {
   // a payer without a learner profile is an edge case (defensive,
   // not the normal path); auto still resolves the viewer's own side.
   return learnerId && row.appointmentId
-    ? `/dashboard/consultee/${learnerId}/appointments/${row.appointmentId}`
+    ? `/dashboard/learner/${learnerId}/appointments/${row.appointmentId}`
     : goHref("auto", "payments");
 }
 

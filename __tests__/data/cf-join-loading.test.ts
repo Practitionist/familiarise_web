@@ -113,7 +113,7 @@ import { GET as orgMaterials } from "@/app/api/organizations/[orgId]/materials/r
 import { GET as consultantByUser } from "@/app/api/profiles/consultant/route";
 import { GET as eventSeats } from "@/app/api/participants/event-seats/route";
 import { POST as report } from "@/app/api/report/route";
-import { GET as learnerDetail } from "@/app/api/user/consultees/[id]/route";
+import { GET as learnerDetail } from "@/app/api/user/learners/[id]/route";
 import { GET as overage } from "@/app/api/overage/route";
 import { GET as memberDetail } from "@/app/api/organizations/[orgId]/members/[memberId]/route";
 import { GET as members } from "@/app/api/organizations/[orgId]/members/route";

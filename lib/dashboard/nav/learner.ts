@@ -16,7 +16,7 @@ import { personalSupportLinks, type DashboardNav } from "./types";
 /** Learners find account operations alongside their work and billing. */
 export function buildLearnerNav(learnerId: string): DashboardNav {
   return {
-    basePath: `/dashboard/consultee/${learnerId}`,
+    basePath: `/dashboard/learner/${learnerId}`,
     groups: [
       {
         items: [
@@ -47,7 +47,7 @@ export function buildLearnerNav(learnerId: string): DashboardNav {
         ],
       },
     ],
-    support: personalSupportLinks(`/dashboard/consultee/${learnerId}/support`),
+    support: personalSupportLinks(`/dashboard/learner/${learnerId}/support`),
     // Billing lives in the Menu sheet; Home carries the "Needs you" card.
     mobileTabs: ["home", "appointments", "library", "messages"],
     pinnedCta: {

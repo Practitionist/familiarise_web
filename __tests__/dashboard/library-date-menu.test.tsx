@@ -11,7 +11,7 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/c1/library",
+  usePathname: () => "/dashboard/learner/c1/library",
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));

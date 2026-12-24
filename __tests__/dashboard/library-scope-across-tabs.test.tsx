@@ -133,16 +133,12 @@ it("keeps Mine when the page opened on Everyone", () => {
 });
 
 it("carries no scope for a personal Library", () => {
-  nativeReplaceState(
-    null,
-    "",
-    "/dashboard/consultee/c1/library?scope=everyone",
-  );
+  nativeReplaceState(null, "", "/dashboard/learner/c1/library?scope=everyone");
   act(() =>
     root.render(
       <LibraryTabNav
         title="Library"
-        basePath="/dashboard/consultee/c1/library"
+        basePath="/dashboard/learner/c1/library"
         tabs={["purchases", "recordings", "documents"]}
         active="purchases"
         carryScope={false}
@@ -150,6 +146,6 @@ it("carries no scope for a personal Library", () => {
     ),
   );
   expect(tabLink("Session documents")?.getAttribute("href")).toBe(
-    "/dashboard/consultee/c1/library?tab=documents",
+    "/dashboard/learner/c1/library?tab=documents",
   );
 });

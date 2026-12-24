@@ -36,8 +36,8 @@ describe("resolveDashboardLanding", () => {
   it.each([
     ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
     ["CONSULTANT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
-    ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1/home"],
-    ["CONSULTANT", null, "ce-1", "/dashboard/consultee/ce-1/home"],
+    ["LEARNER", null, "ce-1", "/dashboard/learner/ce-1/home"],
+    ["CONSULTANT", null, "ce-1", "/dashboard/learner/ce-1/home"],
     ["LEARNER", "cp-1", null, "/dashboard/consultant/cp-1/home"],
     ["LEARNER", null, null, "/form/onboarding"],
   ])(
@@ -90,7 +90,7 @@ describe("resolveGoHref", () => {
       "/dashboard/consultant/cp-1/earnings",
     );
     expect(resolveGoHref("client", ["payments"], dual)).toBe(
-      "/dashboard/consultee/ce-1/payments",
+      "/dashboard/learner/ce-1/payments",
     );
     expect(resolveGoHref("client", [], { role: "USER" })).toBe("/dashboard");
   });
@@ -103,7 +103,7 @@ describe("resolveGoHref", () => {
       organizationId: string | null = "o2",
     ) => ({ asConsultant, asLearner, organizationId });
     expect(resolveGoHref("auto", path, dual, side(false, true))).toBe(
-      "/dashboard/consultee/ce-1/appointments/a1",
+      "/dashboard/learner/ce-1/appointments/a1",
     );
     expect(resolveGoHref("auto", path, dual, side(true, false))).toBe(
       "/dashboard/consultant/cp-1/appointments/a1",
@@ -152,7 +152,7 @@ describe("resolveGoHref", () => {
       "/dashboard/consultant/cp-1/appointments",
     );
     expect(resolveGoHref("auto", ["payments"], { ...dual, role: "USER" })).toBe(
-      "/dashboard/consultee/ce-1/payments",
+      "/dashboard/learner/ce-1/payments",
     );
     // Sell, Products, Collaborations and the editors exist only on the expert side.
     const learnerFirst = { ...dual, role: "LEARNER" };
@@ -179,7 +179,7 @@ describe("go/library", () => {
         expertProfileId: "cp-1",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultee/ce-1/library");
+    ).toBe("/dashboard/learner/ce-1/library");
     expect(
       resolveGoHref("library", [], {
         role: "USER",
@@ -230,10 +230,10 @@ describe("support requests targets", () => {
         role: "LEARNER",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultee/ce-1/support");
+    ).toBe("/dashboard/learner/ce-1/support");
     expect(
       supportRequestsHref({ role: "LEARNER", learnerProfileId: "ce-1" }),
-    ).toBe("/dashboard/consultee/ce-1/support");
+    ).toBe("/dashboard/learner/ce-1/support");
     expect(supportRequestsHref({ role: "STAFF" })).toBeNull();
   });
 });

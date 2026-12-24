@@ -142,7 +142,7 @@ it("has no marketing switch and points marketing to the consent section", async 
     screen.getByRole("link", { name: "Data consent & privacy rights" }),
   ).toHaveAttribute(
     "href",
-    "/dashboard/consultee/ce1/settings/account#data-consent",
+    "/dashboard/learner/ce1/settings/account#data-consent",
   );
 });
 

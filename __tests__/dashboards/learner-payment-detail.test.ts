@@ -23,7 +23,7 @@ vi.mock("../../lib/prisma", () => ({
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import prisma from "@/lib/prisma";
-import { PaymentDetailClient } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/[paymentId]/PaymentDetailClient";
+import { PaymentDetailClient } from "@/app/dashboard/learner/[learnerId]/(features)/payments/[paymentId]/PaymentDetailClient";
 import {
   readLearnerPaymentDetail,
   REFUND_FAILED_NOTICE,

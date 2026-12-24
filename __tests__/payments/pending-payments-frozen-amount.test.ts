@@ -13,7 +13,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { GET } from "../../app/api/dashboard/consultee/[learnerId]/pending-payments/route";
+import { GET } from "../../app/api/dashboard/learner/[learnerId]/pending-payments/route";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 

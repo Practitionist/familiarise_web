@@ -21,8 +21,8 @@ import {
 import { makeQueryClient } from "@/providers/ReactQueryProvider";
 import { advance, returnToTab } from "../fixtures/query-refresh-clock";
 import { AWAITING_PAYMENT_POLL_MS } from "@/lib/dashboard/pay-prompt-refresh";
-import { pendingPaymentsQuery } from "@/app/dashboard/consultee/[learnerId]/(features)/home/PendingPaymentsWidget";
-import { NeedsYouBand } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/NeedsYouBand";
+import { pendingPaymentsQuery } from "@/app/dashboard/learner/[learnerId]/(features)/home/PendingPaymentsWidget";
+import { NeedsYouBand } from "@/app/dashboard/learner/[learnerId]/(features)/payments/NeedsYouBand";
 import { approvalPaymentsQuery } from "@/components/dashboard/shared/AwaitingPaymentPanel";
 
 const pendingRow = {
@@ -122,7 +122,7 @@ describe("the learner's pending payments", () => {
     await returnToTab();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/dashboard/consultee/c-1/pending-payments",
+      "/api/dashboard/learner/c-1/pending-payments",
     );
 
     await advance(AWAITING_PAYMENT_POLL_MS * 4);

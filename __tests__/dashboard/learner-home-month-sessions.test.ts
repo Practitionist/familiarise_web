@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   processAllEvents,
   sessionsThisMonth,
-} from "@/app/dashboard/consultee/[learnerId]/(features)/home/event-processor";
+} from "@/app/dashboard/learner/[learnerId]/(features)/home/event-processor";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-11-10T04:00:00.000Z");

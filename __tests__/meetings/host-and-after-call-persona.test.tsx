@@ -54,7 +54,7 @@ describe("afterCallHref", () => {
         { ...dual, role: "CONSULTANT" },
         { ...call, isHost: false },
       ),
-    ).toBe("/dashboard/consultee/ce-1/home");
+    ).toBe("/dashboard/learner/ce-1/home");
   });
 
   it("falls back to the persona the viewer holds when the call side has no home", () => {

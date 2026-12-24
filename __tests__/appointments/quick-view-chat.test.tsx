@@ -58,7 +58,7 @@ const classVm = {
 const affordances = () =>
   chatAffordancesForVm({
     vm: classVm,
-    messagesBasePath: "/dashboard/consultee/ce-1/messages",
+    messagesBasePath: "/dashboard/learner/ce-1/messages",
     role: "learner",
     push: mockPush,
   });
@@ -73,7 +73,7 @@ it("offers class chat and the host DM for an in-progress class, both as chat tar
     counterpartyUserId: "host-u",
     appointmentId: "apt-1",
     messagesHref:
-      "/dashboard/consultee/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=host-u",
+      "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=host-u",
   });
 });
 

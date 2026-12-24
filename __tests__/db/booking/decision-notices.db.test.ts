@@ -370,7 +370,7 @@ describe("a declined request with no session yet", () => {
         expertProfileId: buyer.expertProfileId,
         learnerProfileId: buyer.learnerProfileId,
       }),
-    ).toBe(`/dashboard/consultee/${buyer.learnerProfileId}/appointments`);
+    ).toBe(`/dashboard/learner/${buyer.learnerProfileId}/appointments`);
     // The expert who declined hears nothing of their own decision.
     expect(
       await prisma.notificationOutbox.count({

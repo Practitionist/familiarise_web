@@ -429,7 +429,7 @@ function CheckoutSuccessContent() {
   const learnerProfileId = session?.user?.learnerProfileId;
   const paymentDetailHref =
     learnerProfileId && paymentDetails.paymentId
-      ? `/dashboard/consultee/${learnerProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
+      ? `/dashboard/learner/${learnerProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
       : null;
   const supportHref =
     (session?.user && supportRequestsHref(session.user)) ?? "/support";

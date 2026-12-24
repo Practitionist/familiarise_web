@@ -9,7 +9,7 @@ import {
   getUpcomingEvents,
   processAllEvents,
   selectNextUp,
-} from "@/app/dashboard/consultee/[learnerId]/(features)/home/event-processor";
+} from "@/app/dashboard/learner/[learnerId]/(features)/home/event-processor";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const plan = {

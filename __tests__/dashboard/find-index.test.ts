@@ -185,19 +185,19 @@ describe("Find index", () => {
       name: null,
       image: null,
       roleLabel: "",
-      settingsHref: "/dashboard/consultee/ce-1/settings",
+      settingsHref: "/dashboard/learner/ce-1/settings",
     });
     const index = buildFindIndex({ nav, account });
     const hits = (q: string) => filterFind(index, q).map((e) => e.href);
-    expect(hits("library")).toEqual(["/dashboard/consultee/ce-1/library"]);
-    expect(hits("ebooks")).toEqual(["/dashboard/consultee/ce-1/library"]);
+    expect(hits("library")).toEqual(["/dashboard/learner/ce-1/library"]);
+    expect(hits("ebooks")).toEqual(["/dashboard/learner/ce-1/library"]);
   });
 
   it("a learner's credits find Billing, where the credit history lives", () => {
     const index = buildFindIndex({ nav: buildLearnerNav("ce-1") });
     const hits = filterFind(index, "credits").map((e) => e.href);
-    expect(hits).toContain("/dashboard/consultee/ce-1/payments");
-    expect(hits).toContain("/dashboard/consultee/ce-1/referrals");
+    expect(hits).toContain("/dashboard/learner/ce-1/payments");
+    expect(hits).toContain("/dashboard/learner/ce-1/referrals");
   });
 
   it("the old words still find the renamed pages", () => {

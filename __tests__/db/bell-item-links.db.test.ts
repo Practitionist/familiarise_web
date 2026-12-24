@@ -126,7 +126,7 @@ describe("a booking bell's link on an organisation-funded booking", () => {
     expect(await landing(owner.userId, appointmentId)).toBe(orgView);
     // Not a party and no longer a member: the learner page's party check refuses it.
     expect(await landing(removed.userId, appointmentId)).toBe(
-      `/dashboard/consultee/${removed.learnerProfileId}/appointments/${appointmentId}`,
+      `/dashboard/learner/${removed.learnerProfileId}/appointments/${appointmentId}`,
     );
   });
 });
@@ -311,7 +311,7 @@ describe("a bell's link for a seat another organisation paid for", () => {
         organizationId: null,
       });
       expect(await landing(seat.userId, appointmentId)).toBe(
-        `/dashboard/consultee/${seat.learnerProfileId}/appointments/${appointmentId}`,
+        `/dashboard/learner/${seat.learnerProfileId}/appointments/${appointmentId}`,
       );
     }
   });

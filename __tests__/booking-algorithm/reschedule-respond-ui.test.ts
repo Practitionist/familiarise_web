@@ -43,7 +43,7 @@ const requestDecision = read(
   "components/dashboard/shared/requests/request-decision.ts",
 );
 const reschedulePage = read(
-  "app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page.tsx",
+  "app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page.tsx",
 );
 
 describe("#1163 — the proposal card answers through the lifecycle endpoints", () => {

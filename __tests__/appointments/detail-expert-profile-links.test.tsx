@@ -31,7 +31,7 @@ import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   LearnerExtraActions,
   TrialContinueCard,
-} from "@/app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
+} from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 
 const DAY = 86_400_000;
 const user = (id: string, name: string) => ({

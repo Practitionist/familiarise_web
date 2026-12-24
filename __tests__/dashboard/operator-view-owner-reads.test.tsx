@@ -20,7 +20,7 @@ const mockSessionUser: Record<string, unknown> = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useParams: () => ({}),
-  usePathname: () => "/dashboard/consultee/cp_learner/home",
+  usePathname: () => "/dashboard/learner/cp_learner/home",
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../../lib/auth-client", () => ({
@@ -33,8 +33,8 @@ vi.mock("../../components/dashboard/account", () => ({
   AccountSettings: () => <p>operator account form</p>,
 }));
 
-import HomeTab from "../../app/dashboard/consultee/[learnerId]/(features)/home/HomeTab";
-import LearnerAccountPage from "../../app/dashboard/consultee/[learnerId]/(features)/settings/account/page";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
+import LearnerAccountPage from "../../app/dashboard/learner/[learnerId]/(features)/settings/account/page";
 import ConsultantAccountPage from "../../app/dashboard/consultant/[consultantId]/(features)/settings/account/page";
 import { useExpertDemand } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-expert-demand";
 import { useExpertShareHref } from "../../hooks/useExpertShareHref";

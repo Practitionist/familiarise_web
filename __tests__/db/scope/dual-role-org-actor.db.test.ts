@@ -47,7 +47,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,
-      href: `/dashboard/consultee/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
+      href: `/dashboard/learner/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
     }),
   ]);
 });

@@ -12,7 +12,7 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/c1/library",
+  usePathname: () => "/dashboard/learner/c1/library",
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
@@ -106,7 +106,7 @@ it("drops the recordings rows while the documents request is pending", async () 
   await waitFor(() => fetchMock.mock.calls.length > 1);
   await flush();
   expect(fetchMock).toHaveBeenLastCalledWith(
-    "/api/dashboard/consultee/c1/documents",
+    "/api/dashboard/learner/c1/documents",
   );
   expect(container.textContent).not.toContain("Recorded session title");
 });

@@ -33,7 +33,7 @@ export const fetchConsultantDetails = async (
 export const fetchLearnerDetails = async (
   learnerId: string,
 ): Promise<TLearnerProfile> => {
-  const response = await fetch(`/api/user/consultees/${learnerId}`);
+  const response = await fetch(`/api/user/learners/${learnerId}`);
   if (!response.ok)
     throw new Error(`Failed to fetch learner details: ${response.statusText}`);
   const learnerData: { data: TLearnerProfile } = await response.json();

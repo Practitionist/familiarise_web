@@ -149,7 +149,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       // APPROVED is in DM_ELIGIBLE_STATUSES for both learner and expert
       const learnerDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
-        messagesBasePath: "/dashboard/consultee/ce-1/messages",
+        messagesBasePath: "/dashboard/learner/ce-1/messages",
         role: "learner",
         push: vi.fn(),
       });
@@ -157,7 +157,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         expect.objectContaining({
           key: "message",
           label: "Message Expert",
-          href: "/dashboard/consultee/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
+          href: "/dashboard/learner/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
         }),
       ]);
 
@@ -183,7 +183,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(
         chatAffordancesForVm({
           vm: missingCounterpartyVm,
-          messagesBasePath: "/dashboard/consultee/ce-1/messages",
+          messagesBasePath: "/dashboard/learner/ce-1/messages",
           role: "learner",
           push: vi.fn(),
         }),
@@ -209,7 +209,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       } as unknown as AppointmentVM;
       const webinarItems = chatAffordancesForVm({
         vm: webinarVm,
-        messagesBasePath: "/dashboard/consultee/ce-1/messages",
+        messagesBasePath: "/dashboard/learner/ce-1/messages",
         role: "learner",
         push: vi.fn(),
       });
@@ -227,7 +227,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(
         chatAffordancesForVm({
           vm: trialVm,
-          messagesBasePath: "/dashboard/consultee/ce-1/messages",
+          messagesBasePath: "/dashboard/learner/ce-1/messages",
           role: "learner",
           push: vi.fn(),
         }),

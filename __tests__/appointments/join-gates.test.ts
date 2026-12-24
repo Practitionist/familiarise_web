@@ -282,7 +282,7 @@ describe("#1270 — the surfaces are wired to those predicates", () => {
 
 describe("#1270 — there is one join window per role, imported everywhere", () => {
   const surfaces = [
-    "app/dashboard/consultee/[learnerId]/(features)/home/HomeTab.tsx",
+    "app/dashboard/learner/[learnerId]/(features)/home/HomeTab.tsx",
     "components/planner/components/EventManagementDashboard.tsx",
     "components/appointments/SessionTimeline.tsx",
     "components/appointments/learner/LearnerAppointmentsAdapter.tsx",

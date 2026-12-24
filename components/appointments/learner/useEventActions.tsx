@@ -351,7 +351,7 @@ export function useEventActions({
                   altText="Open this booking to see the open reschedule request"
                   onClick={() =>
                     router.push(
-                      `/dashboard/consultee/${learnerId}/appointments/${appointmentId}`,
+                      `/dashboard/learner/${learnerId}/appointments/${appointmentId}`,
                     )
                   }
                 >

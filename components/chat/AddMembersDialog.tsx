@@ -100,7 +100,7 @@ export const AddMembersDialog = ({
           // containing `&`, `+`, `#` or a space truncated or corrupted the
           // exclusion set, and people already in the channel reappeared as
           // addable.
-          `/api/stream/search-consultees?term=${encodeURIComponent(term)}&exclude=${encodeURIComponent(exclude)}${orgQueryParam}`,
+          `/api/stream/search-learners?term=${encodeURIComponent(term)}&exclude=${encodeURIComponent(exclude)}${orgQueryParam}`,
           { signal: controller.signal },
         );
 

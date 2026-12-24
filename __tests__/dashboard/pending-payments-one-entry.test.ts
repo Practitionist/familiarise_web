@@ -38,7 +38,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { GET } from "@/app/api/dashboard/consultee/[learnerId]/pending-payments/route";
+import { GET } from "@/app/api/dashboard/learner/[learnerId]/pending-payments/route";
 
 const HOUR = 60 * 60 * 1000;
 const updatedAt = new Date(Date.now() - HOUR);

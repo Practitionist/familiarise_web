@@ -19,7 +19,7 @@ vi.mock("@/lib/auth-guard", () => ({
 vi.mock("@/lib/dashboard/profile-access", () => ({
   viewerMayOpenProfile: async () => true,
 }));
-vi.mock("@/app/dashboard/consultee/[learnerId]/LearnerDashboardLayout", () => ({
+vi.mock("@/app/dashboard/learner/[learnerId]/LearnerDashboardLayout", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -31,7 +31,7 @@ vi.mock(
   }),
 );
 
-import LearnerLayout from "@/app/dashboard/consultee/[learnerId]/layout";
+import LearnerLayout from "@/app/dashboard/learner/[learnerId]/layout";
 import ConsultantLayout from "@/app/dashboard/consultant/[consultantId]/layout";
 import { SupportBubble } from "@/components/support/SupportBubble";
 import { describeWait } from "@/components/support/useSupportThread";

@@ -10,7 +10,7 @@ import path from "node:path";
 import { safeReturnTo } from "@/lib/navigation/safe-path";
 
 const root = process.cwd();
-const FALLBACK = "/dashboard/consultee/c1/appointments";
+const FALLBACK = "/dashboard/learner/c1/appointments";
 
 describe("org appointment detail Reschedule affordance", () => {
   it("passes SSR learnerId into the shared adapter", () => {
@@ -55,7 +55,7 @@ describe("org appointment detail Reschedule affordance", () => {
     // #1166 — the reschedule URL gained an optional returnTo, so the template
     // no longer ends at /reschedule; pin the path and the threading instead.
     expect(src).toContain(
-      "/dashboard/consultee/${learnerId}/appointments/${vm.appointmentId}/reschedule",
+      "/dashboard/learner/${learnerId}/appointments/${vm.appointmentId}/reschedule",
     );
     expect(src).toContain("options?.rescheduleReturnTo");
     expect(src).toContain("encodeURIComponent(options.rescheduleReturnTo)");

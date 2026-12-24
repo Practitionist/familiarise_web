@@ -105,7 +105,7 @@ export interface ResolveScopeContext {
   userId: string;
   /**
    * Opt-in for endpoints that are already self-scoped to the caller's
-   * own data (e.g. `/api/dashboard/consultee/<myId>/events` — the route
+   * own data (e.g. `/api/dashboard/learner/<myId>/events` — the route
    * authz already rejects requests for someone else's profile). For
    * those, `?orgScope=all` just means "personal + every org I belong
    * to" — no cross-tenant leak is possible, so the admin gate is

@@ -4,7 +4,7 @@
  * The learner and expert layouts decide ownership in a client effect,
  * after the server has rendered, and `middleware.ts` only checks that a
  * session cookie is present. So every server page under
- * `/dashboard/consultee/[id]` or `/dashboard/consultant/[id]` that reads by the
+ * `/dashboard/learner/[id]` or `/dashboard/consultant/[id]` that reads by the
  * URL id calls this first: the owner, or an ADMIN / STAFF inspecting someone
  * else's profile, passes; anyone else is redirected before any read runs.
  *
@@ -28,7 +28,7 @@ export interface PersonalProfileAccess {
 /**
  * Assert the session user may view this personal dashboard profile.
  *
- * Call it FIRST in any server component under `/dashboard/consultee/[id]` or
+ * Call it FIRST in any server component under `/dashboard/learner/[id]` or
  * `/dashboard/consultant/[id]` that reads data keyed on the URL id — before
  * the prefetch, so an unauthorized request never reaches the query.
  */

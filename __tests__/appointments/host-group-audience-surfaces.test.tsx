@@ -251,7 +251,7 @@ describe('the expert Home "Booked as a client" list', () => {
     startsAt,
     endsAt: null,
     expertName,
-    href: `/dashboard/consultee/ce-1/appointments/appt-${id}`,
+    href: `/dashboard/learner/ce-1/appointments/appt-${id}`,
   });
 
   it("names each Open button by its expert and date", () => {
@@ -276,7 +276,7 @@ describe('the expert Home "Booked as a client" list', () => {
     ]);
     expect(links.map((l) => l.textContent)).toEqual(["Open", "Open"]);
     expect(links[0].getAttribute("href")).toBe(
-      "/dashboard/consultee/ce-1/appointments/appt-o1",
+      "/dashboard/learner/ce-1/appointments/appt-o1",
     );
   });
 });

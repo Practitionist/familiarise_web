@@ -35,7 +35,7 @@ function consentHrefFor(user: Record<string, unknown> | null): unknown {
 describe("useHandleApiError consent link", () => {
   it("links a learner to their own Account data-consent section", () => {
     expect(consentHrefFor({ role: "LEARNER", learnerProfileId: "e1" })).toBe(
-      "/dashboard/consultee/e1/settings/account#data-consent",
+      "/dashboard/learner/e1/settings/account#data-consent",
     );
   });
 

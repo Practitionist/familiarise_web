@@ -126,7 +126,7 @@ export function IncidentRemedyBanner({
           <div className="flex shrink-0 items-center gap-2">
             <Button size="sm" asChild>
               <Link
-                href={`/dashboard/consultee/${learnerId}/appointments/${remedy.appointmentId}/rebook`}
+                href={`/dashboard/learner/${learnerId}/appointments/${remedy.appointmentId}/rebook`}
               >
                 <CalendarClock className="mr-1.5 h-4 w-4" />
                 Rebook free

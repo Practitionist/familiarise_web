@@ -8,7 +8,7 @@
  * `middleware.ts` could not cover for it: it checks that a session cookie is
  * PRESENT, not that it is valid, because validating one needs Node APIs the
  * edge runtime lacks. So any signed-in user could request
- * `/dashboard/consultee/<someone-else>/home` and read that person's
+ * `/dashboard/learner/<someone-else>/home` and read that person's
  * appointments, counterparts, plan titles and times out of the response body
  * before the redirect fired. Reading view-source was the whole exploit.
  *
@@ -27,7 +27,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
-const CE = "app/dashboard/consultee/[learnerId]/(features)";
+const CE = "app/dashboard/learner/[learnerId]/(features)";
 const CA = "app/dashboard/consultant/[consultantId]/(features)";
 
 /** Every server page that fetches with the profile id from its own URL. */

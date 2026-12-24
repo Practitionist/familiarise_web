@@ -27,7 +27,7 @@ export type TLearnerProfile = Prisma.LearnerProfileGetPayload<{
 // and provides better autocomplete and type checking in our application.
 
 /**
- * Extended learner profile returned by the GET /api/user/consultees/[id] endpoint.
+ * Extended learner profile returned by the GET /api/user/learners/[id] endpoint.
  * Includes the user's education and work experience relations that the base
  * TLearnerProfile omits.
  */

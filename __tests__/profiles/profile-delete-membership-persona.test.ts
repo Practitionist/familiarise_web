@@ -72,7 +72,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { DELETE as deleteExpert } from "@/app/api/user/consultants/[id]/route";
-import { DELETE as deleteLearner } from "@/app/api/user/consultees/[id]/route";
+import { DELETE as deleteLearner } from "@/app/api/user/learners/[id]/route";
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const call = (path: string) =>
@@ -87,7 +87,7 @@ it.each([
   ],
   [
     "learner",
-    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    () => deleteLearner(call("/api/user/learners/lp-1"), params("lp-1")),
   ],
 ])(
   "refuses to hard-delete an %s profile a membership holds as its persona",
@@ -106,7 +106,7 @@ it("still deletes a learner profile no membership holds", async () => {
   mockMembershipCount.mockResolvedValue(0);
   mockLearnerDelete.mockResolvedValue({ id: "lp-1" });
   const res = await deleteLearner(
-    call("/api/user/consultees/lp-1"),
+    call("/api/user/learners/lp-1"),
     params("lp-1"),
   );
   expect(res.status).toBe(200);
@@ -131,7 +131,7 @@ describe.each([
   ],
   [
     "learner",
-    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    () => deleteLearner(call("/api/user/learners/lp-1"), params("lp-1")),
     (error: unknown) => mockLearnerDelete.mockRejectedValue(error),
   ],
 ])("a delete refused by a key after the counts, %s", (_kind, run, refuse) => {
