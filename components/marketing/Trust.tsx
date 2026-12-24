@@ -11,7 +11,7 @@ const PROMISES = [
   },
   {
     title: "Your money is protected",
-    text: "Full refund if you cancel 24 hours ahead, if your expert cancels, or once we confirm they didn’t turn up.",
+    text: "Cancel a one-to-one call 24 hours ahead and you get a full refund. The same goes if your expert cancels, or once we confirm they didn’t turn up.",
   },
   {
     title: "Reviews you can trust",
