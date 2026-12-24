@@ -80,7 +80,10 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
     new RegExp(String.raw`^order_\w+ ${REFUNDABLE_PLAN.pricePaise}$`),
   );
   const [orderId] = (await checkout.gatewaySheet.innerText()).split(" ");
-  expect((await payment())?.paymentStatus).toBe("PENDING");
+  const held = await booking();
+  expect(held?.status).toBe("PENDING");
+  expect(held?.appointment?.occurrences).toEqual([{ isTentative: true }]);
+  expect(held?.appointment?.payments[0]?.paymentStatus).toBe("PENDING");
 
   // The page is gone before it could report anything back.
   await page.close();

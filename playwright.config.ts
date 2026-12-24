@@ -51,7 +51,7 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `node_modules/.bin/next start -p ${APP_PORT}`,
+      command: `node_modules/.bin/next start -H localhost -p ${APP_PORT}`,
       url: `${APP_URL}/api/health/live`,
       env: {
         ...env,

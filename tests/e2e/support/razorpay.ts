@@ -77,8 +77,15 @@ const collection = (items: unknown[]) => ({
 const refundsOf = (paymentId: string) =>
   [...refunds.values()].filter((refund) => refund.payment_id === paymentId);
 
-/** Answers a request whose id or amount the gateway would refuse. */
-class Refused extends Error {}
+/** Answers a request the gateway would refuse. */
+class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
 
 function known<T>(rows: Map<string, T>, id: string): T {
   const row = rows.get(id);
@@ -87,10 +94,18 @@ function known<T>(rows: Map<string, T>, id: string): T {
 }
 
 function refund(paymentId: string, key: string, body: unknown): Refund {
-  const repeated = refunds.get(key);
-  if (repeated) return repeated;
   const payment = known(payments, paymentId);
   const request = refundRequestSchema.parse(body);
+  const repeated = refunds.get(key);
+  if (repeated) {
+    if (
+      repeated.payment_id !== payment.id ||
+      repeated.amount !== request.amount
+    ) {
+      throw new Refused("The key was used for a different request", 409);
+    }
+    return repeated;
+  }
   if (payment.amount_refunded + request.amount > payment.amount) {
     throw new Refused("The refund amount exceeds the amount captured");
   }
@@ -103,6 +118,7 @@ function refund(paymentId: string, key: string, body: unknown): Refund {
 /** The buyer pays the open order, and the gateway tells the app with a signed event. */
 async function pay(orderId: string): Promise<Payment> {
   const order = known(orders, orderId);
+  if (order.status === "paid") throw new Refused("The order is already paid");
   const payment = newPayment(order);
   payments.set(payment.id, payment);
   order.status = "paid";
@@ -191,11 +207,12 @@ createServer((request, response) => {
     .then((body) => answerTo(request.method ?? "GET", pathname, body, key))
     .then((answer) => reply(200, answer))
     .catch((error: unknown) => {
-      const refused = error instanceof Refused || error instanceof z.ZodError;
+      const invalid = error instanceof z.ZodError ? 400 : 500;
+      const status = error instanceof Refused ? error.status : invalid;
       console.error(`[razorpay stand-in] ${request.method} ${pathname}`, error);
-      reply(refused ? 400 : 500, {
+      reply(status, {
         error: {
-          code: refused ? "BAD_REQUEST_ERROR" : "SERVER_ERROR",
+          code: status < 500 ? "BAD_REQUEST_ERROR" : "SERVER_ERROR",
           description: error instanceof Error ? error.message : String(error),
         },
       });
