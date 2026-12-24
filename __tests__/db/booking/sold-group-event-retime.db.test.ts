@@ -28,6 +28,24 @@ vi.mock("../../../lib/novu/service", () => {
   );
 });
 
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).authAsSessionUser(),
+);
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-session")>(
+      "./harness-session",
+    )
+  ).rateLimitOff(),
+);
+
+import { NextRequest } from "next/server";
+import { POST as retimeSeries } from "../../../app/api/appointments/[appointmentId]/retime-series/route";
+import { sessionUser } from "./harness-session";
 import { assertGroupEventUnsoldInTx } from "../../../lib/booking/allocation/guards";
 import { readHostedClass } from "../../../lib/booking/class-sessions";
 import { retimeClassSeries } from "../../../lib/booking/class-retime";
@@ -109,6 +127,65 @@ describe("sold group events", () => {
       },
     });
     expect(cancelled).toBe(0);
+  });
+
+  it("a request that stopped after its commit frees its key, and the retry moves, records and opens nothing more", async () => {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, CLASS_UNDER_WAY);
+    await seatClassBuyer(cls, CLASS_UNDER_WAY);
+    sessionUser.current = {
+      id: host.userId,
+      role: "EXPERT",
+      expertProfileId: host.expertProfileId,
+    };
+    const upcoming = await prisma.appointmentOccurrence.count({
+      where: {
+        appointmentId: cls.appointmentId,
+        completionStatus: "SCHEDULED",
+      },
+    });
+    const starts = Array.from({ length: upcoming }, (_, i) =>
+      onGrid(5 + i * 2, 7).toISOString(),
+    );
+    const key = `retime-${cls.classId}`;
+    const send = () =>
+      retimeSeries(
+        new NextRequest("http://localhost/api/retime-series", {
+          method: "POST",
+          headers: { "Idempotency-Key": key },
+          body: JSON.stringify({ starts }),
+        }),
+        { params: Promise.resolve({ appointmentId: cls.appointmentId }) },
+      );
+    const stored = async () => ({
+      sessions: await prisma.appointmentOccurrence.findMany({
+        where: { appointmentId: cls.appointmentId },
+        orderBy: { id: "asc" },
+        select: { id: true, startsAt: true, movedAt: true },
+      }),
+      history: await prisma.bookingStatusHistory.count({
+        where: { appointmentId: cls.appointmentId },
+      }),
+      event: await prisma.class.findUniqueOrThrow({
+        where: { id: cls.classId },
+        select: { retimeDeadlineAt: true },
+      }),
+    });
+    expect((await send()).status).toBe(200);
+    const once = await stored();
+    // The process died before it stored its answer, and the lease has run out.
+    await prisma.idempotencyRecord.updateMany({
+      where: { key },
+      data: {
+        completedAt: null,
+        responseStatus: null,
+        lockedUntilAt: new Date(Date.now() - 1_000),
+      },
+    });
+    const retry = await send();
+    expect(retry.status).toBe(409);
+    expect(await retry.json()).toMatchObject({ code: "RETIME_NOT_ALLOWED" });
+    expect(await stored()).toEqual(once);
   });
 
   it("refuses the wrong number of new times without moving anything", async () => {

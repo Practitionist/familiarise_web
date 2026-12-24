@@ -47,13 +47,13 @@ export async function POST(
   const { appointmentId } = await params;
   const gate = await hostedClassOrRefusal(appointmentId);
   if ("refusal" in gate) return gate.refusal;
-  // Not rerun-safe: a second run would move the sessions onto the times they
-  // already hold, renewing the free-leave window and the moved notices.
   return await withIdempotency(
     request,
     {
       scope: `class.retime-series:${appointmentId}`,
       userId: gate.session.user.id,
+      // A second run finds the sessions already at these times and refuses.
+      rerunSafe: true,
     },
     (rawBody) =>
       answerClassMove(
