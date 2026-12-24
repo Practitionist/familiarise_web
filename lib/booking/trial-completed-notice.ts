@@ -9,6 +9,7 @@ import {
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
+import { EXPERT_ABSENCE } from "./misses";
 
 export interface TrialCompletedParties {
   trialId: string;
@@ -65,6 +66,7 @@ export async function prepareTrialCompletedNotice(
 /**
  * The learner gets "Continue with {expert}" by bell and email, the expert a bell,
  * staged in the completing transaction so a failed write or render rolls the completion back.
+ * Nothing is sent for a trial the expert missed.
  */
 export async function stageTrialCompletedNotices(
   tx: Tx,
@@ -74,6 +76,12 @@ export async function stageTrialCompletedNotices(
   bells: Array<StagedTrigger | undefined>;
   emails: StagedRecipientEmail[];
 }> {
+  // Nobody continues with an expert who did not come, whatever door completed the trial.
+  const missed = await tx.appointmentOccurrence.findFirst({
+    where: { appointment: { trial: { id: args.trialId } }, ...EXPERT_ABSENCE },
+    select: { id: true },
+  });
+  if (missed) return { bells: [], emails: [] };
   // One key for the route and the sweep, so a trial completed by both rings once.
   const completedKey = `trial-completed:${args.trialId}`;
   const dateTime = args.startsAt?.toISOString();
