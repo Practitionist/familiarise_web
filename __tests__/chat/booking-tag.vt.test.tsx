@@ -3,6 +3,7 @@
  * from the server's verified answer, never from message fields; the retired
  * booking cards stay hidden; and event channels say who can read them.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -29,23 +30,23 @@ type SentParams = {
   localMessage: Record<string, unknown>;
   message: Record<string, unknown>;
 };
-const mockSendMessage = jest
-  .fn<Promise<void>, [SentParams]>()
-  .mockResolvedValue();
+const mockSendMessage = vi.hoisted(() =>
+  vi.fn<(sent: SentParams) => Promise<void>>().mockResolvedValue(),
+);
 let mockChannel: Record<string, unknown>;
 let mockMessage: Record<string, unknown>;
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-let mockFinePointer = true;
-jest.mock("../../hooks/use-media-query", () => ({
+let mockFinePointer = vi.hoisted(() => true);
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => mockFinePointer,
 }));
-jest.mock("../../components/chat/ChannelInfoAndManageDialog", () => ({
+vi.mock("../../components/chat/ChannelInfoAndManageDialog", () => ({
   ChannelInfoAndManageDialog: () => null,
 }));
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   Attachment: () => null,
   MessageComposer: ({
     overrideSubmitHandler,
@@ -70,7 +71,7 @@ jest.mock("stream-chat-react", () => ({
   useChannelActionContext: () => ({ sendMessage: mockSendMessage }),
   useChatContext: () => ({ client: { userID: "me" }, channel: mockChannel }),
   useMessageContext: () => ({ message: mockMessage }),
-  useMessageComposerController: () => ({ setQuotedMessage: jest.fn() }),
+  useMessageComposerController: () => ({ setQuotedMessage: vi.fn() }),
 }));
 
 import { BookingTagComposer } from "@/components/chat/BookingTag";
@@ -85,7 +86,7 @@ const verified = {
   nextSessionAt: NEXT,
   lastSessionAt: null,
 };
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function renderWithQuery(ui: React.ReactElement) {
   const client = new QueryClient({
@@ -105,7 +106,7 @@ function answer(status: number, body: unknown) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFinePointer = true;
   global.fetch = fetchMock;
   mockChannel = {
