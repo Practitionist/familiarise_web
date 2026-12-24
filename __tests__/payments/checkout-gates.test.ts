@@ -493,10 +493,12 @@ describe("modelled refusals answer as refusals", () => {
     resetDouble({
       "user.findUnique": () => buyerRow(),
       "consultationPlan.findUnique": () => publishedPlan,
-      // Inside the payment transaction, where the class handler raises it.
-      "payment.create": () => {
-        throw changed;
-      },
+      // Raised once, inside the payment transaction; the abort then writes its own row.
+      "payment.create": vi
+        .fn(() => ({ id: "aborted" }))
+        .mockImplementationOnce(() => {
+          throw changed;
+        }),
     });
     const error = await refusal(
       buildCheckoutInput({
