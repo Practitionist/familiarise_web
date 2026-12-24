@@ -23,7 +23,7 @@
  */
 export const STREAM_CALL_TYPE = "default";
 
-/** The call role every non-presenter participant joins under: join, watch and publish. */
+/** The call role of a 1:1 learner and of speaking crew: join, watch and publish. */
 export const CALL_MEMBER_ROLE = "call_member";
 
 /** Custom call role on `default` that adds mute, pin and backstage to the publish grants; never end or permission changes. */
@@ -32,7 +32,7 @@ export const CO_PRESENTER_CALL_ROLE = "co_presenter";
 /** Stream's built-in `host` role; on `default` it holds what `co_presenter` holds. */
 export const HOST_CALL_ROLE = "host";
 
-/** Custom view-only call role on `default`: join, watch and react, never publish. */
+/** Custom view-only call role on `default`, held by webinar and class attendees: join, watch and react; publishing needs a stage grant. */
 export const VIEWER_CALL_ROLE = "viewer";
 
 /** Bare call id → cid. Idempotent: an already-prefixed value is returned as-is. */

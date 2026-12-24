@@ -29,11 +29,13 @@ vi.mock("../../../lib/stream-client", () => ({
   withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
   streamHttpStatus: () => null,
   streamErrorCode: () => null,
+  getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
   getStreamVideoClient: () => ({
     video: {
       call: () => ({
         getOrCreate: async ({ data }: { data: CreatedCall }) => {
           mockCreated.push(data);
+          return { members: data.members };
         },
       }),
     },

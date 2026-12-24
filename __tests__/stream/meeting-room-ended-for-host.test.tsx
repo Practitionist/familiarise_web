@@ -42,6 +42,8 @@ const call = {
 };
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+// jsdom has no `matchMedia`; the room reads it to lay the speaker out.
+jest.mock("../../hooks/use-media-query", () => ({ useIsDesktop: () => true }));
 jest.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: sessionUser ? { user: sessionUser } : null }),
 }));
@@ -178,6 +180,24 @@ describe("the room after the call is ended by someone else", () => {
       width: 1280,
       height: 720,
     });
+  });
+
+  it("lets nothing on a phone float over the stage or push it wider than the screen", async () => {
+    sessionUser = { id: "guest", role: "LEARNER" };
+    callingState = "joined";
+    endedAt = undefined;
+
+    await render();
+
+    const classesOf = (testId: string) => [
+      ...host.querySelector(`[data-testid="${testId}"]`)!.classList,
+    ];
+    expect(classesOf("control-bar")).toEqual(
+      expect.arrayContaining(["relative", "shrink-0", "sm:fixed"]),
+    );
+    expect(classesOf("control-bar")).not.toContain("fixed");
+    // Without it the row of participant tiles sets the width, wider than the screen.
+    expect(classesOf("stage-area")).toContain("min-w-0");
   });
 
   it("shows the mute-everyone control to a host who holds the capability only", async () => {

@@ -7,6 +7,7 @@
 const mockGetOrCreate = jest.fn();
 const mockMeetingUpdateMany = jest.fn();
 const mockCallIds: string[] = [];
+const mockUpsertUser = jest.fn(async (..._a: unknown[]) => ({}));
 
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: { id: "user-host" } } }),
@@ -23,24 +24,22 @@ jest.mock("../../lib/meetings/route-guard", () => ({
     safeParse: (v: string) => ({ success: true, data: v }),
   },
 }));
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: async () => ({}),
+const mockFence = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("../../lib/stream/access-revocation", () => ({
+  fenceRoomGrant: (...a: unknown[]) => mockFence(...a),
 }));
 jest.mock("../../lib/meetings/call-provisioning", () => ({
-  STREAM_SERVER_TRUSTED: Symbol.for("familiarise.stream.serverTrusted"),
+  roomGrantOf: (_authorized: unknown, members: unknown) => ({ members }),
   readSlotForCaller: async () => ({ slot: { id: "slot-1" } }),
   buildRoomCallPlan: async (
     _authorized: unknown,
     extension: { extendedSeconds: number },
   ) => ({
-    authorUserId: "user-host",
-    payload: {
-      data: {
-        created_by_id: "user-host",
-        settings_override: { limits: { max_duration_seconds: 6300 } },
-        members: [{ user_id: "user-learner", role: "call_member" }],
-        custom: { extendedSeconds: extension.extendedSeconds },
-      },
+    data: {
+      created_by_id: "system-video",
+      settings_override: { limits: { max_duration_seconds: 6300 } },
+      members: [{ user_id: "user-learner", role: "call_member" }],
+      custom: { extendedSeconds: extension.extendedSeconds },
     },
   }),
 }));
@@ -87,6 +86,9 @@ jest.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
+  getStreamChatClient: () => ({
+    upsertUser: (...a: unknown[]) => mockUpsertUser(...a),
+  }),
   getStreamVideoClient: () => ({
     video: {
       call: (_type: string, id: string) => {
@@ -103,6 +105,7 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 
+import { clearAllStreamCaches } from "../../lib/stream-cache";
 import { POST as reopenPOST } from "../../app/api/meetings/[meetingId]/reopen/route";
 
 const reopen = () =>
@@ -113,8 +116,9 @@ const reopen = () =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockCallIds.length = 0;
+  clearAllStreamCaches();
   mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
-  mockGetOrCreate.mockResolvedValue({});
+  mockGetOrCreate.mockResolvedValue({ members: [] });
 });
 
 describe("POST /api/meetings/[meetingId]/reopen", () => {
@@ -142,6 +146,13 @@ describe("POST /api/meetings/[meetingId]/reopen", () => {
       }),
     );
     expect(mockCallIds).toEqual([body.streamCallId]);
+    // The call's owner exists at Stream before the call names it.
+    expect(mockUpsertUser).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "system-video" }),
+    );
+    expect(mockUpsertUser.mock.invocationCallOrder[0]).toBeLessThan(
+      mockGetOrCreate.mock.invocationCallOrder[0],
+    );
     expect(mockMeetingUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -153,6 +164,13 @@ describe("POST /api/meetings/[meetingId]/reopen", () => {
     );
     expect(mockGetOrCreate.mock.invocationCallOrder[0]).toBeLessThan(
       mockMeetingUpdateMany.mock.invocationCallOrder[0],
+    );
+    // Whoever the call was created with is re-checked once the Meeting names it.
+    expect(mockFence).toHaveBeenCalledWith({
+      members: [{ user_id: "user-learner", role: "call_member" }],
+    });
+    expect(mockMeetingUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockFence.mock.invocationCallOrder[0],
     );
   });
 });

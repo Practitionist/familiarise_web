@@ -678,7 +678,7 @@ describe("the room of a session that is on now", () => {
     sessionUser.current = { id: booked.learner.userId, role: "USER" };
     const slot = await readSlotForCaller(booked.occurrenceId);
     if (!slot) throw new Error("the learner is on this session");
-    const { payload } = await buildRoomCallPlan(slot, {
+    const payload = await buildRoomCallPlan(slot, {
       extendedSeconds: 0,
       extensionsUsed: 0,
     });

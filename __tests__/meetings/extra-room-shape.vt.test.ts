@@ -46,6 +46,7 @@ vi.mock("@/lib/stream-client", () => ({
   streamErrorCode: () => null,
   StreamUnavailableError: class extends Error {},
   getStreamVideoClient: () => ({ video: { call: () => call } }),
+  getStreamChatClient: () => ({ upsertUser: async () => ({}) }),
 }));
 vi.mock("@/lib/meetings/route-guard", async () => {
   const { z } = await import("zod");
@@ -69,10 +70,8 @@ vi.mock("@/lib/enterprise/membership-guards", () => ({
 vi.mock("@/lib/meetings/call-provisioning", () => ({
   STREAM_SERVER_TRUSTED: Symbol("trusted"),
   readSlotForCaller: async () => ({}),
-  buildRoomCallPlan: async () => ({
-    authorUserId: "host-1",
-    payload: { data: { created_by_id: "host-1" } },
-  }),
+  buildRoomCallPlan: async () => ({ data: { created_by_id: "system-video" } }),
+  roomGrantOf: () => ({}),
 }));
 vi.mock("@/actions/stream/chat/user.action", () => ({
   upsertUsersToStream: async () => ({ droppedIds: [] }),
@@ -80,6 +79,7 @@ vi.mock("@/actions/stream/chat/user.action", () => ({
 vi.mock("@/lib/stream/access-revocation", () => ({
   fenceSeatGrants: async () => ({ verified: true, lost: [] }),
   fenceCollaboratorGrant: async () => ({ verified: true, lost: false }),
+  fenceRoomGrant: async () => undefined,
 }));
 vi.mock("@/lib/novu/policy", () => ({
   resolveRecipientBellPolicy: async (_workflow: string, ids: string[]) => ({
@@ -139,17 +139,20 @@ const params = { params: Promise.resolve({ meetingId: "meeting-1" }) };
 beforeEach(() => vi.clearAllMocks());
 
 describe("joining an extra session", () => {
-  it("admits a class learner muted until brought on stage", async () => {
+  const heldRole = () =>
+    call.updateCallMembers.mock.calls as unknown as [
+      { update_members: { user_id: string; role: string }[] },
+    ][];
+
+  it("admits a class learner as a viewer until brought on stage", async () => {
     admitted("participant", extraOf(classBooking));
 
     expect((await join(post(), params)).status).toBe(200);
 
-    expect(call.updateUserPermissions).toHaveBeenCalledWith(
-      expect.objectContaining({
-        user_id: "learner-1",
-        revoke_permissions: expect.arrayContaining(["send-audio"]),
-      }),
-    );
+    expect(heldRole()[0][0].update_members).toEqual([
+      { user_id: "learner-1", role: "viewer" },
+    ]);
+    expect(call.updateUserPermissions).not.toHaveBeenCalled();
   });
 
   it("leaves a mentorship learner able to talk", async () => {
@@ -157,7 +160,9 @@ describe("joining an extra session", () => {
 
     expect((await join(post(), params)).status).toBe(200);
 
-    expect(call.updateUserPermissions).not.toHaveBeenCalled();
+    expect(heldRole()[0][0].update_members).toEqual([
+      { user_id: "learner-1", role: "call_member" },
+    ]);
   });
 });
 
