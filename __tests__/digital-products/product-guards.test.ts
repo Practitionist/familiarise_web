@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,20 +8,21 @@
  * Razorpay's ₹1 floor (schema and CHECK), and public pages are purged only
  * after a committed flip or a committed edit of a published listing.
  */
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   }),
   requireApiSession: async () => ({ error: true }),
 }));
-const revalidatePath = jest.fn();
+const revalidatePath = vi.hoisted(() => vi.fn());
 let purgesAtCommit: number | null = null;
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => revalidatePath(path),
-  revalidateTag: jest.fn(),
+  revalidateTag: vi.fn(),
 }));
 // Every r2-client call the file-removal route can make, a multipart abort included.
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: async () => ({ success: true }),
   abortR2MultipartUpload: async () => ({ success: true }),
 }));
@@ -31,28 +32,30 @@ type Door = {
     ctx: { params: { id: string }; body: { reason: string } },
   ) => Promise<{ afterCommit?: () => unknown }>;
 };
-const mockDoors: Door[] = [];
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+const mockDoors: Door[] = vi.hoisted(() => []);
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   withOpsAction: (_p: string, _a: string, _o: object, door: Door) => {
     mockDoors.push(door);
-    return jest.fn();
+    return vi.fn();
   },
 }));
 
 type Asset = { id: string; status: string; mimeType: string };
-const state: { status: string; assets: Asset[]; sold: boolean } = {
-  status: "DRAFT",
-  assets: [],
-  sold: false,
-};
-const product = () => ({
+const state: { status: string; assets: Asset[]; sold: boolean } = vi.hoisted(
+  () => ({
+    status: "DRAFT",
+    assets: [],
+    sold: false,
+  }),
+);
+const product = vi.hoisted(() => () => ({
   id: "dp_1",
   expertProfileId: "cp_owner",
   slug: "guide-1",
   status: state.status,
   category: "DOCUMENT",
   takenDownAt: null,
-});
+}));
 
 // The row lock: each transaction waits for the previous holder to finish.
 let lockTail: Promise<void> = Promise.resolve();
@@ -127,7 +130,7 @@ function makeTx() {
   return { tx, release: () => release() };
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (cb: (t: unknown) => Promise<unknown>) => {
@@ -178,7 +181,7 @@ const pdf = (id: string, status = "VERIFIED") => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   publishGate = null;
   state.status = "DRAFT";
   state.assets = [pdf("as_1")];

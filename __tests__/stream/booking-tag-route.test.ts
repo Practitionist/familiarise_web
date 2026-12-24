@@ -1,27 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The booking tag is verified server-side: it answers only when both people of
  * the DM's pair are parties to the appointment, and picks the next (else last) session.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { pickSessionAnchor } from "@/lib/stream/booking-tag";
 
-let mockUserId = "consultee-u";
-let mockPair: { low: string; high: string } | null = null;
-const mockFindFirst = jest.fn();
-const mockEligible = jest.fn<Promise<boolean>, [string, string, string]>();
+let mockUserId = vi.hoisted(() => "consultee-u");
+let mockPair: { low: string; high: string } | null = vi.hoisted(() => null);
+const mockFindFirst = vi.hoisted(() => vi.fn());
+const mockEligible = vi.hoisted(() =>
+  vi.fn<(...args: [string, string, string]) => Promise<boolean>>(),
+);
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: mockUserId, role: "USER" } },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   streamApiLimiter: {},
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findFirst: (...args: unknown[]) => mockFindFirst(...args) },
@@ -35,11 +38,13 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/appointments/occurrences", () => ({
+vi.mock("../../lib/appointments/occurrences", () => ({
   liveOccurrenceWhere: {},
 }));
-jest.mock("../../lib/stream/dm-eligibility", () => ({
-  ...jest.requireActual("../../lib/stream/dm-eligibility"),
+vi.mock("../../lib/stream/dm-eligibility", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream/dm-eligibility")>(
+    "../../lib/stream/dm-eligibility",
+  )),
   isDmChannelIdEligible: (a: string, b: string, channelId: string) =>
     mockEligible(a, b, channelId),
 }));
@@ -82,7 +87,7 @@ async function getTag(query: Record<string, string>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUserId = "consultee-u";
   mockPair = { low: "consultee-u", high: "expert-u" };
   mockFindFirst.mockResolvedValue(consultation);

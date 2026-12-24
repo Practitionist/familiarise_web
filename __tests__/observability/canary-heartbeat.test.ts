@@ -1,33 +1,42 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The ingest canary pings its own Better Stack heartbeat, so a rejecting
  * verdict pages without Resend; a skipped or held run stays silent.
  */
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { IngestCheck } from "@/lib/observability/ingest-canary";
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
-  withCronLock: jest.fn(),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: vi.fn(),
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  ...jest.requireActual("../../lib/maintenance-cron"),
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/maintenance-cron")>(
+    "../../lib/maintenance-cron",
+  )),
+  assertNotInMaintenance: vi.fn(),
 }));
-jest.mock("../../lib/cron/run-record", () => ({
-  ...jest.requireActual("../../lib/cron/run-record"),
-  recordRouteRun: jest.fn(),
+vi.mock("../../lib/cron/run-record", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/run-record")>(
+    "../../lib/cron/run-record",
+  )),
+  recordRouteRun: vi.fn(),
 }));
-jest.mock("@/lib/observability/ingest-canary", () => ({
-  ...jest.requireActual("@/lib/observability/ingest-canary"),
-  checkSentryIngest: jest.fn(),
+vi.mock("@/lib/observability/ingest-canary", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/observability/ingest-canary")>(
+    "@/lib/observability/ingest-canary",
+  )),
+  checkSentryIngest: vi.fn(),
 }));
-jest.mock("@/lib/observability/ingest-alert", () => ({
-  sendSentryIngestAlert: jest.fn(),
+vi.mock("@/lib/observability/ingest-alert", () => ({
+  sendSentryIngestAlert: vi.fn(),
 }));
-jest.mock("@/lib/observability/quota-alert", () => ({
-  checkSentryQuota: jest.fn(),
+vi.mock("@/lib/observability/quota-alert", () => ({
+  checkSentryQuota: vi.fn(),
 }));
 
 import { getCleanupJobHandlers } from "../../lib/cron/cleanup-registry";
@@ -38,7 +47,7 @@ import { checkSentryQuota } from "@/lib/observability/quota-alert";
 
 const SECRET = "test-cron-secret";
 const HEARTBEAT = "https://uptime.betterstack.com/api/v1/heartbeat/canary";
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 const check = (verdict: IngestCheck["verdict"]): IngestCheck => ({
   verdict,
@@ -63,21 +72,20 @@ async function runCanary() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.CRON_SECRET = SECRET;
   process.env.SENTRY_STATS_TOKEN = "stats-token";
   process.env.BETTERSTACK_CANARY_HEARTBEAT_URL = HEARTBEAT;
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));
   global.fetch = fetchMock;
-  jest
-    .mocked(withCronLock)
-    .mockImplementation(async (_job, _opts, fn) =>
-      fn({ signal: new AbortController().signal }),
-    );
-  jest.mocked(sendSentryIngestAlert).mockResolvedValue(true);
-  jest
-    .mocked(checkSentryQuota)
-    .mockResolvedValue({ status: "skipped", reason: "no-data" });
+  vi.mocked(withCronLock, { deep: true }).mockImplementation(
+    async (_job, _opts, fn) => fn({ signal: new AbortController().signal }),
+  );
+  vi.mocked(sendSentryIngestAlert, { deep: true }).mockResolvedValue(true);
+  vi.mocked(checkSentryQuota, { deep: true }).mockResolvedValue({
+    status: "skipped",
+    reason: "no-data",
+  });
 });
 
 afterAll(() => {
@@ -87,7 +95,9 @@ afterAll(() => {
 
 describe("sentry-ingest-canary heartbeat", () => {
   it("pings the heartbeat on an accepted verdict", async () => {
-    jest.mocked(checkSentryIngest).mockResolvedValue(check("accepted"));
+    vi.mocked(checkSentryIngest, { deep: true }).mockResolvedValue(
+      check("accepted"),
+    );
     const { status, body } = await runCanary();
     expect(status).toBe(200);
     expect(body).toMatchObject({ healthy: true, heartbeat: "pinged" });
@@ -95,7 +105,9 @@ describe("sentry-ingest-canary heartbeat", () => {
   });
 
   it("pings /fail on a rejecting verdict, beside the email alert", async () => {
-    jest.mocked(checkSentryIngest).mockResolvedValue(check("rejecting"));
+    vi.mocked(checkSentryIngest, { deep: true }).mockResolvedValue(
+      check("rejecting"),
+    );
     const { body } = await runCanary();
     expect(body).toMatchObject({
       healthy: false,
@@ -109,7 +121,9 @@ describe("sentry-ingest-canary heartbeat", () => {
   });
 
   it("sends no ping on an unreadable verdict, so the grace window pages", async () => {
-    jest.mocked(checkSentryIngest).mockResolvedValue(check("stats-unreadable"));
+    vi.mocked(checkSentryIngest, { deep: true }).mockResolvedValue(
+      check("stats-unreadable"),
+    );
     const { body } = await runCanary();
     expect(body).toMatchObject({ healthy: false, heartbeat: null });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -121,16 +135,18 @@ describe("sentry-ingest-canary heartbeat", () => {
       body: { skipped: "SENTRY_STATS_TOKEN not configured" },
     });
     process.env.SENTRY_STATS_TOKEN = "stats-token";
-    jest
-      .mocked(withCronLock)
-      .mockRejectedValue(new CronLockHeldError("sentry-ingest-canary"));
+    vi.mocked(withCronLock, { deep: true }).mockRejectedValue(
+      new CronLockHeldError("sentry-ingest-canary"),
+    );
     await expect(runCanary()).resolves.toMatchObject({ status: 409 });
     expect(checkSentryIngest).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("keeps the verdict when the ping fails", async () => {
-    jest.mocked(checkSentryIngest).mockResolvedValue(check("accepted"));
+    vi.mocked(checkSentryIngest, { deep: true }).mockResolvedValue(
+      check("accepted"),
+    );
     fetchMock.mockRejectedValueOnce(new Error("ECONNRESET"));
     await expect(runCanary()).resolves.toMatchObject({
       status: 200,
@@ -139,17 +155,23 @@ describe("sentry-ingest-canary heartbeat", () => {
   });
 
   it("has already pinged when the quota check throws", async () => {
-    jest.mocked(checkSentryIngest).mockResolvedValue(check("accepted"));
-    jest.mocked(checkSentryQuota).mockRejectedValue(new Error("quota read"));
+    vi.mocked(checkSentryIngest, { deep: true }).mockResolvedValue(
+      check("accepted"),
+    );
+    vi.mocked(checkSentryQuota, { deep: true }).mockRejectedValue(
+      new Error("quota read"),
+    );
     await expect(runCanary()).resolves.toMatchObject({ status: 500 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(HEARTBEAT, expect.anything());
   });
 
   it("pings while the alert email is still pending", async () => {
-    jest.mocked(checkSentryIngest).mockResolvedValue(check("rejecting"));
+    vi.mocked(checkSentryIngest, { deep: true }).mockResolvedValue(
+      check("rejecting"),
+    );
     let finishAlert: (sent: boolean) => void = () => undefined;
-    jest.mocked(sendSentryIngestAlert).mockReturnValue(
+    vi.mocked(sendSentryIngestAlert, { deep: true }).mockReturnValue(
       new Promise((resolve) => {
         finishAlert = resolve;
       }),
@@ -157,7 +179,8 @@ describe("sentry-ingest-canary heartbeat", () => {
     const run = runCanary();
     // Enough turns for the run to reach its alert and go no further.
     for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
-    const alertsStarted = jest.mocked(sendSentryIngestAlert).mock.calls.length;
+    const alertsStarted = vi.mocked(sendSentryIngestAlert, { deep: true }).mock
+      .calls.length;
     const pingsWhilePending = fetchMock.mock.calls.map(([url]) => url);
     finishAlert(true);
     await run;

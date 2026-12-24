@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  *    is mid-payment
  */
 
+import { describe, expect, it } from "vitest";
 import { AppointmentsType, TrialStatus } from "@prisma/client";
 
 import {

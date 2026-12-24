@@ -33,7 +33,7 @@ import type { SupportContext, SupportStage } from "./types";
  *
  * The context used to describe the current-or-next session regardless of what
  * was being asked, which is only right for the forward-looking intents. On a
- * subscription holding up to 24 meetings, a no-show reported for last week was
+ * mentorship holding up to 24 meetings, a no-show reported for last week was
  * answered with next week's session — its stage, its window, its recording
  * eligibility. Reporting a missed call and being told about a call that has not
  * happened yet is the same confusion #1061 caused elsewhere, one level up.

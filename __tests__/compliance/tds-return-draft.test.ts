@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * Form 26Q→140 label switch at FY 2026-27.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   buildTdsReturnCsv,
   buildTdsReturnDraft,
@@ -23,7 +24,7 @@ import {
 } from "../../jobs/compliance/tds-26q-draft-export";
 
 // The seeded TdsRate rows: 194O ends at the IT Act 2025 cutover with no code.
-const mockSeededRates = [
+const mockSeededRates = vi.hoisted(() => [
   {
     section: "194O",
     paymentCode: null,
@@ -34,8 +35,8 @@ const mockSeededRates = [
     paymentCode: "1035",
     effectiveFrom: new Date("2026-04-01T00:00:00+05:30"),
   },
-];
-jest.mock("../../lib/prisma", () => ({
+]);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     tdsRate: {
@@ -123,9 +124,9 @@ describe("closedIndianFyQuarterOf", () => {
 describe("buildTdsReturnDraft", () => {
   const base: TdsReturnSourceRow[] = [
     {
-      deducteeType: "CONSULTANT",
+      deducteeType: "EXPERT",
       deducteeId: "c1",
-      deducteeName: "Consultant One",
+      deducteeName: "Expert One",
       deducteePanLast4: "1234",
       deducteeGstin: null,
       tdsSection: "194O",
@@ -135,9 +136,9 @@ describe("buildTdsReturnDraft", () => {
       isReversal: false,
     },
     {
-      deducteeType: "CONSULTANT",
+      deducteeType: "EXPERT",
       deducteeId: "c1",
-      deducteeName: "Consultant One",
+      deducteeName: "Expert One",
       deducteePanLast4: "1234",
       deducteeGstin: null,
       tdsSection: "194O",
@@ -147,9 +148,9 @@ describe("buildTdsReturnDraft", () => {
       isReversal: true,
     },
     {
-      deducteeType: "CONSULTANT",
+      deducteeType: "EXPERT",
       deducteeId: "c2",
-      deducteeName: "Consultant Two",
+      deducteeName: "Expert Two",
       deducteePanLast4: "5678",
       deducteeGstin: null,
       tdsSection: null,
@@ -182,7 +183,7 @@ describe("buildTdsReturnDraft", () => {
     expect(d.warnings.join(" ")).toMatch(/payout pipeline/i);
   });
 
-  it("emits an organization deductee row alongside a consultant row (#1354)", () => {
+  it("emits an organization deductee row alongside an expert row (#1354)", () => {
     const d = buildTdsReturnDraft(
       [
         ...base,
@@ -203,13 +204,13 @@ describe("buildTdsReturnDraft", () => {
       2,
     );
 
-    const consultant = d.deductees.find((x) => x.deducteeId === "c1");
+    const expert = d.deductees.find((x) => x.deducteeId === "c1");
     const org = d.deductees.find((x) => x.deducteeId === "org1");
-    expect(consultant?.deducteeType).toBe("CONSULTANT");
+    expect(expert?.deducteeType).toBe("EXPERT");
     expect(org?.deducteeType).toBe("ORGANIZATION");
     expect(org?.tdsSection).toBe("194J");
     expect(org?.tdsDeductedNetPaise).toBe(400_000);
-    // 1_750_000 consultant credits + the org's 4_000_000.
+    // 1_750_000 expert credits + the org's 4_000_000.
     expect(d.totalAmountCreditedPaise).toBe(5_750_000);
     // 1000 - 500 + 2500 + 400_000.
     expect(d.totalTdsDeductedNetPaise).toBe(403_000);
@@ -268,7 +269,7 @@ describe("buildTdsReturnDraft", () => {
 
     const rows = buildSourceRows(
       byDeductee,
-      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), 6_000_000]]),
+      new Map([[tdsDeducteeKey("EXPERT", "c1"), 6_000_000]]),
       new Map(),
       new Map([["194O", "1005"]]),
     );
@@ -365,7 +366,7 @@ describe("buildTdsReturnDraft", () => {
       new Map(),
       new Map([
         [
-          tdsDeducteeKey("CONSULTANT", "c1"),
+          tdsDeducteeKey("EXPERT", "c1"),
           { name: "C One", panEncrypted: null, panLast4: "1234", gstin: null },
         ],
       ]),
@@ -425,7 +426,7 @@ describe("buildTdsReturnDraft", () => {
     ]);
     const rows = buildSourceRows(
       byDeductee,
-      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), 50_000]]),
+      new Map([[tdsDeducteeKey("EXPERT", "c1"), 50_000]]),
       new Map(),
       new Map([
         ["194O", "1035"],
@@ -434,7 +435,7 @@ describe("buildTdsReturnDraft", () => {
     );
     const csv = buildTdsReturnCsv(
       buildTdsReturnDraft(rows, "2026-27", 2),
-      new Map([[tdsDeducteeKey("CONSULTANT", "c1"), "ABCDE1234F"]]),
+      new Map([[tdsDeducteeKey("EXPERT", "c1"), "ABCDE1234F"]]),
     );
 
     const credited = (section: string) =>

@@ -52,7 +52,7 @@ const DAY_MS = 24 * HOUR_MS;
 
 /**
  * The appointment shape `syncSessionRecordings` needs to title a recording and
- * to mirror the parent's org tag. Identical to the consultant sync path's
+ * to mirror the parent's org tag. Identical to the expert sync path's
  * include, and it has to be: the two produce the same rows.
  */
 const orphanedSessionInclude = {

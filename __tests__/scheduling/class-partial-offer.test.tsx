@@ -4,15 +4,16 @@
  * that it cannot be sold until then.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-jest.mock("../../hooks/scheduling/useCalendarData", () => ({
+vi.mock("../../hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => calendarData,
 }));
 
-jest.mock("../../hooks/scheduling/useScheduling", () => ({
+vi.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
   useEventSlotAllocation: () => allocation,
 }));
@@ -34,8 +35,8 @@ const FOCUS_AT = new Date(Date.UTC(2030, 5, 12, 14, 0));
 
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
-const manualAllocate = jest.fn();
-const autoAllocate = jest.fn();
+const manualAllocate = vi.fn();
+const autoAllocate = vi.fn();
 
 beforeEach(() => {
   manualAllocate.mockClear();
@@ -61,7 +62,7 @@ function renderGrid(
   allocation.partialOffer = offer;
   render(
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="consultant-1"
       eventType={eventType}
       eventId="event-1"
       mode="allocate"
@@ -77,7 +78,7 @@ function renderGrid(
 
 describe("a mentorship", () => {
   it("is offered the sessions that fit, placed with the partial save", () => {
-    const dialog = renderGrid("subscription", {
+    const dialog = renderGrid("mentorship", {
       placeableSessions: 2,
       requiredSessions: 3,
       mode: "auto",

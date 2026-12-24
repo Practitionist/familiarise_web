@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the reallocation buffer lasts only while a proposal is open. A
 // confirmed move (auto-confirm or the other side's accept) leaves every PENDING
 // earning held until the new session's end plus the type's hold hours.
 
-const mockAllocate = jest.fn();
-const mockRequestFindUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockAllocate = vi.hoisted(() => vi.fn());
+const mockRequestFindUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: {
@@ -18,31 +19,31 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findFirst: async () => null },
   },
 }));
-jest.mock("../../lib/booking/allocation", () => ({
+vi.mock("../../lib/booking/allocation", () => ({
   allocate: (...a: unknown[]) => mockAllocate(...a),
 }));
-jest.mock("../../lib/booking/backup-interest", () => ({
-  stageNoticesForFreedWindows: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/backup-interest", () => ({
+  stageNoticesForFreedWindows: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifyAppointmentRescheduled: jest.fn(),
+  notifyAppointmentRescheduled: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: jest.fn(),
+  sendAppointmentRescheduledEmail: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemErrorSafe: jest.fn(),
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
@@ -104,10 +105,10 @@ function earningsTable(rows: EarningRow[]) {
         : row.holdUntilAt !== null));
   return {
     rows,
-    findMany: jest.fn(async ({ where }: { where: EarningsWhere }) =>
+    findMany: vi.fn(async ({ where }: { where: EarningsWhere }) =>
       rows.filter((row) => matches(row, where)).map((row) => ({ ...row })),
     ),
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -125,7 +126,7 @@ function earningsTable(rows: EarningRow[]) {
 
 /** The confirming transaction after the allocator placed the new session. */
 function confirmingTx() {
-  const consultant = earningsTable(
+  const expert = earningsTable(
     (["PENDING", "READY", "PAID", "HELD"] as const).map((status) => ({
       id: `ce-${status}`,
       status,
@@ -155,13 +156,17 @@ function confirmingTx() {
   ]);
   const tx = {
     rescheduleRequest: {
-      findUnique: jest.fn(async () => ({
-        status: "PENDING_REVIEW",
-        appointmentId: "appt-1",
-      })),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "PENDING_REVIEW",
+          appointmentId: "appt-1",
+        };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
       // The open request the expert's placement answers, as its select reads it.
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "req-2",
           initiatorRole: "LEARNER",
@@ -170,31 +175,43 @@ function confirmingTx() {
         },
       ]),
     },
-    bookingStatusHistory: { create: jest.fn(async () => ({})) },
+    bookingStatusHistory: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     // The select restoreEarningsHold reads.
     appointment: {
-      findUnique: jest.fn(async () => ({
-        appointmentType: "CONSULTATION",
-        payments: [{ id: "pay-1" }],
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          appointmentType: "CONSULTATION",
+          payments: [{ id: "pay-1" }],
+        };
+      }),
     },
     // The released row is gone; the new session is the last live one.
     appointmentOccurrence: {
-      findFirst: jest.fn(async () => ({ endsAt: newEnd })),
+      findFirst: vi.fn(async function () {
+        return { endsAt: newEnd };
+      }),
     },
     expertEarnings: {
-      ...consultant,
+      ...expert,
       // An established expert: no new-expert days on top.
-      findFirst: jest.fn(async () => ({
-        createdAt: new Date("2024-01-01T00:00:00.000Z"),
-      })),
-      aggregate: jest.fn(async () => ({
-        _sum: { expertSharePaise: 100_000_000, refundedSharePaise: 0 },
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          createdAt: new Date("2024-01-01T00:00:00.000Z"),
+        };
+      }),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { expertSharePaise: 100_000_000, refundedSharePaise: 0 },
+        };
+      }),
     },
     organizationEarnings: org,
   };
-  return { tx, consultant: consultant.rows, org: org.rows };
+  return { tx, expert: expert.rows, org: org.rows };
 }
 
 function holds(rows: EarningRow[]) {
@@ -227,7 +244,7 @@ const settled = {
 };
 
 describe("a confirmed reschedule releases the reallocation buffer", () => {
-  it("auto-confirm: PENDING consultant and organisation holds become new end + 48 h; settled rows keep theirs", async () => {
+  it("auto-confirm: PENDING expert and organisation holds become new end + 48 h; settled rows keep theirs", async () => {
     mockRequestFindUnique.mockResolvedValue({
       id: "req-1",
       appointmentId: "appt-1",
@@ -238,18 +255,18 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
       releasedSessions: [{ ordinal: 1, startsAt: oldStart.toISOString() }],
       proposedTimes: [{ startsAt: newStart, endsAt: newEnd }],
     });
-    jest.useFakeTimers({
+    vi.useFakeTimers({
       now: new Date("2026-11-25T00:00:00.000Z"),
-      doNotFake: ["nextTick", "setImmediate"],
+      toNotFake: ["nextTick", "setImmediate"],
     });
     try {
       expect(
         await tryAutoConfirmProposal("req-1", "consultation", "cons-1"),
       ).toEqual({ confirmed: true });
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
-    expect(holds(state.consultant)).toEqual(settled);
+    expect(holds(state.expert)).toEqual(settled);
     expect(holds(state.org)).toEqual({
       "oe-PENDING": confirmed,
       "oe-READY": buffered,
@@ -273,7 +290,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
         heldAppointmentLock: { key: "lock" } as ApprovalLock,
       }),
     ).toEqual({ done: true });
-    expect(holds(state.consultant)).toEqual(settled);
+    expect(holds(state.expert)).toEqual(settled);
     expect(holds(state.org)).toEqual({
       "oe-PENDING": confirmed,
       "oe-READY": buffered,
@@ -289,7 +306,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
         data: expect.objectContaining({ status: "ACCEPTED" }),
       }),
     );
-    expect(holds(state.consultant)).toEqual(settled);
+    expect(holds(state.expert)).toEqual(settled);
     expect(holds(state.org)).toEqual({
       "oe-PENDING": confirmed,
       "oe-READY": buffered,
@@ -307,21 +324,19 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
       releasedSessions: [{ ordinal: 1, startsAt: oldStart.toISOString() }],
       proposedTimes: [{ startsAt: newStart, endsAt: newEnd }],
     });
-    jest.useFakeTimers({
+    vi.useFakeTimers({
       now: new Date(newStart.getTime() - 3 * HOUR),
-      doNotFake: ["nextTick", "setImmediate"],
+      toNotFake: ["nextTick", "setImmediate"],
     });
     try {
       expect(
         await tryAutoConfirmProposal("req-1", "consultation", "cons-1"),
       ).toEqual({ confirmed: false, reason: "NEEDS_ACCEPTANCE" });
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
     expect(mockAllocate).not.toHaveBeenCalled();
-    expect(state.consultant.every((r) => r.holdUntilAt === buffered)).toBe(
-      true,
-    );
+    expect(state.expert.every((r) => r.holdUntilAt === buffered)).toBe(true);
     expect(state.org.every((r) => r.holdUntilAt === buffered)).toBe(true);
   });
 });

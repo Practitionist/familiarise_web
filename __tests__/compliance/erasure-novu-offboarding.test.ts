@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,44 +18,51 @@
 // Session-document erasure has its own suite; this one pins the vendors.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/documents/document-erasure", () => ({
-  eraseUserSessionDocuments: jest.fn(async () => []),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: vi.fn(async () => []),
 }));
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  deleteRazorpayCustomerTokens: jest.fn(async () => 0),
-  eraseRazorpayCustomerPii: jest.fn(async () => {}),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  deleteRazorpayCustomerTokens: vi.fn(async () => 0),
+  eraseRazorpayCustomerPii: vi.fn(async () => {}),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => ({
-    deactivateFundAccount: jest.fn(async () => ({})),
-    deactivateContact: jest.fn(async () => ({})),
+    deactivateFundAccount: vi.fn(async function () {
+      return {};
+    }),
+    deactivateContact: vi.fn(async function () {
+      return {};
+    }),
   }),
 }));
 
-const deleteSubscriber = jest.fn(async (_userId: string) => true);
-jest.mock("../../lib/novu/subscriber", () => ({
+const deleteSubscriber = vi.hoisted(() =>
+  vi.fn(async (_userId: string) => true),
+);
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: (id: string) => deleteSubscriber(id),
 }));
 // Finding: "not configured" and "deleted" are both `true` from
 // deleteSubscriber, so the config has to be checked separately or a
 // deployment that lost NOVU_KEY reports a clean erasure it cannot prove.
-let novuConfigured = true;
-jest.mock("../../lib/novu/client", () => ({
+let novuConfigured = vi.hoisted(() => true);
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => novuConfigured,
   getNovuClient: () => ({}),
 }));
 
-const removeObjects = jest.fn(
-  async (_bucket: string, _paths: string[]) => true,
+const removeObjects = vi.hoisted(() =>
+  vi.fn(async (_bucket: string, _paths: string[]) => true),
 );
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
   removeObjects: (bucket: string, paths: string[]) =>
     removeObjects(bucket, paths),
@@ -69,30 +76,42 @@ function models(overrides: Record<string, unknown>) {
   return new Proxy(overrides, {
     get: (target, model: string) =>
       target[model] ??
-      new Proxy({}, { get: () => jest.fn(async () => ({ count: 0 })) }),
+      new Proxy(
+        {},
+        {
+          get: () =>
+            vi.fn(async function () {
+              return { count: 0 };
+            }),
+        },
+      ),
   });
 }
 
 function makeDb(erased = false) {
   const tx = models({
     ...supportScrubModels(),
-    collaborator: { findMany: jest.fn(async () => []) },
-    erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
+    collaborator: { findMany: vi.fn(async () => []) },
+    erasureRequest: { updateManyAndReturn: vi.fn(async () => []) },
   });
   return models({
     ...supportScrubModels(),
     user: {
-      findUnique: jest.fn(async () => ({
-        id: "u1",
-        erasedAt: erased ? new Date() : null,
-        pseudonymousId: erased ? "pseudo1234abcd" : null,
-        razorpayCustomerId: null,
-      })),
-      update: jest.fn(async () => ({})),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "u1",
+          erasedAt: erased ? new Date() : null,
+          pseudonymousId: erased ? "pseudo1234abcd" : null,
+          razorpayCustomerId: null,
+        };
+      }),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
-    orgMembership: { findMany: jest.fn(async () => []) },
-    payoutAccount: { findMany: jest.fn(async () => []) },
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+    orgMembership: { findMany: vi.fn(async () => []) },
+    payoutAccount: { findMany: vi.fn(async () => []) },
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
   });
 }
 
@@ -172,19 +191,29 @@ describe("Novu off-boarding on the admin erasure path", () => {
 
   it("keeps a leg past its attempt cap dead-lettered when a manual retry is refused again", async () => {
     deleteSubscriber.mockResolvedValue(false);
-    const updateMany = jest.fn(async () => ({ count: 1 }));
+    const updateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
     const db = makeDb(true) as unknown as Record<string, unknown>;
     const legs = {
-      findUnique: jest.fn(async () => ({ status: "DEAD_LETTER", attempts: 6 })),
+      findUnique: vi.fn(async function () {
+        return { status: "DEAD_LETTER", attempts: 6 };
+      }),
       updateMany,
-      createMany: jest.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     };
     const withLegs = new Proxy(db, {
       get: (target, model: string) =>
         model === "vendorErasureOutbox"
           ? legs
           : model === "erasureRequest"
-            ? { findFirst: jest.fn(async () => ({ id: "er-1" })) }
+            ? {
+                findFirst: vi.fn(async function () {
+                  return { id: "er-1" };
+                }),
+              }
             : target[model],
     });
 

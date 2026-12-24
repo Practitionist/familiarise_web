@@ -1,14 +1,15 @@
 /**
  * The outcome written from a settled record on real Postgres: it is classified
  * with the room's end as it stands after the settle, an end that commits while
- * the write waits leaves the session for a fresh decision, and a consultant
+ * the write waits leaves the session for a fresh decision, and an expert
  * no-show settled late still reaches the detector, which proposes it.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { decideSlotOutcome } from "../../../lib/booking/session-outcome-sweep";
 import { rereadSessionAttendance } from "../../../lib/backoffice/session-outcomes";
 import { recordMeetingEndedSynchronously } from "../../../lib/stream/session-handlers";
-import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
 import { ATTENDANCE_SETTLE_DELAY_MS } from "../../../lib/meetings/settle-attendance";
 import { fakeStream } from "./harness-stream";
 import { withAppointmentLock } from "../../../utils/appointmentlock";
@@ -23,20 +24,35 @@ import {
   waitFor,
 } from "./harness-rooms";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () => jest.requireActual("./harness-stream").fakeStreamClient,
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-stream")>(
+        "./harness-stream",
+      )
+    ).fakeStreamClient,
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-// @react-email/render needs --experimental-vm-modules under Jest; the static markup is the same tree.
-jest.mock("../../../lib/email/render", () => {
+// Static markup stands in for @react-email/render; it is the same tree.
+vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -44,10 +60,16 @@ jest.mock("../../../lib/email/render", () => {
     },
   };
 });
-jest.mock("../../../lib/email", () => ({
-  ...jest.requireActual("../../../lib/email"),
-  sendAppointmentCancelledEmail: jest.fn(async () => ({ sent: 0 })),
-  sendRefundProcessedEmail: jest.fn(async () => ({ sent: 0 })),
+vi.mock("../../../lib/email", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/email")>(
+    "../../../lib/email",
+  )),
+  sendAppointmentCancelledEmail: vi.fn(async function () {
+    return { sent: 0 };
+  }),
+  sendRefundProcessedEmail: vi.fn(async function () {
+    return { sent: 0 };
+  }),
 }));
 
 const seedPaidConsultation = (endedHoursAgo: number) =>
@@ -195,9 +217,9 @@ it("a void that would land while a door holds the booking's lock waits: the door
   });
 });
 
-it("a consultant no-show whose record settles only at the six-hour fallback is left to the detector, which proposes it", async () => {
+it("an expert no-show whose record settles only at the six-hour fallback is left to the detector, which proposes it", async () => {
   const room = await seedPaidConsultation(7);
-  // The learner waited the hour; the consultant never came. No report was announced.
+  // The learner waited the hour; the expert never came. No report was announced.
   fakeStream.calls.set(room.streamCallId, {
     occurrenceId: room.occurrenceId,
     sessions: [
@@ -219,7 +241,7 @@ it("a consultant no-show whose record settles only at the six-hour fallback is l
   });
   expect(decision).toEqual({ kind: "deferred", reason: "no-show-detector" });
 
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   await expectProposed(room);
 });
 
@@ -255,7 +277,7 @@ it("a host's deliberate end that commits while the outcome write waits on the se
   ).toEqual({ completionStatus: "SCHEDULED", outcome: null });
 });
 
-it("a learner's announced device check never settles a consultant no-show early; at the six-hour fallback the detector proposes it", async () => {
+it("a learner's announced device check never settles an expert no-show early; at the six-hour fallback the detector proposes it", async () => {
   const room = await seedPaidConsultation(7);
   // A: the learner's device check before the start, announced. B: the hour the learner waited, not yet in stats.
   const sessionB = {
@@ -295,7 +317,7 @@ it("a learner's announced device check never settles a consultant no-show early;
     }),
   ).toEqual({ kind: "deferred", reason: "no-show-detector" });
 
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   await expectProposed(room);
 });
 

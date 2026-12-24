@@ -4,7 +4,8 @@ import UseCasePageLayout from "../UseCasePageLayout";
 import type { UseCasePageData } from "../UseCasePageLayout";
 
 export const metadata: Metadata = {
-  title: "Career Guidance for Early-Career Professionals in India | Familiarise",
+  title:
+    "Career Guidance for Early-Career Professionals in India | Familiarise",
   description:
     "CTC versus in-hand, variable pay, clawbacks, notice periods and whether your role is actually compounding. Book an hour with someone five years ahead of you. Rupee pricing, full refund 24 hours ahead.",
 };
@@ -55,7 +56,7 @@ const data: UseCasePageData = {
         "How do I ask for a raise here without it becoming the reason I get managed out?",
       ],
       footnote:
-        "Consultations start at 30 minutes. If one call turns into an ongoing arrangement, some experts also run monthly subscription plans — reachable from the same profile.",
+        "Consultations start at 30 minutes. If one call turns into an ongoing arrangement, some experts also run monthly mentorship plans — reachable from the same profile.",
     },
   },
 
@@ -228,7 +229,7 @@ const data: UseCasePageData = {
       },
     ],
     footnote:
-      "If ongoing mentorship is genuinely what you want, it exists here too — as a subscription with an agreed number of calls, on the same expert's profile. It simply is not the only way in.",
+      "If ongoing mentorship is genuinely what you want, it exists here too — as a mentorship with an agreed number of calls, on the same expert's profile. It simply is not the only way in.",
   },
 
   categories: {
@@ -238,8 +239,14 @@ const data: UseCasePageData = {
       "Every listing shows price, session length and reviews from people who actually completed a session.",
     links: [
       { label: "System design", href: "/explore/experts?search=System+Design" },
-      { label: "Interview prep", href: "/explore/experts?search=Interview+Prep" },
-      { label: "Machine learning", href: "/explore/experts?search=Machine+Learning" },
+      {
+        label: "Interview prep",
+        href: "/explore/experts?search=Interview+Prep",
+      },
+      {
+        label: "Machine learning",
+        href: "/explore/experts?search=Machine+Learning",
+      },
       { label: "Cloud", href: "/explore/experts?search=Cloud" },
       { label: "DevOps", href: "/explore/experts?search=DevOps" },
       { label: "Technology", href: "/explore/experts?search=Technology" },
@@ -269,7 +276,7 @@ const data: UseCasePageData = {
       {
         question: "How is this different from a monthly mentorship plan?",
         answer:
-          "A consultation is a single booking at a fixed price. A subscription is a monthly plan with an agreed number of calls, which some experts offer alongside their one-off sessions. Start with the one-off, and move to a plan only once it has earned its keep.",
+          "A consultation is a single booking at a fixed price. A mentorship is a monthly plan with an agreed number of calls, which some experts offer alongside their one-off sessions. Start with the one-off, and move to a plan only once it has earned its keep.",
       },
       {
         question: "Can I expense it?",

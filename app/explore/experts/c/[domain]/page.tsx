@@ -31,9 +31,9 @@ async function loadDomain(slug: string) {
   const domain = findDomainBySlug(metadata.domains, slug);
   if (!domain) return null;
   const count =
-    metadata.consultantMetadata.consultantsByDomain.find(
+    metadata.expertMetadata.expertsByDomain.find(
       (entry) => entry.id === domain.id,
-    )?.consultantCount ?? 0;
+    )?.expertCount ?? 0;
   const subdomains = metadata.subdomains.filter(
     (subdomain) => subdomain.domainId === domain.id,
   );

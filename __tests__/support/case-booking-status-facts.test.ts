@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The back-office case status reads the booking through the same status
  * function as the lists, with its payment and open move.
  */
+import { describe, expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
 const HOUR = 3_600_000;
@@ -30,11 +31,11 @@ const base = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
-      findUnique: jest.fn(async (args: Record<string, unknown>) =>
+      findUnique: vi.fn(async (args: Record<string, unknown>) =>
         projectRow(mockAppointment, args),
       ),
     },

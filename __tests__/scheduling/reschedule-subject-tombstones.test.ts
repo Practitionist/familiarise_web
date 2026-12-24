@@ -3,6 +3,7 @@
  * tombstoned occurrence is gone and must not inflate the sessions being moved.
  */
 
+import { describe, expect, it } from "vitest";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import { buildRescheduleSubject } from "@/lib/scheduling/time-picker-subject";
 
@@ -27,7 +28,7 @@ function occurrence(
   };
 }
 
-function subscriptionDetail(
+function mentorshipDetail(
   occurrences: ReturnType<typeof occurrence>[],
 ): TAppointmentDetail {
   return {
@@ -63,7 +64,7 @@ function subscriptionDetail(
 describe("reschedule subject skips tombstoned occurrences", () => {
   it("does not count a future tombstone among the live sessions", () => {
     const subject = buildRescheduleSubject(
-      subscriptionDetail([
+      mentorshipDetail([
         occurrence("live-1", inDays(2)),
         occurrence("gone-1", inDays(3), { deletedAt: new Date() }),
         occurrence("live-2", inDays(9)),
@@ -78,7 +79,7 @@ describe("reschedule subject skips tombstoned occurrences", () => {
 
   it("still drops past, cancelled and released rows", () => {
     const subject = buildRescheduleSubject(
-      subscriptionDetail([
+      mentorshipDetail([
         occurrence("past", inDays(-2)),
         occurrence("cancelled", inDays(2), { completionStatus: "CANCELLED" }),
         occurrence("released", inDays(3), { completionStatus: "RESCHEDULED" }),

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,15 @@
  * reverses (CGST Rule 53(1A)(h)), never a ratio of its own rounded amounts.
  */
 
-jest.mock(
+import { expect, it, vi } from "vitest";
+vi.mock(
   "@react-pdf/renderer",
-  () => jest.requireActual("../fixtures/react-pdf-lines").reactPdfMock,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/react-pdf-lines")>(
+        "../fixtures/react-pdf-lines",
+      )
+    ).reactPdfMock,
 );
 
 import {

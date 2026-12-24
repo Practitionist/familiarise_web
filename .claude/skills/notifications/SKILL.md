@@ -162,7 +162,7 @@ Code audits and tests cannot see what is set in the Resend, Novu or Netlify dash
 
 ## Verify
 
-`npx jest __tests__/notifications __tests__/email/unsubscribe.test.ts && npx vitest run __tests__/notifications` (outbox, preferences single owner and strict PUT, the settings panel, the role map, templates, sync, unsubscribe and resubscribe) and `npx tsc --noEmit`. For a new event, `npm run novu:check` against Development (wait five minutes after a sync and require two clean runs).
+`npx vitest run __tests__/notifications __tests__/email/unsubscribe.test.ts` (outbox, preferences single owner and strict PUT, the settings panel, the role map, templates, sync, unsubscribe and resubscribe) and `npx tsc --noEmit`. For a new event, `npm run novu:check` against Development (wait five minutes after a sync and require two clean runs).
 
 `__tests__/db/notification-outbox.db.test.ts` runs against real Postgres (see the booking verification reference, §11) and pins policy SQL/JS parity, page dedupe, the terminal split and compare-and-set settles.
 

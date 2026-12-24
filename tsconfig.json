@@ -10,7 +10,7 @@
     // `--downlevelIteration` or an Array.from rewrite.
     "target": "es2017",
     "lib": ["dom", "dom.iterable", "esnext"],
-    "types": ["jest", "node"],
+    "types": ["node"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,

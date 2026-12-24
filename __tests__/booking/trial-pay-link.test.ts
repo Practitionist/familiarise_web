@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,34 +9,35 @@
  * second gateway order.
  */
 
-const reportSentryMessage = jest.fn();
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
-const createApprovalPaymentIntent = jest.fn();
-jest.mock("../../lib/payments/operations/approval-payment", () => ({
+const createApprovalPaymentIntent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/approval-payment", () => ({
   __esModule: true,
   createApprovalPaymentIntent: (...a: unknown[]) =>
     createApprovalPaymentIntent(...a),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    trial: { updateMany: jest.fn(), findUnique: jest.fn() },
-    payment: { findFirst: jest.fn(), updateMany: jest.fn() },
+    trial: { updateMany: vi.fn(), findUnique: vi.fn() },
+    payment: { findFirst: vi.fn(), updateMany: vi.fn() },
   },
 }));
 
 // The re-mint serialises on the appointment atom; a pass-through here.
-const withAppointmentLock = jest.fn(
-  async (_id: string, fn: () => Promise<unknown>) => fn(),
+const withAppointmentLock = vi.hoisted(() =>
+  vi.fn(async (_id: string, fn: () => Promise<unknown>) => fn()),
 );
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   withAppointmentLock: (...a: [string, () => Promise<unknown>]) =>
     withAppointmentLock(...a),
@@ -51,8 +52,8 @@ import {
 } from "../../lib/trials/pay-link";
 
 const db = prisma as unknown as {
-  trial: { updateMany: jest.Mock; findUnique: jest.Mock };
-  payment: { findFirst: jest.Mock; updateMany: jest.Mock };
+  trial: { updateMany: Mock; findUnique: Mock };
+  payment: { findFirst: Mock; updateMany: Mock };
 };
 
 const IN_AN_HOUR = new Date(Date.now() + 60 * 60 * 1000);
@@ -73,7 +74,7 @@ function awaitingTrial() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   withAppointmentLock.mockImplementation(
     async (_id: string, fn: () => Promise<unknown>) => fn(),
   );
@@ -267,11 +268,13 @@ describe("remintTrialPayLink", () => {
       },
     );
     let stored: string | null = null;
-    db.trial.findUnique.mockImplementation(async () => ({
-      status: "AWAITING_PAYMENT",
-      pendingPaymentUrl: stored,
-      paymentDueAt: IN_AN_HOUR,
-    }));
+    db.trial.findUnique.mockImplementation(async function () {
+      return {
+        status: "AWAITING_PAYMENT",
+        pendingPaymentUrl: stored,
+        paymentDueAt: IN_AN_HOUR,
+      };
+    });
     db.trial.updateMany.mockImplementation(async ({ data }) => {
       if (stored) return { count: 0 };
       stored = data.pendingPaymentUrl;

@@ -80,7 +80,7 @@ graph LR
 | PHASE 2: `flushNotificationsAfter()`     |  | PHASE 3: Scheduled Outbox Drains              |
 | - Uses Next.js `after()` (`scheduleAfter`)|  | - `withCronLock` (`SystemJobExecution` lease) |
 |   after HTTP response is sent (or inline |  | - `drain-notification-outbox` (10m @ `:05`)   |
-|   in CLI/cron/Jest).                     |  | - `drain-email-outbox` (15m @ `:05`):        |
+|   in CLI/cron/test).                     |  | - `drain-email-outbox` (15m @ `:05`):        |
 | - Concurrent `Promise.allSettled`:       |  |   sends the row's stored request, RFC 8058    |
 |   `attemptTrigger` + `attemptStaged`     |  |   headers and tags as stored, same key        |
 | - Marks `SENT` on 2xx; leaves `PENDING`  |  | - Per-tick aggregated Sentry + `postOpsChat`  |

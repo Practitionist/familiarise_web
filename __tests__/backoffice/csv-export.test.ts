@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it } from "vitest";
 import {
   CSV_EXPORT_ROW_CAP,
   CSV_EXPORT_TRUNCATED_HEADER,

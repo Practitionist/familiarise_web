@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,45 +7,50 @@
  * surface, and a role the matrix refuses gets 403 before any read or write.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   hasBackofficePermission,
   type BackofficeSurface,
 } from "../../lib/auth/backoffice-permissions";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = vi.hoisted(() => ({
   role: "ADMIN",
-};
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: BackofficeSurface) => {
     mockGate(surface);
-    return jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockViewer.role, surface)
+    return (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockViewer.role, surface)
       ? { session: { user: { id: "op-1", role: mockViewer.role } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         };
   },
 }));
 
 // Every model answers an empty read and every `updateMany` succeeds, so only the gate decides the status.
-const mockWrite = jest.fn(async () => ({ count: 1 }));
-jest.mock("../../lib/prisma", () => {
+const mockWrite = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 1 };
+  }),
+);
+vi.mock("../../lib/prisma", () => {
   const model = {
     count: async () => 0,
     findMany: async () => [],
@@ -66,60 +71,67 @@ jest.mock("../../lib/prisma", () => {
           : model,
     },
   );
-  return { __esModule: true, default: db };
+  return {
+    ALLOCATION_TX_TIMEOUT_MS: undefined,
+    ALLOCATION_TX_MAX_WAIT_MS: undefined,
+    __esModule: true,
+    default: db,
+  };
 });
-jest.mock("../../lib/trials/pricing-config", () => ({
+vi.mock("../../lib/trials/pricing-config", () => ({
   PRICING_CONFIG_ID: "singleton",
   getMinTrialPriceInPaise: async () => 0,
 }));
-jest.mock("../../lib/backoffice/today-money", () => ({
+vi.mock("../../lib/backoffice/today-money", () => ({
   readTodayMoney: async () => ({}),
 }));
-jest.mock("../../lib/maintenance", () => ({
+vi.mock("../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF", bypassSecret: null }),
-  setMaintenanceState: jest.fn(),
+  setMaintenanceState: vi.fn(),
 }));
-jest.mock("../../lib/maintenance-edge", () => ({
+vi.mock("../../lib/maintenance-edge", () => ({
   signMaintenanceBypassCookie: async () => "signed",
 }));
-jest.mock("../../lib/betterstack", () => ({
-  createIncident: jest.fn(),
-  resolveIncident: jest.fn(),
+vi.mock("../../lib/betterstack", () => ({
+  createIncident: vi.fn(),
+  resolveIncident: vi.fn(),
 }));
-jest.mock("../../actions/maintenance/drain-sessions", () => ({
-  drainActiveSessions: jest.fn(),
-  unfreezeChannelsAfterMaintenance: jest.fn(),
+vi.mock("../../actions/maintenance/drain-sessions", () => ({
+  drainActiveSessions: vi.fn(),
+  unfreezeChannelsAfterMaintenance: vi.fn(),
 }));
-jest.mock("../../actions/maintenance/pause-discount-codes", () => ({
-  pauseDiscountCodes: jest.fn(),
+vi.mock("../../actions/maintenance/pause-discount-codes", () => ({
+  pauseDiscountCodes: vi.fn(),
 }));
-jest.mock("../../actions/maintenance/post-recovery", () => ({
-  runPostRecovery: jest.fn(),
+vi.mock("../../actions/maintenance/post-recovery", () => ({
+  runPostRecovery: vi.fn(),
 }));
-jest.mock("../../lib/data/staff-appointments", () => ({
+vi.mock("../../lib/data/staff-appointments", () => ({
   getStaffAppointments: async () => ({ appointments: [] }),
 }));
-jest.mock("../../lib/data/booking-history", () => ({
+vi.mock("../../lib/data/booking-history", () => ({
   getBookingTimeline: async (id: string) => ({
     appointmentId: id,
     entries: [],
     truncated: false,
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
+  moneyOpsLimiter: undefined,
+  gstRegisterDownloadLimiter: undefined,
   applyRateLimit: async () => null,
   participantReadLimiter: {},
 }));
-jest.mock("../../lib/storage/private-finance-object", () => ({
+vi.mock("../../lib/storage/private-finance-object", () => ({
   privateFinanceObjectExists: async () => false,
   readPrivateFinanceObject: async () => null,
-  createPrivateFinanceSignedUrl: jest.fn(),
+  createPrivateFinanceSignedUrl: vi.fn(),
 }));
 
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", () => ({
   supportMonthlyComplianceReport: async () => ({}),
 }));
-jest.mock("../../lib/support/deflection", () => ({
+vi.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
   deflectionSince: async () => ({
     resolved: 0,
@@ -129,24 +141,24 @@ jest.mock("../../lib/support/deflection", () => ({
     recontactedUsers: 0,
   }),
 }));
-jest.mock("../../lib/newsletter/service", () => ({
+vi.mock("../../lib/newsletter/service", () => ({
   listMailingListMembers: async () => ({ subscribers: [], total: 0 }),
   exportMailingListMembersCsv: async () => "",
   listSendableMailingListMembers: async () => [],
   withLiveMarketingConsent: async () => [],
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   SENDERS: { newsletter: "news@test" },
   getResendClient: () => null,
 }));
-jest.mock("../../lib/email/suppression", () => ({
+vi.mock("../../lib/email/suppression", () => ({
   findSuppressed: async () => new Set<string>(),
   normaliseEmail: (email: string) => email.toLowerCase(),
 }));
-jest.mock("../../lib/api/scope/list-documents", () => ({
+vi.mock("../../lib/api/scope/list-documents", () => ({
   listDocumentsScoped: async () => ({ documents: [], total: 0 }),
 }));
-jest.mock("../../lib/moderation/review-context", () => ({
+vi.mock("../../lib/moderation/review-context", () => ({
   readReviewReportSignals: async () => new Map(),
   readReviewReportContext: async () => null,
   readExclusionDropsBelowGate: async () => false,
@@ -169,7 +181,7 @@ import { GET as paymentGet } from "../../app/api/admin/payments/[paymentId]/rout
 import { GET as refundsGet } from "../../app/api/admin/refunds/route";
 import { GET as disputesGet } from "../../app/api/admin/disputes/route";
 import { GET as disputeGet } from "../../app/api/admin/disputes/[disputeId]/route";
-import { GET as subscriptionsGet } from "../../app/api/admin/subscriptions/route";
+import { GET as mentorshipsGet } from "../../app/api/admin/mentorships/route";
 import { GET as tdsReturnGet } from "../../app/api/admin/compliance/tds-return/route";
 import { GET as gstRegisterGet } from "../../app/api/admin/compliance/gst-register/route";
 import { POST as erasureProcess } from "../../app/api/admin/erasure-requests/[id]/process/route";
@@ -322,9 +334,9 @@ const routes: Array<
     404,
   ],
   [
-    "GET /api/admin/subscriptions",
+    "GET /api/admin/mentorships",
     "subscriptions.read",
-    () => subscriptionsGet(get("/api/admin/subscriptions")),
+    () => mentorshipsGet(get("/api/admin/mentorships")),
   ],
   [
     "GET /api/admin/compliance/tds-return",
@@ -659,7 +671,7 @@ const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
   ),
 );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("puts the newsletter list, with its subscriber emails, on an ADMIN-only key", () => {
   expect(hasBackofficePermission("ADMIN", "newsletter.manage")).toBe(true);

@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it } from "vitest";
 import { shouldTripRazorpayCircuitBreaker } from "../../lib/payments/core/razorpay";
 
 describe("shouldTripRazorpayCircuitBreaker (#697 INF-3)", () => {

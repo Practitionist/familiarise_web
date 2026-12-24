@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,15 @@
  * opens User 360; the row menu opens a case for a viewer who may.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -18,15 +27,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-let mockSearch = new URLSearchParams();
-let mockCanOpenCase = true;
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+let mockCanOpenCase = vi.hoisted(() => true);
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   usePathname: () => "/dashboard/admin/users",
   useSearchParams: () => mockSearch,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -37,11 +46,11 @@ jest.mock(
     }),
   }),
 );
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({
     StaffSupportComposeDialog: ({
@@ -69,26 +78,29 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-const user = (id: string, overrides: Record<string, unknown> = {}) => ({
-  id,
-  name: "Priya Anderson",
-  email: `${id}@example.test`,
-  image: null,
-  role: "USER",
-  expertProfileId: null,
-  learnerProfileId: `lp-${id}`,
-  status: { state: "ACTIVE", until: null },
-  verification: null,
-  lastActiveAt: "2026-12-09T10:00:00.000Z",
-  createdAt: "2026-03-03T04:00:00.000Z",
-  ...overrides,
-});
+const user = vi.hoisted(
+  () =>
+    (id: string, overrides: Record<string, unknown> = {}) => ({
+      id,
+      name: "Priya Anderson",
+      email: `${id}@example.test`,
+      image: null,
+      role: "USER",
+      expertProfileId: null,
+      learnerProfileId: `lp-${id}`,
+      status: { state: "ACTIVE", until: null },
+      verification: null,
+      lastActiveAt: "2026-12-09T10:00:00.000Z",
+      createdAt: "2026-03-03T04:00:00.000Z",
+      ...overrides,
+    }),
+);
 
 const originalFetch = global.fetch;
 let requests: string[] = [];
 function serve(users: unknown[], total = users.length) {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     requests.push(String(input));
     return {
       ok: true,
@@ -120,7 +132,7 @@ function rowOf(email: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSearch = new URLSearchParams();
   mockCanOpenCase = true;
 });
@@ -187,7 +199,7 @@ describe("what it asks for", () => {
     ).toEqual(["Expert", "Suspended", "Experts not verified"]);
     expect(screen.getByLabelText("Search users")).toHaveValue("priya");
 
-    const replace = jest.spyOn(window.history, "replaceState");
+    const replace = vi.spyOn(window.history, "replaceState");
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(replace).toHaveBeenLastCalledWith(
       null,
@@ -269,11 +281,11 @@ describe("what it shows", () => {
     expect(expert.getByText("Expert")).toBeInTheDocument();
     expect(expert.getByText("Banned")).toBeInTheDocument();
     expect(expert.getByText("Not verified")).toBeInTheDocument();
-    expect(table().queryByText(/CONSULTANT|LEARNER|STAFF/)).toBeNull();
+    expect(table().queryByText(/EXPERT|LEARNER|STAFF/)).toBeNull();
   });
 
   it("opens User 360 from the row, and copies the email without following the row", async () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     serve([user("u-1")]);
     renderPage();
@@ -321,7 +333,7 @@ describe("the row menu", () => {
   }
 
   it("opens a case with the person filled in, and copies the id", async () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     await arrange();
 

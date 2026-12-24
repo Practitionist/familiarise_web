@@ -10,14 +10,14 @@
  * 5. Prefetch strategies for predictive loading
  */
 
-import type { TConsultantDashboardResponse } from "@/types/consultant-events";
+import type { TExpertDashboardResponse } from "@/types/expert-events";
 import type { TAppointment } from "@/types/appointment";
-import type { TConsultantProfile } from "@/types/consultant";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TExpertProfile } from "@/types/expert";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 import type {
-  TConsulteeProfile,
-  TConsulteeProfileWithBackground,
-} from "@/types/consultee";
+  TLearnerProfile,
+  TLearnerProfileWithBackground,
+} from "@/types/learner";
 import type {
   PlannerWebinarEvent,
   PlannerClassEvent,
@@ -60,16 +60,16 @@ async function fetchWithErrorHandling<T>(
   return (json?.data ?? json) as T;
 }
 
-// Consultant fetchers
-export const consultantFetchers = {
-  dashboard: (consultantId: string) =>
-    fetchWithErrorHandling<TConsultantDashboardResponse>(
-      `/api/dashboard/consultant/${consultantId}`,
+// Expert fetchers
+export const expertFetchers = {
+  dashboard: (expertId: string) =>
+    fetchWithErrorHandling<TExpertDashboardResponse>(
+      `/api/dashboard/expert/${expertId}`,
       "Dashboard fetch failed",
     ),
 
-  appointments: (consultantId: string, orgScope?: string | null) => {
-    const params = new URLSearchParams({ expertProfileId: consultantId });
+  appointments: (expertId: string, orgScope?: string | null) => {
+    const params = new URLSearchParams({ expertProfileId: expertId });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);
     return fetchWithErrorHandling<TAppointment[]>(
       `/api/scheduling/appointments?${params}`,
@@ -79,12 +79,12 @@ export const consultantFetchers = {
 
   /** One "Load older" page; a null cursor starts right after the recent read. */
   olderAppointments: async (
-    consultantId: string,
+    expertId: string,
     orgScope: string | null | undefined,
     before: string | null,
   ): Promise<OlderAppointmentsPage> => {
     const params = new URLSearchParams({
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       window: "older",
     });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);
@@ -97,41 +97,41 @@ export const consultantFetchers = {
     return { rows: body.data ?? [], nextCursor: body.meta?.nextCursor ?? null };
   },
 
-  details: (consultantId: string) =>
-    fetchWithErrorHandling<TConsultantProfile>(
-      `/api/user/consultants/${consultantId}`,
-      "Consultant details fetch failed",
+  details: (expertId: string) =>
+    fetchWithErrorHandling<TExpertProfile>(
+      `/api/user/experts/${expertId}`,
+      "Expert details fetch failed",
     ),
 
-  planner: (consultantId: string, orgScope?: string | null) =>
+  planner: (expertId: string, orgScope?: string | null) =>
     fetchWithErrorHandling<PlannerData>(
       orgScope && orgScope !== "personal"
-        ? `/api/dashboard/consultant/${consultantId}/planner?orgScope=${encodeURIComponent(orgScope)}`
-        : `/api/dashboard/consultant/${consultantId}/planner`,
+        ? `/api/dashboard/expert/${expertId}/planner?orgScope=${encodeURIComponent(orgScope)}`
+        : `/api/dashboard/expert/${expertId}/planner`,
       "Planner fetch failed",
     ),
 };
 
-// Consultee fetchers
-export const consulteeFetchers = {
-  events: (consulteeId: string, orgScope?: string | null) =>
-    fetchWithErrorHandling<TConsulteeEventsResponse>(
+// Learner fetchers
+export const learnerFetchers = {
+  events: (learnerId: string, orgScope?: string | null) =>
+    fetchWithErrorHandling<TLearnerEventsResponse>(
       orgScope && orgScope !== "personal"
-        ? `/api/dashboard/consultee/${consulteeId}/events?orgScope=${encodeURIComponent(orgScope)}`
-        : `/api/dashboard/consultee/${consulteeId}/events`,
+        ? `/api/dashboard/learner/${learnerId}/events?orgScope=${encodeURIComponent(orgScope)}`
+        : `/api/dashboard/learner/${learnerId}/events`,
       "Events fetch failed",
     ),
 
-  profile: (consulteeId: string) =>
-    fetchWithErrorHandling<TConsulteeProfile>(
-      `/api/user/consultees/${consulteeId}`,
+  profile: (learnerId: string) =>
+    fetchWithErrorHandling<TLearnerProfile>(
+      `/api/user/learners/${learnerId}`,
       "Profile fetch failed",
     ),
 
   /** Same endpoint as profile but typed with education + workExperiences includes. */
-  profileWithBackground: (consulteeId: string) =>
-    fetchWithErrorHandling<TConsulteeProfileWithBackground>(
-      `/api/user/consultees/${consulteeId}`,
+  profileWithBackground: (learnerId: string) =>
+    fetchWithErrorHandling<TLearnerProfileWithBackground>(
+      `/api/user/learners/${learnerId}`,
       "Profile fetch failed",
     ),
 };
@@ -159,12 +159,12 @@ const STALE_TIMES = {
 const GC_TIME = 10 * 60 * 1000; // 10 minutes
 
 /**
- * Consultant Dashboard Queries
+ * Expert Dashboard Queries
  */
-export function createConsultantQueries(
-  consultantId: string,
+export function createExpertQueries(
+  expertId: string,
   /**
-   * B1-personal-retrofit: org-scope filter for the consultant's
+   * B1-personal-retrofit: org-scope filter for the expert's
    * requests / planner / documents queries. Threaded into queryKey
    * so swap-flips invalidate the cache.
    */
@@ -174,8 +174,8 @@ export function createConsultantQueries(
   return {
     // Primary data for home dashboard
     dashboard: {
-      queryKey: ["consultant-dashboard", consultantId] as const,
-      queryFn: () => consultantFetchers.dashboard(consultantId),
+      queryKey: ["consultant-dashboard", expertId] as const,
+      queryFn: () => expertFetchers.dashboard(expertId),
       staleTime: STALE_TIMES.MEDIUM,
       gcTime: GC_TIME,
       retry: 2,
@@ -183,8 +183,8 @@ export function createConsultantQueries(
 
     // Appointments with all statuses, last 12 months + future (#1703 B12).
     appointments: {
-      queryKey: ["consultant-appointments", consultantId, scopeKey] as const,
-      queryFn: () => consultantFetchers.appointments(consultantId, orgScope),
+      queryKey: ["consultant-appointments", expertId, scopeKey] as const,
+      queryFn: () => expertFetchers.appointments(expertId, orgScope),
       staleTime: STALE_TIMES.SHORT,
       gcTime: GC_TIME,
       retry: 2,
@@ -194,12 +194,12 @@ export function createConsultantQueries(
     appointmentsOlder: {
       queryKey: [
         "consultant-appointments",
-        consultantId,
+        expertId,
         scopeKey,
         "older",
       ] as const,
       queryFn: ({ pageParam }: { pageParam: string | null }) =>
-        consultantFetchers.olderAppointments(consultantId, orgScope, pageParam),
+        expertFetchers.olderAppointments(expertId, orgScope, pageParam),
       initialPageParam: null as string | null,
       getNextPageParam: (lastPage: OlderAppointmentsPage): string | null =>
         lastPage.nextCursor,
@@ -208,10 +208,10 @@ export function createConsultantQueries(
       retry: 2,
     },
 
-    // Consultant profile details
+    // Expert profile details
     details: {
-      queryKey: ["consultant-details", consultantId] as const,
-      queryFn: () => consultantFetchers.details(consultantId),
+      queryKey: ["consultant-details", expertId] as const,
+      queryFn: () => expertFetchers.details(expertId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,
       retry: 2,
@@ -219,8 +219,8 @@ export function createConsultantQueries(
 
     // Planner/calendar data
     planner: {
-      queryKey: ["consultant-planner", consultantId, scopeKey] as const,
-      queryFn: () => consultantFetchers.planner(consultantId, orgScope),
+      queryKey: ["consultant-planner", expertId, scopeKey] as const,
+      queryFn: () => expertFetchers.planner(expertId, orgScope),
       // Slot freshness without realtime: a booking/cancellation made in another
       // tab, on another device, or by another user shows up when this view
       // regains focus. Reconnect refetch is already global (ReactQueryProvider).
@@ -233,10 +233,10 @@ export function createConsultantQueries(
 }
 
 /**
- * Consultee Dashboard Queries
+ * Learner Dashboard Queries
  */
-export function createConsulteeQueries(
-  consulteeId: string,
+export function createLearnerQueries(
+  learnerId: string,
   /**
    * B1-personal-retrofit: org-scope filter for the events query.
    * Pass `personal` (default) | `<orgId>` | `all`. Threaded into the
@@ -246,10 +246,10 @@ export function createConsulteeQueries(
 ) {
   const scopeKey = orgScope ?? "personal";
   return {
-    // All events (appointments, subscriptions, classes, webinars)
+    // All events (appointments, mentorships, classes, webinars)
     events: {
-      queryKey: ["consultee-events", consulteeId, scopeKey] as const,
-      queryFn: () => consulteeFetchers.events(consulteeId, orgScope),
+      queryKey: ["learner-events", learnerId, scopeKey] as const,
+      queryFn: () => learnerFetchers.events(learnerId, orgScope),
       // Slot freshness without realtime: a slot relinquished/rebooked elsewhere
       // shows up when this view regains focus (reconnect refetch is global).
       staleTime: STALE_TIMES.SHORT,
@@ -266,18 +266,18 @@ export function createConsulteeQueries(
     // Keep this paired with `events`: if you change one's queryKey shape,
     // change both (the server seed pins the key base).
     eventsHome: {
-      queryKey: ["consultee-events", consulteeId, scopeKey] as const,
-      queryFn: () => consulteeFetchers.events(consulteeId, orgScope),
+      queryKey: ["learner-events", learnerId, scopeKey] as const,
+      queryFn: () => learnerFetchers.events(learnerId, orgScope),
       staleTime: 60_000,
       gcTime: GC_TIME,
       retry: 2,
       refetchOnWindowFocus: false,
     },
 
-    // Consultee profile
+    // Learner profile
     profile: {
-      queryKey: ["consultee-profile", consulteeId] as const,
-      queryFn: () => consulteeFetchers.profile(consulteeId),
+      queryKey: ["learner-profile", learnerId] as const,
+      queryFn: () => learnerFetchers.profile(learnerId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,
       retry: 2,
@@ -285,8 +285,8 @@ export function createConsulteeQueries(
 
     // Settings (uses same endpoint as profile, typed with education/work includes)
     settings: {
-      queryKey: ["consultee-settings", consulteeId] as const,
-      queryFn: () => consulteeFetchers.profileWithBackground(consulteeId),
+      queryKey: ["learner-settings", learnerId] as const,
+      queryFn: () => learnerFetchers.profileWithBackground(learnerId),
       staleTime: STALE_TIMES.LONG,
       gcTime: GC_TIME,
       retry: 2,

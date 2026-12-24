@@ -2,12 +2,13 @@
  * Imported for its effect, ahead of the module under test: the erasure's
  * outbound webhook, seat release and Sentry report do nothing.
  */
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
+import { vi } from "vitest";
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
+vi.mock("../../lib/api/organizations/seat-count", () => ({
+  releaseSeatsForTerminatedAssignments: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));

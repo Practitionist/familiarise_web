@@ -14,7 +14,7 @@ last-reviewed: 2026-11-29
 
 - A host starts and stops a live recording by hand inside the call (`app/api/stream/recordings/start` and `stop`). Stream's webhooks then create a `Recording` row as `READY`, and `transfer-recordings` copies the file to R2 and sets `AVAILABLE` on `PLATFORM` storage.
 - `Recording.meetingId` is required. A `Meeting` row is created lazily on the first room visit (`createDbMeeting` in `actions/stream/meetings/meeting.action.ts`), so a session held off the platform has none.
-- Consent: a 1:1 session uses an opt-out regime (a learner may decline in the lobby) and a group session uses an acknowledgement (`consentRegimeFor` in `lib/stream/recording-consent.ts`). A decision is a `RecordingConsent` row, one per person per meeting, with the value `GRANTED` or `DECLINED`.
+- Consent: nobody is recorded without their own yes ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)). An answer is a `RecordingConsent` row, one per person per meeting, `GRANTED` or `DECLINED`, and only an answer to the current notice version counts as a yes.
 - Retention: 90 days for 1:1 sessions and trials, 90 days after the end of a mentorship, and 365 days for webinars and classes (`RECORDING_RETENTION_SCHEDULE` in `lib/stream/recording-retention-schedule.ts`). An organisation can only shorten these (`recordingRetentionDeadline` in `lib/stream/recording-retention.ts`).
 - A host who held a session off the platform, or whose live recording failed, can add the recording afterwards by uploading it. The upload becomes another part of the session: a `Recording` row on the same `Meeting` with `origin = UPLOAD`, which then follows the same playback, retention, host delete and erasure paths as a live recording.
 
@@ -58,7 +58,7 @@ The gates are checked when the upload opens and read again on `tx` at verify, un
 
 ### The consent gate
 
-A recording for enrolled learners and a recording that is resold or shown to others are different purposes. Group sessions already tell attendees they will be recorded (the acknowledgement regime), so the host attests that this was done. A 1:1 session has a real opt-out, so the learner's own row is the proof. For a 1:1 session (consultation, mentorship or trial) every live learner seat on the booking must have a `GRANTED` `RecordingConsent` on that meeting, and a `DECLINED` row from anyone refuses the upload. If a 1:1 session has no `Meeting` row, there is no consent row, and the upload is refused with a reason that says the learner must have agreed to recording in the session lobby.
+A recording for enrolled learners and a recording that is resold or shown to others are different purposes. A group file may come from any tool and show anyone, so the host attests that everyone on it was told. In a 1:1 session each person's own row is the proof. For a 1:1 session (consultation, subscription or trial) every live learner seat on the booking must have a `GRANTED` `RecordingConsent` for the current notice version on that meeting (`consentRefusal`, the same rule a live start uses), and a `DECLINED` row from a learner refuses the upload. A second host (the plan's owner when an organisation assigned another expert, or the reverse) needs a yes too when `MeetingPresence` shows they took part; while that record is not stored yet, the answer is `SESSION_OUTCOME_PENDING`. The uploader's own yes is the upload. If a 1:1 session has no `Meeting` row, there is no consent row, and the upload is refused with a reason that says who must have allowed recording in the session.
 
 ```mermaid
 flowchart TD
@@ -68,14 +68,16 @@ flowchart TD
     A -- "No" --> NA["Refused: the host must attest"]
     K -- "1:1 consultation, mentorship or trial" --> M{"Does a Meeting row exist?"}
     M -- "No" --> NM["Refused: the learner must have agreed to recording in the lobby"]
-    M -- "Yes" --> D{"Has anyone DECLINED?"}
+    M -- "Yes" --> D{"Has a learner DECLINED?"}
     D -- "Yes" --> ND["Refused: declined"]
     D -- "No" --> C{"Does every live learner seat hold a GRANTED RecordingConsent?"}
-    C -- "Yes" --> G2["Gate passes"]
+    C -- "Yes" --> H{"Did another host take part without a yes?"}
+    H -- "No" --> G2["Gate passes"]
+    H -- "Yes" --> NC
     C -- "No, never decided" --> NC["Refused"]
 ```
 
-Worked example: James Anderson held a 1:1 consultation with Daniel Brown on Mon 23 Nov 2026 at 10:00 IST and the live recording failed. Daniel had pressed "I agree" in the lobby, so a `GRANTED` row exists for the meeting. James opens an upload on Tue 24 Nov 2026 at 09:15 IST: the gates pass and the session opens. Had Daniel never decided, or declined, the button would show the reason instead. Had the call never happened on the platform, there would be no `Meeting` row and no consent row, and the upload would be refused.
+Worked example: James Anderson held a 1:1 consultation with Daniel Brown on Mon 23 Nov 2026 at 10:00 IST and the live recording failed. Daniel had pressed "Allow recording" in the lobby, so a `GRANTED` row exists for the meeting. James opens an upload on Tue 24 Nov 2026 at 09:15 IST: the gates pass and the session opens. Had Daniel never decided, or declined, the button would show the reason instead. Had the call never happened on the platform, there would be no `Meeting` row and no consent row, and the upload would be refused.
 
 ## The verify transaction
 
@@ -165,7 +167,7 @@ The cases about the upload mechanism itself (two hosts, abandoned uploads, a rep
 - `lib/stream/recording-upload.ts`: `uploadGateRefusal`, `openRecordingUpload`, `verifyRecordingUpload`, `loadUploadSlots`. `lib/stream/recording-upload-contract.ts` and `recording-upload-route.ts`: the body schemas and the caller check.
 - `lib/stream/recording-slots.ts`: `viewerPlaybackAccess`, `crossRunPlaybackAccess`, `sharedOrdinals`, `pickSharedSources`, `buildRecordingView`. `lib/stream/recording-sharing.ts` and `recording-sharing-contract.ts`: the pin.
 - `lib/stream/recording-retention.ts`: `recordingRetentionDeadline`, `sessionRetentionDeadline`, `expireRecordings`, `sweepRecordingStorage`.
-- `lib/stream/recording-utils.ts`: `getMeetingOwnershipInfo`. `lib/stream/recording-consent.ts`: `consentRegimeFor`, `recordRecordingConsent`, `getRecordingBlock`.
+- `lib/stream/recording-utils.ts`: `getMeetingOwnershipInfo`. `lib/stream/recording-consent.ts`: `consentRegimeFor`, `consentRefusal`.
 - `lib/stream/recording-storage.ts`: `deleteRecordingAssets`, `playbackUrlTtlSeconds`. `lib/meetings/occurrence-meeting.ts`: `findOrCreateOccurrenceMeeting`.
 - `lib/storage/multipart-upload.ts`, `multipart-client.ts`, `mp4-probe.ts` and `r2-client.ts`: the upload mechanism.
 

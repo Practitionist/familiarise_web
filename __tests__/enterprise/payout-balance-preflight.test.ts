@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,22 +7,25 @@
  * setting holds the batch (ok:false) and pages ops; a disabled flag passes it.
  */
 
-const mockGetBalance = jest.fn();
-const mockMissing = jest.fn<string[], []>();
-const mockRecordSystemError = jest.fn().mockResolvedValue(undefined);
-let liveEnabled = true;
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetBalance = vi.hoisted(() => vi.fn());
+const mockMissing = vi.hoisted(() => vi.fn<(...args: []) => string[]>());
+const mockRecordSystemError = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+let liveEnabled = vi.hoisted(() => true);
 
-jest.mock("../../lib/feature-flags", () => ({
+vi.mock("../../lib/feature-flags", () => ({
   get ENABLE_LIVE_PAYOUTS() {
     return liveEnabled;
   },
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => ({ getAccountBalance: mockGetBalance }),
   missingLivePayoutSettings: () => mockMissing(),
   LIVE_SETTINGS_MISSING: "RAZORPAYX_LIVE_SETTINGS_MISSING",
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),

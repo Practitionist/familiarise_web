@@ -24,7 +24,7 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useHoldCountdown } from "@/hooks/useHoldCountdown";
 import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import { useIsDesktop } from "@/hooks/use-media-query";
-import { subscriptionCycleHeading } from "@/lib/booking/entitlement";
+import { mentorshipCycleHeading } from "@/lib/booking/entitlement";
 import {
   deriveBookingPresentation,
   toneBadge,
@@ -88,7 +88,7 @@ const ACTION_LABEL: Record<RowAction["kind"], string> = {
 };
 
 /**
- * The consultee proposed these times, so approving is ANSWERING the
+ * The learner proposed these times, so approving is ANSWERING the
  * proposal through respond (#1163): open, consultee-initiated, naming times.
  */
 export function answerableProposal(row: InboxRowInput) {
@@ -110,13 +110,13 @@ export function openProposal(row: InboxRowInput) {
 }
 
 /**
- * Dialog-free approval: the consultee named times that fully cover what the
+ * Dialog-free approval: the learner named times that fully cover what the
  * plan needs, nothing is mid-reschedule, and no proposal is open. Only these
  * rows may be batch-approved (#1775).
  */
 export function isDialogFreeApproval(row: InboxRowInput): boolean {
   return (
-    (row.kind === "consultation" || row.kind === "subscription") &&
+    (row.kind === "consultation" || row.kind === "mentorship") &&
     row.bookingSource === "REQUEST_SUBMITTED" &&
     // Only a request still awaiting the expert's answer; an approved one awaits payment.
     row.presentation.request?.status === "PENDING" &&
@@ -135,7 +135,7 @@ const isDestructive = (action: RowAction) =>
 /**
  * A booking being moved is answered, never declined: the client's proposal is
  * accepted (or placed, when any time works) or turned down to keep the original
- * time; the consultant's own request, with times or without, is only withdrawn
+ * time; the expert's own request, with times or without, is only withdrawn
  * (the server never lets the expert place over it); released sessions with no
  * request left need a new time.
  */
@@ -216,7 +216,7 @@ export function rowActions(
   return { primary: null, secondary: [] };
 }
 
-/** One line, one time, always with its zone: the consultee is often in another one (#1705). */
+/** One line, one time, always with its zone: the learner is often in another one. */
 export function formatDateTime(
   value: Date | string,
   viewer: ViewerZone,
@@ -281,13 +281,13 @@ export function moneyLine(
 /** The "when" line: the requested time, the cycle heading, or the trial length. */
 export function whenLine(row: InboxRowInput, viewer: ViewerZone): string {
   if (row.kind === "next-cycle" && row.entitlement) {
-    return subscriptionCycleHeading(reviveEntitlement(row.entitlement), {
+    return mentorshipCycleHeading(reviveEntitlement(row.entitlement), {
       zone: viewer.zone,
     });
   }
   const move = moveLine(row, viewer);
   if (move) return move;
-  if (row.kind === "subscription" && row.entitlement) {
+  if (row.kind === "mentorship" && row.entitlement) {
     return requestCountLine({ entitlement: row.entitlement });
   }
   const live = row.slots.filter((s) => s.completionStatus !== "RESCHEDULED");

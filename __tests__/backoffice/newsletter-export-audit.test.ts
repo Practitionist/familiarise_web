@@ -1,28 +1,33 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A mailing-list member CSV export leaves one audit row; the JSON list leaves none. */
 
-const mockCreate = jest.fn(async (_args: unknown) => ({ id: "log-1" }));
+import { beforeEach, expect, it, vi } from "vitest";
+const mockCreate = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { id: "log-1" };
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { opsActionLog: { create: (args: unknown) => mockCreate(args) } },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
 }));
 
-jest.mock("../../lib/newsletter/service", () => ({
+vi.mock("../../lib/newsletter/service", () => ({
   exportMailingListMembersCsv: async () => "email\n",
   listMailingListMembers: async () => ({ items: [], total: 0 }),
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/admin/newsletter/route";
@@ -31,8 +36,8 @@ const call = (qs: string) =>
   GET(new NextRequest(`http://localhost/api/admin/newsletter${qs}`));
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 it("writes one audit row for a CSV export", async () => {

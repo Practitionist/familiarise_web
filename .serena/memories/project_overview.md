@@ -11,12 +11,12 @@ SaaS platform for experts and learners. Supports consultations, subscriptions, w
 - Tailwind CSS, shadcn/ui components
 - Stream Chat/Video, Novu notifications
 - Stripe + Razorpay payments
-- Jest for testing
+- Vitest for testing
 
 ## Key Commands
 
 - `npm run dev` — Start dev server
-- `npm run test` — Run Jest tests
+- `npm run test` — Run Vitest tests
 - `npx tsc --noEmit` — TypeScript type check
 - `npx prisma generate` — Generate Prisma client
 

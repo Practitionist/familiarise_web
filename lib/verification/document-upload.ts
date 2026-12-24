@@ -93,7 +93,7 @@ export async function verificationUploadGate(
   if (
     canUploadVerificationDoc({
       isOnboardingMode: isOnboarding,
-      hasConsultantProfile: profile !== null,
+      hasExpertProfile: profile !== null,
       user,
     })
   ) {

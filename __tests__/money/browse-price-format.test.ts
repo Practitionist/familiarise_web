@@ -2,6 +2,7 @@
  * A browse price drops a zero paise fraction and never rounds; a money
  * statement keeps two decimals.
  */
+import { expect, it } from "vitest";
 import {
   formatCurrencyAmount,
   formatCurrencyAmountDroppingZeroFraction,

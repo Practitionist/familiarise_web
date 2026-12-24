@@ -4,6 +4,7 @@
  * has not completed or been cancelled (a settled plan still owes the refund),
  * and never more than were removed.
  */
+import { describe, expect, it, vi } from "vitest";
 import type { Tx } from "../../lib/prisma";
 import {
   planRefundBasis,
@@ -19,30 +20,35 @@ function txFor(over: {
   refundOwedKey?: string | null;
   sessionsRefunded?: number;
 }) {
-  const updateMany = jest.fn(async () => ({ count: 1 }));
+  const updateMany = vi.fn(async function () {
+    return { count: 1 };
+  });
   const tx = {
     payment: {
-      findUnique: jest.fn(async () => ({
-        refundOwedKey: over.refundOwedKey ?? null,
-        appointment: {
-          mentorship: {
-            id: "sub-1",
-            status: over.status ?? "APPROVED",
-            sessionsTotal: 8,
-            sessionsPerWeek: 2,
-            sessionsRefunded: over.sessionsRefunded ?? 0,
-            schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
-            schedulingTimezone: "UTC",
-            planEndsAt: over.planEndsAt ?? new Date("2026-03-30T00:00:00.000Z"),
-            mentorshipPlan: {
-              totalSessions: 8,
+      findUnique: vi.fn(async function () {
+        return {
+          refundOwedKey: over.refundOwedKey ?? null,
+          appointment: {
+            mentorship: {
+              id: "sub-1",
+              status: over.status ?? "APPROVED",
+              sessionsTotal: 8,
               sessionsPerWeek: 2,
-              durationInMonths: 1,
+              sessionsRefunded: over.sessionsRefunded ?? 0,
+              schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
+              schedulingTimezone: "UTC",
+              planEndsAt:
+                over.planEndsAt ?? new Date("2026-03-30T00:00:00.000Z"),
+              mentorshipPlan: {
+                totalSessions: 8,
+                sessionsPerWeek: 2,
+                durationInMonths: 1,
+              },
             },
+            occurrences: [],
           },
-          occurrences: [],
-        },
-      })),
+        };
+      }),
     },
     mentorship: { updateMany },
   };

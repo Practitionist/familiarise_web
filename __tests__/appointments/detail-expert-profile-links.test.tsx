@@ -4,21 +4,22 @@
  * is served; the detail read says so without shipping the verification status.
  */
 
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findUnique: (...a: unknown[]) => findUnique(...a) },
   },
 }));
 // "Book again" is the RequestAgainButton, which needs the app router.
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("../../lib/appointments/report-anomalies", () => ({
+vi.mock("../../lib/appointments/report-anomalies", () => ({
   bookingAnomalies: () => [],
   scheduleAnomalyReport: () => undefined,
 }));
@@ -28,9 +29,9 @@ import { render } from "@testing-library/react";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
-  ConsulteeExtraActions,
+  LearnerExtraActions,
   TrialContinueCard,
-} from "@/app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/DetailPageClient";
+} from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 
 const DAY = 86_400_000;
 const user = (id: string, name: string) => ({
@@ -113,7 +114,7 @@ async function vmFor(row: unknown) {
   findUnique.mockResolvedValue(row);
   const detail = await readAppointmentDetail("appt_1");
   if (!detail) throw new Error("no detail");
-  return { detail, vm: mapAppointmentDetail(detail, "consultee").vm };
+  return { detail, vm: mapAppointmentDetail(detail, "learner").vm };
 }
 
 const profileLinks = (container: HTMLElement) =>
@@ -135,12 +136,12 @@ it.each([
       /verificationStatus|PENDING_VERIFICATION/,
     );
     const { container } = render(
-      <ConsulteeExtraActions
+      <LearnerExtraActions
         vm={vm}
-        consulteeId="ce_daniel"
+        learnerId="ce_daniel"
         appointmentId="appt_1"
         hasOverflowMessageAction
-        openChat={jest.fn()}
+        openChat={vi.fn()}
       />,
     );
     expect(profileLinks(container)).toEqual(links);

@@ -16,6 +16,7 @@
 - [ADR-09: Unread Digest via Stream Unread Reminders](#adr-09-unread-digest-via-stream-unread-reminders)
 - [ADR-10: Synchronous Server-Side Revocation with a Durable Retry and the Chat Reconciler](#adr-10-synchronous-server-side-revocation-with-a-durable-retry-and-the-chat-reconciler)
 - [ADR-11: Recordings Are Pulled into R2, Stream's Copy Is Deleted After a Verified Copy, and There Is No Second Store](#adr-11-recordings-are-pulled-into-r2-streams-copy-is-deleted-after-a-verified-copy-and-there-is-no-second-store)
+- [ADR-12: Server-Owned Calls and View-Only Attendees](#adr-12-server-owned-calls-and-view-only-attendees)
 - [Deprecated & Superseded Approaches](#deprecated--superseded-approaches)
 
 ---
@@ -37,6 +38,7 @@ Stream Video SFU and PostgreSQL (`PG_POOL_MAX=1`) enforce distinct operational c
 | **ADR-09** | Chat unread digest from Stream's `user.unread_message_reminder`                               | `lib/stream/chat/unread-digest.ts`, `lib/stream/control-plane-contract.ts`                                                       | One durable email and bell per user per 30-minute window, never quoting message text                                                 |
 | **ADR-10** | Remove access synchronously on the action, queue failures, reconcile chats                    | `lib/stream/access-revocation.ts`, `scripts/cleanup/retry-moderation-enforcement.ts`, `lib/stream/chat-channel/reconcile.ts`     | A cancelled or removed user loses chat access without waiting for their own browser, and a Stream failure cannot lose the revocation |
 | **ADR-11** | Pull recordings into R2, delete Stream's copy 24 hours after a verified copy, no second store | `lib/stream/recording-transfer-service.ts`, `lib/stream/recording-retention.ts`, `lib/stream/recording-stream-delete.ts`         | A recording is never lost to a failed push, and Stream does not keep a playable copy after we hold a verified one                    |
+| **ADR-12** | Every call is owned by `system-video`; each person's power is their call role                 | `lib/meetings/{call-roles,call-provisioning,seat-call-members}.ts`, `app/api/meetings/[meetingId]/join/route.ts`                 | No one gains power by opening a room, and an attendee cannot publish unless a host lets them                                         |
 
 ---
 
@@ -47,7 +49,7 @@ Stream Video SFU and PostgreSQL (`PG_POOL_MAX=1`) enforce distinct operational c
 Multi-occurrence appointments (`MENTORSHIP` weekly calls and multi-session `CLASS` cohorts) span weeks or months under a single parent `Appointment`. Reusing a permanent Stream call identifier per `Appointment` or per human pair creates four severe distributed systems failure modes:
 
 1. **Cross-Occurrence Attendance Contamination**: `MeetingPresence` intervals key settlement (`HELD`, `CUT_SHORT`, `NO_SHOW_*`) and payout release (`release-earnings.ts`) per occurrence. Sharing one Stream call across occurrences conflates late departures from session $N$ with early arrivals for session $N+1$.
-2. **Recording Ownership & Retention Ambiguity**: Each `Recording` row inherits per-occurrence titles, participant consent decisions (`MeetingRecordingConsent`), and retention expiries.
+2. **Recording Ownership & Retention Ambiguity**: Each `Recording` row inherits per-occurrence titles, participant consent decisions (`RecordingConsent`), and retention expiries.
 3. **Permanent `call.end()` Seal**: Once Stream stamps `ended_at` on a call object, subsequent `call.join()` calls from non-admin roles fail at the SFU boundary. If week 1 calls `call.end()`, week 2 cannot reuse the same `cid`.
 4. **Duration Cap Drift**: Each occurrence computes its own `max_duration_seconds = clamp(bookedDuration + 45m, 45m, 12h)` (`resolveMaxCallDurationSeconds`) and independent `+15m` host extension budget.
 
@@ -367,6 +369,31 @@ Example. Grace's session ends at 17:12 IST on Tuesday 3 November 2026 and the re
 
 ---
 
+## ADR-12: Server-Owned Calls and View-Only Attendees
+
+### Context & Problem Statement
+
+Two powers in a room rested on side effects. The expert could mute others only because they had created the call, through Stream's `-owner` grants, so a second host could not mute at all and a former host kept the power. A webinar or class learner held `call_member`, a publishing role, and was silent only because the join route wrote a revoke for them; a buyer pre-added after payment could join with the Stream SDK directly and speak to the whole room before any revoke existed.
+
+### Decision
+
+1. **The server owns every call.** `created_by_id` is the fixed Stream user `system-video` (`SYSTEM_VIDEO_USER_ID`). `getOrCreateSystemCall` upserts it before a call is created or reopened. It is never a member, never given a token, and the user sync leaves it alone because its id starts with `system-`.
+2. **A person's power is their call role, written only by the server.** `callRoleFor` gives `host` to the plan owner and the occurrence host, `co_presenter` to an accepted presenter, `call_member` to a 1:1 learner and speaking crew, and `viewer` to webinar and class learners and support crew. Provisioning, the join route, the payment pre-add and a collaborator's removal write these roles and no other.
+3. **`viewer` cannot publish, so silence needs no write.** A host brings a viewer on stage with a per-user grant on top of the role. The grant survives a rejoin, so a dropped connection does not cost the stage, and it ends when a host uses **Take off stage** or the call ends. No one can take the plan owner, the occurrence host or a presenter off. Where the plan may be recorded, the grant also needs that person's own yes to recording ([decision](../decisions/2026-12-22-recording-consent-opt-in.md)).
+4. **A role change is safe in both directions.** Moving up writes the publishing grant, which clears an older revoke. Moving down revokes publishing first and changes the role second, so a failed write is tried again on the next join. A role that could not be read counts as moving down. The seat sync after a payment keeps the same order: a former presenter who bought a seat loses their publish right before they are written as `viewer`, keeps the old role when that revoke fails, and a learner already on stage is not touched.
+5. **A role written on a Postgres read is checked against Postgres again once it has landed.** Creating and reopening a room, the payment pre-add, a seat or team revocation, a join down to `viewer` and a stage change each read the seat or the team place again after the write. If it changed, the write gives way: a place that ended is taken back, one that began is given back. What Stream or Postgres does not answer stays owed as a `COLLAB_REVOKE` or `SEAT_ACCESS_REVOKE` intent for `drain-vendor-revocations`.
+6. **An unknown `viewer` or `host` role fails the write.** Only a presenter falls back, to `call_member`. A learner is never given a publishing role because Stream lacks `viewer`, so `ensure.ts --additive` runs before this code on a new Stream app.
+
+Example. A learner buys a seat on a running class at 18:05. The payment pre-add writes them as `viewer`. A client that skips the lobby can watch, and cannot be heard. At 18:20 they ask to speak and the host approves: they hold `viewer` plus `send-audio` and `send-video`. Their connection drops at 18:25, and they are still on stage when they return. At 18:40 the co-host takes them off: their microphone and camera stop, they keep watching, and they can ask again.
+
+### Consequences
+
+- Every host can mute, whoever opened the room.
+- A call opened before this change keeps its person as creator and its learners as `call_member` until it ends, at most 12 hours later. Each of them gets their new role at their next join. No code path exists only for those calls; the grants kept for them are `PLANNED_GRANT_REMOVALS`, which is deleted after the full grants run.
+- Changing an expert's session to a different person would have to remove the former host from the open call. No code changes the person today: a plan moves only between profiles of its own editor (`refuseForeignProfileReassignment`), and an expert profile belongs to one user.
+
+---
+
 ## Deprecated & Superseded Approaches
 
 - **Permanent Per-Appointment / Per-Expert Stream Call IDs**: Superseded by strict `1 AppointmentOccurrence = 1 active Stream Call ID` isolation (`occurrence-<uuid>`) so recurring `MENTORSHIP` and `CLASS` sessions never bleed attendance, duration caps, or recording state across occurrences.
@@ -380,3 +407,4 @@ Example. Grace's session ends at 17:12 IST on Tuesday 3 November 2026 and the re
 - **Hard-coded 720p in the 1-to-Many builder and quality left on the call type**: Superseded by `PlatformVideoConfig` (ADR-08). Delete any literal `target_resolution` in `lib/meetings/**` and any environment variable that tunes video quality.
 - **Client-cooperative revocation (browser sync gates and a session flag):** Superseded by ADR-10. Delete any residue of the `initialSyncCompletedUsers` set and the `stream_sync_<id>` flag.
 - **Leaving Stream's copy of a recording until its 14-day expiry, and Supabase or a push to our bucket as recording stores:** Superseded by ADR-11. Delete any code that treats Stream's copy as permanent or adds a second recording destination.
+- **Calls created by their expert, `-owner` grants as host power, and learners muted by a per-user revoke**: Superseded by ADR-12. Delete any code that reads a call's `created_by` to decide who hosts, or that writes `call_member` for a webinar or class learner.

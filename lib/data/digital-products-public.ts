@@ -207,9 +207,9 @@ async function readProductCards(
 }
 
 /** The expert's products on sale, newest first; never an organisation's. */
-export const getConsultantDigitalProducts = cache(
-  (consultantProfileId: string): Promise<PublicProductCard[]> =>
-    readProductCards({ expertProfileId: consultantProfileId }),
+export const getExpertDigitalProducts = cache(
+  (expertProfileId: string): Promise<PublicProductCard[]> =>
+    readProductCards({ expertProfileId }),
 );
 
 /** The organisation's own products on sale, newest first. */

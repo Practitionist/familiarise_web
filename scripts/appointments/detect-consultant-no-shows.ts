@@ -1,7 +1,7 @@
 /**
- * A consultant no-show is proposed, never claimed, here: the judged sessions are
+ * An expert no-show is proposed, never claimed, here: the judged sessions are
  * parked UNVERIFIED with their verdicts, and the money step
- * (`lib/booking/consultant-no-show.ts`) runs only once HOST_ABSENT is confirmed.
+ * (`lib/booking/expert-no-show.ts`) runs only once HOST_ABSENT is confirmed.
  * Multi-session partial refunds are excluded.
  */
 
@@ -46,11 +46,11 @@ import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import {
   DECIDED_OR_PARKED,
   isOpsOwnedSibling,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 
 export interface NoShowResult {
   success: boolean;
-  /** Consultations whose sessions were proposed as a consultant no-show this run. */
+  /** Consultations whose sessions were proposed as an expert no-show this run. */
   detected: number;
   /** Candidates skipped because Stream's record of a judged session is not stored yet; the next run retries. */
   unsettled: number;
@@ -66,7 +66,7 @@ export interface NoShowResult {
  */
 const MAX_CANDIDATES_PER_BITE = 10;
 
-export async function detectConsultantNoShows(opts?: {
+export async function detectExpertNoShows(opts?: {
   maxCandidates?: number;
   /** When the request began (ms epoch); defaults to this call. */
   startedAt?: number;
@@ -85,7 +85,7 @@ export async function detectConsultantNoShows(opts?: {
     "detect-consultant-no-shows",
     { failMode: "closed" },
     ({ signal }) =>
-      detectConsultantNoShowsUnlocked(
+      detectExpertNoShowsUnlocked(
         maxCandidates,
         untilAborted(pastDeadline, signal),
         settleDeadlineAt,
@@ -96,7 +96,7 @@ export async function detectConsultantNoShows(opts?: {
 // Candidate consultations: still active (not already cancelled/completed),
 // paid, whose slots have all ended past the grace window and where a
 // Meeting actually happened (the call took place — a precondition for
-// "the consultee showed up but the consultant didn't").
+// "the learner showed up but the expert didn't").
 // Only a live, undecided SCHEDULED slot is this job's to judge.
 const JUDGEABLE_SLOT = {
   deletedAt: null,
@@ -134,7 +134,7 @@ function noShowCandidateWhere(graceCutoff: Date) {
         some: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           // E2E-audit P1 fix — amount > 0 used to exclude fully
-          // credit-funded (free_) bookings, so a consultant no-showing a
+          // credit-funded (free_) bookings, so an expert no-showing a
           // credits-paid session silently skipped BOTH the cancellation
           // and the credit restoration. The front door routes those to the
           // credits rail on its own.
@@ -157,7 +157,7 @@ function noShowCandidateWhere(graceCutoff: Date) {
 const noShowGraceCutoff = (nowMs: number) =>
   new Date(nowMs - NO_SHOW_GRACE_MINUTES * 60 * 1000);
 
-export async function hasConsultantNoShowWork(
+export async function hasExpertNoShowWork(
   db: PrismaLike,
   now: Date,
   outOfTime: () => boolean,
@@ -258,22 +258,22 @@ export async function settledJudgedAttendance(
   return intervals;
 }
 
-// Returns the judged sessions' verdicts when `consultation` is a CONSULTANT no-show,
+// Returns the judged sessions' verdicts when `consultation` is an EXPERT no-show,
 // or null to skip. The verdict is `classifySessionOutcome` over Stream's settled
 // record, the same one the end + 1 h sweep writes, so the two jobs cannot
-// disagree: every judged session is HOST_ABSENT and the consultant was present in none.
+// disagree: every judged session is HOST_ABSENT and the expert was present in none.
 // A booking with a neither-showed, no-room or consultee-no-show session is excluded:
 // no automatic consultant-fault refund there.
-export function evaluateConsultantNoShow(
+export function evaluateExpertNoShow(
   consultation: NoShowCandidate,
   outages: OutageWindow[],
   graceCutoff: Date,
   intervals: ReadonlyMap<string, readonly PresenceInterval[]>,
 ): NoShowParty | null {
-  const consultantUserId = consultation.consultationPlan?.expertProfile?.userId;
-  const consulteeUserId = consultation.requestedBy?.userId;
+  const expertUserId = consultation.consultationPlan?.expertProfile?.userId;
+  const learnerUserId = consultation.requestedBy?.userId;
   const appointmentId = consultation.appointment?.id;
-  if (!consultantUserId || !consulteeUserId || !appointmentId) {
+  if (!expertUserId || !learnerUserId || !appointmentId) {
     // Cannot attribute presence without both user ids, and an undefined
     // appointmentId would drop the where-filter on the slot updateMany below
     // (Prisma ignores undefined) — skip, don't guess.
@@ -286,10 +286,10 @@ export function evaluateConsultantNoShow(
   if (occurrences.some(isOpsOwnedSibling)) return null;
   const judged = judgedOccurrences(consultation, graceCutoff);
   if (judged.length === 0) return null;
-  // Any settled presence of the consultant on a judged call, even after the booked end, is not a no-show.
+  // Any settled presence of the expert on a judged call, even after the booked end, is not a no-show.
   if (
     judged.some((o) =>
-      (intervals.get(o.id) ?? []).some((i) => i.userId === consultantUserId),
+      (intervals.get(o.id) ?? []).some((i) => i.userId === expertUserId),
     )
   ) {
     return null;
@@ -302,7 +302,7 @@ export function evaluateConsultantNoShow(
     verdict: classifySessionOutcome({
       startsAt: o.startsAt,
       endsAt: o.endsAt,
-      hostUserIds: [consultantUserId],
+      hostUserIds: [expertUserId],
       intervals: intervals.get(o.id) ?? [],
       meeting: o.meeting,
       maintenanceWindows: outages,
@@ -334,7 +334,7 @@ async function reportOncePerRun(
  * report window never starts unannounced; a notice that cannot be prepared throws
  * and the candidate waits for the next run.
  */
-async function proposeConsultantNoShow(
+async function proposeExpertNoShow(
   consultation: NoShowCandidate,
   party: NoShowParty,
   now: Date,
@@ -422,7 +422,7 @@ async function handleNoShowCandidate(
       tally.unsettled.push({ consultationId: consultation.id });
       return;
     }
-    const party = evaluateConsultantNoShow(
+    const party = evaluateExpertNoShow(
       consultation,
       outages,
       graceCutoff,
@@ -430,13 +430,13 @@ async function handleNoShowCandidate(
     );
     if (!party) return;
 
-    if (!(await proposeConsultantNoShow(consultation, party, new Date()))) {
+    if (!(await proposeExpertNoShow(consultation, party, new Date()))) {
       console.log(`   ⏭️ Skipped — a session changed since scan`);
       return;
     }
     tally.detected++;
     console.log(
-      `\n🚫 Consultant no-show proposed: consultation ${consultation.id}`,
+      `\n🚫 Expert no-show proposed: consultation ${consultation.id}`,
     );
   } catch (error) {
     const msg = `Failed to handle candidate consultation ${consultation.id}: ${error}`;
@@ -445,7 +445,7 @@ async function handleNoShowCandidate(
   }
 }
 
-async function detectConsultantNoShowsUnlocked(
+async function detectExpertNoShowsUnlocked(
   maxCandidates: number,
   pastDeadline: () => boolean,
   settleDeadlineAt: number,
@@ -461,7 +461,7 @@ async function detectConsultantNoShowsUnlocked(
 
   const graceCutoff = noShowGraceCutoff(Date.now());
 
-  console.log("🔍 Scanning for consultant no-shows...");
+  console.log("🔍 Scanning for expert no-shows...");
   console.log(
     `   Grace window: ${NO_SHOW_GRACE_MINUTES} min after session end`,
   );
@@ -476,7 +476,7 @@ async function detectConsultantNoShowsUnlocked(
 
   // Bite after bite until a short cohort or the drain deadline; the cron lock
   // is held by the caller for the whole loop.
-  // TODO(#1319): subscriptions are multi-session — a single-session consultant
+  // TODO: mentorships are multi-session — a single-session expert
   // no-show is a partial refund of one session out of N, not a whole-booking
   // cancel. Deferred pending per-session refund design; consultations (the
   // single-session exclusive case) are handled above.
@@ -502,7 +502,7 @@ async function detectConsultantNoShowsUnlocked(
   } finally {
     tally.failures.flush();
     await reportOncePerRun(
-      "Consultant no-show waiting on Stream's settled record",
+      "Expert no-show waiting on Stream's settled record",
       tally.unsettled,
     );
   }

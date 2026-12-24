@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // RFC 5545 §3.1: every physical .ics line is at most 75 octets, and unfolding restores each value.
 
+import { expect, it } from "vitest";
 import { buildIcs } from "../../lib/appointments/ics";
 
 const title =

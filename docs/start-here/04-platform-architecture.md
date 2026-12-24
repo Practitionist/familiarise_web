@@ -220,7 +220,7 @@ Related issues: the infrastructure and maintenance audit tracked as issue 2157, 
 
 **Redis as the cron mutual-exclusion backend.** Replaced by a `SystemJobExecution` lease after the 2026-09-21 command-budget incident. Some stale text survives: the `CronLockUnavailableError` message in `lib/cron/cron-lock-errors.ts` still says the lock "requires a real Redis lock".
 
-**A keep-warm pinger for the ticker.** Added to fight cold starts, then deleted once `preloadEntriesOnStart: false` and `appDocumentPreloading: false` in `next.config.mjs` brought cold starts down to about one second. `__tests__/lib/next-config-preload.vt.test.ts` actively asserts the file stays deleted.
+**A keep-warm pinger for the ticker.** Added to fight cold starts, then deleted once `preloadEntriesOnStart: false` and `appDocumentPreloading: false` in `next.config.mjs` brought cold starts down to about one second. `__tests__/lib/next-config-preload.test.ts` actively asserts the file stays deleted.
 
 **A third scheduler layer.** The `jobs/` directory once held bare Node entrypoints that GitHub Actions invoked directly. Those wrappers are deleted; the modules left under `jobs/` are core implementations that the registry imports, and the ticker is the only scheduler.
 

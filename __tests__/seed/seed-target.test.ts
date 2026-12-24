@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   PRODUCTION_PROJECT_REF,
   seedTargetRefusal,

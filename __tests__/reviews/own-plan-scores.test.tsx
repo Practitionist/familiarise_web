@@ -3,9 +3,10 @@
  * published score with its reviewers, or "Not enough ratings yet" with its
  * progress to 5, and a link to the reviews on the plan's page.
  */
+import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-import { PlanScores } from "@/app/dashboard/consultant/[consultantId]/(features)/reviews/PlanScores";
+import { PlanScores } from "@/app/dashboard/expert/[expertId]/(features)/reviews/PlanScores";
 import type { OwnPlanScore } from "@/lib/reviews-inbox";
 
 const plans: OwnPlanScore[] = [

@@ -18,7 +18,7 @@ import { failureToast } from "@/components/ui/failure-toast";
 import { useInFlightGuard } from "@/hooks/scheduling/useInFlightGuard";
 import type { MeetingSlot } from "@/lib/meeting";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
   getOccurrenceJoinState,
@@ -28,9 +28,9 @@ import type {
   ConsultationPlanEvent,
   PlannerClassEvent,
   PlannerWebinarEvent,
-  SubscriptionPlanEvent,
+  MentorshipPlanEvent,
 } from "@/types/planner-events";
-import type { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
+import type { ConsultationPlan, MentorshipPlan } from "@/schemas/plans";
 import { useToast } from "@/hooks/use-toast";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
@@ -56,7 +56,7 @@ import {
   useArchiveOffering,
   useConsultationPlans,
   useDeleteOffering,
-  useSubscriptionPlans,
+  useMentorshipPlans,
 } from "../hooks/usePlanner";
 
 interface PlannerData {
@@ -66,7 +66,7 @@ interface PlannerData {
 }
 
 interface Props {
-  consultantId: string;
+  expertId: string;
   /**
    * Planner payload from the page's ["consultant-planner", …] query — the
    * SINGLE source of truth for webinar/class instances. Mutations invalidate
@@ -86,10 +86,10 @@ const EMPTY_COPY: Record<
     description: "Create a 1:1 consultation to start taking bookings.",
     action: "New 1:1 consultation",
   },
-  subscription: {
-    title: "No subscriptions yet",
-    description: "Create a subscription for clients who meet you every week.",
-    action: "New subscription",
+  mentorship: {
+    title: "No mentorships yet",
+    description: "Create a mentorship for clients who meet you every week.",
+    action: "New mentorship",
   },
   webinar: {
     title: "No webinars yet",
@@ -108,7 +108,7 @@ const EMPTY_COPY: Record<
  * with its status, stats and actions. Webinar and class cards keep the host's Join.
  */
 export function EventManagementDashboard({
-  consultantId,
+  expertId,
   data,
   type,
 }: Readonly<Props>) {
@@ -116,7 +116,7 @@ export function EventManagementDashboard({
   const classes = data.classes;
   const { toast } = useToast();
   const router = useRouter();
-  const basePath = `/dashboard/consultant/${consultantId}`;
+  const basePath = `/dashboard/expert/${expertId}`;
 
   const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
   // #1280 2.7 — `joiningEventId` is state, and it is set AFTER the first await
@@ -149,7 +149,7 @@ export function EventManagementDashboard({
       const run = getJoinableOccurrence(
         webinar.appointment?.occurrences ?? [],
         {
-          joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+          joinWindowMs: EXPERT_JOIN_WINDOW_MS,
           now,
         },
       );
@@ -159,7 +159,7 @@ export function EventManagementDashboard({
     for (const cls of classes) {
       if (!isConfirmedStatus(cls.status)) continue;
       const run = getJoinableOccurrence(cls.appointment?.occurrences ?? [], {
-        joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+        joinWindowMs: EXPERT_JOIN_WINDOW_MS,
         now,
       });
       if (run && cls.id) ids.add(cls.id);
@@ -201,7 +201,7 @@ export function EventManagementDashboard({
     const slots = webinar.appointment?.occurrences ?? [];
     const slot =
       getJoinableOccurrence(slots, {
-        joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+        joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       }) ?? getCurrentOrNextOccurrence(slots);
     if (!slot || !webinar.appointment) {
       toast({
@@ -220,7 +220,7 @@ export function EventManagementDashboard({
     // hosts have always been able to open the room a little early.
     if (
       getOccurrenceJoinState(slot, {
-        joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+        joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       }) === "ended"
     ) {
       toast({
@@ -293,7 +293,7 @@ export function EventManagementDashboard({
     const now = new Date();
     const targetAppt = classEvent.appointment;
     const targetSlot = getJoinableOccurrence(targetAppt?.occurrences ?? [], {
-      joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+      joinWindowMs: EXPERT_JOIN_WINDOW_MS,
       now,
     });
 
@@ -341,9 +341,9 @@ export function EventManagementDashboard({
   const { data: session } = useSession();
   const isOwner =
     (session?.user as { expertProfileId?: string } | undefined)
-      ?.expertProfileId === consultantId;
+      ?.expertProfileId === expertId;
   const stats = useQuery({
-    queryKey: offeringStatsQueryKey(consultantId),
+    queryKey: offeringStatsQueryKey(expertId),
     queryFn: fetchOfferingStats,
     enabled: isOwner,
     staleTime: 60_000,
@@ -357,35 +357,32 @@ export function EventManagementDashboard({
   );
 
   const consultationPlans = useConsultationPlans(
-    consultantId,
+    expertId,
     type === "consultation",
   );
-  const subscriptionPlans = useSubscriptionPlans(
-    consultantId,
-    type === "subscription",
-  );
-  const expertShareHref = useExpertShareHref(consultantId);
+  const mentorshipPlans = useMentorshipPlans(expertId, type === "mentorship");
+  const expertShareHref = useExpertShareHref(expertId);
   // The owner's own standing: unverified, their published offerings are hidden from learners.
-  const ownsPlanner = session?.user?.expertProfileId === consultantId;
+  const ownsPlanner = session?.user?.expertProfileId === expertId;
   const listed = useOfferingsListed(session?.user?.id, ownsPlanner);
 
   const archive: Record<
     OfferingPlanType,
     ReturnType<typeof useArchiveOffering>
   > = {
-    consultation: useArchiveOffering(consultantId, "consultation"),
-    subscription: useArchiveOffering(consultantId, "subscription"),
-    webinar: useArchiveOffering(consultantId, "webinar"),
-    class: useArchiveOffering(consultantId, "class"),
+    consultation: useArchiveOffering(expertId, "consultation"),
+    mentorship: useArchiveOffering(expertId, "mentorship"),
+    webinar: useArchiveOffering(expertId, "webinar"),
+    class: useArchiveOffering(expertId, "class"),
   };
   const remove: Record<
     OfferingPlanType,
     ReturnType<typeof useDeleteOffering>
   > = {
-    consultation: useDeleteOffering(consultantId, "consultation"),
-    subscription: useDeleteOffering(consultantId, "subscription"),
-    webinar: useDeleteOffering(consultantId, "webinar"),
-    class: useDeleteOffering(consultantId, "class"),
+    consultation: useDeleteOffering(expertId, "consultation"),
+    mentorship: useDeleteOffering(expertId, "mentorship"),
+    webinar: useDeleteOffering(expertId, "webinar"),
+    class: useDeleteOffering(expertId, "class"),
   };
 
   const list = useListParams();
@@ -399,11 +396,11 @@ export function EventManagementDashboard({
             consultationPlan: plan as ConsultationPlanEvent["consultationPlan"],
           }),
         ),
-        subscriptionPlans: (subscriptionPlans.data ?? []).map(
-          (plan: SubscriptionPlan & { id: string }): SubscriptionPlanEvent => ({
-            type: "subscription",
+        mentorshipPlans: (mentorshipPlans.data ?? []).map(
+          (plan: MentorshipPlan & { id: string }): MentorshipPlanEvent => ({
+            type: "mentorship",
             id: plan.id,
-            subscriptionPlan: plan as SubscriptionPlanEvent["subscriptionPlan"],
+            mentorshipPlan: plan as MentorshipPlanEvent["mentorshipPlan"],
           }),
         ),
         webinars,
@@ -412,7 +409,7 @@ export function EventManagementDashboard({
       }),
     [
       consultationPlans.data,
-      subscriptionPlans.data,
+      mentorshipPlans.data,
       webinars,
       classes,
       data.participantCounts,
@@ -454,10 +451,10 @@ export function EventManagementDashboard({
         row.instanceId &&
         !row.startsAt &&
         !row.isCollaborated
-          ? `/dashboard/consultant/${consultantId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
+          ? `/dashboard/expert/${expertId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
           : null,
       trials:
-        row.type === "subscription" && planId
+        row.type === "mentorship" && planId
           ? {
               // Trials are a type tab of the Requests inbox.
               href: `${basePath}/requests?type=trial`,
@@ -479,8 +476,8 @@ export function EventManagementDashboard({
 
   const plansLoading =
     (consultationPlans.isLoading && !consultationPlans.data) ||
-    (subscriptionPlans.isLoading && !subscriptionPlans.data);
-  const plansError = consultationPlans.error ?? subscriptionPlans.error;
+    (mentorshipPlans.isLoading && !mentorshipPlans.data);
+  const plansError = consultationPlans.error ?? mentorshipPlans.error;
 
   let body: ReactNode;
   if (plansLoading) {
@@ -536,10 +533,10 @@ export function EventManagementDashboard({
         <ErrorState
           variant="inline"
           title="Some of your plans didn't load"
-          description="Your 1:1 and subscription plans may be missing below."
+          description="Your 1:1 and mentorship plans may be missing below."
           onRetry={() => {
             void consultationPlans.refetch();
-            void subscriptionPlans.refetch();
+            void mentorshipPlans.refetch();
           }}
         />
       )}

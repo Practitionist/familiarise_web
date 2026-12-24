@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,47 +7,48 @@
  *
  * An approval-pending item's charge was fixed onto its Payment row when the
  * pay-link was minted; the plan's price stays mutable underneath. Quoting the
- * plan meant a consultant who repriced after accepting turned this widget
+ * plan meant an expert who repriced after accepting turned this widget
  * into a number the gateway would not honour. Mirrors #1180's rule on the
  * trial checkout page: frozen payment first, plan only as the pre-mint quote.
  */
 
-import { GET } from "../../app/api/dashboard/consultee/[consulteeId]/pending-payments/route";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { GET } from "../../app/api/dashboard/learner/[learnerId]/pending-payments/route";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(),
-  isPrivileged: jest.fn(() => false),
-  forbiddenResponse: jest.fn(
+  requireApiAuth: vi.fn(),
+  isPrivileged: vi.fn(() => false),
+  forbiddenResponse: vi.fn(
     (message: string) =>
       new Response(JSON.stringify({ error: message }), { status: 403 }),
   ),
 }));
 
 // #1675 — the lapsed-link read rides the same route; not this pin's subject.
-jest.mock("../../lib/data/lapsed-pay-links", () => ({
+vi.mock("../../lib/data/lapsed-pay-links", () => ({
   __esModule: true,
-  readLapsedPayLinks: jest.fn().mockResolvedValue([]),
+  readLapsedPayLinks: vi.fn().mockResolvedValue([]),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    learnerProfile: { findUnique: jest.fn() },
-    consultation: { findMany: jest.fn() },
-    mentorship: { findMany: jest.fn() },
-    payment: { findMany: jest.fn() },
-    trial: { findMany: jest.fn() },
+    learnerProfile: { findUnique: vi.fn() },
+    consultation: { findMany: vi.fn() },
+    mentorship: { findMany: vi.fn() },
+    payment: { findMany: vi.fn() },
+    trial: { findMany: vi.fn() },
   },
 }));
 
-const mockedAuth = requireApiAuth as jest.Mock;
-const mockedConsultations = prisma.consultation.findMany as jest.Mock;
-const mockedSubscriptions = prisma.mentorship.findMany as jest.Mock;
-const mockedGatewayPayments = prisma.payment.findMany as jest.Mock;
-const mockedTrials = prisma.trial.findMany as jest.Mock;
+const mockedAuth = requireApiAuth as Mock;
+const mockedConsultations = prisma.consultation.findMany as Mock;
+const mockedMentorships = prisma.mentorship.findMany as Mock;
+const mockedGatewayPayments = prisma.payment.findMany as Mock;
+const mockedTrials = prisma.trial.findMany as Mock;
 
 // Stamps sit ahead of now: #1703 drops a lapsed link from the payable list,
 // and these pins are about the amount, not the deadline.
@@ -59,17 +60,17 @@ function frozenPayment(amount: number, currency = "INR") {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
       user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);
-  mockedSubscriptions.mockResolvedValue([]);
+  mockedMentorships.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
-  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
     id: "consultee-1",
     userId: "user-1",
   });
@@ -77,7 +78,7 @@ beforeEach(() => {
 
 async function getPendingPayments() {
   const res = await GET(new Request("http://localhost/api"), {
-    params: Promise.resolve({ consulteeId: "consultee-1" }),
+    params: Promise.resolve({ learnerId: "consultee-1" }),
   });
   expect(res.status).toBe(200);
   return (await res.json()).pendingPayments as Array<{
@@ -135,8 +136,8 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     expect(items.find((i) => i.id === "cons-2")?.amountPaise).toBe(400_000);
   });
 
-  it("an approval-pending subscription shows its appointment's frozen amount and currency", async () => {
-    mockedSubscriptions.mockResolvedValue([
+  it("an approval-pending mentorship shows its appointment's frozen amount and currency", async () => {
+    mockedMentorships.mockResolvedValue([
       {
         id: "sub-1",
         updatedAt: approvedAt,
@@ -214,7 +215,7 @@ describe("pending-payments join-loads its four reads", () => {
 
     for (const mocked of [
       mockedConsultations,
-      mockedSubscriptions,
+      mockedMentorships,
       mockedGatewayPayments,
       mockedTrials,
     ]) {

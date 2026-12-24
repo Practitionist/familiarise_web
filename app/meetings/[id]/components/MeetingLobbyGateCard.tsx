@@ -8,7 +8,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
+import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 import { useSession } from "@/lib/auth-client";
 import type { MeetingAccessResult } from "../hooks/useGetCallById";
 import { useReopenRoom } from "../hooks/useReopenRoom";
@@ -53,7 +53,7 @@ export function MeetingLobbyGateCard({
 
   const startsAt = access.startsAt ? new Date(access.startsAt) : null;
   const openAtMs = startsAt
-    ? startsAt.getTime() - CONSULTEE_JOIN_WINDOW_MS
+    ? startsAt.getTime() - LEARNER_JOIN_WINDOW_MS
     : null;
 
   // Each retry bumps `autoRetries`, which re-arms the timer until the budget is spent.

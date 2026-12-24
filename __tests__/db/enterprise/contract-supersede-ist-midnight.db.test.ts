@@ -3,6 +3,7 @@
  * IST date, sent as 00:00 IST) keeps sponsored checkout covered at once: the
  * successor is already in force when the programmes move to it.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import prisma from "../../../lib/prisma";
@@ -15,47 +16,37 @@ import { POST as supersede } from "../../../app/api/organizations/[orgId]/contra
 import { seedWalletMember } from "../booking/harness-overage";
 import { seedUser } from "../seed";
 
-const mockAccess: { member: { id: string }; org: Record<string, unknown> } = {
-  member: { id: "" },
-  org: {},
-};
-jest.mock("../../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    error: null,
-    session: { user: { id: "owner", timezone: "Asia/Kolkata" } },
-    ...mockAccess,
-  })),
+const mockAccess: { member: { id: string }; org: Record<string, unknown> } =
+  vi.hoisted(() => ({
+    member: { id: "" },
+    org: {},
+  }));
+vi.mock("../../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      error: null,
+      session: { user: { id: "owner", timezone: "Asia/Kolkata" } },
+      ...mockAccess,
+    };
+  }),
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
-  ...jest.requireActual("../../../lib/novu/stage-then-attempt"),
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../../lib/novu/stage-then-attempt", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/novu/stage-then-attempt")
+  >("../../../lib/novu/stage-then-attempt")),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 // 01:30 IST on 8 December is 20:00 UTC on 7 December. Only Date is faked.
 const AT_0130_IST = new Date("2026-12-07T20:00:00.000Z");
 
 beforeEach(() => {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: AT_0130_IST,
-    doNotFake: [
-      "hrtime",
-      "nextTick",
-      "performance",
-      "queueMicrotask",
-      "requestAnimationFrame",
-      "cancelAnimationFrame",
-      "requestIdleCallback",
-      "cancelIdleCallback",
-      "setImmediate",
-      "clearImmediate",
-      "setInterval",
-      "clearInterval",
-      "setTimeout",
-      "clearTimeout",
-    ],
+    toFake: ["Date"],
   });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("covers sponsored checkout right after a 01:30 IST amendment", async () => {
   const learner = await seedUser("USER", "learner");

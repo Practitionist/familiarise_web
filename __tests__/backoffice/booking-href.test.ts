@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   bookingHref,
   operatorOpsHref,
@@ -26,7 +27,7 @@ describe("operatorOpsHref", () => {
     );
   });
 
-  it("leaves a party alone, including an ADMIN who is the consultant", () => {
+  it("leaves a party alone, including an ADMIN who is the expert", () => {
     expect(operatorOpsHref({ role: "ADMIN" }, true, APPT)).toBeNull();
     expect(operatorOpsHref({ role: "STAFF" }, true, APPT)).toBeNull();
   });

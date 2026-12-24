@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,30 +9,47 @@
  * has passed. The holds arm stops at its share so the pay-link arms keep theirs.
  */
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/abandoned-payments-db").abandonedPaymentsDb(),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/abandoned-payments-db")>(
+      "../fixtures/abandoned-payments-db",
+    )
+  ).abandonedPaymentsDb(),
 );
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(async () => 0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(async () => 0),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  cancelRazorpayOrder: jest.fn(),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  cancelRazorpayOrder: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-const mockSendPaymentLinkEmail = jest.fn();
-jest.mock("../../lib/email", () => ({
+const mockSendPaymentLinkEmail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email", () => ({
   PAYMENT_LINK_REMINDER_EMAIL_TYPE: "PAYMENT_LINK_REMINDER",
   sendPaymentLinkEmail: (...a: unknown[]) =>
     mockSendPaymentLinkEmail(...(a as [])),
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
+vi.mock("../../lib/booking/expiry-notices", () => ({
   PAY_LINK_LAPSED_REASON: "lapsed",
-  notifyConsulteeRequestExpired: jest.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
-const mockLapse = jest.fn();
-jest.mock("../../lib/booking/lapse-approved-request", () => ({
+const mockLapse = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/lapse-approved-request", () => ({
   lapseApprovedRequest: (...a: unknown[]) => mockLapse(...(a as [])),
 }));
 
@@ -51,24 +68,24 @@ type CohortRead = {
 };
 
 const db = prisma as unknown as {
-  appointment: { findMany: jest.Mock };
-  consultation: { findMany: jest.Mock };
-  mentorship: { findMany: jest.Mock };
-  emailOutbox: { findMany: jest.Mock };
+  appointment: { findMany: Mock };
+  consultation: { findMany: Mock };
+  mentorship: { findMany: Mock };
+  emailOutbox: { findMany: Mock };
   __tx: {
-    payment: { findUnique: jest.Mock; updateMany: jest.Mock };
+    payment: { findUnique: Mock; updateMany: Mock };
     appointmentOccurrence: {
-      count: jest.Mock;
-      updateManyAndReturn: jest.Mock;
-      findMany: jest.Mock;
+      count: Mock;
+      updateManyAndReturn: Mock;
+      findMany: Mock;
     };
-    appointment: { updateMany: jest.Mock };
-    consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    bookingStatusHistory: { create: jest.Mock };
+    appointment: { updateMany: Mock };
+    consultation: { findUnique: Mock; updateMany: Mock };
+    bookingStatusHistory: { create: Mock };
   };
 };
 const tx = db.__tx;
-const mockCancel = cancelRazorpayOrder as jest.Mock;
+const mockCancel = cancelRazorpayOrder as Mock;
 
 /** What each cohort read excluded, copied at call time: the run reuses one seen list. */
 let exclusions: string[][] = [];
@@ -143,11 +160,11 @@ function reminderCandidate(n: number) {
 const range = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   exclusions = [];
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
 
   db.appointment.findMany.mockResolvedValue([]);
   db.consultation.findMany.mockResolvedValue([]);
@@ -165,11 +182,13 @@ beforeEach(() => {
   tx.appointmentOccurrence.findMany.mockResolvedValue([]);
   tx.appointment.updateMany.mockResolvedValue({ count: 1 });
   // The fixture request is PENDING: the narrow lapsed-link edge misses and the wide one wins.
-  tx.consultation.updateMany.mockImplementation(
-    async (args: { where: { status: { in: string[] } } }) => ({
+  tx.consultation.updateMany.mockImplementation(async function (args: {
+    where: { status: { in: string[] } };
+  }) {
+    return {
       count: args.where.status.in.includes("PENDING") ? 1 : 0,
-    }),
-  );
+    };
+  });
   tx.consultation.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.bookingStatusHistory.create.mockResolvedValue({});
 
@@ -177,7 +196,7 @@ beforeEach(() => {
   mockSendPaymentLinkEmail.mockResolvedValue({ success: true, staged: true });
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("abandoned holds", () => {
   it("drains a backlog larger than one bite in one run", async () => {
@@ -227,7 +246,7 @@ describe("abandoned holds", () => {
   it("starts no unit once the start deadline has passed", async () => {
     const startedAt = 1_000_000;
     let clock = startedAt;
-    jest.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
     db.appointment.findMany.mockImplementation(
       servesCohort(range(4).map(abandonedHold)),
     );
@@ -319,9 +338,9 @@ describe("pay-link reminders", () => {
 describe("the arms share one start budget", () => {
   it("stops the holds and lapsed-link arms early and still runs reminders", async () => {
     const startedAt = 1_000_000;
-    jest
-      .spyOn(Date, "now")
-      .mockReturnValue(startedAt + SWEEP_START_DEADLINE_MS - 1_000);
+    vi.spyOn(Date, "now").mockReturnValue(
+      startedAt + SWEEP_START_DEADLINE_MS - 1_000,
+    );
     db.appointment.findMany.mockImplementation(
       servesCohort(range(2).map(abandonedHold)),
     );
@@ -345,9 +364,7 @@ describe("the arms share one start budget", () => {
 
   it("starts no reminder once the whole budget is spent", async () => {
     const startedAt = 1_000_000;
-    jest
-      .spyOn(Date, "now")
-      .mockReturnValue(startedAt + SWEEP_START_DEADLINE_MS);
+    vi.spyOn(Date, "now").mockReturnValue(startedAt + SWEEP_START_DEADLINE_MS);
     db.consultation.findMany.mockImplementation(
       servesCohort(range(2).map(reminderCandidate)),
     );

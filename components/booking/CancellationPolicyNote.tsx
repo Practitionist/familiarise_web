@@ -18,9 +18,9 @@ import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
  * `FreeCancellationLine`, which is a DIFFERENT mechanism: the event window
  * (a seat bought outright, refunded whole outside the window and refused inside
  * it), not the notice ladder. The ladder — the thing a consultation or
- * subscription actually settles under — was invisible until the cancel dialog,
+ * mentorship actually settles under — was invisible until the cancel dialog,
  * by which point the buyer has already paid and can no longer choose. That is
- * the wrong order: a buyer deciding between two consultants is exactly who
+ * the wrong order: a buyer deciding between two experts is exactly who
  * should be able to read the ladder.
  *
  * Two rails, deliberately:
@@ -29,7 +29,7 @@ import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
  *     sentence is what happens on either side of it.
  *   - CLASS seat: the platform ladder per remaining session, before and after
  *     the first session alike.
- *   - INDIVIDUAL (consultation / subscription / trial): the notice ladder. At
+ *   - INDIVIDUAL (consultation / mentorship / trial): the notice ladder. At
  *     purchase there is no agreed time, so the notice is INFINITE and the whole
  *     price comes back — what the buyer is reading is the ladder itself, which
  *     starts mattering the moment a time is agreed.
@@ -244,7 +244,7 @@ export function purchaseCancellationCopy(props: {
     // The one asymmetry the buyer cannot infer from a ladder of their own
     // cancellation: the expert changing the booking is always fully refunded.
     lines.push(
-      "If your consultant moves or ends the booking, you are refunded in full.",
+      "If your expert moves or ends the booking, you are refunded in full.",
     );
     return { heading: "If you cancel", lines };
   }

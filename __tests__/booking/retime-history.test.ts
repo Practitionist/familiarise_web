@@ -1,62 +1,74 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A webinar re-time and a class series move each leave one history row per
  * moved session, in the move's own transaction, naming who moved it and why.
  */
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn() },
-    $transaction: jest.fn(),
+    appointment: { findUnique: vi.fn() },
+    class: { findUnique: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  withEventCheckoutLock: jest.fn((_scope: unknown, run: () => unknown) =>
-    run(),
-  ),
-  withAppointmentLock: jest.fn((_id: unknown, run: () => unknown) => run()),
+vi.mock("../../utils/appointmentlock", async () => {
+  const tiers = {
+    withEventCheckoutLock: vi.fn((_scope: unknown, run: () => unknown) =>
+      run(),
+    ),
+    withAppointmentLock: vi.fn((_id: unknown, run: () => unknown) => run()),
+  };
+  return {
+    ...(
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).lockDoubles(),
+    ...tiers,
+    // The door reads its tiers at once, as the real one gives them.
+    requestLockTiers: () => tiers,
+  };
+});
+vi.mock("../../lib/booking/host-slot-batch", () => ({
+  acceptedCohostProfileIds: vi.fn(async () => []),
+  hostBatchEntries: vi.fn(() => []),
+  lockHostBatchInTx: vi.fn(async () => undefined),
+  lockPlanForMove: vi.fn(async () => undefined),
+  withHostSlotBatch: vi.fn((_entries: unknown, run: () => unknown) => run()),
 }));
-jest.mock("../../lib/booking/host-slot-batch", () => ({
-  acceptedCohostProfileIds: jest.fn(async () => []),
-  hostBatchEntries: jest.fn(() => []),
-  lockHostBatchInTx: jest.fn(async () => undefined),
-  lockPlanForMove: jest.fn(async () => undefined),
-  withHostSlotBatch: jest.fn((_entries: unknown, run: () => unknown) => run()),
+vi.mock("../../lib/booking/class-sessions", () => ({
+  verifyCohostsFreeForMove: vi.fn(async () => undefined),
+  verifyHostFreeForMove: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/booking/class-sessions", () => ({
-  verifyCohostsFreeForMove: jest.fn(async () => undefined),
-  verifyHostFreeForMove: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/booking/retime-leave", () => ({
-  attendeeClashes: jest.fn(async () => []),
-  extendRetimeLeave: jest.fn(async (..._a: unknown[]) => new Date()),
+vi.mock("../../lib/booking/retime-leave", () => ({
+  attendeeClashes: vi.fn(async () => []),
+  extendRetimeLeave: vi.fn(async (..._a: unknown[]) => new Date()),
   RETIME_TX_OPTIONS: {},
-  retimeLeaveUntil: jest.fn(() => new Date()),
-  splitByClash: jest.fn(() => []),
+  retimeLeaveUntil: vi.fn(() => new Date()),
+  splitByClash: vi.fn(() => []),
 }));
-jest.mock("../../lib/booking/allocation/event-data", () => ({
-  followClassSessions: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/allocation/event-data", () => ({
+  followClassSessions: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(async () => undefined),
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/collaborators/recipients", () => ({
-  collaboratorUserIds: jest.fn(async () => []),
+vi.mock("../../lib/collaborators/recipients", () => ({
+  collaboratorUserIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn(async () => []),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentRescheduledEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentRescheduledEmail: vi.fn(async () => []),
 }));
 
 import prisma from "@/lib/prisma";
@@ -65,10 +77,10 @@ import { retimeWebinar } from "@/lib/booking/event-retime";
 import type { HostedClass } from "@/lib/booking/class-sessions";
 
 const db = prisma as unknown as {
-  appointment: { findUnique: jest.Mock };
-  class: { findUnique: jest.Mock };
-  appointmentOccurrence: { findMany: jest.Mock };
-  $transaction: jest.Mock;
+  appointment: { findUnique: Mock };
+  class: { findUnique: Mock };
+  appointmentOccurrence: { findMany: Mock };
+  $transaction: Mock;
 };
 
 const HOUR = 3_600_000;
@@ -133,26 +145,34 @@ function fakeTx(rows: Row[]) {
   };
   const tx = {
     class: {
-      findUnique: jest.fn(async () => ({
-        status: "SCHEDULED",
-        schedulingTimezone: "Asia/Kolkata",
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "SCHEDULED",
+          schedulingTimezone: "Asia/Kolkata",
+        };
+      }),
     },
     // Nobody holds a paid seat, so the move limit does not apply.
     appointmentParticipant: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: { where: RowWhere }) =>
+      findMany: vi.fn(async ({ where }: { where: RowWhere }) =>
         matching(where).map((row) => ({ ...row })),
       ),
-      updateMany: jest.fn(
-        async ({ where, data }: { where: RowWhere; data: Partial<Row> }) => ({
+      updateMany: vi.fn(async function ({
+        where,
+        data,
+      }: {
+        where: RowWhere;
+        data: Partial<Row>;
+      }) {
+        return {
           count: write(where, data).length,
-        }),
-      ),
-      updateManyAndReturn: jest.fn(
+        };
+      }),
+      updateManyAndReturn: vi.fn(
         async ({ where, data }: { where: RowWhere; data: Partial<Row> }) =>
           write(where, data).map((row) => ({
             id: row.id,
@@ -161,7 +181,7 @@ function fakeTx(rows: Row[]) {
       ),
     },
     bookingStatusHistory: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         history.push(data);
         return data;
       }),
@@ -171,7 +191,7 @@ function fakeTx(rows: Row[]) {
   return { tx, history };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("writes one history row for a re-timed webinar, with who moved it", async () => {
   const live = session("occ-1", 72);

@@ -1,4 +1,4 @@
-# Consultee Initial Outreach - Version 3
+# Learner Initial Outreach - Version 3
 
 ## Price-Focused Tone | Focus: Value & Affordability
 
@@ -27,7 +27,7 @@ I'm launching **Familiarise** to give you flexible, affordable access to real ex
 **Choose what actually fits your budget:**
 
 - **One-off consultations:** Get specific answers without long-term commitments
-- **Subscription mentorship:** Ongoing guidance at a fraction of traditional coaching costs
+- **1:1 mentorship:** Ongoing guidance at a fraction of traditional coaching costs
 - **Live webinars:** Learn from experts for a ticket price, not tuition
 - **Structured classes:** Comprehensive courses with real instructor interaction
 
@@ -41,7 +41,7 @@ We're offering **free early access** as we launch. Full transparency: we're stil
 
 **What you save:**
 
-- No locked-in subscriptions for platforms you don't use
+- No locked-in mentorships for platforms you don't use
 - No paying for hour 40 of a course when you only needed hours 1-5
 - No coordinator fees, platform markups, or agency premiums
 - Just direct access to experts who charge fair prices

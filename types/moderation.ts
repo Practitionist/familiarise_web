@@ -126,7 +126,7 @@ export interface ModerationCapabilities {
 /** Who removed a review or its reply — `lib/moderation/side-effects.ts` writes MODERATION; the author writes their own. */
 export type ModerationReviewActor = "AUTHOR" | "MODERATION";
 
-/** One row of `ConsultantReview.moderationActions`, newest first (#1562). */
+/** One row of `ExpertReview.moderationActions`, newest first. */
 export interface ModerationReviewAction {
   actionType: string;
   notes: string | null;
@@ -138,13 +138,13 @@ export interface ModerationReviewAction {
  * `GET /api/staff/moderation/reviews` — the shape the route actually
  * returns. It used to be read as `consultee`/`consultation.consultant`,
  * fields the route has never sent, so every review card on this tab rendered
- * its "Anonymous" / "Consultant" fallbacks regardless of the real names.
+ * its "Anonymous" / "Expert" fallbacks regardless of the real names.
  */
 export interface ModerationReview {
   id: string;
   rating: number;
   reviewDescription: string | null;
-  consultant: {
+  expert: {
     profileId: string;
     name: string | null;
     email: string;

@@ -1,25 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * What the switch route answers becomes the lock's sentences: its counts as
  * a list, then what to do.
  */
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "u-expert" } })),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "u-expert" } };
+  }),
 }));
-jest.mock("../../lib/prisma", () => {
-  const count = (n: number) => ({ count: jest.fn(async () => n) });
+vi.mock("../../lib/prisma", () => {
+  const count = (n: number) => ({ count: vi.fn(async () => n) });
   return {
     __esModule: true,
     default: {
       expertProfile: {
-        findUnique: jest.fn(async () => ({
-          id: "cp-1",
-          userId: "u-expert",
-          scheduleType: "WEEKLY",
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "cp-1",
+            userId: "u-expert",
+            scheduleType: "WEEKLY",
+          };
+        }),
       },
       consultation: count(15),
       mentorship: count(0),
@@ -32,13 +37,13 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-import { GET } from "@/app/api/user/consultants/[id]/can-switch-schedule/route";
-import { scheduleLockReason } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/schedule-lock";
+import { GET } from "@/app/api/user/experts/[id]/can-switch-schedule/route";
+import { scheduleLockReason } from "@/app/dashboard/expert/[expertId]/(features)/settings/schedule-lock";
 
 it("turns the switch route's counts into sentences", async () => {
   const res = await GET(
     new NextRequest(
-      "http://localhost/api/user/consultants/cp-1/can-switch-schedule",
+      "http://localhost/api/user/experts/cp-1/can-switch-schedule",
     ),
     { params: Promise.resolve({ id: "cp-1" }) },
   );

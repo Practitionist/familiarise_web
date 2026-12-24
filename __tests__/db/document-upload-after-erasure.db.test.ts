@@ -4,23 +4,33 @@
  * the erasure, and no commit that overlaps the erasure's own transaction. The
  * learner can still withdraw their own file waiting for review after the expert's.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { untilLockWaiter } from "./booking/harness";
 import { seedConsultationRoom, type Room } from "./stream/harness-rooms";
 
-jest.mock(
+vi.mock(
   "../../lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../lib/rate-limit"),
+vi.mock("../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/rate-limit")>(
+    "../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-const mockCaller = { id: "" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockCaller = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: { id: mockCaller.id } } }),
 }));
 
@@ -43,9 +53,9 @@ const sides: [Side, Side][] = [
 
 beforeEach(() => {
   fakeStorage.reset();
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const idOf = (room: Room, side: Side) =>
   side === "expert" ? room.hostId : room.learnerId;

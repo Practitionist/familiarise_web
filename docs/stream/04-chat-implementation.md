@@ -151,10 +151,8 @@ same context are one conversation. A personal booking and an org-funded one are
 two, because ADR 19 splits dashboards by org-ness and a single thread cannot
 live in both.
 
-`dm_consultant_user_id` is what decides moderation: `createChannel` grants
-`channel_moderator` to that user. A DM created without it — the peer path — gets
-no moderator at all, deliberately, so a learner cannot mute or remove the
-expert.
+A DM has no moderator: both people are plain members, so neither can remove or
+rewrite the other's messages.
 
 ### Who may open one
 
@@ -331,9 +329,27 @@ Message custom fields are written by the sender's browser, so a member could put
 - The next session is the earliest live, non-tentative occurrence that has not ended (`pickSessionAnchor` in `lib/stream/booking-tag.ts`); with none left it is the latest one.
 - `MessageBookingTag` renders a message's tag only from that response, through react-query keyed on `(appointmentId, cid)`. It reads nothing else from the message and has no Get help link. Old server-posted cards are left out of the message list (`withoutLegacyBookingCards` in `lib/stream/system-users.ts`), so a DM holding only those shows the normal empty state.
 
+### Editing and deleting messages
+
+A person can change or remove their own message for 15 minutes after sending it, and never anyone else's words. The windows live on the Stream channel types (`message_edit_window` and `message_delete_window`, from `TARGET_CHAT_MESSAGE_WINDOWS`); Stream enforces them and `CustomMessage` mirrors them from the channel config, where 0 or absent means no limit. Stream holds these windows and the moderator's grants only once `scripts/stream/ensure.ts --apply` has run; until then nothing is limited.
+
+| Who                                                                                                  | Own messages                         | Others' messages                                         |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
+| Learner, or host in a DM; collaborators who are plain members                                        | Edit and delete for 15 minutes       | Report                                                   |
+| `channel_moderator` (host, co-host, co-instructor, moderator, or the plan owner in a plan team chat) | Edit for 15 minutes; delete any time | Stream allows delete (no button in the chat UI); no edit |
+| Organisation owner, maintainer or member                                                             | As their role in that chat           | As that role                                             |
+
+- The menu drops **Edit** and **Delete** when their window closes, even while open, and shows a disabled line naming the window if neither is left. A refused late edit or delete (Stream code 142) closes the editor on the sent text and says it is too late.
+- An edit replaces the message on Stream, so `CustomMessage` sends the whole message with the new text: attachments, the booking tag, mentions and the quoted reply stay. The fields the client adds to a message it holds (`status`, `member`, `reaction_groups`, `deleted_reply_count`) are left out, because Stream would store them as custom data. A link preview whose link was edited out is dropped.
+- The editor is a textarea that grows with the message: Enter saves, Shift+Enter adds a line, and it takes focus from the closing menu. Bubbles keep line breaks.
+- An edited message shows its send time followed by **Edited**, to both sides.
+- A delete is soft: others see "This message was deleted", and the support transcript can still read the text ([support chat access](../support/06-chat-access-and-intervention.md)). Stream keeps no earlier versions of an edit on our plan; the transcript marks the message **Edited**.
+
 ### Message actions, dates and previews
 
 - With a mouse, a bubble's react, reply and more actions float above it on hover, as before. On touch (`(hover: hover) and (pointer: fine)` does not match), they appear beside the bubble only after a tap on it and hide on a tap elsewhere (`CustomMessage`).
+- A virtualized list (team chats) pads its first row, because it cannot scroll above it and the hover toolbar opens there (`app/globals.css`).
+- On the sender's own dark bubble a link preview takes the bubble's text colour (`chat-own-attachments`).
 - Below 640 px the SDK's floating date pill is not rendered (`ChatDateSeparator` in `ChatContainer`), because it covered the top bubble; the in-list date separators remain.
 - A channel row in the Messages sidebar previews the latest message that is not a retired booking card (`lastVisibleMessage` in `components/chat/utils/channelUtils.ts`), or "No messages yet".
 - Stream keeps a soft-deleted message's text in channel state, so the list row and the quote on a reply read `isDeletedMessage` and print "This message was deleted" instead.

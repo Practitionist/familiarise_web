@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -35,6 +35,7 @@
  * Redis at import time and a static guard must not need either.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { entrypointOf } from "../fixtures/workflow-introspection";

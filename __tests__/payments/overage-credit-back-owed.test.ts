@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * retryRefundsOwed refunds every one and retries a failed attempt.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Row = {
   id: string;
   refundOwedKey: string | null;
@@ -17,10 +18,12 @@ type Row = {
   refundOwedAttempts: number;
 };
 
-const mockRows = new Map<string, Row>();
-const mockRefunds: { paymentId: string; dedupeKey: string }[] = [];
-const mockRefundBookingPayment = jest.fn();
-const mockReportSentryMessage = jest.fn();
+const mockRows = vi.hoisted(() => new Map<string, Row>());
+const mockRefunds: { paymentId: string; dedupeKey: string }[] = vi.hoisted(
+  () => [],
+);
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockReportSentryMessage = vi.hoisted(() => vi.fn());
 
 type Where = {
   id?: string;
@@ -30,18 +33,20 @@ type Where = {
   disputes?: { some?: unknown };
 };
 // No payment here was ever disputed.
-const matches = (r: Row, w: Where) =>
-  !w.description &&
-  !w.disputes?.some &&
-  (w.id === undefined || r.id === w.id) &&
-  (w.refundOwedKey === undefined ||
-    (typeof w.refundOwedKey === "string"
-      ? r.refundOwedKey === w.refundOwedKey
-      : r.refundOwedKey !== null)) &&
-  (typeof w.refundOwedAttempts !== "number" ||
-    r.refundOwedAttempts === w.refundOwedAttempts);
+const matches = vi.hoisted(
+  () => (r: Row, w: Where) =>
+    !w.description &&
+    !w.disputes?.some &&
+    (w.id === undefined || r.id === w.id) &&
+    (w.refundOwedKey === undefined ||
+      (typeof w.refundOwedKey === "string"
+        ? r.refundOwedKey === w.refundOwedKey
+        : r.refundOwedKey !== null)) &&
+    (typeof w.refundOwedAttempts !== "number" ||
+      r.refundOwedAttempts === w.refundOwedAttempts),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // No dispute on these payments waits for its figure.
@@ -76,23 +81,27 @@ jest.mock("../../lib/prisma", () => ({
     systemEvent: { findFirst: async () => null },
   },
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (input: unknown) => mockRefundBookingPayment(input),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => mockReportSentryMessage(...a),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemError: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
-  recordSystemEvent: jest.fn(),
-  recordSystemEventSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemError: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
+  recordSystemEvent: vi.fn(),
+  recordSystemEventSafe: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({}));
+vi.mock("../../lib/payments/webhooks/handlers", () => ({}));
 
 import { retryAutoRefunds } from "../../scripts/payments/retry-auto-refunds";
 

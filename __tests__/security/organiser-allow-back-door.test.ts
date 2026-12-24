@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,45 +8,59 @@
  * staff route and its audit row.
  */
 
-const mockAuth = jest.fn();
-const mockLift = jest.fn(async (_args: unknown) => ({
-  rejoinPath: "REGISTER",
-  conduct: false,
-}));
-const mockDb = {
-  orgMembership: { findMany: jest.fn(async () => []) },
+import { beforeEach, expect, it, vi } from "vitest";
+const mockAuth = vi.hoisted(() => vi.fn());
+const mockLift = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return {
+      rejoinPath: "REGISTER",
+      conduct: false,
+    };
+  }),
+);
+const mockDb = vi.hoisted(() => ({
+  orgMembership: { findMany: vi.fn(async () => []) },
   // An event read narrowed to the caller's own plans finds nothing for staff outside the event.
   webinar: {
-    findFirst: jest.fn(async (args: { where: Record<string, unknown> }) =>
+    findFirst: vi.fn(async (args: { where: Record<string, unknown> }) =>
       "webinarPlan" in args.where ? null : { id: "web-1" },
     ),
   },
-  appointment: { findFirst: jest.fn(async () => ({ id: "appt-1" })) },
-};
-
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
-jest.mock("../../lib/auth-helpers", () => ({
-  __esModule: true,
-  requireApiAuth: () => mockAuth(),
-  isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  forbiddenResponse: (message: string) =>
-    jest
-      .requireActual<typeof import("next/server")>("next/server")
-      .NextResponse.json({ error: message }, { status: 403 }),
+  appointment: {
+    findFirst: vi.fn(async function () {
+      return { id: "appt-1" };
+    }),
+  },
 }));
-jest.mock("../../lib/rate-limit", () => ({
+
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: mockDb }));
+vi.mock("../../lib/auth-helpers", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  return {
+    __esModule: true,
+    requireApiAuth: () => mockAuth(),
+    isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
+    forbiddenResponse: (message: string) =>
+      NextResponse.json({ error: message }, { status: 403 }),
+  };
+});
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   participantReadLimiter: {},
 }));
-jest.mock("../../lib/booking/seat-removal-lift", () => ({
+vi.mock("../../lib/booking/seat-removal-lift", () => ({
   liftSeatRemovalAsOrganiser: (args: unknown) => mockLift(args),
 }));
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
-  refundRemovedAttendeeSeat: jest.fn(),
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
+  refundRemovedAttendeeSeat: vi.fn(),
 }));
+
+// Loaded here so that a cold transform is not counted against the first test.
+await import("@/app/api/participants/webinar/[webinarId]/allow-back/route");
 
 // Required after the mocks above exist, since the route reads the client as it loads.
 const allowBack = async () => {
@@ -61,7 +75,7 @@ const allowBack = async () => {
   );
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each(["STAFF", "ADMIN"])(
   "refuses %s with no part in the event, lifting nothing",

@@ -2,6 +2,7 @@
  * Quota guard for the Sentry errors budget (2026-09-21: an Upstash outage
  * burned 80% of the 5,000-error quota reporting itself).
  */
+import { describe, expect, test } from "vitest";
 import {
   infraThrottleKey,
   INFRA_THROTTLE_MS,

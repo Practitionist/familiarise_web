@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,12 +8,13 @@
  * be re-activated.
  */
 
-const mockFindUnique = jest.fn();
-const mockFindMany = jest.fn();
-const mockUpdate = jest.fn();
-const mockGetSession = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockUpdate = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     announcement: {
@@ -24,11 +25,11 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-const mockManageRole = { current: "ADMIN" };
-jest.mock("@/lib/auth-helpers", () => {
+const mockManageRole = vi.hoisted(() => ({ current: "ADMIN" }));
+vi.mock("@/lib/auth-helpers", async () => {
   const { NextResponse } =
-    jest.requireActual<typeof import("next/server")>("next/server");
-  const { hasBackofficePermission } = jest.requireActual<
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
     typeof import("@/lib/auth/backoffice-permissions")
   >("@/lib/auth/backoffice-permissions");
   return {
@@ -38,11 +39,11 @@ jest.mock("@/lib/auth-helpers", () => {
         : { error: NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }) },
   };
 });
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
-jest.mock("next/cache", () => ({ revalidateTag: jest.fn() }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { PATCH } from "@/app/api/announcements/[id]/route";
@@ -68,7 +69,7 @@ function patchRequest(body: unknown) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "admin-1", role: "ADMIN" } });
   mockFindUnique.mockResolvedValue({
     id: "0193a8b2-0000-7000-8000-0000000000a1",

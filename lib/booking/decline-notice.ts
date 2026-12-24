@@ -29,7 +29,7 @@ import {
   type RejectionRefundPlan,
 } from "./rejection-refund";
 
-type RequestKind = "consultation" | "subscription";
+type RequestKind = "consultation" | "mentorship";
 type Decliner = "EXPERT" | "PLATFORM" | "LEARNER";
 
 const PARTY = {
@@ -70,7 +70,7 @@ const APPOINTMENT = {
 /** A request not yet scheduled has no appointment, so its kind names the session type. */
 const REQUEST_TYPE = {
   consultation: AppointmentsType.CONSULTATION,
-  subscription: AppointmentsType.MENTORSHIP,
+  mentorship: AppointmentsType.MENTORSHIP,
 } as const;
 
 /** Everything the notice names, in one joined statement. */
@@ -110,7 +110,7 @@ async function readDeclinedRequest(
     requestId,
     buyerUserId: row.requestedBy.userId,
     buyerName: row.requestedBy.user.name,
-    consultantName: plan?.expertProfile?.user?.name || "Your consultant",
+    expertName: plan?.expertProfile?.user?.name || "Your expert",
     planTitle: planTitleOrSessionLabel(plan?.title ?? null, appointmentType),
     appointmentId: appointment?.id ?? null,
     appointmentType,
@@ -152,7 +152,7 @@ function emailArgs(
     userIds: buyer,
     attendeeUserIds: buyer,
     startsAt: request.startsAt,
-    cancelledBy: actor === "EXPERT" ? request.consultantName : "Familiarise",
+    cancelledBy: actor === "EXPERT" ? request.expertName : "Familiarise",
     ...(moneyText ? { refundText: moneyText, refundUserIds: buyer } : {}),
     requiredFor: buyer,
     dashboardUrl: buyerBookingsHref(request.organizationId),
@@ -225,12 +225,12 @@ async function stageDeclineNotice(
         ? { appointmentId: request.appointmentId }
         : {}),
       appointmentType: request.appointmentType,
-      consultantName: request.consultantName,
-      consulteeName: request.buyerName || "Consultee",
+      expertName: request.expertName,
+      learnerName: request.buyerName || "Learner",
       planTitle: request.planTitle,
       ...(request.startsAt ? { dateTime: request.startsAt.toISOString() } : {}),
       dashboardUrl: buyerBookingsHref(request.organizationId),
-      cancelledBy: args.actor === "EXPERT" ? "consultant" : "system",
+      cancelledBy: args.actor === "EXPERT" ? "expert" : "system",
       declined: true,
       ...(moneyText ? { moneyText } : {}),
     },

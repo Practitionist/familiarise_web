@@ -196,24 +196,24 @@ npm run test
 npm run test:watch
 
 # Run a specific test file
-npx jest slotAllocation
-npx jest rescheduleCancel
-npx jest mentorshipValidation
+npx vitest run slotAllocation
+npx vitest run rescheduleCancel
+npx vitest run mentorshipValidation
 
 # Run with verbose output
-npx jest --verbose
+npx vitest run --reporter=verbose
 
 # Run with coverage report
-npx jest --coverage
+npx vitest run --coverage
 ```
 
 ### Configuration
 
-**File**: `jest.config.ts`
+**File**: `vitest.config.mts`
 
-- Uses `next/jest` preset with `jsdom` environment (default).
-- `rescheduleCancel.test.ts` uses `@jest-environment node` override (route handlers need Web API `Request`/`Response`).
-- Setup file: `jest.setup.ts` (global config), plus `__tests__/booking-algorithm/setup.ts` (polyfills `TextEncoder`/`TextDecoder` for Prisma in jsdom).
+- Uses Vitest with the `jsdom` environment (default) and the `vmForks` pool.
+- `rescheduleCancel.test.ts` uses `@vitest-environment node` override (route handlers need Web API `Request`/`Response`).
+- Setup file: `vitest.setup.ts` (global config), plus `__tests__/booking-algorithm/setup.ts` (polyfills `TextEncoder`/`TextDecoder` for Prisma in jsdom).
 - Mocks, setup files, and `node_modules` are excluded from test discovery via `testPathIgnorePatterns`.
 
 ### Test File Reference
@@ -335,7 +335,7 @@ ORDER BY soa."createdAt" DESC;
 The booking system sends notifications via Novu (the `lib/novu/` module; the trigger helpers, `notifyAppointmentCancelled` among them, live in `lib/novu/service.ts`). To verify:
 
 - Check the **Novu dashboard** for delivery status of triggered notifications.
-- In tests, Novu is mocked: `jest.mock("../../lib/novu", ...)`. Check mock call arguments to verify notification payloads.
+- In tests, Novu is mocked: `vi.mock("../../lib/novu", ...)`. Check mock call arguments to verify notification payloads.
 
 ### Checking Payment Status
 

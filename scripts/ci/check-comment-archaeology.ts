@@ -82,6 +82,8 @@ function main(base: string | undefined): void {
     [
       "diff",
       "-U0",
+      // No rename limit: past git's default of 1,000 files a moved file counts as all new.
+      "-l0",
       "--no-color",
       "--end-of-options",
       `${base}...HEAD`,

@@ -3,6 +3,7 @@
  * first play or download ends the refund window, and asks once before that
  * first access; a free claim, or a purchase already opened, does neither.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -47,14 +48,16 @@ const followLink = (event: MouseEvent) => {
 beforeEach(() => {
   followed.length = 0;
   document.addEventListener("click", followLink);
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      url: "https://r2/products/as_9.mp4?sig=1",
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        url: "https://r2/products/as_9.mp4?sig=1",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    };
+  }) as unknown as typeof fetch;
 });
 afterEach(() => document.removeEventListener("click", followLink));
 
@@ -100,11 +103,13 @@ it("asks before the first play of a refundable purchase, then never again", asyn
 });
 
 it("a first play whose request fails leaves the window open, so the next play asks again", async () => {
-  global.fetch = jest.fn(async () => ({
-    ok: false,
-    status: 500,
-    json: async () => ({ error: "Internal error" }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: false,
+      status: 500,
+      json: async () => ({ error: "Internal error" }),
+    };
+  }) as unknown as typeof fetch;
   render(
     <BuyerFileList
       productId="dp_1"

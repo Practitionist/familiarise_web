@@ -1,22 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DM_ELIGIBLE_STATUSES } from "../../lib/stream/dm-eligibility-statuses";
 
-const mockUserFindUnique = jest.fn();
-const mockConsultationFindFirst = jest.fn();
-const mockSubscriptionFindFirst = jest.fn();
-const mockWebinarFindFirst = jest.fn();
-const mockClassFindFirst = jest.fn();
-const mockCollaboratorFindFirst = jest.fn();
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
+const mockConsultationFindFirst = vi.hoisted(() => vi.fn());
+const mockMentorshipFindFirst = vi.hoisted(() => vi.fn());
+const mockWebinarFindFirst = vi.hoisted(() => vi.fn());
+const mockClassFindFirst = vi.hoisted(() => vi.fn());
+const mockCollaboratorFindFirst = vi.hoisted(() => vi.fn());
 
-const mockConsultationFindMany = jest.fn();
-const mockSubscriptionFindMany = jest.fn();
-const mockWebinarFindMany = jest.fn();
-const mockClassFindMany = jest.fn();
+const mockConsultationFindMany = vi.hoisted(() => vi.fn());
+const mockMentorshipFindMany = vi.hoisted(() => vi.fn());
+const mockWebinarFindMany = vi.hoisted(() => vi.fn());
+const mockClassFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -27,8 +28,8 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
     mentorship: {
-      findFirst: (...args: unknown[]) => mockSubscriptionFindFirst(...args),
-      findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
+      findFirst: (...args: unknown[]) => mockMentorshipFindFirst(...args),
+      findMany: (...args: unknown[]) => mockMentorshipFindMany(...args),
     },
     webinar: {
       findFirst: (...args: unknown[]) => mockWebinarFindFirst(...args),
@@ -46,7 +47,7 @@ jest.mock("../../lib/prisma", () => ({
 
 describe("DM eligibility rules", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockUserFindUnique.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
@@ -56,12 +57,12 @@ describe("DM eligibility rules", () => {
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);
-    mockSubscriptionFindFirst.mockResolvedValue(null);
+    mockMentorshipFindFirst.mockResolvedValue(null);
     mockWebinarFindFirst.mockResolvedValue(null);
     mockClassFindFirst.mockResolvedValue(null);
     mockCollaboratorFindFirst.mockResolvedValue(null);
     mockConsultationFindMany.mockResolvedValue([]);
-    mockSubscriptionFindMany.mockResolvedValue([]);
+    mockMentorshipFindMany.mockResolvedValue([]);
     mockWebinarFindMany.mockResolvedValue([]);
     mockClassFindMany.mockResolvedValue([]);
   });
@@ -163,7 +164,7 @@ describe("DM eligibility rules", () => {
             },
           ];
     mockConsultationFindMany.mockImplementation(refundedOnly);
-    mockSubscriptionFindMany.mockImplementation(refundedOnly);
+    mockMentorshipFindMany.mockImplementation(refundedOnly);
 
     await expect(
       pairBookingContexts("consultant-u1", "consultee-u2"),

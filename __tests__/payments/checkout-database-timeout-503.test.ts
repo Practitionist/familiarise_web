@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A database timeout before the booking commits leaves POST /api/checkout as a
 // typed 503 through the real checkout core; one at the commit's COMMIT does not.
 
-const $transaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const $transaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
-    expertProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: vi.fn(async () => null) },
   },
 }));
 const PRICED = {
@@ -23,54 +24,64 @@ const PRICED = {
   gstRegime: "UNREGISTERED",
 };
 // The real price derivation unless a case resolves it, so its own transaction can expire.
-const calculateAmountAndValidate = jest.fn();
-jest.mock("../../lib/payments/checkout/pricing", () => ({
+const calculateAmountAndValidate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/pricing", () => ({
   calculateAmountAndValidate: (...a: unknown[]) =>
     calculateAmountAndValidate(...a),
 }));
-const revalidateInsideLock = jest.fn();
-jest.mock("../../lib/payments/checkout/revalidate", () => ({
+const revalidateInsideLock = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/revalidate", () => ({
   revalidateInsideLock: (...a: unknown[]) => revalidateInsideLock(...a),
 }));
-jest.mock("../../lib/payments/checkout/locks", () => ({
-  getPlanDataForLock: jest.fn(async () => ({})),
-  acquireCheckoutLock: jest.fn(async () => ({ key: "k", token: "t" })),
-  releaseCheckoutLock: jest.fn(),
-  lockBuyerSeatAtoms: jest.fn(async () => null),
-  lockExpertPlanSales: jest.fn(async () => null),
+vi.mock("../../lib/payments/checkout/locks", () => ({
+  getPlanDataForLock: vi.fn(async function () {
+    return {};
+  }),
+  acquireCheckoutLock: vi.fn(async function () {
+    return { key: "k", token: "t" };
+  }),
+  releaseCheckoutLock: vi.fn(),
+  lockBuyerSeatAtoms: vi.fn(async () => null),
+  lockExpertPlanSales: vi.fn(async () => null),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../utils/appointmentlock"),
-  lockConsulteeBooking: jest.fn(async () => null),
-  unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(async () => true),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
+    "../../utils/appointmentlock",
+  )),
+  lockLearnerBooking: vi.fn(async () => null),
+  unlockLearnerBooking: vi.fn(),
+  extendLock: vi.fn(async () => true),
 }));
-jest.mock("../../lib/payments/checkout/order-reuse", () => ({
+vi.mock("../../lib/payments/checkout/order-reuse", () => ({
   openOrderTargetOf: () => null,
-  findReusablePendingOrderPayment: jest.fn(),
-  releaseSupersededHolds: jest.fn(),
+  findReusablePendingOrderPayment: vi.fn(),
+  releaseSupersededHolds: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
-  ensurePlatformCancellationPolicy: jest.fn(),
-  resolveCheckoutCancellationPolicyId: jest.fn(),
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+  ensurePlatformCancellationPolicy: vi.fn(),
+  resolveCheckoutCancellationPolicyId: vi.fn(),
 }));
-const createPaymentIntent = jest.fn(async () => ({
-  id: "order_1",
-  client_secret: null,
-}));
-const cancelPaymentIntent = jest.fn();
-jest.mock("../../lib/payments/index", () => ({
+const createPaymentIntent = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      id: "order_1",
+      client_secret: null,
+    };
+  }),
+);
+const cancelPaymentIntent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/index", () => ({
   createPaymentIntent: () => createPaymentIntent(),
   cancelPaymentIntent: (...a: unknown[]) => cancelPaymentIntent(...a),
 }));
-const tombstoneAbortedGatewayOrder = jest.fn();
-jest.mock("../../lib/payments/checkout/gateway-intent", () => ({
+const tombstoneAbortedGatewayOrder = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/checkout/gateway-intent", () => ({
   tombstoneAbortedGatewayOrder: (...a: unknown[]) =>
     tombstoneAbortedGatewayOrder(...a),
 }));
-jest.mock("../../hooks/use-toast", () => ({
+vi.mock("../../hooks/use-toast", () => ({
   __esModule: true,
-  useToast: jest.fn(),
+  useToast: vi.fn(),
 }));
 import { captureException } from "../fixtures/checkout-route-boundary";
 import { NextRequest } from "next/server";
@@ -85,12 +96,16 @@ import {
 import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map";
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 
-const actualPricing = jest.requireActual(
+const actualPricing = (await vi.importActual<
+  typeof import("../../lib/payments/checkout/pricing")
+>(
   "../../lib/payments/checkout/pricing",
-) as typeof import("../../lib/payments/checkout/pricing");
-const actualRevalidate = jest.requireActual(
+)) as typeof import("../../lib/payments/checkout/pricing");
+const actualRevalidate = (await vi.importActual<
+  typeof import("../../lib/payments/checkout/revalidate")
+>(
   "../../lib/payments/checkout/revalidate",
-) as typeof import("../../lib/payments/checkout/revalidate");
+)) as typeof import("../../lib/payments/checkout/revalidate");
 
 /** What Prisma 7 throws for a statement or COMMIT on a transaction past its timeout. */
 function expiredTransaction(timeout: number, timeTaken: number) {
@@ -140,11 +155,11 @@ function soleCapture(): { level?: string; tags?: Record<string, string> } {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   $transaction.mockReset();
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   captureException.mockReturnValue("0123456789abcdef0123456789abcdef");
   calculateAmountAndValidate.mockImplementation(
     actualPricing.calculateAmountAndValidate,
@@ -154,7 +169,7 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const PRE_COMMIT_TX_OPTIONS = { maxWait: 2_000, timeout: 8_000 };
 
@@ -254,9 +269,9 @@ describe("what keeps its answer", () => {
   });
 
   it("a read timeout at the replay lookup is a fault without the not-charged claim, since the key may name a paid checkout", async () => {
-    jest
-      .mocked(replayByIdempotencyKey)
-      .mockRejectedValueOnce(queryReadTimeout());
+    vi.mocked(replayByIdempotencyKey, { deep: true }).mockRejectedValueOnce(
+      queryReadTimeout(),
+    );
 
     const res = await POST(webinarCheckout());
     const body = await res.json();
@@ -349,22 +364,22 @@ describe("what keeps its answer", () => {
 });
 
 describe("the checkout client on the 503", () => {
-  beforeEach(() => jest.useFakeTimers({ doNotFake: ["nextTick"] }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ toNotFake: ["nextTick"] }));
+  afterEach(() => vi.useRealTimers());
 
   it("waits the advised pause, retries with the same request, and says the system is busy", async () => {
     $transaction.mockRejectedValueOnce(expiredTransaction(5000, 5610));
     const succeeded = new Response(JSON.stringify({ success: true }), {
       status: 200,
     });
-    const attempt = jest
-      .fn<Promise<Response>, []>()
+    const attempt = vi
+      .fn<() => Promise<Response>>()
       .mockImplementationOnce(() => POST(webinarCheckout()))
       .mockResolvedValueOnce(succeeded);
-    const notify = jest.fn();
+    const notify = vi.fn();
 
     const pending = fetchCheckoutWithBusyRetry(attempt, notify);
-    await jest.advanceTimersByTimeAsync(6100);
+    await vi.advanceTimersByTimeAsync(6100);
 
     expect((await pending).status).toBe(200);
     expect(attempt).toHaveBeenCalledTimes(2);

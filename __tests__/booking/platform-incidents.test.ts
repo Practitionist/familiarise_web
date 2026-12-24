@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,62 +7,67 @@
  * or strikes, and makes each learner whole exactly once.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
     // The plan's advisory lock, taken before a void re-reads its sessions.
-    $executeRaw: jest.fn(),
-    $queryRaw: jest.fn(),
-    appointment: { findUnique: jest.fn() },
+    $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
+    appointment: { findUnique: vi.fn() },
     appointmentOccurrence: {
-      findFirst: jest.fn(),
-      findMany: jest.fn(),
-      count: jest.fn(async () => 0),
-      updateMany: jest.fn(),
-      updateManyAndReturn: jest.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(async () => 0),
+      updateMany: vi.fn(),
+      updateManyAndReturn: vi.fn(),
     },
     // The close of a settled plan is not on record here.
     bookingStatusHistory: {
-      create: jest.fn(),
-      findFirst: jest.fn(async () => null),
+      create: vi.fn(),
+      findFirst: vi.fn(async () => null),
     },
-    expertEarnings: { updateMany: jest.fn() },
-    organizationEarnings: { updateMany: jest.fn() },
+    expertEarnings: { updateMany: vi.fn() },
+    organizationEarnings: { updateMany: vi.fn() },
     incidentRemedy: {
-      createMany: jest.fn(),
-      updateMany: jest.fn(),
-      findMany: jest.fn(),
-      groupBy: jest.fn(),
-      count: jest.fn(),
+      createMany: vi.fn(),
+      updateMany: vi.fn(),
+      findMany: vi.fn(),
+      groupBy: vi.fn(),
+      count: vi.fn(),
     },
-    payment: { findUnique: jest.fn(), findMany: jest.fn() },
-    appointmentParticipant: { findMany: jest.fn() },
+    payment: { findUnique: vi.fn(), findMany: vi.fn() },
+    appointmentParticipant: { findMany: vi.fn() },
     platformIncident: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      createMany: jest.fn(),
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      createMany: vi.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
     },
-    refund: { findMany: jest.fn() },
-    systemEvent: { findMany: jest.fn(), create: jest.fn() },
+    refund: { findMany: vi.fn() },
+    systemEvent: { findMany: vi.fn(), create: vi.fn() },
     // Support took no session off any plan.
-    supportFinancialRecommendation: { findMany: jest.fn(async () => []) },
-    mentorship: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    trial: { findUnique: jest.fn(), updateMany: jest.fn() },
+    supportFinancialRecommendation: { findMany: vi.fn(async () => []) },
+    mentorship: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    trial: { findUnique: vi.fn(), updateMany: vi.fn() },
   },
 }));
-jest.mock("../../lib/booking/session-outcome-sweep", () => ({
-  flushClassVoidNotices: jest.fn(),
+vi.mock("../../lib/booking/session-outcome-sweep", () => ({
+  flushClassVoidNotices: vi.fn(),
 }));
-jest.mock("../../lib/booking/class-sessions", () => ({
-  onClassSessionVoided: jest.fn(async () => null),
-  prepareClassVoidEmail: jest.fn(async () => null),
+vi.mock("../../lib/booking/class-sessions", () => ({
+  onClassSessionVoided: vi.fn(async () => null),
+  prepareClassVoidEmail: vi.fn(async () => null),
 }));
-const stampRefundOwed = jest.fn();
-const driveRefundOwed = jest.fn();
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
+const stampRefundOwed = vi.hoisted(() => vi.fn());
+const driveRefundOwed = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/refund-owed", () => ({
   REFUND_OWED_SELECT: { id: true, refundOwedKey: true, refundOwedPaise: true },
   markerFromRow: (row: {
     id: string;
@@ -80,35 +85,41 @@ jest.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...a),
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  findDedupedRefund: jest.fn(async () => null),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  findDedupedRefund: vi.fn(async () => null),
 }));
-const stageDigest = jest.fn(async () => [{ staged: { id: "e1" } }]);
-jest.mock("../../lib/email/senders/incident", () => ({
+const stageDigest = vi.hoisted(() =>
+  vi.fn(async () => [{ staged: { id: "e1" } }]),
+);
+vi.mock("../../lib/email/senders/incident", () => ({
   PLATFORM_INCIDENT_DIGEST: "PLATFORM_INCIDENT_DIGEST",
   stagePlatformIncidentDigest: (...a: unknown[]) => stageDigest(...(a as [])),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("../../lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
-const stageEmail = jest.fn(async () => ({ id: "r1", idempotencyKey: "k" }));
-jest.mock("../../lib/email/deliver", () => ({
+const stageEmail = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "r1", idempotencyKey: "k" };
+  }),
+);
+vi.mock("../../lib/email/deliver", () => ({
   stage: (...a: unknown[]) => stageEmail(...(a as [])),
-  attempt: jest.fn(),
+  attempt: vi.fn(),
 }));
-jest.mock("../../lib/observability/ingest-alert", () => ({
+vi.mock("../../lib/observability/ingest-alert", () => ({
   canaryAlertRecipient: () => "ops@example.test",
 }));
-const postOpsChat = jest.fn();
-jest.mock("../../lib/observability/ops-chat", () => ({
+const postOpsChat = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...a: unknown[]) => postOpsChat(...a),
 }));
-const withOpsAction = jest.fn((..._args: unknown[]) => jest.fn());
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+const withOpsAction = vi.hoisted(() => vi.fn((..._args: unknown[]) => vi.fn()));
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   withOpsAction: (...a: unknown[]) => withOpsAction(...a),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(),
 }));
 
 import { classifySessionOutcome } from "@/lib/booking/session-outcome";
@@ -130,7 +141,7 @@ import { BACKOFFICE_PERMISSIONS } from "@/lib/auth/backoffice-permissions";
 import { suggestIncidentWindows } from "@/lib/backoffice/incidents-read";
 import prisma from "@/lib/prisma";
 
-type Fn = jest.Mock;
+type Fn = Mock;
 const db = prisma as unknown as {
   $transaction: Fn;
   appointment: Record<"findUnique", Fn>;
@@ -188,7 +199,7 @@ const incidentRefundRow = (dedupeKey: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(db));
 });
 
@@ -311,7 +322,7 @@ function strikeReader(opts: {
 }) {
   return {
     systemEvent: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         opts.strikes.map(({ appointmentId, occurrenceIds }) => ({
           context: occurrenceIds?.length
             ? { appointmentId, occurrenceIds }
@@ -320,10 +331,10 @@ function strikeReader(opts: {
       ),
     },
     platformIncident: {
-      findMany: jest.fn(async () => [{ startsAt: at(0), endsAt: at(60) }]),
+      findMany: vi.fn(async () => [{ startsAt: at(0), endsAt: at(60) }]),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {

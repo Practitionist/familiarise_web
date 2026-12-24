@@ -314,7 +314,7 @@ export async function checkConsent(
       userId,
       // #1472 — `hasSome` over the canonical code AND its legacy aliases. An
       // exact `has` made every pre-taxonomy artifact (`session-booking`)
-      // invisible here, so the fail-closed gate denied a consultant who had in
+      // invisible here, so the fail-closed gate denied an expert who had in
       // fact granted consent. See purposeCodeAliases.
       purposeCodes: { hasSome: purposeCodeAliases(purposeCode) },
       withdrawnAt: null,

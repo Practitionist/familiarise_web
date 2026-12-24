@@ -1,11 +1,11 @@
 ---
 name: booking-verification
-description: How to actually prove a booking change works in this repo — which jest suites cover what, the prisma-mocking patterns the tests use, the shared-node_modules worktree trap, what CI does and does not block on, the seeded dev-server plus mock-payment recipe, the chaos runbook, the race workflow, and the standing prohibition on db push against the shared Supabase project. Load before claiming a booking, slot, allocation, checkout, refund or maintenance change is verified, and when writing or running tests under __tests__/booking-algorithm, __tests__/payments, __tests__/booking, __tests__/maintenance or __tests__/collaborators.
+description: How to actually prove a booking change works in this repo — which Vitest suites cover what, the prisma-mocking patterns the tests use, the shared-node_modules worktree trap, what CI does and does not block on, the seeded dev-server plus mock-payment recipe, the chaos runbook, the race workflow, and the standing prohibition on db push against the shared Supabase project. Load before claiming a booking, slot, allocation, checkout, refund or maintenance change is verified, and when writing or running tests under __tests__/booking-algorithm, __tests__/payments, __tests__/booking, __tests__/maintenance or __tests__/collaborators.
 ---
 
 # Booking Verification
 
-A booking change is verified when the right jest suite passes, a real request
+A booking change is verified when the right Vitest suite passes, a real request
 against a running app produces the right database state, and — for anything
 touching a lock or a CAS transition — the chaos scenarios pass too. Unit tests
 alone do not settle a concurrency claim.
@@ -42,15 +42,14 @@ that is deliberate: `lib/booking/request-caps.ts` records that comparing the
 extended client against `PrismaClient` blows tsc's stack, so shared helpers take
 inline structural types instead. What the transition helpers _do_ take is
 `Pick<Tx, "consultation">` and friends, where `Tx` comes from `@/lib/prisma` —
-which is precisely what lets a test hand them a plain object of `jest.fn()`s.
+which is precisely what lets a test hand them a plain object of `vi.fn()`s.
 
 The prevailing shape is four steps. Import `./setup` first, which polyfills
 `TextEncoder`/`TextDecoder` for Prisma under jsdom and mocks `lib/novu` (the
-Novu client pulls undici's `Request` at import time, which the Jest environment
-lacks). Then `jest.mock` the modules — **with relative paths, because `@/`
-aliases fail inside `jest.mock`** — including `utils/appointmentlock`, to avoid
+Novu client pulls undici's `Request` at import time, which the jsdom environment
+lacks). Then `vi.mock` the modules, including `utils/appointmentlock`, to avoid
 the `@upstash/redis` ESM import. Then build a `makeMockTx()` factory returning
-one group of `jest.fn()`s per model; `updateMany` resolving `{ count: 1 }`
+one group of `vi.fn()`s per model; `updateMany` resolving `{ count: 1 }`
 simulates a successful CAS transition, and `{ count: 0 }` exercises the loser
 branch. Finally narrow with `const mockPrisma = prisma as unknown as { … }`.
 
@@ -65,15 +64,9 @@ its `node_modules` and runs `npm ci`, because the files are hard links.
 A tree whose `node_modules` is a symlink still shares one client: a generate, a
 postinstall or a build from it rewrites the client under every other checkout
 that links there. `scripts/dev/db-tier-local.sh` keeps its guard for this: it
-aborts before jest if the client it generated is already another schema's, and
+aborts before the tests if the client it generated is already another schema's, and
 exits 4 if the client was rewritten during the run, even with the same schema,
 so the run must be repeated.
-
-A related, opposite trap: `jest.config.ts` ignores `/\.claude/worktrees/`, which
-covers agent checkouts nested under `.claude/` but **not** the `~/Desktop/fw-*`
-worktrees, so jest runs their tests normally and needs no override.
-(`.claude/skills/finance/references/razorpay/references/this-repo.md` claims
-otherwise.)
 
 A warm incremental `tsc` can also hide type errors here: clear the
 `.tsbuildinfo` cache before trusting a clean local run, or trust CI.
@@ -85,7 +78,7 @@ The only workflow that runs unconditionally on every pull request is
 
 CI's `test-and-build` job (`TypeScript, Tests & Build`) is the gate: it passes
 only when lint and guards (`guards`), the cold type check (`typecheck`) and the
-whole jest suite (`unit-tests`, sharded) passed, plus the database tier
+whole unit suite (`unit-tests`, sharded) passed, plus the database tier
 (`db-tests`, sharded, on throwaway Postgres) when the change touches the code the
 `changes` job lists, and the `build` job on PRs into `prod` and pushes to
 `staging` or `prod`. A docs-only change runs just the suites that read docs.
@@ -256,13 +249,11 @@ PR. Add a case when a bug would not have been caught by a unit test.
 ## 11. The database tier: real-Postgres race tests on a throwaway database
 
 A race between two transactions is proven against real Postgres, never against
-mocks. The tier is `__tests__/db/**/*.db.test.ts`, run by `jest.db.config.ts`
+mocks. The tier is `__tests__/db/**/*.db.test.ts`, run by `vitest.db.config.mts`
 (Node environment, one worker because the suites share one database, 30-second
-test timeout). `jest.config.ts` exports `DB_TIER_PATTERNS`, which keeps every
-`*.db.test.ts`, `__tests__/db/guard.ts`, `__tests__/db/seed.ts` and every
-`__tests__/db/**/*harness*.ts` module out of the unit runner, so a harness never
-counts as an empty suite. Put a new shared race helper in a file whose name
-contains `harness`, beside `__tests__/db/booking/harness.ts`.
+test timeout). `vitest.config.mts` excludes
+`**/*.db.test.ts` from the unit runner. Put a new shared race helper in a file
+whose name contains `harness`, beside `__tests__/db/booking/harness.ts`.
 
 `__tests__/db/guard.ts` runs as the tier's global setup and refuses to start
 unless `CI=true` and `DATABASE_URL` points at `localhost` or `127.0.0.1` with the
@@ -273,7 +264,7 @@ database named `ci`. Run it locally like this, and only like this:
    `ci` (macOS: `brew install postgresql@16`, start it with
    `pg_ctl -D /opt/homebrew/var/postgresql@16 start`, then `createdb ci`;
    `DATABASE_URL=postgresql://$USER@localhost:5432/ci`).
-2. From a worktree that has **no `.env`** (`next/jest` loads `.env`, and the main
+2. From a worktree that has **no `.env`** (`prisma.config.ts` loads `.env`, and the main
    checkout's points at the dev project), pass both URLs inline and confirm
    they say `localhost` and `/ci` before running anything:
    `DIRECT_URL=postgresql://ci@localhost:<port>/ci DATABASE_URL=postgresql://ci@localhost:<port>/ci node_modules/.bin/prisma migrate deploy`,
@@ -281,27 +272,27 @@ database named `ci`. Run it locally like this, and only like this:
    carries every constraint and trigger, so nothing else is applied.
 3. If the database is not empty, drop and re-create it rather than resetting
    it in place.
-4. Run `CI=true DATABASE_URL=postgresql://ci@localhost:<port>/ci npx jest -c jest.db.config.ts <paths>`,
+4. Run `CI=true DATABASE_URL=postgresql://ci@localhost:<port>/ci npx vitest run -c vitest.db.config.mts <paths>`,
    then stop the server and delete its data directory.
 
 An agent should not use step 2 by hand: a worktree usually has a `.env` that names the dev project, and one mistyped URL reaches it. The same tier runs on a disposable container that refuses any other URL. From the worktree, run:
 
 ```bash
-scripts/dev/db-tier-local.sh <log-file> [jest args…]
+scripts/dev/db-tier-local.sh <log-file> [vitest args…]
 ```
 
-Each heavy step queues in `scripts/dev/heavy.sh` (`.claude/skills/workflow/references/model-orchestration.md` section 6b). It writes everything to `<log-file>` and prints the head at start and end, the jest totals and the log path. Extra arguments go to jest, so `scripts/dev/db-tier-local.sh /tmp/db.log __tests__/db/booking/cancel-money.db.test.ts` runs one suite. What it does, in order:
+Each heavy step queues in `scripts/dev/heavy.sh` (`.claude/skills/workflow/references/model-orchestration.md` section 6b). It writes everything to `<log-file>` and prints the head at start and end, the test totals and the log path. Extra arguments go to Vitest, so `scripts/dev/db-tier-local.sh /tmp/db.log __tests__/db/booking/cancel-money.db.test.ts` runs one suite. What it does, in order:
 
 1. Starts `postgres:17` in a container with a unique name, on a port Docker picks (`-p 127.0.0.1::5432`), so a second run never collides, and waits for `pg_isready`.
 2. Builds the schema from the branch's own migration history, `node_modules/.bin/prisma migrate deploy`, and sets the database's time zone to UTC inside the container. A migration that fails aborts the run with an `ABORT:` line instead of testing a half-built schema. A schema or sidecar edit therefore reaches this tier only through a new migration in `prisma/migrations`.
-3. Exports every key named in any `.env*` file in the worktree as an empty string, so `next/jest` and `prisma.config.ts` cannot load a live credential. The keys come from `dotenv`'s own parser, the grammar `next/jest` loads, so `KEY = value`, an indented `export KEY=…` and quoted multi-line values are all covered; values are never read out. A file dotenv cannot read, or a key that is not a shell variable name, aborts the run. Templates (`.env.sample`, `.env.example`) are skipped: nothing loads them, and an empty `EMAIL_DELIVERY_MODE` would defeat the `??= "live"` default in `jest.setup.ts` and hold the relay suites' test emails. Then it sets `CI=true`, a dummy `BETTER_AUTH_SECRET`, and `DATABASE_URL` and `DIRECT_URL` to `postgresql://postgres:postgres@localhost:<port>/ci`. It refuses to go on unless both URLs contain `@localhost:` and end in `/ci`, and prints the host, port and database name (never a secret). With that environment, and before the deploy of step 2, it runs `node_modules/.bin/prisma generate` and aborts if the client is not from this worktree's schema.
-4. Runs `node_modules/.bin/jest -c jest.db.config.ts --maxWorkers=1 --coverage=false` plus any extra arguments. It calls the installed binaries, never `npx`, and stops with an `ABORT:` line if either is missing. It exits 4 if the client was rewritten during the run (section 3), whatever jest returned. An `EXIT` trap removes the container however the run ends.
+3. Exports every key named in any `.env*` file in the worktree as an empty string, so Next.js env loading and `prisma.config.ts` cannot load a live credential. The keys come from `dotenv`'s own parser, the grammar Next.js loads, so `KEY = value`, an indented `export KEY=…` and quoted multi-line values are all covered; values are never read out. A file dotenv cannot read, or a key that is not a shell variable name, aborts the run. Templates (`.env.sample`, `.env.example`) are skipped: nothing loads them, and an empty `EMAIL_DELIVERY_MODE` would defeat the `??= "live"` default in `vitest.setup.ts` and hold the relay suites' test emails. Then it sets `CI=true`, a dummy `BETTER_AUTH_SECRET`, and `DATABASE_URL` and `DIRECT_URL` to `postgresql://postgres:postgres@localhost:<port>/ci`. It refuses to go on unless both URLs contain `@localhost:` and end in `/ci`, and prints the host, port and database name (never a secret). With that environment, and before the deploy of step 2, it runs `node_modules/.bin/prisma generate` and aborts if the client is not from this worktree's schema.
+4. Runs `node_modules/.bin/vitest run -c vitest.db.config.mts` plus any extra arguments. It calls the installed binaries, never `npx`, and stops with an `ABORT:` line if either is missing. It exits 4 if the client was rewritten during the run (section 3), whatever Vitest returned. An `EXIT` trap removes the container however the run ends.
 
-With `--log-statements` first (`scripts/dev/db-tier-local.sh --log-statements <log-file> <test file> -t "<test name>"`), Postgres runs with `log_statement=all` and the script writes `<log-file>.statements`: one line per statement jest issued after the schema load, which the `statement-counter` agent groups and counts. The count includes the test's own fixture setup. When the log cannot be read, the start marker is missing or no statement follows it, the script prints `statements: UNAVAILABLE (<reason>)`, writes no statements file, and exits 3 even though jest passed, so an unavailable measurement can never read as a zero.
+With `--log-statements` first (`scripts/dev/db-tier-local.sh --log-statements <log-file> <test file> -t "<test name>"`), Postgres runs with `log_statement=all` and the script writes `<log-file>.statements`: one line per statement the tests issued after the schema load, which the `statement-counter` agent groups and counts. The count includes the test's own fixture setup. When the log cannot be read, the start marker is missing or no statement follows it, the script prints `statements: UNAVAILABLE (<reason>)`, writes no statements file, and exits 3 even though the tests passed, so an unavailable measurement can never read as a zero.
 
 The script never runs `prisma db push` or an `npm run db:*` script, and its `migrate deploy` can only reach the container.
 
-CI runs this tier in the `db-tests` shards of `.github/workflows/ci.yaml` when the `changes` job sets `db`: a change under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript or package config, or the workflow itself, and every release run.
+CI runs this tier in the `db-tests` shards of `.github/workflows/ci.yaml` when the `changes` job sets `db`: a change under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the Vitest, TypeScript or package config, or the workflow itself, and every release run.
 
 The whole tier passes without extra Node flags, here and in CI (295 suites,
 2,334 tests on 2026-12-18). React Email's renderer loads through a dynamic
@@ -351,7 +342,7 @@ support races on the same harness.
 
 ## Deprecated & Superseded Approaches
 
-- **Mock-only race tests.** Interleaving `jest.fn()` transactions proved only
+- **Mock-only race tests.** Interleaving `vi.fn()` transactions proved only
   the order the test author imagined. A concurrency claim now needs a
   `__tests__/db/` suite on real Postgres.
 - **`--accept-data-loss` on a test database.** It was once the habit when a push

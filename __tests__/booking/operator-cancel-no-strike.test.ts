@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,27 +10,32 @@
  * while its active expert, and is never taken for the learner.
  */
 
-const membership = { role: "MANAGER", status: "ACTIVE" };
-const activeExpertCount = jest.fn(async (_args: unknown) => 0);
-jest.mock("@/lib/prisma", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const membership = vi.hoisted(() => ({ role: "MANAGER", status: "ACTIVE" }));
+const activeExpertCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 0));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: {
       count: (args: unknown) => activeExpertCount(args),
-      findUnique: jest.fn(async () => ({
-        ...membership,
-        organization: { status: "ACTIVE" },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          ...membership,
+          organization: { status: "ACTIVE" },
+        };
+      }),
     },
   },
 }));
-const payerOrgActor = jest.fn(
-  async (): Promise<{
-    organizationId: string;
-    orgMembershipId: string;
-  } | null> => null,
+const payerOrgActor = vi.hoisted(() =>
+  vi.fn(
+    async (): Promise<{
+      organizationId: string;
+      orgMembershipId: string;
+    } | null> => null,
+  ),
 );
-jest.mock("@/lib/booking/org-actor", () => ({
+vi.mock("@/lib/booking/org-actor", () => ({
   resolveOrgActor: () => payerOrgActor(),
 }));
 
@@ -52,13 +57,13 @@ const appointment = {
   class: null,
 };
 
-it("a host-org operator cancels at the consultant tier without striking the expert", async () => {
+it("a host-org operator cancels at the expert tier without striking the expert", async () => {
   const actor = await resolveCancelActor(appointment, {
     id: "u-operator",
     role: "LEARNER",
   });
   expect(actor.isHostOrgOperator).toBe(true);
-  expect(actor.isConsultantInitiated).toBe(true);
+  expect(actor.isExpertInitiated).toBe(true);
   expect(actor.isExpertSideCancel).toBe(false);
   expect(actor.forOrganisation).toBe(true);
 });
@@ -67,11 +72,11 @@ it("the expert's own cancel still earns the strike", async () => {
   activeExpertCount.mockResolvedValue(1);
   const actor = await resolveCancelActor(appointment, {
     id: "u-expert",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-expert",
   });
   expect(actor.isExpertSideCancel).toBe(true);
-  expect(actor.isConsultantInitiated).toBe(true);
+  expect(actor.isExpertInitiated).toBe(true);
 });
 
 it("an operator who is also the buyer cancels as the buyer: no strike, buyer tier", async () => {
@@ -80,7 +85,7 @@ it("an operator who is also the buyer cancels as the buyer: no strike, buyer tie
     role: "LEARNER",
     learnerProfileId: "cee-buyer",
   });
-  expect(actor.isConsultantInitiated).toBe(false);
+  expect(actor.isExpertInitiated).toBe(false);
   expect(actor.isExpertSideCancel).toBe(false);
   expect(actor.forOrganisation).toBe(false);
 });
@@ -138,7 +143,7 @@ describe("the expert named on a plan", () => {
         authorized: true,
         isParticipant: true,
         isHostOrgOperator: false,
-        isConsultantInitiated: true,
+        isExpertInitiated: true,
         isExpertSideCancel: true,
         forOrganisation: false,
       });
@@ -159,7 +164,7 @@ describe("the expert named on a plan", () => {
       expect(actor).toMatchObject({
         authorized: true,
         isHostOrgOperator: true,
-        isConsultantInitiated: true,
+        isExpertInitiated: true,
         isExpertSideCancel: false,
         forOrganisation: true,
       });
@@ -189,7 +194,7 @@ describe("the expert named on a plan", () => {
         isParticipant: false,
         orgActor: { organizationId: "org-host", orgMembershipId: "mem-1" },
         isLearner: false,
-        isConsultantInitiated: true,
+        isExpertInitiated: true,
         isExpertSideCancel: false,
         forOrganisation: true,
       });

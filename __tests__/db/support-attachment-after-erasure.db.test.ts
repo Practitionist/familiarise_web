@@ -3,16 +3,21 @@
  * overlaps their erasure waits for it and is refused, and an upload they never
  * confirmed is tombstoned so a late confirm fails. Staff may still add evidence.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { untilLockWaiter } from "./booking/harness";
 import { seedCase, seedUser } from "./seed";
 
-const mockInfo: { before: (() => Promise<void>) | null } = { before: null };
-jest.mock("../../lib/supabase-storage-core", () => {
-  const core = jest.requireActual(
-    "../fixtures/fake-object-storage",
+const mockInfo: { before: (() => Promise<void>) | null } = vi.hoisted(() => ({
+  before: null,
+}));
+vi.mock("../../lib/supabase-storage-core", async () => {
+  const core = (
+    await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+      "../fixtures/fake-object-storage",
+    )
   ).fakeStorageCore;
   type Api = ReturnType<ReturnType<typeof core.adminStorage>["from"]>;
   // The fake keeps no content type; a confirm needs the one the upload declared.
@@ -36,13 +41,17 @@ jest.mock("../../lib/supabase-storage-core", () => {
     }),
   };
 });
-jest.mock("../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../lib/rate-limit"),
+vi.mock("../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/rate-limit")>(
+    "../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-const mockCaller = { id: "", role: "USER" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockCaller = vi.hoisted(() => ({ id: "", role: "USER" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({
     session: { user: { id: mockCaller.id, role: mockCaller.role } },
   }),
@@ -64,9 +73,9 @@ const FILE = {
 beforeEach(() => {
   fakeStorage.reset();
   mockInfo.before = null;
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const params = (caseId: string) => ({ params: Promise.resolve({ caseId }) });
 

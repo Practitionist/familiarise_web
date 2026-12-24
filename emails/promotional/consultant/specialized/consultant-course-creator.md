@@ -1,6 +1,6 @@
-# Consultant Specialized - Course Creators
+# Expert Specialized - Course Creators
 
-## Target: Consultants selling online courses on Teachable, Udemy, etc.
+## Target: Experts selling online courses on Teachable, Udemy, etc.
 
 ---
 
@@ -30,7 +30,7 @@ Your core course stays the same. But now you can layer on:
 
 - **Office hours:** Weekly 1-on-1 consultation slots for students with questions
 - **Cohort webinars:** Monthly live sessions to cover advanced topics
-- **Premium mentorship:** Subscription access for ongoing support beyond the course
+- **Premium mentorship:** Mentorship access for ongoing support beyond the course
 - **Done-for-you implementation:** Higher-tier clients can book multi-session packages
 
 **Why this matters:**
@@ -75,5 +75,5 @@ P.S. - Keep your existing course where it is if you want. Use Familiarise to add
 ### Best For:
 
 - Course creators on Teachable, Udemy, Kajabi
-- Consultants with passive course income
+- Experts with passive course income
 - Educators wanting to add coaching components

@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * Authorization matrix for every support route handler. The real guards run
  * (requireApiAuth, requireBackofficeSurface, requireOrgAccess, case-access,
@@ -8,21 +8,22 @@
  * class a persona gets, never the response body.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  setUser: jest.fn(),
-  setTag: jest.fn(),
-  setTags: jest.fn(),
-  setContext: jest.fn(),
-  addBreadcrumb: jest.fn(),
-  flush: jest.fn(async () => true),
-  metrics: { count: jest.fn(), distribution: jest.fn() },
-  logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  setUser: vi.fn(),
+  setTag: vi.fn(),
+  setTags: vi.fn(),
+  setContext: vi.fn(),
+  addBreadcrumb: vi.fn(),
+  flush: vi.fn(async () => true),
+  metrics: { count: vi.fn(), distribution: vi.fn() },
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   __esModule: true,
   headers: async () => new Headers(),
   cookies: async () => ({ get: () => undefined }),
@@ -30,7 +31,7 @@ jest.mock("next/headers", () => ({
 
 // Mirrors lib/auth-server's getSession: an operator without 2FA reads as signed
 // out unless the caller (lookupSession, behind requireApiAuth) opts in.
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: async ({ allowUnenrolledOperator = false } = {}) => {
     const user = mockAuth.user;
@@ -42,28 +43,28 @@ jest.mock("../../lib/auth-server", () => ({
   },
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrismaClient(),
   ALLOCATION_TX_MAX_WAIT_MS: 5000,
   ALLOCATION_TX_TIMEOUT_MS: 15000,
 }));
 
-jest.mock("../../lib/compliance/erasure/live-owner", () => ({
+vi.mock("../../lib/compliance/erasure/live-owner", () => ({
   __esModule: true,
   lockUnerasedUserTx: async () => true,
   isUnerasedUser: async () => true,
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: {},
   supportTurnLimiter: {},
   documentUploadLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
 
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
   adminStorage: () => ({
     from: () => ({
@@ -86,53 +87,55 @@ jest.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: async () => undefined,
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifySupportTicketUpdate: jest.fn(async () => null),
-  notifySupportTicketCreated: jest.fn(async () => ({ success: true })),
-  notifySupportTicketActivity: jest.fn(async () => []),
+  notifySupportTicketUpdate: vi.fn(async () => null),
+  notifySupportTicketCreated: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifySupportTicketActivity: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   __esModule: true,
-  stageBell: jest.fn(async () => null),
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", () => ({
   __esModule: true,
-  stage: jest.fn(async () => []),
+  stage: vi.fn(async () => []),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
+vi.mock("../../lib/email/senders/people", () => ({
   __esModule: true,
-  stageSupportTicketUpdateEmail: jest.fn(async () => []),
+  stageSupportTicketUpdateEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/support/external-requester", () => ({
+vi.mock("../../lib/support/external-requester", () => ({
   __esModule: true,
-  confirmExternalRequesterEmail: jest.fn(async () => "VERIFIED"),
-  stageExternalRequesterEmail: jest.fn(async () => null),
+  confirmExternalRequesterEmail: vi.fn(async () => "VERIFIED"),
+  stageExternalRequesterEmail: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/reference", () => ({
+vi.mock("../../lib/support/reference", () => ({
   __esModule: true,
-  allocateTicketReference: jest.fn(async () => "FAM-2026-000099"),
+  allocateTicketReference: vi.fn(async () => "FAM-2026-000099"),
 }));
-jest.mock("../../lib/support/case-holds", () => ({
+vi.mock("../../lib/support/case-holds", () => ({
   __esModule: true,
-  caseHoldEvents: jest.fn(async () => []),
-  activeHolds: jest.fn(() => []),
-  holdPaymentForCase: jest.fn(),
-  releaseCaseHoldRows: jest.fn(),
-  releaseAllCaseHolds: jest.fn(async () => []),
+  caseHoldEvents: vi.fn(async () => []),
+  activeHolds: vi.fn(() => []),
+  holdPaymentForCase: vi.fn(),
+  releaseCaseHoldRows: vi.fn(),
+  releaseAllCaseHolds: vi.fn(async () => []),
 }));
 
 // Readers and guards stay real; the multi-table writers behind a passed guard are stubbed.
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", async () => ({
   __esModule: true,
-  ...jest.requireActual<typeof import("../../lib/support/case-service")>(
+  ...(await vi.importActual<typeof import("../../lib/support/case-service")>(
     "../../lib/support/case-service",
-  ),
-  createOrReuseSupportCase: jest.fn(
+  )),
+  createOrReuseSupportCase: vi.fn(
     async (input: {
       requesterUserId: string;
       submitterUserId: string;
@@ -150,113 +153,133 @@ jest.mock("../../lib/support/case-service", () => ({
       return { supportCase: row, reused: false };
     },
   ),
-  appendSupportCaseTurn: jest.fn(async () => ({
-    ok: true,
-    messages: [],
-    replayed: false,
-  })),
-  patchSupportCaseLifecycle: jest.fn(async () => ({
-    ok: true,
-    previousStatus: "IN_PROGRESS",
-    supportCase: mockCaseRow("0193a8b2-0000-7000-8000-000000000023"),
-  })),
+  appendSupportCaseTurn: vi.fn(async function () {
+    return {
+      ok: true,
+      messages: [],
+      replayed: false,
+    };
+  }),
+  patchSupportCaseLifecycle: vi.fn(async function () {
+    return {
+      ok: true,
+      previousStatus: "IN_PROGRESS",
+      supportCase: mockCaseRow("0193a8b2-0000-7000-8000-000000000023"),
+    };
+  }),
 }));
-jest.mock("../../lib/support/case-notice", () => ({
-  stageCaseNotice: jest.fn(async () => undefined),
+vi.mock("../../lib/support/case-notice", () => ({
+  stageCaseNotice: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/support/case-actions", () => ({
+vi.mock("../../lib/support/case-actions", async () => ({
   __esModule: true,
-  ...jest.requireActual<typeof import("../../lib/support/case-actions")>(
+  ...(await vi.importActual<typeof import("../../lib/support/case-actions")>(
     "../../lib/support/case-actions",
-  ),
-  quoteCaseRefund: jest.fn(async () => ({
-    refundablePaise: 1000,
-    rail: "GATEWAY",
-    blocked: null,
-    committedPaise: 0,
-  })),
+  )),
+  quoteCaseRefund: vi.fn(async function () {
+    return {
+      refundablePaise: 1000,
+      rail: "GATEWAY",
+      blocked: null,
+      committedPaise: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
-  refundBookingPayment: jest.fn(),
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/backoffice/refund-doors", () => ({
+vi.mock("../../lib/backoffice/refund-doors", () => ({
   __esModule: true,
-  refundInFlightOr: jest.fn(),
+  refundInFlightOr: vi.fn(),
 }));
 // The audited ops doors own their surface, step-up and budget checks (covered by
 // the backoffice suites); here the route's delegation to them is what is asserted.
-jest.mock("../../lib/support/refund-door", () => ({
+vi.mock("../../lib/support/refund-door", () => ({
   __esModule: true,
-  reviewSupportRefundDoor: jest.fn(async () => mockDoorResponse()),
-  rethrowCaseRefusal: jest.fn(),
+  reviewSupportRefundDoor: vi.fn(async () => mockDoorResponse()),
+  rethrowCaseRefusal: vi.fn(),
 }));
-jest.mock("../../lib/support/case-doors", () => ({
+vi.mock("../../lib/support/case-doors", () => ({
   __esModule: true,
-  applySupportHoldDoor: jest.fn(async () => mockDoorResponse()),
-  releaseSupportHoldDoor: jest.fn(async () => mockDoorResponse()),
-  voidSupportRecommendationDoor: jest.fn(async () => mockDoorResponse()),
+  applySupportHoldDoor: vi.fn(async () => mockDoorResponse()),
+  releaseSupportHoldDoor: vi.fn(async () => mockDoorResponse()),
+  voidSupportRecommendationDoor: vi.fn(async () => mockDoorResponse()),
 }));
 
 // Chat-access doors own their surface, step-up and audit (covered by chat-doors.test.ts).
-jest.mock("../../lib/support/chat-doors", () => ({
+vi.mock("../../lib/support/chat-doors", () => ({
   __esModule: true,
-  openChatReadDoor: jest.fn(async () => mockDoorResponse()),
-  startInterventionDoor: jest.fn(async () => mockDoorResponse()),
-  endChatReadDoor: jest.fn(async () => mockDoorResponse()),
-  endInterventionDoor: jest.fn(async () => mockDoorResponse()),
+  openChatReadDoor: vi.fn(async () => mockDoorResponse()),
+  startInterventionDoor: vi.fn(async () => mockDoorResponse()),
+  endChatReadDoor: vi.fn(async () => mockDoorResponse()),
+  endInterventionDoor: vi.fn(async () => mockDoorResponse()),
 }));
-jest.mock("../../lib/support/chat-transcript", () => ({
+vi.mock("../../lib/support/chat-transcript", () => ({
   __esModule: true,
-  readTranscriptPage: jest.fn(async () => ({
-    messages: [],
-    nextBefore: null,
-    windowStart: new Date(0).toISOString(),
-  })),
+  readTranscriptPage: vi.fn(async function () {
+    return {
+      messages: [],
+      nextBefore: null,
+      windowStart: new Date(0).toISOString(),
+    };
+  }),
 }));
-jest.mock("../../lib/stream/support-intervention", () => ({
+vi.mock("../../lib/stream/support-intervention", () => ({
   __esModule: true,
-  probeSupportChannel: jest.fn(async () => ({ exists: true, frozen: false })),
-  postSupportMessage: jest.fn(async () => ({
-    messageId: "fs-grant-1-draft_0001",
-    replayed: false,
-  })),
+  probeSupportChannel: vi.fn(async function () {
+    return { exists: true, frozen: false };
+  }),
+  postSupportMessage: vi.fn(async function () {
+    return {
+      messageId: "fs-grant-1-draft_0001",
+      replayed: false,
+    };
+  }),
 }));
 
-jest.mock("../../lib/support/service", () => ({
+vi.mock("../../lib/support/service", () => ({
   __esModule: true,
-  runSupportTurn: jest.fn(async () => ({
-    messages: [],
-    actions: [],
-    nextNodeId: null,
-  })),
+  runSupportTurn: vi.fn(async function () {
+    return {
+      messages: [],
+      actions: [],
+      nextNodeId: null,
+    };
+  }),
   ORG_PARTY_CATEGORIES: new Set(["ORG_ADMIN_DISPUTE", "SPONSORSHIP_BILLING"]),
 }));
-jest.mock("../../lib/support/context", () => ({
+vi.mock("../../lib/support/context", () => ({
   __esModule: true,
-  buildSupportContext: jest.fn(async () => null),
+  buildSupportContext: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/appointment-detail", () => ({
+vi.mock("../../lib/data/appointment-detail", async () => ({
   __esModule: true,
-  ...jest.requireActual<typeof import("../../lib/data/appointment-detail")>(
+  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>(
     "../../lib/data/appointment-detail",
-  ),
-  readAppointmentDetail: jest.fn(async () => mockAppointmentDetail()),
+  )),
+  readAppointmentDetail: vi.fn(async () => mockAppointmentDetail()),
 }));
-jest.mock("../../lib/support/create-ticket", () => ({
+vi.mock("../../lib/support/create-ticket", () => ({
   __esModule: true,
-  createSupportTicket: jest.fn(async () => ({
-    id: "ticket-1",
-    referenceNumber: "FAM-2026-000100",
-    ackDueAt: null,
-  })),
-  findRecentOpenEscalation: jest.fn(async () => null),
-  raiseReusedTicketToHigh: jest.fn(async () => undefined),
-  createOutboundStaffSupportTicket: jest.fn(async () => ({ id: "ticket-2" })),
-  createGrievanceCaseTx: jest.fn(async () => ({
-    id: "ticket-3",
-    referenceNumber: "FAM-2026-000101",
-  })),
+  createSupportTicket: vi.fn(async function () {
+    return {
+      id: "ticket-1",
+      referenceNumber: "FAM-2026-000100",
+      ackDueAt: null,
+    };
+  }),
+  findRecentOpenEscalation: vi.fn(async () => null),
+  raiseReusedTicketToHigh: vi.fn(async () => undefined),
+  createOutboundStaffSupportTicket: vi.fn(async function () {
+    return { id: "ticket-2" };
+  }),
+  createGrievanceCaseTx: vi.fn(async function () {
+    return {
+      id: "ticket-3",
+      referenceNumber: "FAM-2026-000101",
+    };
+  }),
 }));
 
 import { NextRequest } from "next/server";
@@ -298,7 +321,7 @@ interface QueryArgs {
 }
 
 const mockTables: Record<string, Row[]> = {};
-const mockAuth: { user: Row | null } = { user: null };
+const mockAuth: { user: Row | null } = vi.hoisted(() => ({ user: null }));
 
 const FIELD_OPERATORS = new Set([
   "equals",
@@ -556,7 +579,7 @@ function mockAppointmentDetail() {
 
 const USERS = {
   owner: { id: "u-owner", role: "LEARNER" },
-  expert: { id: "u-expert", role: "CONSULTANT" },
+  expert: { id: "u-expert", role: "EXPERT" },
   other: { id: "u-other", role: "LEARNER" },
   orgOwner: { id: "u-org-owner", role: "LEARNER" },
   orgManager: { id: "u-org-manager", role: "LEARNER" },
@@ -1915,7 +1938,9 @@ describe("public external-verify link", () => {
   });
 
   it("refuses a token the server rejects", async () => {
-    jest.mocked(confirmExternalRequesterEmail).mockResolvedValueOnce("INVALID");
+    vi.mocked(confirmExternalRequesterEmail, {
+      deep: true,
+    }).mockResolvedValueOnce("INVALID");
     const res = await externalVerify.POST(form("b".repeat(64)));
     expect(res.status).toBe(400);
   });

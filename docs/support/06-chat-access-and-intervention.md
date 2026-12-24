@@ -113,7 +113,7 @@ sequenceDiagram
     end
 ```
 
-`readTranscriptPage()` (`lib/support/chat-transcript.ts`) keeps messages written by a scoped user, by Familiarise Support, or by the system, at or after the window start. Soft-deleted messages show their original text (up to 20 lookups per page) flagged as deleted by the sender. Attachments show only their type and name, never a URL. Every page writes a `SystemEvent` (category `SUPPORT_CHAT_ACCESS`, severity WARN, `correlationId` = grant id, with the message ids) before it is returned, and the write is strict: if it fails, the page is not served. A channel Stream no longer has returns 404 `CHAT_NOT_FOUND` with no audit row.
+`readTranscriptPage()` (`lib/support/chat-transcript.ts`) keeps messages written by a scoped user, by Familiarise Support, or by the system, at or after the window start. Soft-deleted messages show their original text (up to 20 lookups per page) flagged as deleted by the sender. An edited message carries its last edit time (`editedAt`) and shows **Edited**; only the current text is kept. Attachments show only their type and name, never a URL. Every page writes a `SystemEvent` (category `SUPPORT_CHAT_ACCESS`, severity WARN, `correlationId` = grant id, with the message ids) before it is returned, and the write is strict: if it fails, the page is not served. A channel Stream no longer has returns 404 `CHAT_NOT_FOUND` with no audit row.
 
 Only the grant's opener can read with it, whether it is a READ or an INTERVENE grant. Another operator opens their own READ.
 

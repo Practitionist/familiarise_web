@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Covers the `/support` hero search ranking: empty queries, direct matches,
  * and synonym expansion (user language → article language).
  */
+import { describe, expect, it } from "vitest";
 import { searchSupport } from "@/app/support/_data/support-content";
 
 function slugs(query: string): string[] {

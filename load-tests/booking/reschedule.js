@@ -22,7 +22,7 @@
 // everyone else — including the initiator — so that it cannot be walked to
 // discover which bookings hold live reschedules. `runReschedule()` opens the
 // proposal as a buyer, which makes the consultant the counterparty, so the
-// respond leg needs its own credential (CONSULTANT_COOKIES). Without one it is
+// respond leg needs its own credential (EXPERT_COOKIES). Without one it is
 // skipped: a buyer answering their own proposal measures the 404 branch, not
 // the allocator.
 //
@@ -68,9 +68,9 @@ export function setup() {
     );
   }
   const sessions = establishSessions();
-  if (sessions.consultants.length === 0) {
+  if (sessions.experts.length === 0) {
     console.warn(
-      "no CONSULTANT_COOKIES — the respond leg will be skipped and path_respond_duration will be empty",
+      "no EXPERT_COOKIES — the respond leg will be skipped and path_respond_duration will be empty",
     );
   }
   return sessions;
@@ -99,9 +99,9 @@ export function runReschedule(data, appointmentId, tags) {
 }
 
 export function runRespond(data, appointmentId, action, tags) {
-  const consultants = data.consultants || [];
-  if (consultants.length === 0) return null;
-  const cookie = pick(consultants, __VU + __ITER);
+  const experts = data.experts || [];
+  if (experts.length === 0) return null;
+  const cookie = pick(experts, __VU + __ITER);
   const target =
     appointmentId || rotate(RESCHEDULE_APPOINTMENT_IDS, __VU * 13 + __ITER);
   const res = post(

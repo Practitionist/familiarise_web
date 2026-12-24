@@ -72,7 +72,10 @@ The `upsertUsersToStream` function creates or updates multiple users in a single
 **Function Signature:**
 
 ```typescript
-export const upsertUsersToStream = async (userIds: string[])
+export const upsertUsersToStream = async (
+  userIds: string[],
+  options?: { serverTrusted?: symbol; failures?: RunFailureReporter },
+)
 ```
 
 **Parameters:**
@@ -106,6 +109,10 @@ try {
 4. Transforms users into Stream Chat format
 5. Calls `client.upsertUsers()` with batch payload
 6. Returns batch upsert response
+
+**Accounts that are left out:**
+
+The result's `droppedIds` names everyone who was not synced, and a caller building a roster leaves them out: people without `STREAM_DATA_PROCESSING` consent, ids with no `User` row, and accounts Stream has deleted or deactivated (a moderation ban deactivates the account). Stream refuses a whole batch for one such account and names it in the refusal, so the named accounts are removed and the rest are sent again. They are reported once per run, or once per call without a run reporter, as `stream-upsert-account-refused`. Any other failure, and a refusal that names nobody in the batch, is thrown.
 
 **Performance Benefits:**
 
@@ -149,6 +156,8 @@ message) when the grant ends or the case resolves. The chat banner reads its
 membership, so there is no channel extra data to keep in sync.
 
 ### Server-only system users
+
+`system-video` (`SYSTEM_VIDEO_USER_ID` in `lib/stream/system-users.ts`) owns every video call. It has no `User` row, never gets a token and is never a call member. `getOrCreateSystemCall` upserts it before a call is created or reopened; the daily user sync spares it by its `system-` prefix, and erasure only ever names a person's own id.
 
 `system-booking-context` (`LEGACY_BOOKING_CONTEXT_USER_ID` in `lib/stream/system-users.ts`) is a Stream user with no `User` row that never gets a token. Nothing posts as it any more; it authored the retired booking cards, which `components/chat/CustomMessage.tsx` now hides, and `GET /api/stream/booking-tag` ignores it when counting a DM's members. The `system-` prefix is load-bearing: the `stream-sync` user deletion and the chat reconciler (`lib/stream/chat-channel/reconcile.ts`) both leave `system-` users alone, and the reconciler removes the Familiarise Support user only once no support grant holds.
 

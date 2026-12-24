@@ -11,17 +11,20 @@
  */
 
 // Silences React's "not wrapped in act" warning; every render here is.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const push = jest.fn();
-const leaveCallAndReleaseMedia = jest.fn(() => Promise.resolve());
-const call = { id: "slot-A" };
+const push = vi.hoisted(() => vi.fn());
+const leaveCallAndReleaseMedia = vi.hoisted(() =>
+  vi.fn(() => Promise.resolve()),
+);
+const call = vi.hoisted(() => ({ id: "slot-A" }));
 
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-jest.mock("@stream-io/video-react-sdk", () => ({ useCall: () => call }));
-jest.mock("../../lib/stream/media-teardown", () => ({
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@stream-io/video-react-sdk", () => ({ useCall: () => call }));
+vi.mock("../../lib/stream/media-teardown", () => ({
   leaveCallAndReleaseMedia: (...args: unknown[]) =>
     leaveCallAndReleaseMedia(...(args as [])),
 }));
@@ -98,7 +101,7 @@ describe("leaving the lobby releases the camera and microphone", () => {
     leaveCallAndReleaseMedia.mockImplementation(() =>
       Promise.reject(new Error("device busy")),
     );
-    const warned = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await click(render());
 
@@ -120,7 +123,7 @@ describe("leaving the lobby releases the camera and microphone", () => {
 describe("where it goes back to", () => {
   it("routes through the go resolver, which picks the viewer's own side", async () => {
     // #1527 — one URL for every viewer; /dashboard/go/auto resolves the
-    // consultant or consultee tree server-side.
+    // expert or learner tree server-side.
     await click(render());
     expect(push).toHaveBeenCalledWith("/dashboard/go/auto/appointments");
   });

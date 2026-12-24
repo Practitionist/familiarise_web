@@ -65,7 +65,7 @@ export async function resolveOfferingOwner({
       return {
         error: NextResponse.json(
           {
-            error: `You do not have permission to create ${noun} for this consultant profile`,
+            error: `You do not have permission to create ${noun} for this expert profile`,
           },
           { status: 403 },
         ),

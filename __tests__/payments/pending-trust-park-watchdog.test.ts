@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * stale parks are grouped per withholding sponsor and nothing is released.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   groupPendingTrustParks,
   PENDING_TRUST_PARK_STALE_MS,

@@ -4,25 +4,30 @@
  * RazorpayX's stored status, and none says "Sent to your bank" before RazorpayX
  * reports processing or processed. The earnings read keeps its statement count.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import type { GatewayPayoutStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { seedEarning } from "./harness-earning-reversal";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
 
-import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
-import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
-import { readConsultantPayoutDetail } from "../../../lib/data/consultant-payout-detail";
+import { readEarningsSchedule } from "../../../lib/data/expert-earnings-schedule";
+import { buildExpertEarningsPayload } from "../../../lib/data/expert-earnings-analytics";
+import { readExpertPayoutDetail } from "../../../lib/data/expert-payout-detail";
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
 import { derivePayoutPresentation } from "../../../lib/dashboard/earnings-state";
 import { recordGatewayPayoutStatus } from "../../../lib/payments/payouts/gateway-payout-status";
@@ -97,9 +102,9 @@ async function wordsEverywhere(expertProfileId: string, payoutId: string) {
       perPayoutCapPaise: null,
     },
   ).groups[0].lines;
-  const { payouts } = await buildConsultantEarningsPayload(expertProfileId);
+  const { payouts } = await buildExpertEarningsPayload(expertProfileId);
   const listed = derivePayoutPresentation(payouts[0]);
-  const detail = await readConsultantPayoutDetail({
+  const detail = await readExpertPayoutDetail({
     payoutId,
     expertProfileId,
   });
@@ -173,7 +178,7 @@ it("the payout page dates the sent step by RazorpayX's report, which a status re
     select: { gatewayStatusAt: true, updatedAt: true },
   });
   expect(row.updatedAt).toEqual(sentMonday);
-  const detail = await readConsultantPayoutDetail({
+  const detail = await readExpertPayoutDetail({
     payoutId,
     expertProfileId,
   });
@@ -186,7 +191,7 @@ it("the payout page dates the sent step by RazorpayX's report, which a status re
 it("the earnings read gains no statement for RazorpayX's status, below and above the cap per payout", async () => {
   const { host, expertProfileId } = await seedProcessingPayout(true, "QUEUED");
   const read = () =>
-    buildConsultantEarningsPayload(expertProfileId, {
+    buildExpertEarningsPayload(expertProfileId, {
       organizationId: null,
       known: { payoutsPausedAt: null },
     });

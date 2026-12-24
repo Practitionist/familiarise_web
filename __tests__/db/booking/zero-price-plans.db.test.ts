@@ -3,6 +3,15 @@
  * booking is confirmed at birth, and because no money moves there is no
  * booking journal, no tax invoice and no reconciler finding.
  */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -16,27 +25,37 @@ import {
 import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 import { sessionUser } from "./harness-session";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryError: jest.fn(actual.reportSentryError),
+    reportSentryError: vi.fn(actual.reportSentryError),
   };
 });
 
@@ -45,7 +64,7 @@ import { POST as checkout } from "../../../app/api/checkout/route";
 import { reportSentryError } from "../../../lib/observability/report";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 
-const reported = jest.mocked(reportSentryError);
+const reported = vi.mocked(reportSentryError, { deep: true });
 
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;
 // A configured supplier, so "no invoice" means the ₹0 guard and not a missing GSTIN.
@@ -56,15 +75,15 @@ afterAll(() => {
   if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
   else process.env.PLATFORM_GSTIN = OLD_GSTIN;
 });
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
-/** A ₹0 subscription plan of the host's. */
-const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
+/** A ₹0 mentorship plan of the host's. */
+const seedFreeMentorshipPlan = (expertProfileId: string, title: string) =>
   prisma.mentorshipPlan.create({
     data: {
       title,
       pricePaise: BigInt(0),
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -72,8 +91,8 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
     },
   });
 
-/** A subscription checkout body starting the plan's window `days` out. */
-const subscriptionCheckout = (planId: string, days: number) => ({
+/** A mentorship checkout body starting the plan's window `days` out. */
+const mentorshipCheckout = (planId: string, days: number) => ({
   appointmentType: "MENTORSHIP" as const,
   planId,
   schedulingPeriodStartsAt: futureAt(days, 0).toISOString(),
@@ -83,15 +102,15 @@ const subscriptionCheckout = (planId: string, days: number) => ({
 });
 
 /** Conversion is about the expert relationship, so a ₹0 plan after a trial still converts it. */
-const TRIAL_AFTER_FREE_PURCHASE = (subscriptionId: string | null) => ({
+const TRIAL_AFTER_FREE_PURCHASE = (mentorshipId: string | null) => ({
   status: "CONVERTED",
-  convertedToMentorshipId: subscriptionId,
+  convertedToMentorshipId: mentorshipId,
 });
 
 /** The buyer's one payment, after asserting it settled at ₹0 with nothing journalled or invoiced. */
 async function expectFreeSettledPayment(userId: string) {
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
+  const gateway = (await import("../../../lib/payments/index")) as unknown as {
+    createPaymentIntent: Mock;
   };
   expect(gateway.createPaymentIntent).not.toHaveBeenCalled();
   const payment = await prisma.payment.findFirstOrThrow({ where: { userId } });
@@ -116,12 +135,12 @@ async function expectFreeSettledPayment(userId: string) {
   return payment;
 }
 
-it("a ₹0 subscription is bought end to end through the checkout route", async () => {
+it("a ₹0 mentorship is bought end to end through the checkout route", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const plan = await seedFreeSubscriptionPlan(
+  const plan = await seedFreeMentorshipPlan(
     host.expertProfileId,
-    "Free subscription",
+    "Free mentorship",
   );
   const buyer = await seedBuyer();
   sessionUser.current = {
@@ -135,7 +154,7 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
   const res = await checkout(
     new NextRequest("http://localhost/api/checkout", {
       method: "POST",
-      body: JSON.stringify(subscriptionCheckout(plan.id, 1)),
+      body: JSON.stringify(mentorshipCheckout(plan.id, 1)),
       headers: { "Content-Type": "application/json" },
     }),
   );
@@ -147,10 +166,10 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
     select: { mentorshipId: true },
   });
   expect(appointment.mentorshipId).not.toBeNull();
-  const subscription = await prisma.mentorship.findUniqueOrThrow({
+  const mentorship = await prisma.mentorship.findUniqueOrThrow({
     where: { id: appointment.mentorshipId! },
   });
-  expect(subscription.mentorshipPlanId).toBe(plan.id);
+  expect(mentorship.mentorshipPlanId).toBe(plan.id);
 
   // A fresh scope, so the run audits now instead of reusing today's verdict.
   const audit = await runReconcileLedgers({
@@ -223,7 +242,7 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await seedFreeSubscriptionPlan(
+  const plan = await seedFreeMentorshipPlan(
     host.expertProfileId,
     "Free plan after a trial",
   );
@@ -237,20 +256,19 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
     },
   });
 
-  await handleCheckout(subscriptionCheckout(plan.id, 2), buyer.userId);
+  await handleCheckout(mentorshipCheckout(plan.id, 2), buyer.userId);
 
   const payment = await expectFreeSettledPayment(buyer.userId);
-  const { mentorshipId: subscriptionId } =
-    await prisma.appointment.findUniqueOrThrow({
-      where: { id: payment.appointmentId! },
-      select: { mentorshipId: true },
-    });
+  const { mentorshipId } = await prisma.appointment.findUniqueOrThrow({
+    where: { id: payment.appointmentId! },
+    select: { mentorshipId: true },
+  });
   expect(
     await prisma.trial.findUniqueOrThrow({
       where: { id: trial.id },
       select: { status: true, convertedToMentorshipId: true },
     }),
-  ).toEqual(TRIAL_AFTER_FREE_PURCHASE(subscriptionId));
+  ).toEqual(TRIAL_AFTER_FREE_PURCHASE(mentorshipId));
 });
 
 it("a charged payment whose earnings carry no gross still needs its journal", async () => {

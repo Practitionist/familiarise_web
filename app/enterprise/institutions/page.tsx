@@ -27,7 +27,7 @@ const FAQS = [
   {
     question: "Can students choose their own expert?",
     answer:
-      "By default they can book across the marketplace. If a placement cell wants a shortlist, a consultant allowlist can be set on the program.",
+      "By default they can book across the marketplace. If a placement cell wants a shortlist, an expert allowlist can be set on the program.",
   },
   {
     question: "Can our faculty or alumni be the experts?",

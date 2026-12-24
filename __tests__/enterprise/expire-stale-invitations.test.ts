@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,7 +19,8 @@
  *   - Runs inside the daily `cleanupAuthTokens()` sweep.
  */
 
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const candidates: Array<{
     id: string;
     organizationId: string;
@@ -31,17 +32,17 @@ jest.mock("../../lib/prisma", () => {
     __esModule: true,
     default: {
       verification: {
-        findMany: jest
+        findMany: vi
           .fn()
           .mockResolvedValue([
             { id: "verification-0" },
             { id: "verification-1" },
           ]),
-        findFirst: jest.fn().mockResolvedValue(null),
-        deleteMany: jest.fn().mockResolvedValue({ count: 2 }),
+        findFirst: vi.fn().mockResolvedValue(null),
+        deleteMany: vi.fn().mockResolvedValue({ count: 2 }),
       },
       session: {
-        findMany: jest.fn().mockResolvedValue(
+        findMany: vi.fn().mockResolvedValue(
           ["session-0", "session-1", "session-2"].map((id) => ({
             id,
             userId: "u1",
@@ -51,26 +52,26 @@ jest.mock("../../lib/prisma", () => {
             expiresAt: new Date("2026-05-01T00:00:00Z"),
           })),
         ),
-        deleteMany: jest.fn().mockResolvedValue({ count: 3 }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 3 }),
       },
       sessionAccessLog: {
-        findMany: jest.fn().mockResolvedValue([]),
-        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
-      $queryRaw: jest.fn().mockResolvedValue([{ ready: true }]),
-      $executeRaw: jest.fn().mockResolvedValue(3),
+      $queryRaw: vi.fn().mockResolvedValue([{ ready: true }]),
+      $executeRaw: vi.fn().mockResolvedValue(3),
       idempotencyRecord: {
-        findMany: jest.fn().mockResolvedValue([{ id: "idempotencyRecord-0" }]),
-        findFirst: jest.fn().mockResolvedValue(null),
-        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findMany: vi.fn().mockResolvedValue([{ id: "idempotencyRecord-0" }]),
+        findFirst: vi.fn().mockResolvedValue(null),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       invitation: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        findMany: jest.fn().mockResolvedValue(candidates),
-        updateMany: jest.fn(),
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue(candidates),
+        updateMany: vi.fn(),
       },
-      orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-      $transaction: jest.fn(),
+      orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+      $transaction: vi.fn(),
     },
   };
 });
@@ -80,14 +81,14 @@ import { cleanupAuthTokens } from "@/lib/auth/cleanup-auth-tokens";
 
 const mockedPrisma = prisma as unknown as {
   invitation: {
-    findMany: jest.Mock;
-    updateMany: jest.Mock;
+    findMany: Mock;
+    updateMany: Mock;
   };
-  orgAuditLog: { create: jest.Mock };
-  session: { findMany: jest.Mock; deleteMany: jest.Mock };
-  $queryRaw: jest.Mock;
-  $executeRaw: jest.Mock;
-  $transaction: jest.Mock;
+  orgAuditLog: { create: Mock };
+  session: { findMany: Mock; deleteMany: Mock };
+  $queryRaw: Mock;
+  $executeRaw: Mock;
+  $transaction: Mock;
 };
 
 function wireTxShim() {
@@ -105,7 +106,7 @@ function wireTxShim() {
 
 describe("stale invitation expiry in cleanupAuthTokens", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     wireTxShim();
   });
 

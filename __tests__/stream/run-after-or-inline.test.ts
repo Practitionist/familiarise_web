@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * of losing the transfer kick and the bell behind the idempotent early-return.
  */
 
-const after = jest.fn();
-jest.mock("next/server", () => ({ after: (fn: unknown) => after(fn) }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const after = vi.hoisted(() => vi.fn());
+vi.mock("next/server", () => ({ after: (fn: unknown) => after(fn) }));
 
 import { runAfterOrInline } from "../../lib/stream/run-after-or-inline";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("runAfterOrInline", () => {
   it("hands the callback to after() inside a request scope", async () => {
-    const fn = jest.fn(async () => undefined);
+    const fn = vi.fn(async () => undefined);
     await runAfterOrInline(fn);
     expect(after).toHaveBeenCalledWith(fn);
     expect(fn).not.toHaveBeenCalled();
@@ -27,7 +28,7 @@ describe("runAfterOrInline", () => {
     after.mockImplementationOnce(() => {
       throw new Error("`after` was called outside a request scope (E468)");
     });
-    const fn = jest.fn(async () => undefined);
+    const fn = vi.fn(async () => undefined);
     await runAfterOrInline(fn);
     expect(fn).toHaveBeenCalledTimes(1);
   });

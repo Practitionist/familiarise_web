@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,29 +12,36 @@
  * These tests pin the request shape and the 409 concurrent-duplicate handling.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-const rzp = {
-  ordersFetchPayments: jest.fn(),
-  paymentsFetchMultipleRefund: jest.fn(),
-};
+const rzp = vi.hoisted(() => ({
+  ordersFetchPayments: vi.fn(),
+  paymentsFetchMultipleRefund: vi.fn(),
+}));
 
-jest.mock("razorpay", () => {
-  return jest.fn().mockImplementation(() => ({
-    orders: {
-      fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
-    },
-    payments: {
-      fetchMultipleRefund: (...a: unknown[]) =>
-        rzp.paymentsFetchMultipleRefund(...a),
-    },
-  }));
+vi.mock("razorpay", () => {
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        orders: {
+          fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
+        },
+        payments: {
+          fetchMultipleRefund: (...a: unknown[]) =>
+            rzp.paymentsFetchMultipleRefund(...a),
+        },
+      };
+    }),
+  };
 });
 
-const mockReportSentryError = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
-  ...jest.requireActual("@/lib/observability/report"),
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/observability/report")>(
+    "@/lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => mockReportSentryError(...a),
 }));
 
@@ -44,7 +51,7 @@ import {
 } from "@/lib/payments/core/razorpay";
 import { RefundError } from "@/lib/payments/core/types";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 global.fetch = fetchMock as unknown as typeof fetch;
 
 const REFUND_BODY = {
@@ -71,8 +78,8 @@ function bodyOf(call = 0): Record<string, unknown> {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useRealTimers();
+  vi.clearAllMocks();
+  vi.useRealTimers();
   rzp.ordersFetchPayments.mockResolvedValue({
     count: 1,
     items: [{ id: "pay_captured", status: "captured" }],

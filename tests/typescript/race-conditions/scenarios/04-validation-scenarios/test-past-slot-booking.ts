@@ -18,7 +18,7 @@ import {
   generateMarkdownReport,
   resetBookingRegistry,
 } from "../../utilities/test-helpers.js";
-import { generateConsultantId } from "../../utilities/fixtures.js";
+import { generateExpertId } from "../../utilities/fixtures.js";
 import type { TestConfig, SummaryReport } from "../../utilities/types.js";
 
 async function runTest() {
@@ -29,7 +29,7 @@ async function runTest() {
     category: "04-validation-scenarios",
     concurrentUsers: 2,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 1,
     expectedErrors: 0,
@@ -41,16 +41,16 @@ async function runTest() {
   yesterday.setHours(10, 0, 0, 0);
   const pastSlot = yesterday.toISOString();
 
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = pastSlot;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(pastSlot).toLocaleString() + " (PAST)",
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     Note: "Lock mechanism still works, validation layer would reject in production",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts (lock-level)`,
   });
@@ -58,7 +58,7 @@ async function runTest() {
   const startTime = Date.now();
   const results = await executeConcurrentBookings(
     pastSlot,
-    consultantId,
+    expertId,
     config.concurrentUsers,
   );
   const duration = Date.now() - startTime;

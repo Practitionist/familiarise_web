@@ -1,55 +1,64 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Every `invoice.issued` producer sends one payload: the total with
  * `currency: "INR"`, and no `displayCurrency`.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-const mockDispatch = jest.fn(async () => ({ enqueuedCount: 1 }));
-jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
+const mockDispatch = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { enqueuedCount: 1 };
+  }),
+);
+vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: (...a: unknown[]) => mockDispatch(...(a as [])),
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({
-  notifyOrgInvoiceIssued: jest.fn(async () => []),
-  notifyOrgLicenseRenewalUpcoming: jest.fn(async () => []),
+vi.mock("@/lib/novu/org-workflows", () => ({
+  notifyOrgInvoiceIssued: vi.fn(async () => []),
+  notifyOrgLicenseRenewalUpcoming: vi.fn(async () => []),
 }));
-jest.mock("@/lib/email/senders/money", () => ({
-  sendOrgOperationalEmail: jest.fn(async () => undefined),
+vi.mock("@/lib/email/senders/money", () => ({
+  sendOrgOperationalEmail: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/payments/billing/consumer-invoice", () => ({
+vi.mock("@/lib/payments/billing/consumer-invoice", () => ({
   supplierStateCode: () => "29",
   SupplierStateMismatchError: class extends Error {},
 }));
-jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
-  generateOrgInvoiceNumber: jest.fn(async () => ({
-    invoiceNumber: "INV-2026-0007",
-    fiscalYear: "2026-27",
-  })),
+vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  generateOrgInvoiceNumber: vi.fn(async function () {
+    return {
+      invoiceNumber: "INV-2026-0007",
+      fiscalYear: "2026-27",
+    };
+  }),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-journal", () => ({
-  postInvoiceIssuedJournal: jest.fn(),
+vi.mock("@/lib/payments/billing/org-invoice-journal", () => ({
+  postInvoiceIssuedJournal: vi.fn(),
 }));
-jest.mock("@/lib/payments/billing/purchase-order-draw", () => ({
-  drawPurchaseOrder: jest.fn(),
-  drawCoveringPurchaseOrder: jest.fn(async () => null),
+vi.mock("@/lib/payments/billing/purchase-order-draw", () => ({
+  drawPurchaseOrder: vi.fn(),
+  drawCoveringPurchaseOrder: vi.fn(async () => null),
 }));
-jest.mock("@/lib/enterprise/transitions", () => ({
-  transitionOrgInvoice: jest.fn(async () => undefined),
+vi.mock("@/lib/enterprise/transitions", () => ({
+  transitionOrgInvoice: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/enterprise/system-events", () => ({
-  recordSystemEventSafe: jest.fn(async () => undefined),
+vi.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemEventSafe: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/pdf/supplier", () => ({
-  ...jest.requireActual("@/lib/pdf/supplier"),
+vi.mock("@/lib/pdf/supplier", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/pdf/supplier")>(
+    "@/lib/pdf/supplier",
+  )),
   platformSupplierForJob: () => ({ gstin: "29ABCDE1234F1Z5" }),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
   withCronLock: (
     _name: string,
@@ -58,7 +67,7 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
   ) => fn({ signal: new AbortController().signal }),
 }));
 /** A buyer an invoice can be issued to: a complete address and a GST state. */
-const mockTaxInfo = {
+const mockTaxInfo = vi.hoisted(() => ({
   legalName: "Acme Private Limited",
   gstin: null,
   gstStateCode: "29",
@@ -69,22 +78,32 @@ const mockTaxInfo = {
   registeredRegion: null,
   registeredPostalCode: "560035",
   registeredCountryCode: "IN",
-};
-const mockPartiesRead = {
-  findUniqueOrThrow: jest.fn(async () => ({
-    name: "Acme",
-    taxInfo: mockTaxInfo,
-    dataResidencyRegion: "IN",
-  })),
-};
+}));
+const mockPartiesRead = vi.hoisted(() => ({
+  findUniqueOrThrow: vi.fn(async function () {
+    return {
+      name: "Acme",
+      taxInfo: mockTaxInfo,
+      dataResidencyRegion: "IN",
+    };
+  }),
+}));
 
-const mockSubscriptions = jest.fn();
-const mockTx = {
+const mockSubscriptions = vi.hoisted(() => vi.fn());
+const mockTx = vi.hoisted(() => ({
   organization: mockPartiesRead,
-  billingSubscription: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  organizationInvoice: { create: jest.fn(async () => ({ id: "inv_sub" })) },
-};
-jest.mock("@/lib/prisma", () => ({
+  billingSubscription: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  organizationInvoice: {
+    create: vi.fn(async function () {
+      return { id: "inv_sub" };
+    }),
+  },
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     billingSubscription: {
@@ -121,24 +140,36 @@ beforeEach(() => {
 it("a manual invoice issued on creation names INR beside its total", async () => {
   const tx = {
     organization: {
-      findUnique: jest.fn(async () => ({
-        id: "org_1",
-        name: "Acme",
-        slug: "acme",
-        taxInfo: mockTaxInfo,
-        dataResidencyRegion: "IN",
-        billingAccountId: "ba_1",
-        invoiceNumberPrefix: null,
-        requiresPO: false,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "org_1",
+          name: "Acme",
+          slug: "acme",
+          taxInfo: mockTaxInfo,
+          dataResidencyRegion: "IN",
+          billingAccountId: "ba_1",
+          invoiceNumberPrefix: null,
+          requiresPO: false,
+        };
+      }),
     },
     organizationInvoice: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-        id: "inv_manual",
-        ...data,
-      })),
+      create: vi.fn(async function ({
+        data,
+      }: {
+        data: Record<string, unknown>;
+      }) {
+        return {
+          id: "inv_manual",
+          ...data,
+        };
+      }),
     },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   } as unknown as Tx;
 
   await createOrgInvoice(tx, {
@@ -163,30 +194,32 @@ it("a manual invoice issued on creation names INR beside its total", async () =>
 it("a draft issued by the platform names INR beside its total", async () => {
   const tx = {
     organization: mockPartiesRead,
-    invoiceLineItem: { findMany: jest.fn(async () => []) },
+    invoiceLineItem: { findMany: vi.fn(async () => []) },
     organizationInvoice: {
-      findFirst: jest.fn(async () => ({
-        id: "inv_draft",
-        status: "DRAFT",
-        invoiceNumber: "INV-2026-0003",
-        subtotalPaise: 50_000,
-        igstPaise: 9_000,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        totalPaise: 59_000,
-        placeOfSupply: "29",
-        hsnCode: "999293",
-        lineItems: [],
-        purchaseOrderId: null,
-        dueDate: new Date("2026-12-31T00:00:00Z"),
-        createdAt: new Date("2026-12-01T00:00:00Z"),
-        contractId: null,
-        organization: {
-          name: "Acme",
-          requiresPO: false,
-          dataResidencyRegion: "IN",
-        },
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "inv_draft",
+          status: "DRAFT",
+          invoiceNumber: "INV-2026-0003",
+          subtotalPaise: 50_000,
+          igstPaise: 9_000,
+          cgstPaise: 0,
+          sgstPaise: 0,
+          totalPaise: 59_000,
+          placeOfSupply: "29",
+          hsnCode: "999293",
+          lineItems: [],
+          purchaseOrderId: null,
+          dueDate: new Date("2026-12-31T00:00:00Z"),
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          contractId: null,
+          organization: {
+            name: "Acme",
+            requiresPO: false,
+            dataResidencyRegion: "IN",
+          },
+        };
+      }),
     },
   } as unknown as Tx;
 

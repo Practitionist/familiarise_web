@@ -1,23 +1,28 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // The payment emails name the booking's own type and expert, and the failed one
 // gives the gateway's reason in words, never the plan's own description.
 
-const mockRender = jest.fn(async (_args: Record<string, unknown>) => ({
-  subject: "s",
-  html: "h",
-  text: "t",
-}));
+import { describe, expect, it, vi } from "vitest";
+const mockRender = vi.hoisted(() =>
+  vi.fn(async function (_args: Record<string, unknown>) {
+    return {
+      subject: "s",
+      html: "h",
+      text: "t",
+    };
+  }),
+);
 
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/email", () => ({
   renderPaymentFailedEmail: (args: Record<string, unknown>) => mockRender(args),
   renderPaymentSuccessEmail: (args: Record<string, unknown>) =>
     mockRender(args),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/novu", () => ({}));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/novu", () => ({}));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import {
@@ -27,15 +32,17 @@ import {
 
 const db = {
   appointment: {
-    findUnique: jest.fn(async () => ({
-      appointmentType: "CONSULTATION",
-      consultation: {
-        consultationPlan: {
-          expertProfile: { user: { name: "Asha Rao" } },
+    findUnique: vi.fn(async function () {
+      return {
+        appointmentType: "CONSULTATION",
+        consultation: {
+          consultationPlan: {
+            expertProfile: { user: { name: "Asha Rao" } },
+          },
         },
-      },
-      mentorship: null,
-    })),
+        mentorship: null,
+      };
+    }),
   },
 } as unknown as Parameters<typeof preparePaymentFailedEmail>[1];
 
@@ -103,15 +110,17 @@ describe.each([
     mockRender.mockClear();
     await preparePaymentFailedEmail(payment, {
       appointment: {
-        findUnique: jest.fn(async () => ({
-          appointmentType: stored,
-          ...bookingWith(relation),
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            appointmentType: stored,
+            ...bookingWith(relation),
+          };
+        }),
       },
     } as unknown as Parameters<typeof preparePaymentFailedEmail>[1]);
     expect(mockRender.mock.calls[0][0]).toMatchObject({
       appointmentType: word,
-      consultantName: "Asha Rao",
+      expertName: "Asha Rao",
       retryUrl: expect.stringContaining(retryPath),
     });
   });
@@ -127,7 +136,7 @@ describe.each([
     );
     expect(mockRender.mock.calls[0][0]).toMatchObject({
       appointmentType: word,
-      consultantName: "Asha Rao",
+      expertName: "Asha Rao",
     });
   });
 });

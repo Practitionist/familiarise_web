@@ -1,40 +1,49 @@
-/** @jest-environment node */
-const mockHold = { id: "hold-1", caseId: "case-1", toValue: "pay-1" };
-jest.mock("../../lib/support/case-holds", () => ({
-  caseHoldEvents: jest.fn(async () => [mockHold]),
-  activeHolds: jest.fn((events: unknown[]) => events),
-  releaseAllCaseHolds: jest.fn(async () => [
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+const mockHold = vi.hoisted(() => ({
+  id: "hold-1",
+  caseId: "case-1",
+  toValue: "pay-1",
+}));
+vi.mock("../../lib/support/case-holds", () => ({
+  caseHoldEvents: vi.fn(async () => [mockHold]),
+  activeHolds: vi.fn((events: unknown[]) => events),
+  releaseAllCaseHolds: vi.fn(async () => [
     { holdId: "hold-1", paymentId: "pay-1" },
   ]),
 }));
-jest.mock("../../lib/backoffice/maintenance-gate", () => ({
-  assertMoneyDoorsOpen: jest.fn(async () => undefined),
+vi.mock("../../lib/backoffice/maintenance-gate", () => ({
+  assertMoneyDoorsOpen: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
-  recordOpsAction: jest.fn(async () => ({ id: "ops-1" })),
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
+  recordOpsAction: vi.fn(async function () {
+    return { id: "ops-1" };
+  }),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-const mockScheduled: (() => unknown)[] = [];
-jest.mock("../../lib/api/after-safe", () => ({
+const mockScheduled: (() => unknown)[] = vi.hoisted(() => []);
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (task: () => unknown) => {
     mockScheduled.push(task);
     return Promise.resolve();
   },
 }));
-const mockLeave = jest.fn(async (_caseId: string) => undefined);
-jest.mock("../../lib/stream/support-intervention", () => ({
+const mockLeave = vi.hoisted(() => vi.fn(async (_caseId: string) => undefined));
+vi.mock("../../lib/stream/support-intervention", () => ({
   leavePendingInterventions: (caseId: string) => mockLeave(caseId),
 }));
-const mockSync = jest.fn(async (_type: string, _id: string) => "unlocked");
-jest.mock("../../lib/stream/support-boundary", () => ({
+const mockSync = vi.hoisted(() =>
+  vi.fn(async (_type: string, _id: string) => "unlocked"),
+);
+vi.mock("../../lib/stream/support-boundary", () => ({
   syncSupportBoundary: (type: string, id: string) => mockSync(type, id),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
-  caseThreadPartyIds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
+  caseThreadPartyIds: vi.fn(async () => []),
 }));
 
 import type { Tx } from "../../lib/prisma";
@@ -71,18 +80,32 @@ function fakeTx(
 ) {
   return {
     supportCaseChatAccess: {
-      findMany: jest.fn(async () => liveGrants),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async () => liveGrants),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     supportCase: {
-      findUnique: jest.fn(async () => existing),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      findUniqueOrThrow: jest.fn(async () => ({ ...existing, events: [] })),
+      findUnique: vi.fn(async () => existing),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findUniqueOrThrow: vi.fn(async function () {
+        return { ...existing, events: [] };
+      }),
     },
-    supportCaseEvent: { create: jest.fn(async () => ({})) },
-    supportCaseMessage: { create: jest.fn(async () => ({})) },
+    supportCaseEvent: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    supportCaseMessage: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     supportFinancialRecommendation: {
-      findFirst: jest.fn(async () => openRecommendation),
+      findFirst: vi.fn(async () => openRecommendation),
     },
   } as unknown as Tx;
 }
@@ -97,7 +120,7 @@ const patch = (status: "RESOLVED" | "CLOSED" | "ESCALATED") => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockScheduled.length = 0;
 });
 
@@ -152,9 +175,9 @@ it.each([
   "refuses to release active holds with %s",
   async (_label, recommendation, grant, status, code) => {
     if (code.startsWith("MAINTENANCE"))
-      jest
-        .mocked(assertMoneyDoorsOpen)
-        .mockRejectedValueOnce(new OpsRefusal(code, "paused", 503));
+      vi.mocked(assertMoneyDoorsOpen, { deep: true }).mockRejectedValueOnce(
+        new OpsRefusal(code, "paused", 503),
+      );
     const tx = fakeTx(recommendation);
     const moved = await executePatchLifecycleTx(
       tx,
@@ -205,8 +228,8 @@ it("ends live chat grants in the same transaction and leaves and unlocks the cha
     fresh,
   );
   const db = tx as unknown as {
-    supportCaseChatAccess: { updateMany: jest.Mock };
-    supportCaseEvent: { create: jest.Mock };
+    supportCaseChatAccess: { updateMany: Mock };
+    supportCaseEvent: { create: Mock };
   };
   expect(db.supportCaseChatAccess.updateMany.mock.calls).toEqual([
     [

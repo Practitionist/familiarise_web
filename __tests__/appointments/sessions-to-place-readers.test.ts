@@ -3,7 +3,7 @@
  * projected through the appointments list's and the booking page's own
  * selects, so a column the count reads and a reader leaves out fails here.
  */
-import { projectRow } from "../fixtures/prisma-projection";
+import { describe, expect, it, vi } from "vitest";
 import {
   THIS_WEEK_1,
   THIS_WEEK_2,
@@ -11,9 +11,12 @@ import {
 } from "../fixtures/mentorship-plan-row";
 
 type Row = Record<string, unknown>;
-let mockStored: Row = {};
-const mockProjected = (args: Row) => projectRow(mockStored, args);
-jest.mock("@/lib/prisma", () => ({
+let mockStored: Row = vi.hoisted(() => ({}));
+const mockProjected = await vi.hoisted(async () => {
+  const { projectRow } = await import("../fixtures/prisma-projection");
+  return (args: Row) => projectRow(mockStored, args);
+});
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -22,13 +25,17 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-jest.mock("@/lib/appointments/report-anomalies", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").noAnomaliesModule(),
+vi.mock("@/lib/appointments/report-anomalies", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).noAnomaliesModule(),
 );
 
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
-import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 
 // Wednesday 7 October 2026, inside plan week 1.
@@ -37,14 +44,14 @@ const NOW = new Date("2026-10-07T06:00:00Z");
 /** The row as the expert's appointments list reads and maps it. */
 async function onTheList(stored: Row) {
   mockStored = stored;
-  const page = await readConsultantAppointmentsPage({
+  const page = await readExpertAppointmentsPage({
     expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
   });
   // The double answers the live and the past read alike; one copy is the row.
-  const [vm] = mapConsultantAppointments(
-    { consultantId: "cp-1", appointments: page.rows.slice(0, 1) },
+  const [vm] = mapExpertAppointments(
+    { expertId: "cp-1", appointments: page.rows.slice(0, 1) },
     NOW,
   );
   return vm;
@@ -55,7 +62,7 @@ async function onTheBookingPage(stored: Row) {
   mockStored = stored;
   const detail = await readAppointmentDetail("appt-1");
   if (!detail) throw new Error("the booking page read nothing");
-  return mapAppointmentDetail(detail, "consultant", NOW, "cp-1").vm;
+  return mapAppointmentDetail(detail, "expert", NOW, "cp-1").vm;
 }
 
 describe.each([

@@ -256,7 +256,7 @@ rows ≤ capacity; no duplicate Payment rows per user (idempotency keys).
 
 ```bash
 npx tsc --noEmit                          # types
-npx jest                                  # unit/integration (~1340 tests)
+npx vitest run                            # unit/integration (~1340 tests)
 npm run lint                              # eslint
 npm run dev & npm run test:chaos:api      # real-API chaos: categories 07 + 09
 npm run test:race                         # full race-condition harness

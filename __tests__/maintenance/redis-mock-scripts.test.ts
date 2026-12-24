@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the test Redis answers the two maintenance scripts as the Lua does: the
 // intent only rises, a publish is refused only below the stored revision, and an applied
 // publish reports whether a newer intent is already recorded.
 
+import { expect, it } from "vitest";
 import { MockRedis } from "@/lib/redis-mock";
 
 const KEYS = [

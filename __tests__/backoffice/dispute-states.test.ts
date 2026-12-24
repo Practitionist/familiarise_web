@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the list's summary count.
  */
 
+import { describe, expect, it } from "vitest";
 import { DisputeStatus } from "@prisma/client";
 
 import {

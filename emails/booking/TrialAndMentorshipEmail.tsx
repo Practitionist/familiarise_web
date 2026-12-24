@@ -1,0 +1,205 @@
+import * as React from "react";
+import { Button, Section, Text } from "react-email";
+import { EmailLayout } from "@/emails/components/EmailLayout";
+import {
+  button,
+  buttonContainer,
+  heading,
+  paragraph,
+} from "@/emails/components/styles";
+
+export type TrialAndMentorshipEmailKind =
+  | "TRIAL_COMPLETED"
+  | "TRIAL_CANCELLED"
+  | "SUBSCRIPTION_STARTED"
+  | "SUBSCRIPTION_RENEWED";
+
+export interface TrialAndMentorshipEmailProps {
+  kind: TrialAndMentorshipEmailKind;
+  recipientName?: string;
+  recipientRole?: "expert" | "learner";
+  planTitle: string;
+  expertName?: string;
+  learnerName?: string;
+  startsAtText?: string;
+  nextBatch?: number;
+  remainingSessions?: number;
+  dashboardUrl: string;
+  unsubscribeUrl?: string | null;
+}
+
+export function trialAndMentorshipSubject(
+  args: Pick<
+    TrialAndMentorshipEmailProps,
+    "kind" | "planTitle" | "learnerName" | "expertName"
+  >,
+): string {
+  switch (args.kind) {
+    case "TRIAL_COMPLETED":
+      return `Continue with ${args.expertName ?? "your expert"}: ${args.planTitle}`;
+    case "TRIAL_CANCELLED":
+      return `Trial cancelled: ${args.planTitle}`;
+    case "SUBSCRIPTION_STARTED":
+      return `Your mentorship is active: ${args.planTitle}`;
+    case "SUBSCRIPTION_RENEWED":
+      return `Next sessions ready to schedule: ${args.planTitle}`;
+  }
+}
+
+function renderNextCycleSummary(
+  expertName: string | undefined,
+  nextBatch: number,
+  remainingSessions: number | undefined,
+): string {
+  const batchText = nextBatch === 1 ? "session" : `${nextBatch} sessions`;
+  const remainingSuffix =
+    typeof remainingSessions === "number"
+      ? ` (${remainingSessions} remaining)`
+      : "";
+  return `: ${expertName ?? "your expert"} can now schedule your next ${batchText}${remainingSuffix}`;
+}
+
+function renderTrialAndMentorshipBody(args: {
+  kind: TrialAndMentorshipEmailKind;
+  recipientName?: string;
+  recipientRole?: "expert" | "learner";
+  planTitle: string;
+  expertName?: string;
+  learnerName?: string;
+  startsAtText?: string;
+  nextBatch?: number;
+  remainingSessions?: number;
+}): React.ReactNode {
+  const {
+    kind,
+    recipientName,
+    recipientRole,
+    planTitle,
+    expertName,
+    learnerName,
+    startsAtText,
+    nextBatch,
+    remainingSessions,
+  } = args;
+
+  const isExpertRecipient =
+    recipientRole === "expert" ||
+    (!recipientRole &&
+      Boolean(
+        recipientName &&
+        expertName &&
+        recipientName === expertName &&
+        learnerName,
+      ));
+
+  switch (kind) {
+    case "TRIAL_COMPLETED": {
+      const otherParty = isExpertRecipient
+        ? learnerName
+        : (expertName ?? learnerName);
+      return (
+        <Text style={paragraph}>
+          Your trial session for <strong>{planTitle}</strong>
+          {otherParty ? (
+            <>
+              {" "}
+              with <strong>{otherParty}</strong>
+            </>
+          ) : null}{" "}
+          has concluded.{" "}
+          {isExpertRecipient
+            ? "Open your dashboard to review session notes or follow up with your client."
+            : `Pick a plan to keep working with ${expertName ?? "your expert"}.`}
+        </Text>
+      );
+    }
+    case "TRIAL_CANCELLED":
+      return (
+        <Text style={paragraph}>
+          The trial session for <strong>{planTitle}</strong>
+          {startsAtText ? (
+            <>
+              {" "}
+              scheduled for <strong>{startsAtText}</strong>
+            </>
+          ) : null}{" "}
+          has been cancelled.
+        </Text>
+      );
+    case "SUBSCRIPTION_STARTED":
+      return (
+        <Text style={paragraph}>
+          Your mentorship <strong>{planTitle}</strong>
+          {expertName ? (
+            <>
+              {" "}
+              with <strong>{expertName}</strong>
+            </>
+          ) : null}{" "}
+          is active. View your scheduled sessions and shared resources from your
+          dashboard.
+        </Text>
+      );
+    case "SUBSCRIPTION_RENEWED":
+      return (
+        <Text style={paragraph}>
+          {/* True whether or not the last session is verified yet: it names what can be booked, never what was delivered. */}
+          <strong>{planTitle}</strong> is ready for its next sessions
+          {typeof nextBatch === "number"
+            ? renderNextCycleSummary(expertName, nextBatch, remainingSessions)
+            : null}
+          .
+        </Text>
+      );
+  }
+}
+
+export function TrialAndMentorshipEmail({
+  kind,
+  recipientName = "there",
+  recipientRole,
+  planTitle,
+  expertName,
+  learnerName,
+  startsAtText,
+  nextBatch,
+  remainingSessions,
+  dashboardUrl,
+  unsubscribeUrl,
+}: Readonly<TrialAndMentorshipEmailProps>) {
+  const subject = trialAndMentorshipSubject({
+    kind,
+    planTitle,
+    learnerName,
+    expertName,
+  });
+
+  return (
+    <EmailLayout preview={subject} unsubscribeUrl={unsubscribeUrl}>
+      <Text style={heading}>{subject}</Text>
+      <Text style={paragraph}>Hi {recipientName},</Text>
+
+      {renderTrialAndMentorshipBody({
+        kind,
+        recipientName,
+        recipientRole,
+        planTitle,
+        expertName,
+        learnerName,
+        startsAtText,
+        nextBatch,
+        remainingSessions,
+      })}
+
+      <Section style={buttonContainer}>
+        <Button style={button} href={dashboardUrl}>
+          {kind === "TRIAL_COMPLETED" && recipientRole !== "expert"
+            ? `Continue with ${expertName ?? "your expert"}`
+            : "Open dashboard"}
+        </Button>
+      </Section>
+    </EmailLayout>
+  );
+}
+
+export default TrialAndMentorshipEmail;

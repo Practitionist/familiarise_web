@@ -1,12 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1471 — `scripts/earnings/release-earnings.ts` is the module every scheduled
  * entry point imports (the GitHub Actions job, the `/api/cleanup` twin, the
  * admin system-jobs runner), and until this change its queries touched only
- * `consultantEarnings`. `OrganizationEarnings` rows therefore never left
+ * `expertEarnings`. `OrganizationEarnings` rows therefore never left
  * PENDING, and `createOrgPayoutBatch` — which selects READY rows only — could
  * never pick up a host organisation's retained share through any scheduled
  * path.
@@ -16,10 +16,23 @@
  * PENDING row still inside its hold is not.
  */
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
 }));
 
@@ -58,22 +71,22 @@ const ORG_ROWS: OrgEarningRow[] = [
 
 const releasedIds: string[] = [];
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      aggregate: jest.fn().mockResolvedValue({ _count: 0, _sum: {} }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      aggregate: vi.fn().mockResolvedValue({ _count: 0, _sum: {} }),
     },
     organizationEarnings: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
     },
     // No declared incident is waiting for its enumeration.
     platformIncident: { findMany: async () => [] },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn().mockResolvedValue(undefined),
+    $transaction: vi.fn(),
+    $disconnect: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
@@ -81,14 +94,14 @@ import prisma from "@/lib/prisma";
 import { releaseEarningsFromHold } from "@/scripts/earnings/release-earnings";
 
 const mockedPrisma = prisma as unknown as {
-  expertEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
-  organizationEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
-  $transaction: jest.Mock;
+  expertEarnings: { findMany: Mock; updateMany: Mock };
+  organizationEarnings: { findMany: Mock; updateMany: Mock };
+  $transaction: Mock;
 };
 
 describe("#1471 — release-earnings releases host-organization earnings", () => {
   afterEach(() => {
-    // The consultant arm is a stubbed empty table except where a case
+    // The expert arm is a stubbed empty table except where a case
     // installs its own; restore it whether or not that case passed.
     mockedPrisma.expertEarnings.findMany.mockResolvedValue([]);
     mockedPrisma.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
@@ -133,7 +146,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     expect(result.success).toBe(true);
     expect(result.organizationEarningsReleased).toBe(1);
     expect(releasedIds).toEqual(["oe_past_hold"]);
-    // The consultant count keeps its original meaning (#1471).
+    // The expert count keeps its original meaning.
     expect(result.releasedCount).toBe(0);
   });
 
@@ -148,11 +161,11 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     );
   });
 
-  it("never claims a null-hold row (#1766 — an undelivered subscription tranche)", async () => {
+  it("never claims a null-hold row (#1766 — an undelivered mentorship tranche)", async () => {
     // `holdUntilAt <= now` is NULL-safe in SQL: a NULL never compares true. The
     // table stub applies the same three-valued rule so the pin fails the day
     // the predicate is rewritten in a way that matches an unstamped tranche.
-    const consultantRows = [
+    const expertRows = [
       {
         id: "ce_stamped_past",
         status: "PENDING",
@@ -171,17 +184,17 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
       },
     ];
     const claimed: string[] = [];
-    const consultantMocks = mockedPrisma.expertEarnings;
-    consultantMocks.findMany.mockImplementation(
+    const expertMocks = mockedPrisma.expertEarnings;
+    expertMocks.findMany.mockImplementation(
       async (args: { where: { status: string; holdUntilAt: { lte: Date } } }) =>
-        consultantRows.filter(
+        expertRows.filter(
           (r) =>
             r.status === args.where.status &&
             r.holdUntilAt !== null &&
             r.holdUntilAt.getTime() <= args.where.holdUntilAt.lte.getTime(),
         ),
     );
-    consultantMocks.updateMany.mockImplementation(
+    expertMocks.updateMany.mockImplementation(
       async (args: { where: { id: { in: string[] } } }) => {
         claimed.push(...args.where.id.in);
         return { count: args.where.id.in.length };

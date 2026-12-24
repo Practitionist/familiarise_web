@@ -40,7 +40,7 @@ The automatic whole-booking cancellation path currently supports at most eight l
 
 Larger bookings remain unsupported by this maintenance action and require a separately reviewed cancellation procedure. No ready large-roster procedure is implied. An oversized queued booking remains pending with a visible error while other items can rotate; it must not be marked completed, partially cancelled or silently dropped. Verify supported-size execution against the deployed runtime before using this action operationally.
 
-Tests that mock `@sentry/nextjs` and assert captures also mock `@sentry/core` with `jest.requireMock("@sentry/nextjs")`. Native workers and framework handlers then use the same asserted telemetry functions.
+Tests that mock `@sentry/nextjs` and assert captures also mock `@sentry/core` with `vi.importMock("@sentry/nextjs")`. Native workers and framework handlers then use the same asserted telemetry functions.
 
 ## Job history and messaging retention
 

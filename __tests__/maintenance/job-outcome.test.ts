@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, it, vi } from "vitest";
 import { jobOutcome } from "../../lib/cron/job-outcome";
 import { statusFor } from "../../lib/cron/cleanup-route";
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({}));
-jest.mock("../../lib/maintenance-cron", () => ({}));
-jest.mock("@sentry/nextjs", () => ({}));
+vi.mock("../../lib/cron/with-cron-lock", () => ({}));
+vi.mock("../../lib/maintenance-cron", () => ({}));
+vi.mock("@sentry/nextjs", () => ({}));
 
 describe("job outcomes", () => {
   it.each([

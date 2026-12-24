@@ -9,7 +9,7 @@ import {
 } from "@/utils/schedule/weekly-projection";
 
 /**
- * #1320 — "is this booking window inside the consultant's published
+ * "is this booking window inside the expert's published
  * availability?" answered against the UNION of their rows, not one row.
  * Pure, so checkout's validation and the tests share one implementation.
  */
@@ -82,11 +82,11 @@ export function findUncoveredAtomIn(
 }
 
 /**
- * The rows that actually publish availability for one consultant over
- * [start, end). ScheduleType is exclusive — a consultant is WEEKLY xor CUSTOM —
+ * The rows that actually publish availability for one expert over
+ * [start, end). ScheduleType is exclusive — an expert is WEEKLY xor CUSTOM —
  * so the inactive arm contributes nothing, exactly as the expert-page
  * allocation route already filters it. Reading the dormant arm would let a
- * stale row from a consultant's previous schedule mode cover an atom no
+ * stale row from an expert's previous schedule mode cover an atom no
  * surface offers.
  */
 export interface PublishedCoverage {
@@ -110,12 +110,12 @@ export async function loadPublishedCoverage(
     Tx,
     "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
   >,
-  consultantProfileId: string,
+  expertProfileId: string,
   start: Date,
   end: Date,
 ): Promise<PublishedCoverage> {
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: { scheduleType: true, deletedAt: true },
   });
   // A soft-deleted expert publishes nothing, whatever rows survived the
@@ -129,20 +129,20 @@ export async function loadPublishedCoverage(
   const storedWeekly =
     scheduleType === "WEEKLY"
       ? await db.availabilityWindowWeekly.findMany({
-          where: { expertProfileId: consultantProfileId },
+          where: { expertProfileId },
           select: WEEKLY_COVERAGE_SELECT,
         })
       : [];
   const { usable: weeklyRows, refused } = partitionWeeklyRows(storedWeekly);
   reportIncompleteWeeklyRows(refused, {
     op: "load-published-coverage",
-    expertProfileId: consultantProfileId,
+    expertProfileId,
   });
   const customRows =
     scheduleType === "CUSTOM"
       ? await db.availabilityWindowCustom.findMany({
           where: {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             startsAt: { lt: end },
             endsAt: { gt: start },
           },

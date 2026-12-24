@@ -4,15 +4,24 @@
  * host-only states and the learner's one look.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: toastMock }),
 }));
 
-jest.mock("../../hooks/scheduling/useCalendarData", () => ({
+vi.mock("../../hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => calendarData,
 }));
 
-jest.mock("../../hooks/scheduling/useScheduling", () => ({
+vi.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
   useEventSlotAllocation: (options: Record<string, unknown>) => {
     allocationOptions = options;
@@ -73,33 +82,33 @@ function openDays(): Map<number, ServerCell> {
   return map;
 }
 
-const toastMock = jest.fn();
+const toastMock = vi.hoisted(() => vi.fn());
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
 /** What the grid last handed the allocation hook. */
-let allocationOptions: Record<string, unknown> = {};
+let allocationOptions: Record<string, unknown> = vi.hoisted(() => ({}));
 
 beforeEach(() => {
   toastMock.mockClear();
   window.sessionStorage.clear();
   calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "consultant-1", name: "Ada" },
     serverCells: openDays(),
     cellsWindow: null,
     availableSlots: [],
     eventSlots: [],
     eventTentativeSlots: [],
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
     error: null,
     eventSlotsFailed: false,
     availabilityFreshness: { freshness: "unknown", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchEventSlots: jest.fn(),
-    refetchAvailability: jest.fn(),
+    refetch: vi.fn(),
+    refetchEventSlots: vi.fn(),
+    refetchAvailability: vi.fn(),
   };
   allocation = {
     selectedSlots: [],
@@ -107,14 +116,14 @@ beforeEach(() => {
     isValid: true,
     validationErrors: [],
     requiredSlots: 2,
-    toggleSlot: jest.fn(),
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
-    setSelectedSlots: jest.fn(),
-    manualAllocate: jest.fn(),
-    autoAllocate: jest.fn(),
+    toggleSlot: vi.fn(),
+    clearSlots: vi.fn(),
+    removeSlots: vi.fn(),
+    setSelectedSlots: vi.fn(),
+    manualAllocate: vi.fn(),
+    autoAllocate: vi.fn(),
     partialOffer: null,
-    dismissPartialOffer: jest.fn(),
+    dismissPartialOffer: vi.fn(),
     slotLimits: { slotsPerSession: 2, maxSlots: 10, totalSessions: 5 },
     canAddSlot: () => true,
   };
@@ -124,7 +133,7 @@ beforeEach(() => {
 function gridElement(overrides: Partial<UnifiedCalendarProps> = {}) {
   return (
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="consultant-1"
       eventType="consultation"
       eventId="consultation-1"
       mode="allocate"
@@ -392,7 +401,7 @@ describe("UnifiedCalendar hover ghost", () => {
     expect(ghost[0].textContent).toMatch(/^New session · 10:00 am – 11:00 am$/);
 
     fireEvent.click(tenAm);
-    const toggleSlot = allocation.toggleSlot as jest.Mock;
+    const toggleSlot = allocation.toggleSlot as Mock;
     expect(toggleSlot).toHaveBeenCalledTimes(1);
     const [, group] = toggleSlot.mock.calls[0] as [
       unknown,
@@ -450,7 +459,7 @@ describe("UnifiedCalendar whole-session deselect", () => {
     fireEvent.click(cellButton(at(12, 11, 30)));
 
     expect(allocation.toggleSlot).not.toHaveBeenCalled();
-    const removeSlots = allocation.removeSlots as jest.Mock;
+    const removeSlots = allocation.removeSlots as Mock;
     expect(removeSlots).toHaveBeenCalledTimes(1);
     const removed = (removeSlots.mock.calls[0][0] as { startTime: Date }[]).map(
       (slot) => slot.startTime.getTime(),
@@ -493,8 +502,8 @@ describe("UnifiedCalendar N fit", () => {
     calendarData.serverCells = cells;
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
-        eventType="subscription"
+        expertId="consultant-1"
+        eventType="mentorship"
         eventId="subscription-1"
         mode="allocate"
         sessionDurationInHours={1}
@@ -607,7 +616,7 @@ describe("UnifiedCalendar session tray", () => {
       within(tray).getByRole("button", { name: /^Remove session 2/ }),
     );
     const removed = (
-      (allocation.removeSlots as jest.Mock).mock.calls[0][0] as {
+      (allocation.removeSlots as Mock).mock.calls[0][0] as {
         startTime: Date;
       }[]
     ).map((slot) => slot.startTime.getTime());
@@ -617,7 +626,7 @@ describe("UnifiedCalendar session tray", () => {
   it("holds the save actions, and leaves the legend to the Key button", () => {
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="consultation"
         eventId="consultation-1"
         mode="allocate"
@@ -649,7 +658,7 @@ describe("UnifiedCalendar context row", () => {
     calendarData.leadMs = 2 * 60 * 60 * 1000;
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="consultant-1"
         eventType="class"
         eventId="class-1"
         mode="allocate"
@@ -714,7 +723,7 @@ describe("UnifiedCalendar booking dates", () => {
       schedulingTimezone: ZONE,
     };
     renderGrid({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "subscription-1",
       sessionDurationInHours: 1,
       sessionsPerWeek: 2,
@@ -777,7 +786,7 @@ describe("UnifiedCalendar ways forward", () => {
   const tray = () => screen.getByTestId("session-tray");
   /** A mentorship whose plan week is Mon 10 to Sun 16 Jun, all of it loaded. */
   const PLAN_WEEK: Partial<UnifiedCalendarProps> = {
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "subscription-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 3,
@@ -952,7 +961,7 @@ describe("UnifiedCalendar ways forward", () => {
       );
 
       fireEvent.click(lunch);
-      const [, group] = (allocation.toggleSlot as jest.Mock).mock.calls[0] as [
+      const [, group] = (allocation.toggleSlot as Mock).mock.calls[0] as [
         unknown,
         { startTime: Date }[],
       ];
@@ -1059,7 +1068,7 @@ describe("UnifiedCalendar ways forward", () => {
         fireEvent.click(outside() as HTMLElement);
         expect(allocationOptions.allowOverride).toBeUndefined();
         const removed = (
-          (allocation.removeSlots as jest.Mock).mock.calls[0][0] as {
+          (allocation.removeSlots as Mock).mock.calls[0][0] as {
             startTime: Date;
           }[]
         ).map((slot) => slot.startTime.getTime());
@@ -1097,7 +1106,7 @@ describe("UnifiedCalendar ways forward", () => {
       const link = within(tray()).getByRole("link", { name: /^Edit my hours/ });
       expect(link).toHaveAttribute(
         "href",
-        "/dashboard/consultant/consultant-1/availability",
+        "/dashboard/expert/consultant-1/availability",
       );
       expect(link).toHaveAttribute("target", "_blank");
       expect(link.getAttribute("rel")).toContain("noopener");
@@ -1262,7 +1271,7 @@ describe("UnifiedCalendar saved picks", () => {
     );
   const restored = () =>
     (
-      (allocation.setSelectedSlots as jest.Mock).mock.calls[0]?.[0] as
+      (allocation.setSelectedSlots as Mock).mock.calls[0]?.[0] as
         { startTime: Date }[] | undefined
     )?.map((slot) => slot.startTime.getTime());
 
@@ -1296,7 +1305,7 @@ describe("UnifiedCalendar saved picks", () => {
 
   it("clears the draft and the picks on Cancel", () => {
     allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
-    const onClose = jest.fn();
+    const onClose = vi.fn();
     renderGrid({ showAllocationButtons: true, onClose });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(stored()).toBeNull();
@@ -1363,14 +1372,14 @@ describe("UnifiedCalendar saved picks", () => {
   it("brings back picks placed outside the hours with the switch on, only where it is offered", () => {
     // A mentorship: a 1:1 this far ahead is past its booking horizon.
     const plan: Partial<UnifiedCalendarProps> = {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "subscription-1",
       sessionDurationInHours: 1,
     };
     // 12:00 to 13:00 on Wed 12 Jun is the closed lunch hour.
     const storeOutside = () =>
       window.sessionStorage.setItem(
-        "scheduling-picks:subscription:subscription-1",
+        "scheduling-picks:mentorship:subscription-1",
         JSON.stringify({
           starts: [at(12, 12), at(12, 12, 30)].map((start) =>
             new Date(start).toISOString(),
@@ -1394,7 +1403,7 @@ describe("UnifiedCalendar saved picks", () => {
     view.unmount();
     allocation.selectedSlots = [];
 
-    (allocation.setSelectedSlots as jest.Mock).mockClear();
+    (allocation.setSelectedSlots as Mock).mockClear();
     storeOutside();
     renderGrid(plan);
     expect(restored()).toEqual([]);
@@ -1406,7 +1415,7 @@ describe("UnifiedCalendar saved picks", () => {
 
   it("treats a restored pick in a week not loaded as unverified: the override goes with it, the switch does not remove it", () => {
     const plan: Partial<UnifiedCalendarProps> = {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "subscription-1",
       sessionDurationInHours: 1,
       outsideHoursAllowed: true,
@@ -1414,7 +1423,7 @@ describe("UnifiedCalendar saved picks", () => {
     // Thu 20 Jun, a week the grid has not loaded; the switch was on.
     const later = [at(20, 12), at(20, 12, 30)];
     window.sessionStorage.setItem(
-      "scheduling-picks:subscription:subscription-1",
+      "scheduling-picks:mentorship:subscription-1",
       JSON.stringify({
         starts: later.map((start) => new Date(start).toISOString()),
         outsideHours: true,
@@ -1439,7 +1448,7 @@ describe("UnifiedCalendar saved picks", () => {
   });
 
   describe("what the host is told", () => {
-    const onUnsavedPicksChange = jest.fn();
+    const onUnsavedPicksChange = vi.fn();
     const told = () =>
       onUnsavedPicksChange.mock.calls[
         onUnsavedPicksChange.mock.calls.length - 1
@@ -1468,7 +1477,7 @@ describe("UnifiedCalendar saved picks", () => {
     });
 
     it("says the picks are not kept when the browser refuses to store them", () => {
-      const refuse = jest
+      const refuse = vi
         .spyOn(Storage.prototype, "setItem")
         .mockImplementation(() => {
           throw new Error("quota");
@@ -1565,7 +1574,7 @@ describe("UnifiedCalendar host-only states", () => {
 });
 
 describe("UnifiedCalendar learner's grid", () => {
-  const onPainted = jest.fn();
+  const onPainted = vi.fn();
   // 09:00–10:00 open, 10:00–11:00 booked, 11:00 too soon, 11:30 limit reached.
   const RUN = [at(12, 10), at(12, 10, 30), at(12, 11), at(12, 11, 30)];
 

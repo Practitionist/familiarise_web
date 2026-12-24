@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,16 @@
  * by any actor. A day range and the staff-refunds preset narrow the same read.
  */
 
-const findMany = jest.fn(async (_a: unknown) => []);
-const groupBy = jest.fn(
-  async (_a: unknown): Promise<{ action: string; targetKind: string }[]> => [],
+import { describe, expect, it, vi } from "vitest";
+const findMany = vi.hoisted(() => vi.fn(async (_a: unknown) => []));
+const groupBy = vi.hoisted(() =>
+  vi.fn(
+    async (
+      _a: unknown,
+    ): Promise<{ action: string; targetKind: string }[]> => [],
+  ),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: {

@@ -1,4 +1,4 @@
-// AUTO mode. Owns its whole envelope: consultant then consultee lock, reads
+// AUTO mode. Owns its whole envelope: expert then learner lock, reads
 // and search outside the write transaction, the short write, then release.
 
 import prisma from "@/lib/prisma";
@@ -14,9 +14,9 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  lockConsulteeBooking,
-  renewConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  renewLearnerBooking,
+  unlockLearnerBooking,
   tryLockSlotBatch,
   unlockSlotInterval,
   type ApprovalLock,
@@ -50,9 +50,8 @@ import {
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
 import {
-  getConsulteeUserId,
-  getEventRelationField,
-  getConsultantProfileId,
+  getLearnerUserId,
+  getExpertProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
   updateEventStatus,
@@ -146,12 +145,12 @@ export async function autoAllocate(
   );
   if (replay) return replay;
 
-  // Pre-fetch consultantProfileId for lock key (lightweight, outside transaction)
-  const consultantProfileId = await getConsultantProfileId(eventType, eventId);
-  if (!consultantProfileId) {
+  // Pre-fetch expertProfileId for lock key (lightweight, outside transaction)
+  const expertProfileId = await getExpertProfileId(eventType, eventId);
+  if (!expertProfileId) {
     return {
       success: false,
-      error: `${eventType} not found or has no consultant`,
+      error: `${eventType} not found or has no expert`,
       errorCode: "NOT_FOUND",
       httpStatus: 400,
     };
@@ -161,18 +160,18 @@ export async function autoAllocate(
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
-    consultantProfileId,
+    expertProfileId,
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
-  // Lock order: consultant → consultee → slot batch. The consultee key (one
+  // Lock order: expert → learner → slot batch. The learner key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is never refused while a
   // search (first or re-search) runs.
-  let consulteeLock: ApprovalLock | null = null;
+  let learnerLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
   try {
-    const consulteeLockUserId = await getConsulteeUserId(eventType, eventId);
+    const learnerLockUserId = await getLearnerUserId(eventType, eventId);
 
     // #837 TOCTOU — the pre-lock replay check can miss a concurrent first
     // submit that stamped its key while we waited on the lock. Re-check now
@@ -187,7 +186,7 @@ export async function autoAllocate(
 
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
-    // #1766 — a subscription decides after its rows are read: with held
+    // a mentorship decides after its rows are read: with held
     // sessions the next cycle appends, so the flag is ignored there.
     if (mustBeUnscheduled(eventType, initialAllocation)) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
@@ -204,19 +203,13 @@ export async function autoAllocate(
       throw new AllocationNotFoundError(`${eventType} not found`);
     }
 
-    const {
-      consultant,
-      config,
-      consulteeUserId,
-      organizationId,
-      planId,
-      settled,
-    } = eventData;
+    const { expert, config, learnerUserId, organizationId, planId, settled } =
+      eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
 
     // CRITICAL FIX: Check for existing appointments to detect reschedule scenario
     // If tentative slots exist, this is a reschedule and we should preserve the original slot count
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     const existingAppointments: AppointmentWithSlots[] =
       await prisma.appointment.findMany({
         where: {
@@ -285,12 +278,12 @@ export async function autoAllocate(
           slotsPerCall,
         )
       : 0;
-    if (initialAllocation && eventType === "subscription" && !isTopUp) {
+    if (initialAllocation && eventType === "mentorship" && !isTopUp) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }
     /**
      * The answer a top-up gives when it writes nothing — the plan is already
-     * whole, or the consultant's availability still has no room for the rest.
+     * whole, or the expert's availability still has no room for the rest.
      * `placedSessions` is this run's placements, hence 0; the notification
      * suppressor fires on `noChange` before any template can read it.
      */
@@ -312,7 +305,7 @@ export async function autoAllocate(
     };
 
     // Guard: reject re-allocation when event is already fully scheduled.
-    // Applies to all event types (webinar, class, subscription) to prevent
+    // Applies to all event types (webinar, class, mentorship) to prevent
     // concurrent auto-allocate calls from creating duplicate session sets.
     // For in-progress reallocation (recurring only), only count FUTURE confirmed slots.
     if (!isReschedule && existingNonTentativeSlotCount > 0) {
@@ -412,18 +405,18 @@ export async function autoAllocate(
     const preference = await findAllocationPreference(releasedOccurrenceIds);
 
     // Every profile these times make busy (host, ACCEPTED co-hosts, an expert
-    // consultee's own calendar), locked as one atomic batch after the search.
+    // learner's own calendar), locked as one atomic batch after the search.
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      expertProfileId: consultantProfileId,
-      consulteeUserId,
+      expertProfileId,
+      learnerUserId,
     });
     // The plan has a co-host exactly when the batch of a webinar or class holds
     // a second profile, so a plan without one reads nothing more.
     const hasCohosts =
       (eventType === "webinar" || eventType === "class") &&
-      batchProfiles.some((id) => id !== consultantProfileId);
+      batchProfiles.some((id) => id !== expertProfileId);
     // One search budget for the co-hosts' time, the first search and every
     // re-search, cut from what the request has left, so no re-search starts
     // the write could not follow.
@@ -456,15 +449,15 @@ export async function autoAllocate(
       try {
         selectedSlots = await findAvailableSlots(
           prisma,
-          consultant,
+          expert,
           requiredSlots,
           slotsPerCall,
           eventType,
           config,
           appointmentIdsToExclude,
           existingAppointments,
-          consulteeUserId, // #898 — pick slots free for the consultee too
-          consultantProfileId,
+          learnerUserId, // #898 — pick slots free for the consultee too
+          expertProfileId,
           preference,
           eventId, // #1194 — names the event in the row-truncation warning
           // #1206 — never on a reschedule: its tentative rows ARE the sessions
@@ -481,7 +474,7 @@ export async function autoAllocate(
         // search could place NOTHING. For the hourly top-up sweep that is the
         // ordinary answer ("still no room"), not a refusal worth reporting; a
         // top-up WITHOUT allowPartial keeps the typed SLOT_SHORTAGE so the
-        // consultant's dialog can still offer to place what fits.
+        // expert's dialog can still offer to place what fits.
         if (isTopUp && allowPartial && error instanceof SlotShortageError) {
           return topUpNoChange();
         }
@@ -501,15 +494,15 @@ export async function autoAllocate(
         eventType,
         eventId,
         selectedSlots,
-        consultant,
+        expert,
         config,
         appointmentIdsToExclude,
-        // #676 AE-1 — also check the consultee's calendar
+        // #676 AE-1 — also check the learner's calendar
         {
-          consulteeUserId,
+          learnerUserId,
           excludeOccurrenceIds: occurrenceIdsToExclude,
-          // Co-host arm: the consultant's own ACCEPTED seats occupy too.
-          expertProfileId: consultantProfileId,
+          // Co-host arm: the expert's own ACCEPTED seats occupy too.
+          expertProfileId,
           leadTimeMs,
         },
       );
@@ -524,9 +517,9 @@ export async function autoAllocate(
         throw validationRefusal(validation.errors);
       }
 
-      if (consulteeLockUserId) {
-        consulteeLock = await lockConsulteeBooking(
-          consulteeLockUserId,
+      if (learnerLockUserId) {
+        learnerLock = await lockLearnerBooking(
+          learnerLockUserId,
           ALLOCATION_GRANT_TTL_MS,
           allocatorLockWait(deadline),
         );
@@ -540,23 +533,23 @@ export async function autoAllocate(
         slotGrant = batch.grant;
         break;
       }
-      if (consulteeLock) {
-        await unlockConsulteeBooking(consulteeLock);
-        consulteeLock = null;
+      if (learnerLock) {
+        await unlockLearnerBooking(learnerLock);
+        learnerLock = null;
       }
       if (research >= MAX_ALLOCATION_RESEARCHES || searchBudget.exhausted())
         throw new AllocationRaceError();
       heldSlotStarts.push(...heldSlotStartsOf(batch.heldKeys));
     }
 
-    // #1206 — whole sessions, the unit the consultant and the consultee both
+    // whole sessions, the unit the expert and the learner both
     // read. `findAvailableSlots` only ever emits complete sessions, so both
     // divisions are exact. A partial run leaves the request APPROVED with
     // fewer sessions than the plan; the shortfall is derived here and at
     // read time, never stored.
     //
     // A top-up reports against the PLAN rather than against this run,
-    // because that is what the consultee's notice has to say: the sessions
+    // because that is what the learner's notice has to say: the sessions
     // already on their calendar count as scheduled, and the shortfall is
     // what is left after this run adds to them.
     const alreadyScheduledSessions = isTopUp
@@ -580,7 +573,7 @@ export async function autoAllocate(
           tx,
           selectedSlots,
           batchProfiles,
-          consulteeUserId,
+          learnerUserId,
           () => new AllocationRaceError(),
         );
         // #1692 — per-event serialisation first, so every re-check below
@@ -621,16 +614,16 @@ export async function autoAllocate(
           tx,
         ).revalidateConflicts(
           selectedSlots,
-          consultant.userId,
+          expert.userId,
           appointmentIdsToExclude,
-          consulteeUserId,
+          learnerUserId,
           occurrenceIdsToExclude,
-          consultantProfileId,
+          expertProfileId,
         );
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
         }
-        await assertSlotsStillPublished(tx, consultantProfileId, selectedSlots);
+        await assertSlotsStillPublished(tx, expertProfileId, selectedSlots);
 
         // AE-2 (#784) — a webinar/class co-host is not a slot participant, so
         // nothing else here can see their clash. Checked in-txn, next to the
@@ -674,7 +667,7 @@ export async function autoAllocate(
           // A group event's learners live ONLY on the slot↔user M2M, and the
           // ids normally come out of the rows the delete freed. With nothing
           // freed, read them off the surviving sessions instead, or the new
-          // ones would have no attendees. A subscription's consultee is
+          // ones would have no attendees. A mentorship's learner is
           // connected by createAppointments, so it needs no such read.
           if (eventType === "class") {
             enrolledUserIds = await collectEventParticipantIds(
@@ -705,8 +698,8 @@ export async function autoAllocate(
           eventType,
           eventId,
           selectedSlots,
-          consultant.userId,
-          consulteeUserId,
+          expert.userId,
+          learnerUserId,
           config,
           organizationId,
           reusableAppointmentId, // #898 — REUSE preserved 1:1 appointment
@@ -727,7 +720,7 @@ export async function autoAllocate(
             tx,
             appointments,
             enrolledUserIds,
-            consultant.userId,
+            expert.userId,
             organizationId,
           );
         }
@@ -753,7 +746,7 @@ export async function autoAllocate(
           excludeRescheduleRequestId,
         );
         await txOptions.inTx?.(tx, {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           freedWindows: isReschedule ? freedWindows : [],
           placed: appointments.flatMap((a) => a.occurrences ?? []),
         });
@@ -784,7 +777,7 @@ export async function autoAllocate(
           deletedAppointmentIds, // AE-4
           stagedNotices,
           datesSet: await stageDatesSet(tx, eventType, appointments[0]),
-          // #1206 — the counts the toast, the consultee notice and the
+          // the counts the toast, the learner notice and the
           // hourly retry sweep all read.
           ...(partialPlacement
             ? {
@@ -800,14 +793,14 @@ export async function autoAllocate(
         budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
+          await renewLearnerBooking(learnerLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },
     );
   } finally {
     if (slotGrant) await unlockSlotInterval(slotGrant);
-    if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) await unlockLearnerBooking(learnerLock);
     await unlockAutoAllocate(lock);
   }
 }

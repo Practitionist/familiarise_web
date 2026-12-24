@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,20 +11,21 @@
  * reviewed, not by the report's own id) and for who took the last action.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     moderationReport: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
-      groupBy: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      groupBy: vi.fn(async () => []),
     },
   },
 }));
@@ -33,8 +34,8 @@ import { GET } from "../../app/api/staff/moderation/reports/route";
 import { requireBackofficeSurface } from "../../lib/auth-helpers";
 import prisma from "../../lib/prisma";
 
-const mockedAuth = requireBackofficeSurface as jest.Mock;
-const findMany = prisma.moderationReport.findMany as jest.Mock;
+const mockedAuth = requireBackofficeSurface as Mock;
+const findMany = prisma.moderationReport.findMany as Mock;
 
 const req = () =>
   new Request(
@@ -76,7 +77,7 @@ const reviewReportRow = () => ({
     id: "rev-1",
     rating: 1,
     reviewDescription: "Terrible, would not recommend at all.",
-    expertProfile: { user: { name: "Consultant Kay" } },
+    expertProfile: { user: { name: "Expert Kay" } },
   },
   actions: [
     {
@@ -92,7 +93,7 @@ const reviewReportRow = () => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   });
@@ -118,7 +119,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
     });
   });
 
-  it("returns the review's consultant name and the action's staff name in the response", async () => {
+  it("returns the review's expert name and the action's staff name in the response", async () => {
     findMany.mockResolvedValue([reviewReportRow()]);
 
     const body = await (await GET(req())).json();
@@ -126,7 +127,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
 
     expect(report.review).toMatchObject({
       rating: 1,
-      expertProfile: { user: { name: "Consultant Kay" } },
+      expertProfile: { user: { name: "Expert Kay" } },
     });
     expect(report.latestAction).toMatchObject({
       actionType: "REVIEW_REMOVED",

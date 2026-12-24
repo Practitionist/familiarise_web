@@ -1,20 +1,21 @@
-/** @jest-environment node */
-jest.mock("../../lib/prisma", () => {
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const db = {
-    appointment: { findUnique: jest.fn() },
+    appointment: { findUnique: vi.fn() },
     supportCase: {
-      findFirst: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      update: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     supportCaseMessage: {
-      create: jest.fn(),
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
+      create: vi.fn(),
+      findMany: vi.fn(),
+      findUnique: vi.fn(),
     },
-    supportCaseEvent: { create: jest.fn() },
-    $transaction: jest.fn(),
+    supportCaseEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) =>
     fn(db),
@@ -26,46 +27,53 @@ jest.mock("../../lib/prisma", () => {
     ALLOCATION_TX_TIMEOUT_MS: 1000,
   };
 });
-jest.mock("../../lib/booking/participants", () => ({
-  seatOrganizationId: jest.fn(async () => null),
+vi.mock("../../lib/booking/participants", () => ({
+  seatOrganizationId: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/context", () => ({
-  buildSupportContext: jest.fn(),
+vi.mock("../../lib/support/context", () => ({
+  buildSupportContext: vi.fn(),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  createOrReuseSupportCase: jest.fn(),
-  stageSupportCaseIntakeTx: jest.fn(async () => undefined),
-  appendSupportCaseTurn: jest.fn(async () => ({ ok: true })),
+vi.mock("../../lib/support/case-service", () => ({
+  createOrReuseSupportCase: vi.fn(),
+  stageSupportCaseIntakeTx: vi.fn(async () => undefined),
+  appendSupportCaseTurn: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-jest.mock("../../lib/support/create-ticket", () => ({
-  notifyRequesterOfTicket: jest.fn(async () => undefined),
-  notifySupportStaff: jest.fn(async () => undefined),
-  notifyStaffOfTicketActivity: jest.fn(async () => undefined),
+vi.mock("../../lib/support/create-ticket", () => ({
+  notifyRequesterOfTicket: vi.fn(async () => undefined),
+  notifySupportStaff: vi.fn(async () => undefined),
+  notifyStaffOfTicketActivity: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/support/deflection", () => ({
-  recordFlowOutcome: jest.fn(async () => "outcome"),
+vi.mock("../../lib/support/deflection", () => ({
+  recordFlowOutcome: vi.fn(async () => "outcome"),
 }));
 import prisma from "../../lib/prisma";
 import { buildSupportContext } from "../../lib/support/context";
 import { appendSupportCaseTurn } from "../../lib/support/case-service";
 import { runSupportTurn } from "../../lib/support/service";
-const db = jest.requireMock<{
-  default: {
-    appointment: { findUnique: jest.Mock };
-    supportCase: {
-      findFirst: jest.Mock;
-      findUniqueOrThrow: jest.Mock;
-      update: jest.Mock;
-      updateMany: jest.Mock;
-    };
-    supportCaseMessage: {
-      create: jest.Mock;
-      findMany: jest.Mock;
-      findUnique: jest.Mock;
-    };
-    supportCaseEvent: { create: jest.Mock };
-  };
-}>("../../lib/prisma").default;
+const db = await vi.hoisted(
+  async () =>
+    (
+      (await import("../../lib/prisma")) as unknown as {
+        default: {
+          appointment: { findUnique: Mock };
+          supportCase: {
+            findFirst: Mock;
+            findUniqueOrThrow: Mock;
+            update: Mock;
+            updateMany: Mock;
+          };
+          supportCaseMessage: {
+            create: Mock;
+            findMany: Mock;
+            findUnique: Mock;
+          };
+          supportCaseEvent: { create: Mock };
+        };
+      }
+    ).default,
+);
 const now = new Date("2026-10-19T10:00:00Z");
 const fixture = (overrides: Record<string, unknown> = {}) => ({
   id: "case",
@@ -88,7 +96,7 @@ const fixture = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.appointment.findUnique.mockResolvedValue({
     id: "appointment",
     appointmentType: "CONSULTATION",
@@ -100,7 +108,7 @@ beforeEach(() => {
   db.supportCase.update.mockResolvedValue({ messageSeq: 3 });
   db.supportCaseMessage.findUnique.mockResolvedValue(null);
   db.supportCaseMessage.findMany.mockResolvedValue([]);
-  jest.mocked(buildSupportContext).mockResolvedValue({
+  vi.mocked(buildSupportContext, { deep: true }).mockResolvedValue({
     threadId: "case",
     appointmentId: "appointment",
     userId: "customer",

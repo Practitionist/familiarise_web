@@ -57,7 +57,7 @@ import {
   isNegativeMoneyOutcome,
   makeUpWindowStart,
   needsHumanWhere,
-  PROPOSED_CONSULTANT_NO_SHOW,
+  PROPOSED_EXPERT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
@@ -70,8 +70,8 @@ import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
   redateTranchesAfterVoid,
-  settleSubscriptionCycle,
-} from "@/lib/booking/subscription-cycle";
+  settleMentorshipCycle,
+} from "@/lib/booking/mentorship-cycle";
 import {
   claimNoShowTx,
   NoShowDuringOutageError,
@@ -85,12 +85,13 @@ import {
   type NoShowClaimBar,
   type NoShowSibling,
   type SessionNoShowRefund,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 import { applyEventHostMissTx } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { flushPlanSessionNotices } from "@/lib/booking/plan-session-notices";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
 import { lateOutageShortfall, readPlanClose } from "@/lib/booking/late-outage";
+import { settleCancelledClassMissTx } from "@/lib/booking/cancelled-class-miss";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
   driveRefundOwed,
@@ -143,18 +144,24 @@ const DECIDED = new Set<OccurrenceCompletionStatus>([
   "VOIDED",
 ]);
 
-/** Whether this session was refunded: a refund under a key that names it, a hand refund recorded as paying one, or an approved support refund that took it off the plan. */
-export async function voidRefundExists(
-  tx: Pick<Tx, "refund" | "supportFinancialRecommendation">,
-  occurrenceId: string,
-): Promise<boolean> {
-  const payment = {
+const paymentsOfSession = (occurrenceId: string) =>
+  ({
     appointment: { occurrences: { some: { id: occurrenceId } } },
-  } satisfies Prisma.PaymentWhereInput;
+  }) satisfies Prisma.PaymentWhereInput;
+
+/**
+ * The payments refunded for this session: a refund under a key that names it, or a hand refund recorded as paying one.
+ * `paidFor` as `refundSettlesPaise` leaves out a payment a hand refund paid only a part of the session to.
+ */
+export async function paymentsRefundedForSession(
+  tx: Pick<Tx, "refund">,
+  occurrenceId: string,
+  paidFor: typeof refundPaidForPaise = refundPaidForPaise,
+): Promise<ReadonlySet<string>> {
   const refunds = await tx.refund.findMany({
     where: {
       status: { notIn: ["FAILED", "CANCELLED"] },
-      payment,
+      payment: paymentsOfSession(occurrenceId),
     },
     select: {
       paymentId: true,
@@ -163,13 +170,27 @@ export async function voidRefundExists(
       metadata: true,
     },
   });
+  return new Set(
+    refunds
+      .filter(
+        (r) =>
+          paidFor(r, r.paymentId, (key) =>
+            refundNamesSession(key, occurrenceId),
+          ) > 0,
+      )
+      .map((r) => r.paymentId),
+  );
+}
+
+/** Whether any payment was refunded for this session, or an approved support refund took it off the plan. */
+export async function voidRefundExists(
+  tx: Pick<Tx, "refund" | "supportFinancialRecommendation">,
+  occurrenceId: string,
+): Promise<boolean> {
   return (
-    refunds.some(
-      (r) =>
-        refundPaidForPaise(r, r.paymentId, (key) =>
-          refundNamesSession(key, occurrenceId),
-        ) > 0,
-    ) || (await takenOffByName(tx, payment, [occurrenceId])).size > 0
+    (await paymentsRefundedForSession(tx, occurrenceId)).size > 0 ||
+    (await takenOffByName(tx, paymentsOfSession(occurrenceId), [occurrenceId]))
+      .size > 0
   );
 }
 
@@ -364,7 +385,7 @@ async function relabel(
 /** The ruling's cycle settle; a required email that does not render refuses the ruling with nothing written. */
 async function settleRuledCycle(tx: Tx, appointmentId: string, now: Date) {
   try {
-    return await settleSubscriptionCycle(tx, { appointmentId, now });
+    return await settleMentorshipCycle(tx, { appointmentId, now });
   } catch (error) {
     if (!(error instanceof RequiredEmailRenderError)) throw error;
     throw new OpsRefusal(
@@ -640,13 +661,13 @@ async function decideConsultationNoShow(
       refund: SessionNoShowRefund | null;
     }
 > {
-  const consultantProfileId =
+  const expertProfileId =
     occ.appointment.consultation?.consultationPlan.expertProfileId;
-  if (!consultantProfileId) {
+  if (!expertProfileId) {
     throw sessionVoidRefusal({ reason: "BOOKING_MISSING" }, now);
   }
   const strike: SessionStrike = {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     organizationId: occ.appointment.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: occ.appointmentId,
@@ -911,6 +932,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   if (args.outcome === "PLATFORM_OUTAGE" && occ.appointment.classId) {
     await oweReleasedSeatsTx(tx, occ);
   }
+  if (occ.appointment.classId) await settleCancelledClassMissTx(tx, occ.id);
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {
     before: { completionStatus: occ.completionStatus, outcome: occ.outcome },
@@ -1044,11 +1066,18 @@ export async function confirmSessionOutcome(
   const proposal =
     outcome === "HOST_ABSENT"
       ? await tx.appointmentOccurrence.findFirst({
-          where: { id: args.occurrenceId, ...PROPOSED_CONSULTANT_NO_SHOW },
+          where: { id: args.occurrenceId, ...PROPOSED_EXPERT_NO_SHOW },
           select: { id: true },
         })
       : null;
   if (proposal) return confirmNoShowProposal(tx, args.occurrenceId, args, now);
+  const booked = await tx.appointmentOccurrence.findUnique({
+    where: { id: args.occurrenceId },
+    select: { appointmentId: true, appointment: { select: { classId: true } } },
+  });
+  if (booked?.appointment.classId) {
+    await lockBookingPayments(tx, booked.appointmentId);
+  }
   const { count } = await tx.appointmentOccurrence.updateMany({
     where: {
       id: args.occurrenceId,
@@ -1080,6 +1109,9 @@ export async function confirmSessionOutcome(
     },
   });
   const isVoid = stamped?.completionStatus === "VOIDED";
+  if (isVoid && stamped.appointment.classId) {
+    await settleCancelledClassMissTx(tx, args.occurrenceId);
+  }
   const voided =
     isVoid && stamped.appointment.classId
       ? await onClassVoidConfirmed(tx, {
@@ -1113,7 +1145,7 @@ export async function confirmSessionOutcome(
   };
 }
 
-/** A consultant no-show proposal: confirming it runs the no-show claim in the door's transaction, the refund after the commit. */
+/** An expert no-show proposal: confirming it runs the no-show claim in the door's transaction, the refund after the commit. */
 async function confirmNoShowProposal(
   tx: Tx,
   occurrenceId: string,

@@ -2,14 +2,19 @@
  * An outage found on a mentorship plan after its learner cancelled pays what the cancel left short for the ruined
  * session, once, on real Postgres: a ₹6,000 plan of four ₹1,500 sessions, two past and two never placed.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").markupEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).markupEmailMock(),
 );
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 import { randomUUID } from "node:crypto";
@@ -18,7 +23,7 @@ import { seedCase } from "../seed";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import {
   hostCancels,
   learnerCancels,
@@ -164,7 +169,7 @@ it("a session held at the cancel, paid in cash by its outage, leaves the full sh
 it("an operator who rules the void an outage after the cancel pays the shortfall, and a later incident over it pays nothing more", async () => {
   const plan = await planWith("cut short, already void");
   await cancels(plan);
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
 
   await overturnSessionOutcome({
     occurrenceId: plan.occurrenceId,
@@ -215,7 +220,7 @@ it.each(["the cancel", "the outage"])(
 it("an operator's ruling and an incident at the same moment pay ₹1,500 once", async () => {
   const plan = await planWith("cut short, already void");
   await cancels(plan);
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   const { id: incidentId } = await incidentOver(plan.hit, plan.host.userId);
   await Promise.allSettled([
     overturnSessionOutcome({
@@ -233,7 +238,7 @@ it("an operator's ruling and an incident at the same moment pay ₹1,500 once", 
 it("an organisation's plan gets the shortfall back in its wallet", async () => {
   const plan = await planWith("ended, not judged yet");
   const billingAccountId = await payFromWallet(plan);
-  const writer = jest.requireActual<
+  const writer = await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
   >("../../../lib/payments/operations/booking-refund");
   refundDoor.refundBookingPayment.mockImplementation(
@@ -428,7 +433,7 @@ describe("money refunded by hand after the plan closed", () => {
     await cancels(plan);
     await declareOver(plan.hit, plan.host.userId);
     await handRefundSettlingOwed(plan.paymentId, SHARE);
-    const operator = await seedConsultee();
+    const operator = await seedLearner();
 
     for (const outcome of ["CUT_SHORT", "PLATFORM_OUTAGE"] as const) {
       await overturnSessionOutcome({

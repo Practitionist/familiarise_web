@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,26 +8,27 @@
  * `withOpsAction` shell, and the confirm's minimum reason matches the door's.
  */
 
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
 }));
 
-const mockTakeDown = jest.fn();
-const mockAudit = jest.fn();
-jest.mock("@/lib/prisma", () => {
+const mockTakeDown = vi.hoisted(() => vi.fn());
+const mockAudit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => {
   const tx = {
     digitalProduct: {
       updateMany: (args: unknown) => mockTakeDown(args),

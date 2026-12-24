@@ -11,7 +11,7 @@ last-reviewed: 2026-10-25
 
 This is the operational counterpart to [platform architecture](../start-here/04-platform-architecture.md). It covers dispatch, response codes, maintenance admission, leases, Postgres sidecars and reconciler boundaries.
 
-The generated [configured cron jobs reference](./01-cron-jobs-reference.md) owns the inventory, executable entrypoints, declared leases, request bounds and configured schedules. Run `npm run cron:reference` after changing those sources and `npm run cron:reference:check` to detect stale output. Configuration does not establish deployed execution or completed business obligations. The generator traverses local imports for at most two levels, parses fleet steps from source and labels unresolved lease metadata explicitly. For generator refactors, verify unchanged output against the same registry/catalog inputs, then run the normal Jest configuration with mocked dependencies; do not import workers or connect to shared services to validate documentation.
+The generated [configured cron jobs reference](./01-cron-jobs-reference.md) owns the inventory, executable entrypoints, declared leases, request bounds and configured schedules. Run `npm run cron:reference` after changing those sources and `npm run cron:reference:check` to detect stale output. Configuration does not establish deployed execution or completed business obligations. The generator traverses local imports for at most two levels, parses fleet steps from source and labels unresolved lease metadata explicitly. For generator refactors, verify unchanged output against the same registry/catalog inputs, then run the normal Vitest configuration with mocked dependencies; do not import workers or connect to shared services to validate documentation.
 
 ## The dispatch path
 
@@ -233,8 +233,8 @@ The general rule these rows all illustrate: **verify a named object with a grep 
 
 ```bash
 # The registry's own drift guards (these run in CI).
-npx jest __tests__/maintenance/cron-lock-registry.test.ts
-npx jest __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
+npx vitest run __tests__/maintenance/cron-lock-registry.test.ts
+npx vitest run __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
 
 # Sidecars are present in the live catalog.
 npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts

@@ -95,7 +95,7 @@ profile zone in place. Every other route under
 `app/api/scheduling/availability/` only reads: `GET weekly` lists an expert's
 weekly rows for the account page's zone prompt, and `GET weekly/[id]` and
 `GET custom/[id]` return the window checkout was sent with.
-`__tests__/scheduling/availability-routes-read-only.vt.test.ts` pins the verbs
+`__tests__/scheduling/availability-routes-read-only.test.ts` pins the verbs
 each of those modules exports. Send a new kind of edit through the page's save;
 never add a write verb beside the reads.
 
@@ -255,7 +255,7 @@ expert only co-hosts is an ordinary entry. For every other viewer
 (the public, a learner, an organisation operator, who gets the busy/free grid
 without detail) the body carries none of these keys, so a draft is busy time
 and nothing more, pinned in
-`__tests__/scheduling/grid-route-flags.vt.test.ts`. Adding a field to the
+`__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
 revalidated into place. A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
@@ -351,7 +351,7 @@ holding both confirmed and tentative live sessions would have both counted by
 the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
 writer produces that mix. A draft holds time and runs nothing: a job that
 reminds about, judges, voids or cancels sessions reads through `NOT_DRAFT_EVENT`
-(`__tests__/booking/draft-event-runs-nothing.vt.test.ts`). The draft never blocks itself:
+(`__tests__/booking/draft-event-runs-nothing.test.ts`). The draft never blocks itself:
 a re-plan and a publish leave out the event's own appointment
 (`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
 sessions are busy to its next pick, as they must be. The weekly pattern form's

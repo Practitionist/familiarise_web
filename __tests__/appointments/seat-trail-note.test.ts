@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A failed seat-history read is an error the query retries, never an empty trail cached for a minute. */
+import { afterEach, expect, it, vi } from "vitest";
 import { fetchSeatTrail } from "@/lib/booking/seat-trail-fetch";
 
 const reply = (status: number, body: unknown) =>
-  jest
+  vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(new Response(JSON.stringify(body), { status }));
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("rejects a failed read so it is not cached as an empty trail", async () => {
   reply(500, { error: "Failed to load your seat history" });

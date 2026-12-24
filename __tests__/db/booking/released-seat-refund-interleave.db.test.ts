@@ -6,6 +6,7 @@
  * sessions never scheduled). The door's own refund drive fails once, so its
  * owed refund is still stamped when the hand refund lands.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-guard-mocks";
 import prisma from "../../../lib/prisma";
 import { banLearner } from "./harness-ban";
@@ -27,7 +28,7 @@ import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-remov
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { HOUR_MS } from "./harness";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 type Seat = Awaited<ReturnType<typeof classSeat>>;
 type Door = {

@@ -1,12 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Removing a paid attendee has to return their fee (#1003).
  *
  * The participant-removal endpoints moved the roster and left the money alone:
- * a consultant could pull a paying attendee out of a class or webinar and keep
+ * an expert could pull a paying attendee out of a class or webinar and keep
  * the fee, with no refund, no earnings reversal and no notice to the attendee.
  * The moderation bulk-cancel has always refunded a removed attendee in full;
  * the interactive endpoints were the outlier.
@@ -19,19 +19,20 @@
  *  - a free seat and a failed refund both leave the removal standing
  */
 
-const mockPaymentFindFirst = jest.fn();
-const mockSlotFindFirst = jest.fn();
-const mockRefundBookingPayment = jest.fn();
-const mockNotifyRefundProcessed = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockReportSentryError = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockSlotFindFirst = vi.hoisted(() => vi.fn());
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockNotifyRefundProcessed = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockReportSentryError = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
       findFirst: (...a: unknown[]) => mockSlotFindFirst(...a),
@@ -39,12 +40,12 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
-  refundPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  refundPayment: vi.fn(),
   RefundValidationError: class extends Error {
     constructor(
       m: string,
@@ -55,24 +56,24 @@ jest.mock("../../lib/payments/operations/refund", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
-  applyReversal: jest.fn(),
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
+  applyReversal: vi.fn(),
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   notifyRefundProcessed: (...a: unknown[]) => mockNotifyRefundProcessed(...a),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
   };
 });
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockReportSentryError(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { refundRemovedAttendeeSeat } from "../../lib/payments/operations/event-refunds";
@@ -101,7 +102,7 @@ function seat(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPaymentFindFirst.mockResolvedValue(seat("pay_ABC"));
   mockSlotFindFirst.mockResolvedValue({
     startsAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
@@ -285,9 +286,10 @@ describe("refundRemovedAttendeeSeat", () => {
 
   it("does not page ops for an idempotent re-drive", async () => {
     // A repeat click or a stale tab is not an incident.
-    const { RefundValidationError } = jest.requireMock(
-      "../../lib/payments/operations/refund",
-    ) as { RefundValidationError: new (m: string, c: string) => Error };
+    const { RefundValidationError } =
+      (await import("../../lib/payments/operations/refund")) as unknown as {
+        RefundValidationError: new (m: string, c: string) => Error;
+      };
     mockRefundBookingPayment.mockRejectedValue(
       new RefundValidationError("already done", "ALREADY_FULLY_REFUNDED"),
     );

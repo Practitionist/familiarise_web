@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,20 +8,21 @@
  * including every grant-gated surface and new org-funded bookings, is refused.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
-const mockOrgFindUnique = jest.fn();
-const mockMembershipFindUnique = jest.fn();
+const mockOrgFindUnique = vi.hoisted(() => vi.fn());
+const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-session-lookup", () => ({
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () => ({
     kind: "found",
     session: { user: { id: "u1", role: "USER" } },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: { findUnique: (...a: unknown[]) => mockOrgFindUnique(...a) },

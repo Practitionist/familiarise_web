@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,6 +23,7 @@
  *     contract, so a revert fails loudly).
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
 import fs from "fs";
@@ -31,8 +32,8 @@ import { AppointmentStatus, PaymentStatus, TrialStatus } from "@prisma/client";
 
 const CUID = "clw0000000000000000000000";
 const PLAN_CUID = "clw1111111111111111111111";
-const APPT_CUID = "clw2222222222222222222222";
-const CONS_CUID = "clw3333333333333333333333";
+const APPT_CUID = vi.hoisted(() => "clw2222222222222222222222");
+const CONS_CUID = vi.hoisted(() => "clw3333333333333333333333");
 
 interface State {
   user: Record<string, unknown> | null;
@@ -59,74 +60,98 @@ let state: State;
 const prismaMockRef: {
   payment: { updateMany: unknown };
   paymentLeg: { updateMany: unknown };
-} = { payment: { updateMany: null }, paymentLeg: { updateMany: null } };
+} = vi.hoisted(() => ({
+  payment: { updateMany: null },
+  paymentLeg: { updateMany: null },
+}));
 // The re-mint's tombstone and leg writes, read only inside a transaction.
-const mockTx = {
-  paymentCreate: jest.fn<
-    Promise<{ id: string }>,
-    [{ data: Record<string, unknown> }]
-  >(async () => ({ id: "pay-tombstone" })),
-  legCreate: jest.fn(async () => ({})),
-  legDeleteMany: jest.fn(async () => ({ count: 1 })),
-  usageUpdateMany: jest.fn(async () => ({ count: 0 })),
-};
+const mockTx = vi.hoisted(() => ({
+  paymentCreate: vi.fn<
+    (...args: [{ data: Record<string, unknown> }]) => Promise<{ id: string }>
+  >(async function () {
+    return { id: "pay-tombstone" };
+  }),
+  legCreate: vi.fn(async function () {
+    return {};
+  }),
+  legDeleteMany: vi.fn(async function () {
+    return { count: 1 };
+  }),
+  usageUpdateMany: vi.fn(async function () {
+    return { count: 0 };
+  }),
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
-      findUnique: jest.fn(async () => state.user),
+      findUnique: vi.fn(async () => state.user),
     },
     consultationPlan: {
-      findUnique: jest.fn(async () => state.consultationPlan),
+      findUnique: vi.fn(async () => state.consultationPlan),
     },
     consultation: {
       // Hydrates the include shape findExistingLivePayment walks.
-      findUnique: jest.fn(async () => ({
-        id: CONS_CUID,
-        status: state.consultationStatus,
-        agreedPricePaise: state.agreedPricePaise ?? null,
-        consultationPlan: state.consultationPlan,
-        appointment: { id: APPT_CUID, payments: state.appointmentPayments },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: CONS_CUID,
+          status: state.consultationStatus,
+          agreedPricePaise: state.agreedPricePaise ?? null,
+          consultationPlan: state.consultationPlan,
+          appointment: { id: APPT_CUID, payments: state.appointmentPayments },
+        };
+      }),
     },
     payment: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-        id: "pay-new",
-        ...data,
-      })),
+      create: vi.fn(async function ({
+        data,
+      }: {
+        data: Record<string, unknown>;
+      }) {
+        return {
+          id: "pay-new",
+          ...data,
+        };
+      }),
       // CodeRabbit r2 — the re-mint is a CAS updateMany inside a tx; the
       // count is what the test steers to model a capture landing first.
-      updateMany: jest.fn(async () => ({ count: state.remintCasCount })),
-      findUnique: jest.fn(async () => state.remintFreshRow),
+      updateMany: vi.fn(async function () {
+        return { count: state.remintCasCount };
+      }),
+      findUnique: vi.fn(async () => state.remintFreshRow),
       // #1775 P-1 — the trial arm reads through the appointment first; none here.
-      findFirst: jest.fn(async () => null),
+      findFirst: vi.fn(async () => null),
       // No succeeded payment behind a lapsed request.
-      count: jest.fn(async () => 0),
+      count: vi.fn(async () => 0),
     },
-    paymentLeg: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    paymentLeg: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
     // No placed session: the pay window is the plain 24 hours.
-    appointmentOccurrence: { findFirst: jest.fn(async () => null) },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+    appointmentOccurrence: { findFirst: vi.fn(async () => null) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         // The claim's expert-standing read under a share lock; no row reads as standing.
-        $queryRaw: jest.fn(async () => []),
+        $queryRaw: vi.fn(async () => []),
         payment: {
           updateMany: (...a: unknown[]) =>
-            (prismaMockRef.payment.updateMany as jest.Mock)(...a),
+            (prismaMockRef.payment.updateMany as Mock)(...a),
           // The pre-mint claim (PENDING) lands on the client mock; a tombstone (EXPIRED) on the tx spy.
-          create: (args: { data: Record<string, unknown> }) =>
+          create: async (args: { data: Record<string, unknown> }) =>
             args.data.paymentStatus === "PENDING"
               ? (
-                  jest.requireMock("../../lib/prisma") as {
-                    default: { payment: { create: jest.Mock } };
+                  (await import("../../lib/prisma")) as unknown as {
+                    default: { payment: { create: Mock } };
                   }
                 ).default.payment.create(args)
               : mockTx.paymentCreate(args),
         },
         paymentLeg: {
           updateMany: (...a: unknown[]) =>
-            (prismaMockRef.paymentLeg.updateMany as jest.Mock)(...a),
+            (prismaMockRef.paymentLeg.updateMany as Mock)(...a),
           create: mockTx.legCreate,
           deleteMany: mockTx.legDeleteMany,
         },
@@ -135,82 +160,90 @@ jest.mock("../../lib/prisma", () => ({
     ),
     trial: {
       // Hydrates the include shape findExistingLivePayment's trial arm walks.
-      findUnique: jest.fn(async () => ({
-        id: "trial-1",
-        status: state.trialStatus,
-        payment: state.trialPayment,
-        paymentDueAt: state.trialDueAt ?? null,
-        // A row from before the column: the price falls back to the parent plan's.
-        agreedPricePaise: null,
-        mentorshipPlan: {
-          title: "Trial Plan",
-          pricePaise: 500_000,
-          trialEnabled: true,
-          trialPricePaise: 250_000,
-          expertProfile: {
-            id: "cp-1",
-            verificationStatus: "VERIFIED",
-            deletedAt: null,
+      findUnique: vi.fn(async function () {
+        return {
+          id: "trial-1",
+          status: state.trialStatus,
+          payment: state.trialPayment,
+          paymentDueAt: state.trialDueAt ?? null,
+          // A row from before the column: the price falls back to the parent plan's.
+          agreedPricePaise: null,
+          mentorshipPlan: {
+            title: "Trial Plan",
+            pricePaise: 500_000,
+            trialEnabled: true,
+            trialPricePaise: 250_000,
+            expertProfile: {
+              id: "cp-1",
+              verificationStatus: "VERIFIED",
+              deletedAt: null,
+            },
           },
-        },
-      })),
+        };
+      }),
     },
   },
 }));
 
-const mockCreatePaymentIntent = jest.fn();
+const mockCreatePaymentIntent = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/payments/index", () => ({
+vi.mock("../../lib/payments/index", () => ({
   __esModule: true,
   createPaymentIntent: (...a: unknown[]) =>
     mockCreatePaymentIntent(...(a as [])),
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   APPROVAL_LOCK_TTL_MS: 45_000,
-  lockApprovalPaymentMint: jest.fn(async () => ({ key: "k", token: "t" })),
-  unlockApproval: jest.fn(async () => undefined),
+  lockApprovalPaymentMint: vi.fn(async function () {
+    return { key: "k", token: "t" };
+  }),
+  unlockApproval: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
-  acquireLock: jest.fn(async () => "lock-token"),
-  releaseLock: jest.fn(async () => undefined),
+  acquireLock: vi.fn(async () => "lock-token"),
+  releaseLock: vi.fn(async () => undefined),
 }));
 
 // CodeRabbit r1 — the loser of a double-accept tombstones its minted order
 // (#1695). Boundary-mocked: the checkout module graph is not under test.
-const mockTombstone = jest.fn<Promise<boolean>, [Record<string, unknown>]>(
-  async () => true,
+const mockTombstone = vi.hoisted(() =>
+  vi.fn<(...args: [Record<string, unknown>]) => Promise<boolean>>(
+    async () => true,
+  ),
 );
-jest.mock("../../lib/payments/checkout/gateway-intent", () => ({
+vi.mock("../../lib/payments/checkout/gateway-intent", () => ({
   __esModule: true,
   tombstoneAbortedGatewayOrder: (input: Record<string, unknown>) =>
     mockTombstone(input),
 }));
 
 // The credit return on a re-mint is pinned by who it is called with and when.
-const mockReverseCredits = jest.fn(
-  async (_paymentId: string, _tx: unknown) => 0,
+const mockReverseCredits = vi.hoisted(() =>
+  vi.fn(async (_paymentId: string, _tx: unknown) => 0),
 );
-jest.mock("../../lib/referrals/service", () => ({
-  ...jest.requireActual("../../lib/referrals/service"),
+vi.mock("../../lib/referrals/service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/referrals/service")>(
+    "../../lib/referrals/service",
+  )),
   reverseCreditsForPayment: (paymentId: string, tx: unknown) =>
     mockReverseCredits(paymentId, tx),
 }));
 
-const mockReturnDiscountUse = jest.fn(
-  async (_tx: unknown, _paymentId: string) => undefined,
+const mockReturnDiscountUse = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _paymentId: string) => undefined),
 );
-jest.mock("../../lib/payments/checkout/discount-use", () => ({
+vi.mock("../../lib/payments/checkout/discount-use", () => ({
   returnDiscountUse: (tx: unknown, paymentId: string) =>
     mockReturnDiscountUse(tx, paymentId),
 }));
 
 // Direct checkout's pricing refuses a review-first expert; the pay link must never reach it.
-jest.mock("../../lib/payments/checkout/pricing", () => ({
+vi.mock("../../lib/payments/checkout/pricing", () => ({
   __esModule: true,
-  calculateAmountAndValidate: jest.fn(async () => {
+  calculateAmountAndValidate: vi.fn(async () => {
     throw Object.assign(new Error("review first"), {
       code: "REQUEST_APPROVAL_REQUIRED",
     });
@@ -228,9 +261,9 @@ import {
 } from "../../lib/payments/operations/approval-payment";
 import { deriveCheckoutAmount } from "../../lib/payments/pricing/derive-checkout-amount";
 
-const mockedPaymentCreate = prisma.payment.create as jest.Mock;
-const mockedPaymentUpdate = prisma.payment.updateMany as jest.Mock;
-const mockedLegUpdate = prisma.paymentLeg.updateMany as jest.Mock;
+const mockedPaymentCreate = prisma.payment.create as Mock;
+const mockedPaymentUpdate = prisma.payment.updateMany as Mock;
+const mockedLegUpdate = prisma.paymentLeg.updateMany as Mock;
 prismaMockRef.payment.updateMany = mockedPaymentUpdate;
 prismaMockRef.paymentLeg.updateMany = mockedLegUpdate;
 
@@ -272,7 +305,7 @@ const TAXED_PLAN_PAISE = 590_000;
 
 beforeEach(() => {
   state = freshState();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCreatePaymentIntent.mockResolvedValue({
     id: "order_new",
     client_secret: "order_new",
@@ -501,7 +534,7 @@ describe("the approval mint is durable before the gateway call", () => {
   });
 
   it("a fill and tombstone that both fail still log both ids for recovery", async () => {
-    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
     mockedPaymentUpdate.mockRejectedValueOnce(new Error("db down"));
     mockTombstone.mockResolvedValueOnce(false);
 
