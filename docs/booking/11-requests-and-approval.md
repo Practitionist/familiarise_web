@@ -80,7 +80,7 @@ stateDiagram-v2
   APPROVED_PENDING_PAYMENT --> PENDING: moved
 ```
 
-A direct 1:1 checkout also creates a `PENDING` consultation, which its capture moves to `APPROVED`. It is not answerable until a payment has succeeded (`ANSWERABLE_CONSULTATION`), so an expert cannot approve or decline a buyer who is still paying (409 `CHECKOUT_IN_PROGRESS`). A booking being moved cannot be answered either.
+A direct 1:1 checkout also creates a `PENDING` consultation, which its capture moves to `APPROVED`. It is not answerable until a payment has succeeded (`ANSWERABLE_CONSULTATION`), so an expert cannot approve or decline a buyer who is still paying (409 `CHECKOUT_IN_PROGRESS`). A booking being moved is answered through its proposal, never approved or declined here: 409 `USE_RESCHEDULE_RESPOND`, or with released sessions waiting `USE_CANCEL_ENDPOINT` on a decline and `PLACE_RELEASED_SESSIONS` on an approve. The write's `WHERE` excludes it too.
 
 ## 4. Answering
 
