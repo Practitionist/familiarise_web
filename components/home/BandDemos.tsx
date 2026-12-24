@@ -79,7 +79,6 @@ export function QuestionsDemo() {
             <button
               type="button"
               aria-pressed={on}
-              aria-label={`Upvote: ${question.text}`}
               onClick={() =>
                 setVoted((now) =>
                   on
@@ -92,7 +91,9 @@ export function QuestionsDemo() {
                 on && "bg-[#2b0a2e] text-white",
               )}
             >
-              ▲ {question.votes + (on ? 1 : 0)}
+              <span aria-hidden="true">▲ </span>
+              {question.votes + (on ? 1 : 0)}
+              <span className="sr-only"> upvotes: {question.text}</span>
             </button>
             <span>
               <b className="block">{question.text}</b>
