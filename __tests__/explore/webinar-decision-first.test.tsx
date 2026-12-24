@@ -4,17 +4,14 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const viewer = vi.hoisted(() => ({ id: "u-1" as string | null }));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
-  usePathname: () => "/explore/programs/plans/webinars/wp-1",
-  useSearchParams: () => new URLSearchParams(),
-}));
-vi.mock("@/lib/auth-client", () => ({
-  useSession: () => ({
-    data: viewer.id ? { user: { id: viewer.id } } : null,
-    isPending: false,
-  }),
-}));
+vi.mock("next/navigation", async () =>
+  (await import("../fixtures/explore-page-modules")).navigationAt(
+    "/explore/programs/plans/webinars/wp-1",
+  ),
+);
+vi.mock("@/lib/auth-client", async () =>
+  (await import("../fixtures/explore-page-modules")).authClientFor(viewer),
+);
 vi.mock("next/image", () => ({ __esModule: true, default: () => null }));
 vi.mock("@/app/checkout/plans/components/BuyerBusyHint", () => ({
   BuyerBusyHint: () => null,
