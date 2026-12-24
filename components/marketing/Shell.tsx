@@ -25,7 +25,7 @@ export function Shell({
     "--page-line": palette.line,
   } as CSSProperties;
   return (
-    <div
+    <main
       style={style}
       className={cn(
         hanken.variable,
@@ -34,6 +34,6 @@ export function Shell({
     >
       {children}
       <StickyCta cta={cta} className={ctaClassName} />
-    </div>
+    </main>
   );
 }

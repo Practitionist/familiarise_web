@@ -62,7 +62,7 @@ export default async function BecomeAnExpertPage() {
       </Stage>
       <p className={cn(WRAP, "pt-6 text-[0.9375rem]")}>
         {schedule.ownLinkBps < schedule.marketplaceBps
-          ? `The platform fee is ${marketplaceFeePct}% of the listed price on marketplace bookings. The lower rate of ${ownLinkFeePct}% applies when a buyer’s first paid booking with you comes through your own link, opened within the last ${OWN_LINK_WINDOW_DAYS} days. However that first booking arrived, the same rate applies to every later booking between that buyer and you.`
+          ? `The platform fee is ${marketplaceFeePct}% of the listed price on marketplace bookings. The lower rate of ${ownLinkFeePct}% applies when a buyer’s first paid booking with you comes through your own link. Each link works for ${OWN_LINK_WINDOW_DAYS} days after you create it, so share a fresh one. However that first booking arrived, the same rate applies to every later booking between that buyer and you.`
           : `The platform fee is ${marketplaceFeePct}% of the listed price. The same rate applies when the buyer comes through your own link.`}
       </p>
       <Section title="How it goes" split>

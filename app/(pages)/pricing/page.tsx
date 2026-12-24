@@ -76,7 +76,7 @@ export default async function PricingPage() {
           ))}
         </dl>
       </Section>
-      <Section title="If plans change, here’s what you get back" tone="deep">
+      <Section title="If you cancel a one-to-one call" tone="deep">
         <RefundSlider />
         <p className="mt-10 flex flex-col items-start gap-4 text-lg">
           <TextLink
@@ -105,9 +105,10 @@ export default async function PricingPage() {
             <p className={LEAD}>
               The lower rate of <strong>{ownLinkFeePct}%</strong> applies when a
               buyer’s first paid booking with an expert comes through that
-              expert’s own link, opened within the last {OWN_LINK_WINDOW_DAYS}{" "}
-              days. However that first booking arrived, the same rate applies to
-              every later booking between that buyer and that expert.
+              expert’s own link. Each link works for {OWN_LINK_WINDOW_DAYS} days
+              after the expert creates it. However that first booking arrived,
+              the same rate applies to every later booking between that buyer
+              and that expert.
             </p>
           ) : (
             <p className={LEAD}>
