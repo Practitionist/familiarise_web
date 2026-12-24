@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * structural power; the server does it as admin.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   CALL_ROLE_GRANTS,
   CHAT_TYPES_IN_USE,
