@@ -56,11 +56,6 @@ const CONFIRMING = [
 
 const REFUNDS = [
   {
-    offer: "One-to-one",
-    you: "All of it with 24 hours’ notice, half until 2 hours before.",
-    them: "All of it, whenever they cancel.",
-  },
-  {
     offer: "Mentorship",
     you: "All of every session you haven’t scheduled. Scheduled ones follow the one-to-one scale.",
     them: "A missed session goes back into your plan.",
@@ -167,44 +162,24 @@ export default function HowItWorksPage() {
         <RefundSlider />
       </Section>
       <Section title="What you get back, for everything else">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left max-md:block">
-            <thead className="max-md:sr-only">
-              <tr className="[&>th]:pb-4 [&>th]:pr-8 [&>th]:font-semibold">
-                <th scope="col">What you booked</th>
-                <th scope="col">If you cancel</th>
-                <th scope="col">If they do</th>
-              </tr>
-            </thead>
-            <tbody className="max-md:block">
-              {REFUNDS.map((row) => (
-                <tr
-                  key={row.offer}
-                  className="border-t-[1.5px] border-page-line align-top max-md:block max-md:py-5 md:[&>*]:py-6 md:[&>*]:pr-8"
-                >
-                  <th
-                    scope="row"
-                    className="whitespace-nowrap text-xl font-bold max-md:block max-md:pb-2"
-                  >
-                    {row.offer}
-                  </th>
-                  <td className="max-md:block max-md:pb-2">
-                    <span className="font-semibold md:hidden">
-                      If you cancel:{" "}
-                    </span>
-                    {row.you}
-                  </td>
-                  <td className="max-md:block">
-                    <span className="font-semibold md:hidden">
-                      If they do:{" "}
-                    </span>
-                    {row.them}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <dl>
+          {REFUNDS.map((row) => (
+            <div
+              key={row.offer}
+              className="grid gap-3 border-t-[1.5px] border-page-line py-6 md:grid-cols-[1fr_1.4fr_1.2fr] md:gap-8"
+            >
+              <dt className="text-xl font-bold">{row.offer}</dt>
+              <dd>
+                <span className="block font-semibold">If you cancel</span>
+                {row.you}
+              </dd>
+              <dd>
+                <span className="block font-semibold">If they do</span>
+                {row.them}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </Section>
       <Trust flush />
       <Faqs items={FAQS} flush />
