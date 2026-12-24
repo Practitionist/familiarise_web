@@ -236,7 +236,7 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
       status: 200,
       strikes: 1,
       refundPaise: booking.refundPaise,
-      refundSide: booking.refundNamesSide && "consultant",
+      refundSide: booking.refundNamesSide && "expert",
       page: "EXPERT",
       listed: booking.refundNamesSide ? undefined : "the host.",
       bells: ["expert"],
