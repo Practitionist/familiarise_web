@@ -136,6 +136,8 @@ The notices are read and rendered before the verdict's transaction (`prepareProp
 
 An extra session of a class or mentorship (`lib/booking/extra-session-doors.ts`) reuses three notices. Adding one rings `appointment-booked` for the confirmed learners, and for the expert and co-hosts who did not add it; it is optional and has no email. Cancelling one rings `appointment-cancelled`, required for the learners (`CANCELLED_BY_HOST`), with the cancelled email. Moving one rings `appointment-rescheduled` with the old and the new time, required for the learners (`EVENT_MOVED`), with the rescheduled email. It has no dedupe key, so a second move between the same two times is told again. Every link opens the class or mentorship, because an extra has no page of its own.
 
+`appointment-completed` also tells the learners and the team that a host ended a class early. `endedEarlyText` then says how many sessions ran and what comes back, and replaces the body; the learners' copy is required (`CANCELLED_BY_HOST`), with the completed email.
+
 A series move (`retimeClassSeries`, `lib/booking/class-retime.ts`) sends one notice per seat holder, not one per session. The bell lists the moves in `movesText`, and the `APPOINTMENT_RESCHEDULED` email lists the same rows (`shownMoves`, `lib/booking/session-moves.ts`, keeps the two at ten) with a button that opens the booking itself. A reschedule proposal's bell ends "Please review it by {respondBy}, or the original time stands", and its email names the same time.
 
 ---
