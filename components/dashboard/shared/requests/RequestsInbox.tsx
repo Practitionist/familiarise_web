@@ -18,6 +18,7 @@ import {
 import { AppointmentsType } from "@prisma/client";
 import { Inbox, Loader2, RefreshCw } from "lucide-react";
 
+import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -109,7 +110,7 @@ interface FetchError extends Error {
 }
 
 async function fetchInbox(query: string): Promise<RequestsInboxPayload> {
-  const response = await fetch(`/api/bookings/inbox?${query}`);
+  const response = await fetchWithIdentity(`/api/bookings/inbox?${query}`);
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     code?: string;

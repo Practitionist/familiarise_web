@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
+import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
@@ -79,7 +80,7 @@ async function fetchPreviewTab(
 ): Promise<RequestsInboxPayload> {
   // A stalled cold instance must surface as an error with a Retry, not
   // as skeletons that never leave.
-  const response = await fetch(
+  const response = await fetchWithIdentity(
     `/api/bookings/inbox?${inboxQueryString(args)}`,
     {
       signal:
