@@ -235,7 +235,7 @@ it("still offers the panel and the empty reviews on an almost empty profile", ()
   renderProfile(bare);
   expect(headings()).toEqual(["Book a session", "Reviews (0)"]);
   expect(screen.queryByRole("navigation")).toBeNull();
-  expect(screen.getByText("No pricing plans available")).toBeInTheDocument();
+  expect(screen.getByText("No one-to-one sessions to book right now.")).toBeInTheDocument();
   expect(screen.getByText("Not enough ratings yet")).toBeInTheDocument();
   expect(screen.getByText("No reviews yet")).toBeInTheDocument();
   expect(screen.queryByRole("img", { name: "Verified" })).not.toBeNull();

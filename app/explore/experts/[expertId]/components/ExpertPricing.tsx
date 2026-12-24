@@ -321,7 +321,9 @@ export function ExpertPricing({
             autoOpenTrial={autoOpenTrial}
           />
         ) : (
-          <p className="py-6 text-zinc-600">No pricing plans available</p>
+          <p className="py-6 text-zinc-600">
+            No one-to-one sessions to book right now.
+          </p>
         )}
       </div>
 

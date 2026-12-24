@@ -117,8 +117,8 @@ export function ProfileHeader({
       >
         ← Back to Experts
       </Link>
-      {cover && (
-        <div className="relative mt-1.5 h-36 w-full overflow-hidden rounded-[28px] bg-page-deep md:h-[clamp(150px,16vw,380px)]">
+      <div className="relative mt-1.5 h-36 w-full overflow-hidden rounded-[28px] bg-page-deep md:h-[clamp(150px,16vw,380px)]">
+        {cover ? (
           <Image
             src={cover}
             alt=""
@@ -127,18 +127,22 @@ export function ProfileHeader({
             sizes="100vw"
             className="object-cover"
           />
-        </div>
-      )}
+        ) : (
+          <>
+            <span className="absolute inset-0 bg-[repeating-linear-gradient(115deg,transparent_0_26px,#ffffff14_26px_28px)]" />
+            <span className="absolute -right-[4%] -top-[10%] aspect-square w-[44%] rounded-full bg-page-line" />
+          </>
+        )}
+      </div>
       <div
         className={cn(
           "grid gap-x-[clamp(1.5rem,3vw,4rem)] md:grid-cols-3 md:grid-rows-[auto_auto_1fr] xl:grid-rows-[auto_1fr]",
-          !cover && "pt-6",
         )}
       >
         <div
           className={cn(
             "relative isolate flex h-[330px] items-end overflow-hidden rounded-[28px] border-8 border-white bg-page-deep md:row-span-2 md:h-[clamp(360px,36vw,820px)] md:self-start",
-            cover && "mx-3 -mt-[60px] md:mx-0 md:-mt-[70px]",
+            "mx-3 -mt-[60px] md:mx-0 md:-mt-[70px]",
           )}
         >
           {photo ? (
