@@ -53,7 +53,7 @@ describe("co-hosts on a public plan page", () => {
         ]}
       />,
     );
-    expect(screen.getByText("Team")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "The team" })).toBeTruthy();
     // "Co-host" is one person's role here, never the name of the list.
     expect(screen.getAllByText(/co-host/i).map((el) => el.textContent)).toEqual(
       ["Co-host"],
