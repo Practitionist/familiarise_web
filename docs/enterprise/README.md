@@ -30,12 +30,13 @@ A page's `status` is `live`, `partial` (some of what it covers is built but not 
 
 Platform sign-in (passwords, two-factor, sessions, staff accounts) is in [`docs/authentication/`](../authentication/README.md).
 
-| Page                                                                            | It covers                                               |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| [01 SSO and authentication](20-iam-and-security/01-sso-and-authentication.md)   | Organisation OIDC settings, providers and domain claims |
-| [02 JIT and session refresh](20-iam-and-security/02-jit-and-session-refresh.md) | Just-in-time joining and refresh after a role change    |
-| [03 Rate limiting](20-iam-and-security/03-rate-limiting.md)                     | The sign-in limiter and edge rules                      |
-| [04 Security headers](20-iam-and-security/04-security-headers.md)               | The content security policy and other headers           |
+| Page                                                                          | It covers                                                   |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [01 SSO and authentication](20-iam-and-security/01-sso-and-authentication.md) | Organisation OIDC settings, providers and domain claims     |
+| [02 Joining and sessions](20-iam-and-security/02-jit-and-session-refresh.md)  | How a person joins, and when a change reaches their session |
+| [03 Rate limiting](20-iam-and-security/03-rate-limiting.md)                   | The sign-in limiter and edge rules                          |
+| [04 Security headers](20-iam-and-security/04-security-headers.md)             | The content security policy and other headers               |
+| [05 What organisations see](20-iam-and-security/05-what-organisations-see.md) | Session metadata, never content                             |
 
 ## Programmes, dashboard and lifecycle
 

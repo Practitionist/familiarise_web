@@ -1,8 +1,8 @@
 // k6 smoke test — verifies the hottest read endpoints hold up under moderate
 // concurrency and exposes Supabase connection-pool pressure before real users
 // do (capacity ladder: docs/enterprise/50-operations/08-capacity-ladder.md,
-// ADR 14). Correctness-under-race is NOT this script's job — that lives in
-// tests/typescript/race-conditions (npm run test:chaos:api).
+// docs/jobs/05-outboxes-and-owed-work.md). Correctness-under-race is NOT this
+// script's job — that lives in tests/typescript/race-conditions (npm run test:chaos:api).
 //
 // Run (local):   k6 run --env BASE_URL=http://localhost:3000 \
 //                       --env TEST_EMAIL=<seed-email> \

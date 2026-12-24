@@ -177,7 +177,7 @@ None of these can be seen from code, so treat each as unconfirmed.
 3. Set a lifecycle rule on both R2 buckets to abort incomplete multipart uploads after 3 days. Add no expiry rule: retention is the app's job.
 4. Confirm Supabase's upload limit is at least 50 MB; the app creates `profile-media` and `upload-staging` itself.
 5. Confirm the tax code for the `VIDEO` category with the accountant (the repo uses `998439`, `DIGITAL_PRODUCT_SAC_CODES`).
-6. At go-live, resume the [job fleet](../decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md), and confirm no client role may list or start a Stream recording ([Stream setup](../stream/02-setup-configuration.md)).
+6. At go-live, confirm the [job fleet](../jobs/10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch) is running, and confirm no client role may list or start a Stream recording ([Stream setup](../stream/02-setup-configuration.md)).
 
 ## Glossary
 

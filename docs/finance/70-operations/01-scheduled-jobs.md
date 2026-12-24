@@ -1,156 +1,179 @@
 ---
 title: Scheduled money jobs
 type: reference
-band: 70-operations
-audience: sde3
+audience: engineers and operators who need to know which money job runs when
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-24
 ---
 
 # Scheduled money jobs
 
-Every recovery sweep, reconciler and batch job that touches money is run by one scheduler: the Netlify scheduled function `netlify/functions/cron-tick.mts`. It wakes every five minutes, decides which jobs are due, and calls each job's HTTP twin under `/api/cleanup/<slug>`. A job has exactly one implementation function, registered in `lib/cron/cleanup-registry.ts`; the same function is what the admin console and the hand-run `curl` below reach. This page lists the money jobs, when each one runs, how large a bite it takes, and whether a DEGRADED maintenance window holds it.
+Every recovery sweep, reconciler and batch job that touches money is run by one scheduler, the Netlify function `netlify/functions/cron-tick.mts`. It wakes every five minutes, picks the jobs that are due and calls each one at `/api/cleanup/<slug>`. A job has one implementation, registered in `lib/cron/cleanup-registry.ts`. The console and a hand-run request reach that same function.
+
+The schedule is code. `lib/cron/schedule.ts` owns the cadence, the calendar windows, the row limit (the "bite") and the HTTP timeout, and `scheduleFor(name)` returns the values in force. The [generated cron reference](../../jobs/01-cron-jobs-reference.md) lists every job; this page lists the money ones.
 
 ## How a tick works
 
-1. **The fleet switch.** The tick first reads the Upstash key `ops:active_cron_platform` (one REST `GET`, one-second timeout, `otherActivePlatform` in `cron-tick.mts`). If the key names a platform other than `netlify`, the tick logs `skipped` and fires nothing, so a standby Netlify never double-fires jobs while another host is active. An absent key, missing credentials, a timeout or an unreadable reply all mean "run"; a failed read logs `cron-tick-fleet-switch-unreadable` and the summary carries `fleetSwitch: "unreadable"`, so a tick that ran through a pause is visible.
-2. **Selection.** `dueTargets` picks the jobs due at this minute from three tables in the same file: `TARGET_EVERY_MINUTES` (the interval), `TARGET_OFFSET_MINUTES` (the phase inside the interval) and `TARGET_WINDOWS` (the UTC calendar window a batch job may run in). At most `MAX_TARGETS_PER_TICK` jobs fire on one tick; the cadence test pins that number, and a new job must be placed on a slot that keeps every tick under it (the cap is 12 and the busiest tick has 11).
-3. **The call.** Every due job is a `POST /api/cleanup/<slug>?limit=N` (plus `&windowStart=<ISO instant>` for a windowed job) with `Authorization: Bearer $CRON_SECRET`, fired in parallel, each with its own timeout. The route `app/api/cleanup/[job]/route.ts` finds the handler in `CLEANUP_JOB_BUILDERS`; `cleanupRoute` (`lib/cron/cleanup-route.ts`) checks the bearer in constant time, refuses with 503 and the maintenance `phase` when `assertNotInMaintenance` says the job is held, then runs the job.
-4. **Bounded bites.** `limit` caps the rows one run takes. The route clamps an explicit `limit` to 500 and answers 400 for a malformed one. Every sweep removes a processed row from its own cohort, so a backlog drains over successive ticks instead of one run overrunning its timeout. A windowed job re-runs on every slot of its window as a claim-based slice, and `windowStart` fixes the cohort so all slices of one window agree on what is due.
-5. **Mutual exclusion.** Each job wraps its core in `withCronLock` (`lib/cron/with-cron-lock.ts`), a Postgres lease: a `SystemJobExecution` row with `status = RUNNING` and a `startedAt` newer than the lease lifetime. The partial unique index `SystemJobExecution_running_jobName_key` (`prisma/sql/check-constraints.sql`) makes a second `RUNNING` row impossible. A job requests 15 minutes by default and `LONG_JOB_TTL_MS` (35 minutes) for the long money jobs, but every host caps the lease at 90 seconds (`effectiveLeaseTtlMs`) and a running job renews it every 30 seconds, a third of the lease, and a crashed run's stale row is swept to `FAILED` by the next caller. The loser of a race gets `409`. Jobs that move money (payouts, dunning, invoicing, referral vesting, the refund and earnings sweeps) use the closed failure mode: if the lock table is unreachable the job refuses to run and answers 503, because an unlocked double run is worse than a missed slot. Notify-only jobs such as `wallet-low-balance`, `msme-payment-alerts` and `alert-orphaned-payments` use the open mode and run unlocked with a warning, except when the lock failure is a database connection or pool error, which refuses the run in either mode (`CronLockUnavailableError`). Redis is never part of cron locking.
-6. **Reading the result.** The tick itself always answers 200, because Netlify re-invokes a scheduled function that answers 5xx. Instead, each target lands in `ok`, `lockHeld` (a 409, or a 503 that carries a maintenance `phase`) or `failed`, in the JSON line the tick logs. A `failed` target is reported to Sentry at most once an hour, on its first due tick of the hour, and the tick sends one Sentry cron check-in per run. A `207` is a failure only for `PARTIAL_FAILURE_TARGETS` (`process-payouts`, `sweep-orphaned-topup-captures` and every windowed job); for the others it means the run succeeded and flagged rows for an operator.
+Look for the four ways a due job does not run: another platform owns the fleet, another dispatch holds the slot, the job has no work, or the tick is full.
+
+```mermaid
+flowchart TB
+  accTitle: One ticker tick
+  accDescr: The tick reads the fleet switch, claims its five-minute slot, drops idle jobs, caps the rest at twelve, calls each route and sorts the answers into ok, held or failed.
+  T["Tick, every 5 min"] --> F{"Fleet switch names<br/>another platform?"}
+  F -->|"yes"| Stop["Fire nothing"]
+  F -->|"no"| C{"Slot already<br/>claimed?"}
+  C -->|"yes"| Stop
+  C -->|"no"| S["Due jobs, less idle ones,<br/>at most 12"]
+  S --> P["POST each route<br/>with CRON_SECRET"]
+  P --> A{"Answer"}
+  A -->|"200, or a<br/>flag-only 207"| OK["ok"]
+  A -->|"409, or 503<br/>in maintenance"| H["held"]
+  A -->|"anything else"| X["failed"]
+  X -->|"repeated"| Se["Sentry"]
+```
+
+1. **Fleet switch.** The tick reads the Upstash key `ops:active_cron_platform` (`otherActivePlatform`, one-second timeout). A value other than `netlify` fires nothing. A missing key or an unreadable reply means "run" (a failed read logs `cron-tick-fleet-switch-unreadable`), so a standby can run beside the active host, and every job must tolerate that. Only the production deploy dispatches.
+2. **Slot claim.** `POST /api/health/jobs/tick` inserts one `cron-tick` row per slot, so a second dispatch stands down. The same call probes the due jobs and names those with no work. An idle job writes no run row of its own; it is listed on the slot's `cron-tick` row. If the claim gives no answer, every due job runs.
+3. **Cap.** At most `MAX_TARGETS_PER_TICK` (12) jobs fire. The busiest scheduled tick has 11, and `__tests__/maintenance/cron-tick-targets.test.ts` guards it. A new job needs a slot that keeps every tick under the cap.
+4. **Call.** Each job gets `POST /api/cleanup/<slug>?limit=N`, plus `windowStart` for a windowed job, with `Authorization: Bearer $CRON_SECRET`. All fire in parallel. A request that never reached the app is retried once.
+5. **Lease.** The job takes a Postgres lease with `withCronLock` (`lib/cron/with-cron-lock.ts`). The partial unique index `SystemJobExecution_running_jobName_key` allows one `RUNNING` row per job, so the loser answers 409. A lease lasts at most 90 seconds and is renewed every 30, and the next caller marks a stale row `FAILED`. A money job fails closed: if the lease table cannot be read it answers 503 and does nothing. A few notify-only jobs, such as `alert-orphaned-payments` and `msme-payment-alerts`, run unlocked instead, unless the failure is a database connection error. Redis never locks a job.
+6. **Bite.** `limit` caps the rows one run takes (an explicit value is clamped to 500; a malformed one answers 400). A backlog drains over later runs. A windowed job runs on every slot of its window, and `windowStart` keeps those runs agreeing on what is due.
+7. **Result.** The tick answers 200 whatever happens, because Netlify re-invokes a scheduled function that answers 5xx. Each job lands in `ok`, `lockHeld` or `failed` in the tick's log line. A job that reports failed items (`X-Job-Outcome: partial_failure`) is failed. A 207 that only flags rows for a person is `ok`, except for `process-payouts`, `reconcile-ledgers`, `sweep-orphaned-topup-captures` and the windowed jobs. A failure reaches Sentry only when the job has had no completed run for three of its own cadences. Each tick also sends one `cron-tick` check-in to Sentry.
+
+For example, the tick serving Tuesday 12 January 2027 at 01:35 IST (Monday 20:05 UTC) has 11 jobs due. Among them are `release-earnings` and the first run of `create-payout-batch`, sent with `windowStart=2027-01-11T20:00:00.000Z`.
 
 ## The money jobs
 
-The tables below were generated from `netlify/functions/cron-tick.mts`, `lib/cron/cleanup-registry.ts` and `lib/cron/financial-jobs.ts`; the method is at the end of this section. The last column is the only hand-written one. A job that is not in the tables (the email and Novu outbox relays, the booking reminders, the DPDP drains, the Sentry ingest canary) moves no money; read the whole target list in `cron-tick.mts`. "Held in DEGRADED" means the job's `FINANCIAL_JOB_NAMES` entry makes `assertNotInMaintenance` refuse it while the maintenance phase is DEGRADED. In OFFLINE every job is refused. See [the maintenance gate](03-maintenance-gate-and-recovery.md).
+"Held" means the job answers 503 while maintenance is `DEGRADED`, because its name is in `FINANCIAL_JOB_NAMES`. In `OFFLINE` every job is refused. All times are UTC; IST is 5 hours 30 minutes ahead. "Bite" shows the rows per run and the ticker's HTTP timeout.
 
-#### Every tick or every 10 to 15 minutes
+### Every 10 to 15 minutes
 
-| Job (slug)                         | Schedule (UTC)      | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ---------------------------------- | ------------------- | -------------- | ------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sweep-stuck-webhook-events`       | every 15 min at :00 | 50             | 15 s    | no               | Re-drives inbound Razorpay and Stream webhook events left unprocessed or transiently failed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `reconcile-refunds`                | every 15 min at :05 | 10             | 20 s    | yes              | Settles `PENDING` refunds stranded after the gateway call (app crash or timeout before the database write), and sends a reserved refund the gateway never received again, as the same request under the same key. Then lists the refunds Razorpay created since its checkpoint and imports any the database holds no row for; it runs on every slot because no row marks that work.                                                                                                                                                                                                                                                                                                                                                   |
-| `abandoned-payments`               | every 15 min at :05 | 10             | 24 s    | yes              | Expires abandoned `PENDING` payments and their appointments after the timeout, gives back the credits, discount use and organisation engagement they consumed, and cancels the gateway order; approval-payment links ride the same run. The `limit` is one round's bite: each pass loops bites until its share of the 16 s start budget.                                                                                                                                                                                                                                                                                                                                                                                              |
-| `reconcile-payment-status`         | every 15 min at :05 | 50             | 15 s    | yes              | Asks Razorpay about `PENDING` payments whose webhook never arrived and confirms or fails them through the single confirmer. Also re-reads orders we moved to `EXPIRED` in the last 72 hours with no capture recorded, plus one read after them, and refunds a capture found there, net of any refund already made at the gateway. A `PENDING` payment past the 7-day window whose order holds a captured payment is routed the same late way (confirmed if the booking can still be honoured (the 1:1 slot is still free and not started, the seat still fits, the sale or enrolment is still open), auto-refunded otherwise) and paged once. Missing Razorpay keys fail the run; a capture it cannot confirm is paged by payment id. |
-| `reconcile-orphaned-confirmations` | every 15 min at :05 | 10             | 20 s    | no               | Re-runs slot confirmation for `SUCCEEDED` payments whose slots are still tentative, and ensures the chat channel of confirmed bookings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `sweep-orphaned-topup-captures`    | every 15 min at :00 | 25             | 24 s    | no               | Re-runs the idempotent `confirmTopUp` for wallet top-ups Razorpay captured but the wallet never received.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `alert-orphaned-payments`          | every 15 min at :00 | 10             | 20 s    | no               | Read-only alert: a `SUCCEEDED` payment with no appointment becomes one `SystemEvent` per payment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `retry-auto-refunds`               | every 15 min at :10 | 10             | 20 s    | yes              | Re-drives the capture path's owed refunds and the doors' `refundOwedKey` markers, backing off 1 h then 4 h; pages once at the attempt cap.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `sync-payment-earnings`            | every 15 min at :00 | 50             | 15 s    | yes              | Creates the earnings rows for `SUCCEEDED` payments that have none; a payment refunded meanwhile gives the refunded part of every share back in the same transaction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `release-earnings`                 | every 15 min at :05 | 50             | 15 s    | yes              | Moves expert and host-organisation earnings from their hold period to `READY`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `expire-unpaid-trials`             | every 15 min at :05 | 25             | 15 s    | yes              | Refunds a paid trial nobody answered in time and expires unpaid ones.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `expire-stale-requests`            | every 15 min at :10 | 20             | 20 s    | yes              | Expires stale requests; its refund arm calls the refund front door.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+Minutes are past each quarter hour.
 
-#### Every 30 minutes
+| Job (slug)                         | Minutes | Bite     | Held | What it does                                                                                  |
+| ---------------------------------- | ------- | -------- | ---- | --------------------------------------------------------------------------------------------- |
+| `sweep-stuck-webhook-events`       | :00     | 50, 15 s | no   | Re-drives unprocessed Razorpay and Stream events ([webhook recovery](04-webhook-recovery.md)) |
+| `sweep-orphaned-topup-captures`    | :00     | 25, 24 s | no   | Credits wallet top-ups Razorpay captured but the wallet never received                        |
+| `alert-orphaned-payments`          | :00     | 10, 20 s | no   | Records a `SystemEvent` per paid but unbooked payment; answers 500 while any exist            |
+| `sync-payment-earnings`            | :00     | 50, 15 s | yes  | Creates missing earnings rows, taking back any refunded part of each share                    |
+| `maintenance-booking-remediation`  | :00     | 1, 15 s  | yes  | Cancels a booking an admin confirmed for a maintenance window                                 |
+| `reconcile-refunds`                | :05     | 10, 20 s | yes  | Settles or resends `PENDING` refunds and imports Razorpay refunds we do not hold              |
+| `abandoned-payments`               | :05     | 10, 24 s | yes  | Expires unpaid checkouts and pay links, returns what they used, cancels the order             |
+| `reconcile-payment-status`         | :05     | 50, 15 s | yes  | Asks Razorpay about `PENDING` payments, and re-reads orders closed in the last 72 hours       |
+| `reconcile-orphaned-confirmations` | :05     | 10, 20 s | no   | Re-runs slot confirmation for paid bookings still tentative                                   |
+| `release-earnings`                 | :05     | 50, 15 s | yes  | Moves earnings past their hold to `READY`                                                     |
+| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered; it moves no money                                      |
+| `retry-auto-refunds`               | :10     | 10, 20 s | yes  | Drives owed refunds, backing off 1 hour then 4; pages at the third failure                    |
+| `expire-stale-requests`            | :10     | 20, 20 s | yes  | Expires stale requests and refunds the paid ones                                              |
 
-| Job (slug)                    | Schedule (UTC)      | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                           |
-| ----------------------------- | ------------------- | -------------- | ------- | ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `reconcile-orphaned-payments` | every 30 min at :10 | 10             | 20 s    | yes              | Heals the stranded cohort: links a late appointment or refunds the payment.                            |
-| `auto-complete-appointments`  | every 30 min at :15 | 25             | 24 s    | yes              | Marks finished sessions `COMPLETED`, which is what lets their earnings hold run out.                   |
-| `detect-expert-no-shows`      | every 30 min at :20 | 10             | 24 s    | yes              | Proposes an expert no-show; the window-close pass or ops Confirm refunds 100 % once it is confirmed.   |
-| `settle-cancelled-sessions`   | every 30 min at :25 | 10             | 20 s    | yes              | Refunds each seat of a host-cancelled class session nobody made up in 14 days.                         |
-| `vest-referral-credits`       | every 30 min at :05 | 10             | 20 s    | yes              | Vests or voids `QUALIFYING` referrals once the session is delivered and its refund window has passed.  |
-| `support-sla-sweep`           | every 30 min at :10 | 20             | 15 s    | no               | Support SLA outbox alerts, 28-day `RESOLVED` auto-close and the 72 h and 24 h dispute-deadline alerts. |
+The capture and refund rules are in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md) and [refunds](../30-refunds-disputes/01-refunds.md#5-when-a-refund-does-not-finish).
 
-#### Hourly
+### Every 30 minutes, hourly and every 2 or 4 hours
 
-| Job (slug)                  | Schedule (UTC) | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                                                                                                                                                                    |
-| --------------------------- | -------------- | -------------- | ------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `settle-platform-incidents` | hourly at :30  | 10             | 20 s    | yes              | Voids the sessions of a declared platform incident and applies each learner's remedy.                                                                                                                                                           |
-| `process-payouts`           | hourly at :00  | 5              | 24 s    | yes              | Disburses `APPROVED` expert and organisation payouts through RazorpayX; a no-op while `ENABLE_LIVE_PAYOUTS` is off.                                                                                                                             |
-| `reconcile-disputes`        | hourly at :00  | 10             | 20 s    | yes              | Polls Razorpay for open disputes whose webhook was missed, then pages Razorpay's dispute list and imports or updates, through the webhook's handlers, any dispute the database does not hold or holds in another status; it runs on every slot. |
+| Job (slug)                       | When                      | Bite       | Held | What it does                                                             |
+| -------------------------------- | ------------------------- | ---------- | ---- | ------------------------------------------------------------------------ |
+| `vest-referral-credits`          | :05 and :35               | 10, 20 s   | yes  | Vests or voids referrals after the session and its refund window         |
+| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Links, refunds or escalates a paid payment with no booking               |
+| `support-sla-sweep`              | :10 and :40               | 20, 15 s   | no   | SLA and dispute-deadline alerts, 28-day auto-close, conduct auto-refunds |
+| `auto-complete-appointments`     | :15 and :45               | 25, 24 s   | yes  | Completes finished sessions, which lets the earnings hold run out        |
+| `detect-expert-no-shows`         | :20 and :50               | 10, 24 s   | yes  | Proposes an expert no-show, for a person or the window-close pass        |
+| `settle-cancelled-sessions`      | :25 and :55               | 10, 20 s   | yes  | Refunds each seat of a cancelled class session not made up in 14 days    |
+| `settle-platform-incidents`      | hourly :30                | 10, 20 s   | yes  | Voids a declared incident's sessions and applies remedies                |
+| `reconcile-standalone-purchases` | hourly :45                | 5, 20 s    | yes  | Recovers digital product purchases whose capture never arrived           |
+| `process-payouts`                | hourly :00                | 5, 24 s    | yes  | Sends `APPROVED` payouts; parks them while live payouts are off          |
+| `reconcile-disputes`             | hourly :00                | 10, 20 s   | yes  | Polls open disputes and imports ones we do not hold                      |
+| `handle-stuck-payouts`           | even hours :40            | 5, 24 s    | yes  | Settles or resends payouts stuck in `PROCESSING` over 24 hours           |
+| `reconcile-payout-status`        | odd hours :40             | 8, 24 s    | yes  | Polls payouts older than 48 hours and checks late returns                |
+| `reconcile-org-invoice-payments` | 03:55, then every 4 hours | 5, 24 s    | yes  | Marks organisation invoices paid when the confirmation never arrived     |
+| `reconcile-ledgers`              | hourly :55                | none, 20 s | no   | Advances the ledger audit; reuses a report completed the same UTC day    |
 
-#### Every 2 hours
+`reconcile-ledgers` is the one job that yields when a tick would exceed the cap. Its 200 `RUNNING` answer means "continue", not "clean", and a 207 means discrepancies ([ledger drift](06-ledger-drift-runbook.md)). The two payout recovery jobs are described in [failed and lost payouts](../40-payouts/07-failed-and-lost-payouts.md). `reconcile-org-invoice-payments` takes at most five stored order ids a run, so 30 a day: check the age of the backlog before relying on it.
 
-| Job (slug)                | Schedule (UTC)               | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                            |
-| ------------------------- | ---------------------------- | -------------- | ------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `handle-stuck-payouts`    | every 2 h, even hours at :40 | 5              | 24 s    | yes              | Asks RazorpayX about payouts stuck in `PROCESSING` and retries or fails them.                           |
-| `reconcile-payout-status` | every 2 h, odd hours at :40  | 8              | 24 s    | yes              | Reconciles `PENDING` and `PROCESSING` payouts older than 48 h with RazorpayX in three rotating cohorts. |
+### Calendar windows
 
-#### Daily
+A windowed job runs on each of its slots inside the window.
 
-| Job (slug)            | Schedule (UTC)             | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                                                                                                                                                                |
-| --------------------- | -------------------------- | -------------- | ------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `large-action-digest` | daily at 02:35 (08:05 IST) | none           | 20 s    | no               | Emails each ADMIN the previous IST day's money actions of ₹10,000 or more and refunds above ₹5,000 from the ops log, once per admin and day; nothing on a day with none ([admin money doors](02-admin-money-doors.md#large-action-digest)). |
+| Job (slug)                        | Window (UTC)                                      | Bite       | Held | What it does                                                                 |
+| --------------------------------- | ------------------------------------------------- | ---------- | ---- | ---------------------------------------------------------------------------- |
+| `create-payout-batch`             | Mondays 20:05 to 22:50, every 15 min              | 10, 20 s   | yes  | Creates the weekly expert and organisation batches                           |
+| `settle-invoice-accruals`         | 1st of the month, 04:45 to 19:45, hourly          | 10, 20 s   | yes  | Rolls accrued bookings into one invoice per organisation                     |
+| `expire-referral-credits`         | 1st of the month, 03:50, 04:50, 05:50             | 50, 20 s   | yes  | Expires referral credits and releases the liability                          |
+| `gst-outward-register-export`     | 2nd of the month, 04:45 to 22:45, hourly          | 25, 24 s   | yes  | Heals missing invoices, then uploads the GSTR-1 register                     |
+| `generate-subscription-invoices`  | daily 03:05 to 19:05, hourly                      | 10, 20 s   | yes  | Bills due `BillingSubscription` rows                                         |
+| `abandoned-org-top-ups`           | daily 03:10 to 19:10, hourly                      | 200, 15 s  | no   | Credits late top-up captures and closes unpaid ones                          |
+| `advance-program-cycles`          | daily 03:15 to 19:15, hourly                      | 25, 20 s   | yes  | Rolls or closes ended program assignments                                    |
+| `auto-renew-contracts`            | daily 03:20 to 19:20, hourly                      | 10, 20 s   | yes  | Creates renewal contracts                                                    |
+| `irp-uploader`                    | daily 03:25 to 19:25, hourly                      | 10, 20 s   | yes  | Registers e-invoices when ClearTax credentials are set                       |
+| `sweep-abandoned-overage-charges` | daily 03:30 to 19:30, hourly                      | 25, 20 s   | yes  | Fails member overage charges never started in 7 days                         |
+| `expire-contracts`                | daily 03:35 to 19:35, hourly                      | 10, 20 s   | yes  | Expires ended contracts and closes their assignments                         |
+| `msme-payment-alerts`             | daily 03:45 only                                  | none, 20 s | no   | Sends the MSME payment-deadline digest                                       |
+| `heal-consumer-invoices`          | daily 01:50, 07:50, 13:50, 19:50                  | 25, 20 s   | yes  | Creates missing tax invoices for the last 90 days                            |
+| `dunning`                         | daily 00:10, 01:10, 02:10                         | 25, 20 s   | yes  | Chases overdue organisation invoices                                         |
+| `timeout-member-overages`         | daily 23:35, 00:35, 01:35                         | 25, 20 s   | yes  | Fails member overages unpaid after 14 days and tells them                    |
+| `wallet-low-balance`              | daily 23:45, 00:45, 01:45                         | 25, 20 s   | no   | Alerts only, when a wallet is below its floor                                |
+| `large-action-digest`             | daily 02:35 (08:05 IST)                           | none, 20 s | no   | Emails admins yesterday's large money actions                                |
+| `reconcile-gateway-settlements`   | daily 06:55 to 11:55, hourly (12:25 to 17:25 IST) | none, 20 s | yes  | Matches Razorpay settlements, books fees, journals a settlement that adds up |
+| `tds-return-draft`                | 5 Jan, Apr, Jul, Oct, 01:55 and 02:55             | none, 20 s | no   | Drafts the quarterly TDS return                                              |
 
-#### Retained invoice-order recovery
-
-`reconcile-org-invoice-payments` runs every four hours at :55 (03:55, 07:55,
-11:55, 15:55, 19:55 and 23:55 UTC), selecting at most five stored invoice order
-IDs per run with a 24-second HTTP abort and a fail-closed Postgres lease. It
-uses the canonical invoice settlement transaction; existing relays deliver the
-staged notices. These spare phases preserve every existing cadence and the
-calendar's twelve-target bound. Five candidates per slot is at most thirty reads
-per day; measure cohort size and recovery age before treating this as adequate
-capacity. See [worker recovery](../../jobs/04-worker-recovery.md#invoice-captures-and-uncertain-checkout-state).
-
-#### Calendar windows
-
-| Job (slug)                        | Schedule (UTC)                                                    | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                                                                                                                                                                               |
-| --------------------------------- | ----------------------------------------------------------------- | -------------- | ------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create-payout-batch`             | Mondays: 12 slots 20:05–22:50 UTC (every 15 min)                  | 10             | 20 s    | yes              | Mints the weekly expert and organisation payout batches, `limit` units per rail per slice.                                                                                                                                                                 |
-| `settle-invoice-accruals`         | day 1 of every month: 16 slots 04:45–19:45 UTC (every hour)       | 10             | 20 s    | yes              | Rolls each organisation's unbilled invoice-accrual bookings into one `OrganizationInvoice`.                                                                                                                                                                |
-| `expire-referral-credits`         | day 1 of every month: 3 slots 03:50–05:50 UTC (every hour)        | 50             | 20 s    | yes              | Breakage: expires referral credits past their expiry and posts the liability release.                                                                                                                                                                      |
-| `generate-subscription-invoices`  | daily: 17 slots 03:05–19:05 UTC (every hour)                      | 10             | 20 s    | yes              | Bills every `BillingSubscription` whose `nextInvoiceAt` is due.                                                                                                                                                                                            |
-| `abandoned-org-top-ups`           | daily: 17 slots 03:10–19:10 UTC (every hour)                      | 200            | 15 s    | no               | Settles pending wallet top-ups past the grace window against the gateway: a captured one is credited, one whose order holds no payment is marked `FAILED` and kept (a late payment on it is still credited).                                               |
-| `advance-program-cycles`          | daily: 17 slots 03:15–19:15 UTC (every hour)                      | 25             | 20 s    | yes              | Rolls or closes `ProgramAssignment` periods that have ended.                                                                                                                                                                                               |
-| `auto-renew-contracts`            | daily: 17 slots 03:20–19:20 UTC (every hour)                      | 10             | 20 s    | yes              | Mints the renewal contract for expiring auto-renew contracts.                                                                                                                                                                                              |
-| `expire-contracts`                | daily: 17 slots 03:35–19:35 UTC (every hour)                      | 10             | 20 s    | yes              | Flips `ACTIVE` contracts past `effectiveTo` to `EXPIRED` and closes their live assignments.                                                                                                                                                                |
-| `sweep-abandoned-overage-charges` | daily: 17 slots 03:30–19:30 UTC (every hour)                      | 25             | 20 s    | yes              | Fails never-started member overage side-charges after 7 days to free the cycle ceiling and restores the carved base to an uninvoiced parent; an uncovered wallet part books to `ORG_RECEIVABLE`, and an invoiced parent needs a manual billing adjustment. |
-| `timeout-member-overages`         | daily: 3 slots 23:35–01:35 UTC (every hour)                       | 25             | 20 s    | yes              | Fails member overages still unpaid after 14 days, restores the carved base and tells the member.                                                                                                                                                           |
-| `dunning`                         | daily: 3 slots 00:10–02:10 UTC (every hour)                       | 25             | 20 s    | yes              | Moves overdue invoices `ISSUED` to `OVERDUE`, sends up to three escalating reminders and, only with `ENABLE_DUNNING_SUSPEND=true`, suspends sponsored bookings 7 days after the last.                                                                      |
-| `wallet-low-balance`              | daily: 3 slots 23:45–01:45 UTC (every hour)                       | 25             | 20 s    | no               | Notify-only alert when a wallet is below its configured floor.                                                                                                                                                                                             |
-| `irp-uploader`                    | daily: 17 slots 03:25–19:25 UTC (every hour)                      | 10             | 20 s    | yes              | Registers e-invoices with the IRP through ClearTax when the credentials are configured.                                                                                                                                                                    |
-| `msme-payment-alerts`             | daily: one slot at 03:45 UTC                                      | none           | 20 s    | no               | One digest email of organisation payouts within 5 days of their MSME deadline.                                                                                                                                                                             |
-| `gst-outward-register-export`     | day 2 of every month: 19 slots 04:45–22:45 UTC (every hour)       | 25             | 24 s    | yes              | Heals missing consumer invoices, then uploads the monthly GSTR-1 working register; an unset GSTIN is a config skip.                                                                                                                                        |
-| `heal-consumer-invoices`          | daily: 4 slots 01:50–19:50 UTC (every 6 hours)                    | 25             | 20 s    | yes              | Mints the consumer tax invoice for `SUCCEEDED` payments of the last 90 days that the capture path missed; an unset GSTIN is a config skip.                                                                                                                 |
-| `tds-return-draft`                | day 5 of Jan, Apr, Jul, Oct: 2 slots 01:55–02:55 UTC (every hour) | none           | 20 s    | no               | Quarterly TDS return draft (Form 26Q or 140) for the closed quarter.                                                                                                                                                                                       |
-| `reconcile-gateway-settlements`   | daily: 6 slots 06:55–11:55 UTC (every hour)                       | none           | 20 s    | yes              | Walks Razorpay's settlement report day by day from its checkpoint, matches lines to our money rows, books missing capture fees, and posts a settlement journal only when its lines add up.                                                                 |
-| `reconcile-ledgers`               | hourly at `:55`, yielding at ticker capacity                      | none           | 20 s    | no               | Advances a bounded persisted full-scope audit; reuses completed daily audit. 200 RUNNING means continuation, 207 means completed discrepancies.                                                                                                            |
-
-### How this table was produced
-
-The tables come from a throwaway script run from the repository root with `npx tsx`. It imports `dueTargets` and `targetRequest` from `netlify/functions/cron-tick.mts`, calls `dueTargets` for every five-minute tick of calendar year 2026, and records the UTC slots each job fires on (which yields the interval, offset, weekday, day of month, months and slot count without reading the schedule tables by eye). It reads the `limit` and the timeout from `targetRequest`. It maps each slug to its `job:` literal in `lib/cron/cleanup-registry.ts` and looks that name up in `FINANCIAL_JOB_NAMES` for the DEGRADED column; the two differ for `reconcile-refunds` (job name `reconcile-pending-refunds`), `abandoned-payments` (`cleanup-abandoned-payments`) and `tds-return-draft` (`tds-26q-draft-export`). Re-run it after any change to the schedule tables rather than editing the rows. The script and the generated gate table on the maintenance page share this method.
+A missed `msme-payment-alerts` slot is not retried that day, and a hand run sends the digest again.
 
 ## Running a job by hand
 
-An operator with the `CRON_SECRET` can run any job on demand:
+Run a real money job through the console. In the All jobs tab of System health, press **Run now** on the job's row, or **Run check now** on one of the four money checks. Both write an ops-log row and record you as the run's trigger, both refuse money jobs in maintenance, and a job that can pay, refund or cancel asks for a fresh sign-in and a typed word ([admin money doors](02-admin-money-doors.md#jobs-run-by-hand)). **Run now** posts to `POST /api/admin/system-jobs/run`, which answers 202 for `process-payouts` and `create-payout-batch` and runs them after the reply.
+
+A request with `CRON_SECRET` reaches the same job but skips the typed word, the fresh sign-in and the ops-log row. Keep it for when the console cannot be used:
 
 ```bash
 curl -sS -X POST -H "Authorization: Bearer $CRON_SECRET" \
   "$APP_URL/api/cleanup/reconcile-refunds?limit=10"
 ```
 
-A deploy preview or branch deploy cannot be used to try it: off production every job answers 409 `JOB_RUN_PRODUCTION_ONLY` before it starts, because only production runs jobs. A local `next dev` runs them against whatever database `.env` names, usually `familiarise-dev`, where it acts on every matching row and not on anything in production: run a real money job on production through the console, and before a local run check which rows match, or use an isolated database. The answer is the job's own result with status 200, 207 (rows flagged), 400 (bad `limit` or `windowStart`), 401 (bad secret), 409 (already running), 503 (held by maintenance, or the lock table unreachable) or 500. The same jobs can be started from the console without the secret: the All jobs tab of System health runs four of them one bounded batch at a time with "Run check now" (see [admin money doors](02-admin-money-doors.md)), and `POST /api/admin/system-jobs/run` runs any job in the cleanup registry by its slug, on production only (a preview answers 409 `JOB_RUN_PRODUCTION_ONLY`), (any other id answers 400) for an admin with a reason and an ops-log row, in-process under the admin's own run context, so the execution row records `admin:<userId>` as its trigger and links to the ops-log row; it refuses a financial job in DEGRADED and every job in OFFLINE, and it answers `202` and runs `process-payouts` and `create-payout-batch` after the response, because a gateway call per payout would hit the edge timeout.
+| Answer | Meaning                                                                               |
+| ------ | ------------------------------------------------------------------------------------- |
+| 200    | Done                                                                                  |
+| 207    | Ran, but something needs a person. Read the `errors` list or the counts               |
+| 400    | Bad `limit` or `windowStart`                                                          |
+| 401    | Wrong secret                                                                          |
+| 409    | Another run holds the lease, or `JOB_RUN_PRODUCTION_ONLY`: only production runs jobs  |
+| 500    | Failed                                                                                |
+| 503    | Held by maintenance (the body has a `phase`), or the lease or phase could not be read |
+
+A deploy preview or branch deploy refuses every job. A local `next dev` runs them against whatever database `.env` names, usually `familiarise-dev`, so check which rows match first, or use an isolated database. A capture that `reconcile-payment-status` cannot confirm is reported once, by payment id.
+
+## Did a job run?
+
+Open the All jobs tab of System health, or read the run history. A job's row name is its slug, except `reconcile-pending-refunds` (`reconcile-refunds`), `cleanup-abandoned-payments` (`abandoned-payments`), `cleanup-abandoned-org-top-ups` (`abandoned-org-top-ups`) and `tds-26q-draft-export` (`tds-return-draft`).
+
+```sql
+SELECT "jobName", status, outcome, trigger, "startedAt", "endedAt", "errorLog"
+FROM "SystemJobExecution"
+WHERE "jobName" = 'retry-auto-refunds'
+ORDER BY "startedAt" DESC LIMIT 5;
+```
+
+A good answer is a recent `COMPLETED` row. No recent row is normal when the job had no work, or outside its window. If a job that has work shows no `COMPLETED` row for three of its cadences, check the fleet switch, then the maintenance phase, then the tick's `failed` list.
 
 ## Why a missed job is not lost
 
-Every job here is built on state-as-outbox: the work queue is the unprocessed row itself (a `PENDING` refund, a `SUCCEEDED` payment with no earnings, a payout stuck in `PROCESSING`), not a message. A skipped tick, a 409, a maintenance hold or a deploy that aborted a target therefore delays work to the next due slot and loses nothing. The cost of a missed slot is latency, which is why the 15-minute tier holds the jobs that sit on a buyer's critical path.
+The work queue is the unprocessed row itself: a `PENDING` refund, a paid payment with no earnings, a payout stuck in `PROCESSING`. There is no message to lose. A skipped tick, a 409 or a maintenance hold only delays the work to a later slot. The cost is latency, so the 15-minute tier holds the jobs on a buyer's critical path. The design record is [state as outbox and the scheduled ticker](../../jobs/05-outboxes-and-owed-work.md#4-why-state-in-postgres-is-the-queue).
 
 ## Where in code
 
-| Concern                                     | File                                                    |
-| ------------------------------------------- | ------------------------------------------------------- |
-| Schedule tables, fleet switch, tick         | `netlify/functions/cron-tick.mts`                       |
-| Job registry and bite constants             | `lib/cron/cleanup-registry.ts`                          |
-| Auth, error mapping, `limit`, `windowStart` | `lib/cron/cleanup-route.ts`                             |
-| Lease                                       | `lib/cron/with-cron-lock.ts`                            |
-| DEGRADED hold list                          | `lib/cron/financial-jobs.ts`, `lib/maintenance-cron.ts` |
-| Console runner                              | `app/api/admin/system-jobs/run/route.ts`                |
-
-## Related
-
-- [Maintenance gate and recovery](03-maintenance-gate-and-recovery.md) for what OFFLINE and DEGRADED do to these jobs.
-- [Webhook recovery](04-webhook-recovery.md) for the stuck-event sweep.
-- [Money runbooks](05-money-runbooks.md) for the symptom-first procedures that name these jobs.
-- The design record is ADR 27, [state as outbox and the scheduled ticker](../../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md).
+| Concern                         | File                                                    |
+| ------------------------------- | ------------------------------------------------------- |
+| Schedule, windows, bites        | `lib/cron/schedule.ts`                                  |
+| Tick, fleet switch, buckets     | `netlify/functions/cron-tick.mts`                       |
+| Job registry and idle probes    | `lib/cron/cleanup-registry.ts`                          |
+| Auth, `limit`, status codes     | `lib/cron/cleanup-route.ts`                             |
+| Lease                           | `lib/cron/with-cron-lock.ts`                            |
+| Maintenance hold list           | `lib/cron/financial-jobs.ts`, `lib/maintenance-cron.ts` |
+| Console runner, typed job words | `app/api/admin/system-jobs/run/route.ts`                |
 
 ## Deprecated & Superseded Approaches
 
-Delete these if you find them; none is how money jobs run today.
-
-1. **GitHub Actions as the money scheduler.** Workflows such as a daily `dunning.yml` or `irp-uploader.yml`, per-job scripts under `jobs/payouts/*`, and `GITHUB_OUTPUT` wrapper scripts no longer exist. The former housekeeping fleet workflows (`cron-daily.yml`, `cron-weekly.yml` and `cron-intra-day.yml`) are deleted too: no workflow calls `/api/cleanup`. A job missing from the ticker runs nowhere.
-2. **A shared secret in `X-Cron-Secret`.** The only accepted credential is `Authorization: Bearer $CRON_SECRET`.
-3. **A Redis cron lock.** Redlock-style locks were replaced by the Postgres lease; Redis serves only the fleet switch, rate limits, maintenance state and short interactive mutexes.
-4. **A cascade or release cron for refunds and trust-parked earnings.** The refund cascade runs inline in the refund transaction, and trust-parked earnings leave through `releaseSponsorTrustPark` or an invoice payment. There is no `cascade-refund-earnings` or `release-pending-trust-earnings` job.
-5. **An `ENABLE_IRP_UPLOADER` switch.** The IRP uploader is gated by `PLATFORM_GSTIN` and the `CLEARTAX_*` credentials, not by that flag.
+- GitHub Actions as the money scheduler, with per-job scripts and `GITHUB_OUTPUT` wrappers. No workflow calls `/api/cleanup`; a job missing from the ticker runs nowhere.
+- The `X-Cron-Secret` header. The only accepted credential is `Authorization: Bearer $CRON_SECRET`.
+- A Redis cron lock. Redis serves the fleet switch, rate limits, maintenance state and short interactive mutexes.
+- A cron that cascades refunds or releases trust-parked earnings. The cascade runs in the refund transaction, and parked earnings leave through `releaseSponsorTrustPark` or an invoice payment.
+- An `ENABLE_IRP_UPLOADER` switch. The uploader is gated by `PLATFORM_GSTIN` and the `CLEARTAX_*` credentials.

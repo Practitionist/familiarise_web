@@ -8,7 +8,7 @@
  * the transaction that decides the refund (see
  * lib/payments/webhooks/auto-refund-marker.ts), which makes the SUCCEEDED
  * payment carrying that prefix an exact work queue: state-as-outbox, no queue
- * table (ADR 27).
+ * table.
  *
  * Each run takes a bounded bite, oldest first, and skips what another actor
  * owns: a payment with a PENDING refund belongs to reconcile-refunds, and one

@@ -126,7 +126,7 @@ value rename changes the predicate in the same migration: Postgres refuses
 value for enum", and a `CREATE ... IF NOT EXISTS` never rewrites an existing
 object's predicate. The six outbox tables also carry a
 `*_retry_has_due_time` CHECK, so a `RETRY` row always has a `nextRetryAt`.
-Record: `docs/decisions/2026-12-08-outbox-status-unification.md`.
+Record: `docs/jobs/05-outboxes-and-owed-work.md`.
 
 `prisma migrate status` proves which migrations ran, not what they left.
 `scripts/ci/check-db-sidecars.ts` proves the second half: it reads every

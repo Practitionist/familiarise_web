@@ -1,267 +1,361 @@
 ---
-title: Cron, Sidecars and Reconciliation — Operational Reference
+title: How the ticker dispatches jobs
 type: reference
 band: maintenance
-audience: sde2
+audience: engineers who change a scheduled job, or read a tick's log to see why a job did not run
 status: live
-last-reviewed: 2026-10-25
+last-reviewed: 2026-12-24
 ---
 
-# Cron, Sidecars and Reconciliation — Operational Reference
+# How the ticker dispatches jobs
 
-This is the operational counterpart to [platform architecture](../start-here/04-platform-architecture.md). It covers dispatch, response codes, maintenance admission, leases, Postgres sidecars and reconciler boundaries.
+Every scheduled job is started by one clock, a Netlify function that wakes every five minutes. This page says how that function decides what to call, what can refuse the call, and what each answer means. It does not list the jobs: the [generated job inventory](01-cron-jobs-reference.md) does, with every cadence, window and limit. What one run does once it starts is in [the run and lease page](03-job-machinery-catalog.md), and the money jobs are described in [scheduled money jobs](../finance/70-operations/01-scheduled-jobs.md).
 
-The generated [configured cron jobs reference](./01-cron-jobs-reference.md) owns the inventory, executable entrypoints, declared leases, request bounds and configured schedules. Run `npm run cron:reference` after changing those sources and `npm run cron:reference:check` to detect stale output. Configuration does not establish deployed execution or completed business obligations. The generator traverses local imports for at most two levels, parses fleet steps from source and labels unresolved lease metadata explicitly. For generator refactors, verify unchanged output against the same registry/catalog inputs, then run the normal Vitest configuration with mocked dependencies; do not import workers or connect to shared services to validate documentation.
+## Words used on the jobs pages
 
-## The dispatch path
+| Word      | Meaning                                                                                                                                                          |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tick      | One invocation of the scheduled function `netlify/functions/cron-tick.mts`                                                                                       |
+| Slot      | The five-minute boundary that a tick serves, for example 04:40 UTC                                                                                               |
+| Target    | A name in `TARGETS` (`lib/cron/schedule.ts`). Each target is one job in the registry                                                                             |
+| Slice     | The bounded amount of work one run takes, usually a row limit. A backlog drains over later runs                                                                  |
+| Lease     | A `RUNNING` row in `SystemJobExecution` that lets one run own a job                                                                                              |
+| Run row   | The `SystemJobExecution` row that records one attempt of a job                                                                                                   |
+| Outcome   | What a run says about itself: `success`, `partial_failure`, `failure` or `held` in the `X-Job-Outcome` response header, and the `outcome` column on the run row  |
+| Bucket    | How the ticker files an answer: `ok`, `accepted`, `held` or `failed`                                                                                             |
+| Owed work | A row that says something is still to be done, such as a refund not yet sent. It outlives a missed tick ([outboxes and owed work](05-outboxes-and-owed-work.md)) |
 
-Each key in `CLEANUP_JOB_BUILDERS` in `lib/cron/cleanup-registry.ts` lazily builds a cleanup handler for one canonical implementation. The inventory generator reads executable object keys through the TypeScript AST; marker comments are not its source of truth. The generated inventory reports the current roster of registered jobs, ticker targets and registered jobs outside the ticker, with a separate table for operational Actions steps lacking a registered builder. Regenerate it as worker migrations merge.
+## 1. The path from a tick to a job
 
-```text
-netlify/functions/cron-tick.mts       five-minute authenticated dispatcher
-   ↓
-lib/cron/schedule.ts                 cadence, UTC windows and request bounds
-   ↓
-app/api/cleanup/[job]/route.ts        dynamic route; one registered builder
-   ↓
-lib/cron/cleanup-route.ts             bearer authentication and maintenance gate
-   ↓
-canonical core module               job-specific lease and bounded work
+Look for the two ways a target is reached: most are an HTTP call to one dynamic route, and five long ones go to a Netlify background function.
 
-Actions-owned jobs → existing CLI → the same canonical core where registered
-Admin run door    → explicit mapped canonical core (recording copies use async admission)
+```mermaid
+flowchart LR
+  accTitle: Modules between a tick and a job
+  accDescr: The ticker asks the tick route to claim its slot and probe for work. It calls the cleanup route, which looks the job up in the registry, or a background function. Both pass through the same route wrapper and reach one job function.
+  T["cron-tick.mts"]
+  Claim["/api/health/jobs/tick"]
+  Route["/api/cleanup/[job]"]
+  Reg["cleanup-registry.ts"]
+  Bg["Background function"]
+  Wrap["cleanupRoute()"]
+  Job["Job function"]
+  DB[("Postgres")]
+  T -->|"claim and probe"| Claim
+  Claim --> DB
+  T -->|"POST"| Route
+  T -->|"POST, 202"| Bg
+  Route --> Reg
+  Reg --> Wrap
+  Bg --> Wrap
+  Wrap --> Job
+  Job -->|"lease and rows"| DB
 ```
 
-Recording transfer and the five daily Stream lifecycle targets use a separate execution path: the same catalog's background destination → authenticated narrow adapter → canonical transfer core. The ticker dispatches recording copies every 15 minutes and daily lifecycle slices in staggered windows, accepts only 202, and lists that receipt in `accepted`. Cleanup and staff run doors queue that adapter using a server-configured HTTPS origin. They do not claim a successful copy. Only an owned successful core execution refreshes completion health: 60 minutes for copy, 90 minutes for synchronous session recovery, and 28.5 hours for the daily lifecycle jobs. Every ticker target gets such a budget, derived from its schedule in `lib/cron/operational-health.ts` and printed on the "Freshness" line of the [generated reference](./01-cron-jobs-reference.md); `/api/health/jobs` answers 503 when a `paging` one lapses. See [Stream lifecycle operations](../stream/09-background-sync.md) for slice bounds and continuation. See the [recording worker runbook](../stream/recording-background-worker.md) for the 72-hour/three-attempt alarm, source classification and orphan-object recovery.
+A job has one implementation. The registry entry imports it lazily and wraps it in `cleanupRoute()` (`lib/cron/cleanup-route.ts`), which makes the checks in [section 4](#4-admission-what-can-refuse-a-job). The two background functions build the same wrapper around the same job function. The admin Run button reaches the same job too ([manual runs](03-job-machinery-catalog.md#why-a-long-admin-run-is-a-stored-request)). Do not add a route file, a script or a workflow of its own for a job.
 
-Do not add per-job cleanup route files, parallel implementations or new `GITHUB_OUTPUT` wrappers. Keep one automatic owner per job. A lease reduces overlap; it does not make sequential external effects safe to repeat.
+The rules that always hold, and what enforces each:
 
-### The maintenance gate
+| Rule                                                | Enforced by                                                                |
+| --------------------------------------------------- | -------------------------------------------------------------------------- |
+| Only the production deploy dispatches and runs jobs | `offProductionDeploy()` in the ticker, `jobsMayRunHere()` in the route     |
+| Only the active host's scheduler dispatches         | The Upstash key `ops:active_cron_platform`, which fails open               |
+| One dispatch for each slot                          | The claim row's primary key, a UUID hashed from the slot                   |
+| One run of a job at a time                          | The partial unique index `SystemJobExecution_running_jobName_key`          |
+| At most 12 targets start in one tick                | `MAX_TARGETS_PER_TICK` and `capToTick()`                                   |
+| Every registry job has a target or a written reason | `checkJobCoverage()`, which `npm run build` runs (`npm run cron:coverage`) |
+| A tick answers 200 even when a target failed        | `statusFor()` in the ticker                                                |
 
-The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron.ts` before invoking the core. The Postgres window decides the phase on each 15-second refresh, read alongside its Upstash Redis mirror, which the gate rewrites when it disagrees.
+## 2. One tick, step by step
 
-| Phase      | Effect on scheduled work                                               |
-| ---------- | ---------------------------------------------------------------------- |
-| `OFF`      | Maintenance does not hold work                                         |
-| `DEGRADED` | Names in `FINANCIAL_JOB_NAMES` (`lib/cron/financial-jobs.ts`) are held |
-| `OFFLINE`  | All jobs passing through this gate are held                            |
+Look for the three answers to the slot claim, and for where a doubt makes the ticker do more work rather than less.
 
-A hold raises `MaintenanceActiveError`; the route returns `503` with the phase, and the ticker records a hold. The gate reads the Postgres `MaintenanceWindow` (`readMaintenancePhase` through `getMaintenanceState`) together with its Redis mirror on each 15-second refresh; the window decides, and a mirror that disagrees is rewritten. Only when neither can be read is guarded work refused with an operational `503`, an availability failure, not evidence of planned maintenance. Neither a cached phase nor a later maintenance change cancels work already in flight.
+```mermaid
+sequenceDiagram
+  accTitle: One tick
+  accDescr: The ticker reads the fleet switch, then claims the slot. A duplicate claim ends the tick. An owned claim returns the idle targets, and an unreadable answer skips none. The remaining targets are called, a connection failure is retried once, and the ticker reports its counts.
+  participant N as Netlify scheduler
+  participant T as cron-tick
+  participant U as Upstash
+  participant C as Tick route
+  participant J as Cleanup route
+  participant P as Postgres
+  N->>T: invoke, every five minutes
+  T->>U: GET ops:active_cron_platform
+  alt another host owns the fleet
+    T-->>N: 200 skipped, nothing called
+  else this host, or key absent or unreadable
+    T->>C: claim the slot, with the due targets
+    C->>P: insert claim row, then run idle probes
+    alt slot already claimed
+      C-->>T: duplicate
+      T-->>N: 200 duplicate, nothing called
+    else owned
+      C-->>T: owned, with the idle targets
+    else no readable answer in 5 s
+      T->>T: uncertain, skip nothing
+    end
+    T->>J: POST each remaining target, at most 12
+    opt request never reached the app
+      T->>J: retry that target once
+    end
+    J-->>T: 200, 207, 409, 503 or 500
+    T->>C: finish report with counts and skipped names
+    T-->>N: 200
+  end
+```
 
-## Response codes
+1. **Production only.** Netlify's "Run now" also fires previews and branch deploys, so a tick on any other deploy returns at once.
+2. **Slot.** `slotOf()` maps a delivery from one minute early to four minutes late onto the intended boundary. The tick id is hashed from that slot, so a second delivery of one slot carries the same id.
+3. **Fleet switch.** One Upstash read with a 1 s timeout. A value other than `netlify` (the console offers `paused-prelaunch`) stops the tick. An absent key, missing credentials, an error or a timeout all mean "run", because Netlify is the active host unless the key says otherwise, and a Redis outage must not stop production silently. The summary records `fleetSwitch` as `read`, `absent` or `unreadable`, and an unreadable read also logs `cron-tick-fleet-switch-unreadable`. This is an operator's preference, not leader election, so during a failover a worker on the old host can still be running. Change it with the audited `POST /api/admin/system-jobs/fleet-switch`; the pre-launch pause is described in [monitoring](10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch).
+4. **Secret.** With no `CRON_SECRET` the ticker can call nothing. It sends a fatal Sentry message and still answers 200.
+5. **Claim and probe.** `POST /api/health/jobs/tick` inserts one `cron-tick` row whose primary key is the tick id, then asks the idle probes about the due targets. A second delivery hits the key and is told `duplicate`. If there is no readable answer within 5 s, the claim is `uncertain` and every due target runs. Claim rows are bookkeeping: job views leave them out, and the retention job deletes them like other run rows.
+6. **Cap.** Idle targets are removed first, then `capToTick()` admits at most 12. The rest are listed as `deferred` and run on their next due slot. The resumable `reconcile-ledgers` job yields first.
+7. **Call.** The admitted targets are called in parallel with `Authorization: Bearer $CRON_SECRET` and the header `x-tick-id`, so each run row names its tick. A connection failure that was not the ticker's own timeout, or Netlify's own 500 page, is retried once while at least 5 s remain. If the retry answers 409, the first failure is kept, because the 409 is probably the lease that the crashed first call took.
+8. **Sort and report.** Each answer goes into a bucket ([section 5](#5-what-each-answer-means)). The finish report puts the counts and the skipped names on the claim row, and returns the oldest-pending-age gauges. Then one log line, one Better Stack summary, one Sentry check-in and one heartbeat go out.
 
-| Code  | Condition                                                 | Operator action                         |
-| ----- | --------------------------------------------------------- | --------------------------------------- |
-| `202` | Background execution was admitted; completion is separate | Inspect the core execution and effects  |
-| `200` | The handler reports success                               | Check completion/effect evidence too    |
-| `207` | A job-specific needs-attention result                     | Inspect the result and target policy    |
-| `400` | Malformed `limit` or `windowStart`                        | Fix the caller                          |
-| `401` | No configured cron secret or bearer mismatch              | Fix authentication                      |
-| `404` | Cleanup slug is absent from the registry                  | Fix the slug                            |
-| `409` | `CronLockHeldError`: another invocation holds the lease   | Inspect persistent holds and progress   |
-| `500` | Reported failure or an uncaught error                     | Investigate                             |
-| `503` | Maintenance hold or a fail-closed lease acquisition error | Inspect the phase or lease availability |
+Netlify stops a scheduled function at 30 s, so every wait is bounded:
 
-`statusFor()` in `lib/cron/cleanup-route.ts` checks `success === false` before a needs-attention flag. The ticker treats overlap separately from a failed request and has target-specific handling for partial `207` outcomes. A `409`, maintenance hold, accepted request or generic `2xx` is not evidence that a business obligation completed.
+| Wait                  | Bound                                                                        |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Fleet switch read     | 1 s                                                                          |
+| Slot claim and probes | 5 s                                                                          |
+| Each target           | Its own HTTP timeout, 15 to 24 s, and never past 24 s after the tick started |
+| Finish report         | 3 s, and never past 26 s                                                     |
+| Failure alerting      | Never past 27 s                                                              |
 
-## `?limit=` semantics
+Abandoning a request does not cancel the work. The job can still be running after the ticker has filed it as `failed`, which is why every job also needs its own limits and its lease.
 
-`parseLimitParam()` returns `undefined` when the parameter is absent, rejects a present non-positive or fractional value, and clamps a valid value to 500. `parseLimitParamOrDefault()` supplies a route default; each core still needs to enforce its own work bound. The generated inventory records configured request bounds, without asserting that every downstream operation obeys them. An omitted parameter must not be treated as authorization for an unbounded fallback.
+**Example.** The tick for the slot on Tuesday 12 January 2027 at 10:10 IST (04:40 UTC) has 11 targets scheduled. Charlotte is owed a refund of ₹1,180.00 (118,000 paise) whose next attempt is now due, and nothing else is waiting. The claim answers `owned` and names ten targets as idle. The ticker sends one request, `POST /api/cleanup/retry-auto-refunds?limit=10`, and waits at most 20 s. The 200 goes into `ok`, and the tick's log line lists the other ten under `skippedIdle`.
 
-### Payment, refund and top-up polling
+- If Netlify delivers the same slot a second time, the second tick is told `duplicate` and calls nothing.
+- If the claim call times out, all 11 targets are called, and ten find no work.
+- If someone started the refund job by hand and it is still running, the tick gets 409 and files it as `held`. The refund is still owed, so a later slot picks it up.
 
-Payment status, pending-refund and abandoned top-up polling order by nullable `lastReconciledAt` (never polled first), then ID. Every attempted lookup rotates the row, including unchanged provider state, transient failure and an attempted request that times out. The timestamp records an attempt, not verified provider progress; timeout errors remain run failures. Otherwise a slow first row can consume every run and starve later payments. The cursor write does not change `updatedAt`, so polling does not postpone business aging. A run interrupted before a row starts leaves that row ahead of attempted work on the next run. Payment lookups also require three seconds of remaining start budget; candidates skipped by that check remain unstamped.
+### Why one staggered ticker
 
-Defaults are 50 payment candidates, 10 pending refunds and 25 abandoned top-ups. Payment and refund cohorts share their respective limit across candidate queries. Jobs stop starting rows at their execution deadline; an in-flight database transaction or provider operation must still finish or hit its own timeout. Refund polling reserves time for stranded successful cascades and failed-refund notices instead of letting pending work consume the entire invocation. Failed notices are capped at 10 by default and stage their notification and email in the same transaction that claims `failedNotifiedAt`; post-commit delivery failure remains recoverable by the existing outboxes. The invoice-accrual rollup counts every examined organization against its limit, including skipped organizations, and rotates it with `Organization.lastAccrualRollupAt` even after a skip or failure. Existing accrual, deactivation and window predicates still select the billable cohort.
+**Decided** 31 October 2026. **Enforced by** `TARGETS`, `TARGET_OFFSET_MINUTES` and `MAX_TARGETS_PER_TICK` in `lib/cron/schedule.ts`, and by `__tests__/maintenance/cron-tick-targets.test.ts`.
 
-The invoice selector reads at most `limit + 1` organization IDs with eligible accruals, avoiding an unbounded distinct-payment result. `remaining` is a lower bound from that peek, not a total backlog count. The bound is on organizations; a large organization’s invoice can still contain many accrual lines and needs its own capacity verification.
+One schedule in code gives one place to see what runs, one log line for each tick and one switch for standby. The work itself is held in Postgres rows, so the clock only has to ask; a missed or failed call is repeated at a later slot. Offsets spread the targets so that they do not all start together.
 
-The invoice cursor updates the physical `organizations` relation, preserving business `updatedAt`. Cursor failures are counted without aborting later organizations or discarding invoices already committed. Rollup and cursor errors are reported once per run with their organization and phase. A failed-refund notice-stage error makes the enclosing reconciliation result unsuccessful while preserving the polling counters; the standalone notification entry point still rejects the failure.
+| Considered                                    | Why not                                                                                                                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub Actions schedules for the jobs         | In October 2026 fourteen jobs stopped for weeks and nothing alerted ([what happened](../start-here/08-how-we-know-a-job-did-not-run.md#1-why-absence-needs-its-own-detectors)) |
+| A second scheduler or a hosted job service    | Another vendor in the failback path, and two clocks that can run one job twice                                                                                                 |
+| Every target on the same minute of its period | At the busiest minutes, 18 or more jobs started together and used up the database pool                                                                                         |
 
-Before deploying this code, an operator must apply the additive columns/indexes described by `prisma/schema.prisma` and `prisma/sql/reconciliation-cursors.sql`. The SQL artifact is for a controlled schema operation; this change does not run it automatically. No cursor backfill is necessary: existing NULL values receive priority.
+**Look again when** a new job needs a cadence that no slot can hold ([section 3](#3-which-targets-are-due)). That takes either a new owner decision on the cap or a queue. Look again, too, when the parallel fan-out presses on database connections, because each target is its own function invocation with its own connection. The hosting options are in [runtime options](06-background-job-runtime-options.md), and no message broker is used today ([why](05-outboxes-and-owed-work.md#why-no-message-broker)).
 
-## The Netlify ticker
+### Why the tick answers 200 when a target failed
 
-`netlify/functions/cron-tick.mts` retains the `*/5 * * * *` schedule. Once per tick it reads `ops:active_cron_platform` through Upstash REST and skips dispatch when another platform is selected. An absent key, missing credentials, unreadable response or timeout permits Netlify dispatch; every case except the absent key also logs `cron-tick-fleet-switch-unreadable` with its reason, and the tick summary carries `fleetSwitch` (`read`, `absent` or `unreadable`). This fail-open preference is not an exactly-once mechanism. After the fleet switch the tick claims its slot through `POST /api/health/jobs/tick`, which also probes the due targets for work and skips the idle ones (5-second claim timeout, fail open); see [the job machinery catalog](03-job-machinery-catalog.md#11-the-path-from-a-tick-to-a-job-run). verify standby ownership and in-flight work during failback.
+**Observed** 17 September 2026. **Enforced by** `statusFor()` in `netlify/functions/cron-tick.mts`.
 
-`lib/cron/schedule.ts` owns the target roster, cadence, offsets, UTC calendar windows, row limits and HTTP timeouts. `JOB_SCHEDULES` and `scheduleFor()` expose effective metadata; `scheduledTargets()`, `capToTick()`, `dueTargets()`, `windowStartFor()` and `targetRequest()` provide pure scheduling helpers. The adapter supplies authentication and uses the catalog’s background destination for background targets, including `transfer-recordings`; other targets use `/api/cleanup/<slug>`. Document retention runs hourly at `:25`, requesting at most 100 rows with a 20-second HTTP timeout. The resumable ledger target yields only when the dispatched roster (the scheduled targets minus those the idle probes skipped) would exceed the twelve-target bound (no tick reaches it today); statutory and settlement work keeps its slots.
+Netlify re-invokes a scheduled function that answers 5xx, up to three attempts a few seconds apart, and each attempt calls every due target again. With one job failing on every tick, the ticker ran at three times its rate for weeks.
 
-For targets with a configured cadence, the slot check is:
+| Considered                              | Why not                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Answer 500 so the tick is not "healthy" | It buys three invocations and nothing else. The target has logged its own failure, and its next due slot retries it |
+
+**Example.** `reconcile-payment-status` fails at 10:05 IST. The tick still answers 200, lists the job under `failed`, and the job is due again at 10:20 IST.
+
+**Look again when** the scheduler can report a failed run without retrying it.
+
+## 3. Which targets are due
+
+The schedule is code. `lib/cron/schedule.ts` owns each target's name, cadence, offset, calendar window, row limit, HTTP timeout and background destination. It imports no database or worker code, so health checks and the inventory generator read the same values. `scheduleFor(name)` and `JOB_SCHEDULES` give the values in force, and `scheduledTargets()`, `capToTick()`, `dueTargets()`, `windowStartFor()` and `targetRequest()` are its pure helpers.
+
+A target with no listed cadence is due on every tick. Otherwise it is due when the minute of the UTC day, less its offset, falls on a multiple of its cadence:
 
 ```text
 ((minuteOfDay - offset) mod every + every) mod every < 5
 ```
 
-Calendar windows are applied separately. The four-minute tolerance permits a slightly late tick to match its slot; it is not a replay mechanism for older missed windows. The current ten-target wave is a tested design bound, not a runtime dispatch cap. The 400-day cadence/collision test in `__tests__/maintenance/cron-tick-targets.test.ts` guards that roster.
+A windowed target must also be inside its UTC window. A window can name a weekday, a day of the month or months, and can run past midnight. The target runs on every one of its slots inside the window, each run taking a slice, and the ticker sends `windowStart` so that all of those runs agree on what is due. A slot that is missed altogether is not replayed: a later slot or the next window does the work.
 
-The [scheduled money jobs guide](../finance/70-operations/01-scheduled-jobs.md) explains the money workflow boundaries. The generated inventory is the source for exact configured cadence and request limits. A ticker abort stops waiting for HTTP; it does not cancel a worker or provider effect.
+The busiest scheduled tick has 11 targets, counted over 400 days of month starts, weekdays and quarter starts. The cadence test keeps one of the 12 places free on every tick, so nothing is deferred today. The free place binds a new job: at every cadence from 5 to 60 minutes, every offset already reaches 11 on some day. A new job therefore needs a calendar window or a rarer slot with room, or another job has to move.
 
-### Ticker acknowledgment and monitoring
+`maintenance-booking-remediation` holds offset 0 every 15 minutes. The email drain (offset 5) and the hourly document purge (offset 25) are phased off those minutes to leave it a place, without changing either cadence, and the cadence test pins it.
 
-The ticker's `statusFor()` returns `200` even when targets fail, avoiding whole-fleet retry amplification through the scheduled adapter. Target failures are recorded in the structured tick result and reported through Sentry. The source declares a five-minute monitor, three-minute check-in margin and three-failure threshold; those settings are not proof that the monitor is enabled or accepted a check-in. A tick-level monitor also cannot establish freshness of every slower or calendar-gated target.
+### Why an idle job is not dispatched
 
-The canary is excluded from its own Sentry failure reporting. Verify accepted monitoring events and an independent alert path, then check each required capability's completed obligations. A fresh shared heartbeat establishes liveness only.
+**Decided** 1 November 2026. **Enforced by** the required `idle` field of every entry in `lib/cron/cleanup-registry.ts`, `probeTick()` in `lib/cron/idle-probe.ts` and `__tests__/maintenance/idle-probe-drift.test.ts`.
 
-## The lock
+Netlify bills function invocations, and almost every call found nothing: in the seven days before the decision, 21,327 of 21,380 runs processed no item and raised no error. So the ticker calls a due job only if the job may have work. The cadence is unchanged, because a job's cadence is its recovery time.
 
-`withCronLock()` in `lib/cron/with-cron-lock.ts` uses `SystemJobExecution` and the partial unique index in `prisma/sql/check-constraints.sql`:
+Every registry entry declares one of two rules. `hasWork(db, now, outOfTime)` is a probe exported by the job's own module. It uses the same `where` builders as the job's claim query, so the probe cannot drift into asking a different question, and the drift test checks this. `alwaysRun` gives a reason in one line. There are 41 probed jobs and 42 that always run.
 
-```sql
-CREATE UNIQUE INDEX "SystemJobExecution_running_jobName_key"
-  ON "SystemJobExecution" ("jobName") WHERE "status" = 'RUNNING';
+A job always runs for one of these reasons:
+
+- **A vendor holds the truth, or no row marks the work.** It compares our rows with Razorpay, Stream or a storage bucket, or recomputes over every row.
+- **The window is the work.** A statutory export or a daily digest must go out in its slot whether or not rows are waiting.
+- **A skip would hide a configuration fault.** `irp-uploader`, `process-payouts` and `generate-subscription-invoices` report a missing or broken setting on every run. This reason holds only when always running adds at most 720 calls a month, so `drain-email-outbox` (2,880), which surfaces a missing `RESEND_API_KEY`, stays probed and shows that fault only when mail is waiting.
+- **It is due too rarely to save much.** A weekly or daily job is not worth a probe. Move it to `hasWork` if a cheap probe would save enough.
+
+Every doubt dispatches the job. A wrong skip is a job that does not run; a wrong call costs one invocation.
+
+| Situation                                                    | What happens                                         |
+| ------------------------------------------------------------ | ---------------------------------------------------- |
+| A probe throws, or Postgres cancels it after 750 ms          | That job and every job not yet probed are dispatched |
+| The 2 s probe budget ends                                    | The unprobed and unfinished jobs are dispatched      |
+| The probe module cannot load                                 | The slot stays claimed and nothing is skipped        |
+| The claim answer is missing, not 2xx, unreadable or over 5 s | Every due job is dispatched                          |
+
+Probes run one at a time in one transaction, so they need one database connection. A failure is one `idle-probe-failed` log line, never a Sentry event, which would spend the error quota once for each tick.
+
+A skipped job writes no run row. The finish report stores its name in the claim row's `idle` list, and the health probe, the failure-streak check, the daily digest, the job console and `/api/health` count that entry as a finished run that found nothing. If the finish report is lost, the skip is not counted, and the job can look late. Three consequences follow:
+
+- A gauge that a job publishes keeps its last value while the job is skipped.
+- A missing setting that a job reports only when it runs stays silent until work arrives.
+- A row the job can never resolve keeps its probe true, so the job keeps being dispatched. That is correct: the work is still there.
+
+| Considered                                  | Why not                                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Run the sweeps less often                   | A slower cadence weakens the recovery time to save invocations                                               |
+| A separate route that answers "what is due" | One more billed call on every tick, and a `_due` folder among the cleanup routes is private, so never routed |
+| Call every due job                          | Each empty call is a billed invocation                                                                       |
+
+**Example.** At 04:40 UTC above, ten probes answered "nothing" and one call went out instead of eleven.
+
+**Look again when** Netlify no longer bills by invocation, or a probe keeps answering "has work" for an empty queue. Measured on 3 and 4 November 2026, the ticker made about 57,000 invocations a month against an estimate of 22,450: eight probed jobs almost never reported idle, and about 29% of slots were delivered twice. Netlify's included invocations and steps are on its [legacy plans page](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-legacy-plans/legacy-pricing-plans/).
+
+## 4. Admission: what can refuse a job
+
+A request passes these checks in order, and the first that fails answers.
+
+| Order | Check                                    | Refusal                                                                            |
+| ----- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1     | Edge middleware, when phase is `OFFLINE` | 503 with `phase`. The route never runs, so there is no run row                     |
+| 2     | Bearer secret                            | 401. The only accepted credential is `Authorization: Bearer $CRON_SECRET`          |
+| 3     | Production only (`jobsMayRunHere()`)     | 409 `JOB_RUN_PRODUCTION_ONLY`. The money console's batch doors refuse the same way |
+| 4     | Maintenance (`assertNotInMaintenance()`) | 503 with `phase`, or 503 `MAINTENANCE_STATE_UNREADABLE`                            |
+| 5     | The job's lease (`withCronLock()`)       | 409 if another run holds it, 503 `CRON_LOCK_UNAVAILABLE` if it cannot be taken     |
+
+A local `next dev` or test process may run jobs, because it is not a deploy. Refusals at checks 3 to 5 write a run row, except when no lease could be taken. The lease itself, and what `open` and `closed` jobs do when the lease table cannot be read, are on [the run and lease page](03-job-machinery-catalog.md).
+
+### Maintenance
+
+| Phase      | Effect on jobs                                                              |
+| ---------- | --------------------------------------------------------------------------- |
+| `OFF`      | Nothing is held                                                             |
+| `DEGRADED` | Jobs named in `FINANCIAL_JOB_NAMES` (`lib/cron/financial-jobs.ts`) are held |
+| `OFFLINE`  | Every job is held                                                           |
+
+`readMaintenancePhase()` in `lib/maintenance-cron.ts` caches the phase for 15 s. The Postgres window decides, and the Redis mirror answers only when Postgres cannot. When neither can be read the job is refused. That is a fault and not planned maintenance, so it counts as `failed`. A change of phase does not cancel work that has already started.
+
+## 5. What each answer means
+
+| Code | Meaning                                                                              | What to do                                                    |
+| ---- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| 200  | The run reports success                                                              | Check the run row if you need proof of effects                |
+| 202  | The work was accepted and runs later. It says nothing about the result               | Read the job's next run row                                   |
+| 207  | Something needs a person, or some rows failed, or the run lost its lease             | Read the result and the run row                               |
+| 400  | Bad `limit`, `windowStart`, date or period parameter                                 | Fix the caller                                                |
+| 401  | Wrong or missing secret                                                              | Fix the caller                                                |
+| 404  | No job has that name                                                                 | Fix the name                                                  |
+| 409  | Another run holds the lease, or this deploy is not production                        | Read the body; look for a run that never ends                 |
+| 500  | The job failed or threw. The body carries a stable message, and details go to Sentry | Read the run row and Sentry                                   |
+| 503  | A maintenance hold, a job that declined to run, or a lease or phase that was unknown | Read the body: `phase` or `code` tells which, when it has one |
+
+The ticker does not read the code alone. `bucketFor()` reads the `X-Job-Outcome` header first.
+
+```mermaid
+flowchart TB
+  accTitle: How the ticker files an answer
+  accDescr: A failure or partial failure outcome is failed and a held outcome is held. A background target is accepted on 202 and failed otherwise. Then 200 is ok, 207 is failed only for listed jobs, 409 and a maintenance 503 are held, and everything else is failed.
+  A["Answer"] --> O{"X-Job-Outcome"}
+  O -->|"failure or<br/>partial_failure"| F["failed"]
+  O -->|"held"| H["held"]
+  O -->|"success or none"| B{"Background<br/>target?"}
+  B -->|"yes, 202"| AC["accepted"]
+  B -->|"yes, other"| F
+  B -->|"no"| S{"Status"}
+  S -->|"200"| OK["ok"]
+  S -->|"207"| L{"In the<br/>207 list?"}
+  L -->|"yes"| F
+  L -->|"no"| OK
+  S -->|"409, or 503<br/>with a phase"| H
+  S -->|"anything else"| F
 ```
 
-Acquisition sweeps expired rows and inserts a `RUNNING` execution; a concurrent unique violation maps to `CronLockHeldError`. The core declares its job name, fail mode and optional TTL. Use the generated inventory for source-derived declarations and unresolved metadata, rather than copying lock counts or per-job lease durations here.
+The 207 list is `process-payouts`, `reconcile-ledgers`, `sweep-orphaned-topup-captures` and every windowed target. For any other job, a 207 with a `success` outcome is filed `ok` and never escalates, although its run row can read `PARTIAL` and `FAILED`, as `sweep-stuck-webhook-events` does while events keep failing ([stored outcomes](03-job-machinery-catalog.md#21-status-and-outcome)). A 503 with no `phase` and no `held` outcome, such as a platform error, stays `failed`. A refused lease is also listed under `lockUnavailable`, because it leaves no run row.
 
-The requested `closed` policy refuses work when acquisition is unavailable; `open` permits an unlocked path. Verify the active implementation and actual acquisition result before relying on either declaration. Connection/pool exhaustion is treated as closed. Renewals occur approximately every third of the lease TTL. Renewal failure and lease expiry do not cancel existing work, so row-level claims, compare-and-set transitions and vendor idempotency remain necessary. Lease TTL, HTTP abort and worker execution deadline are different bounds.
+**Background targets** are `transfer-recordings` and the four Stream jobs that run in a daily window. Netlify answers 202 at once, so the ticker files the call as `accepted` and then reads the job's newest finished run through `GET /api/health/jobs/streaks`. If that run failed, the target moves to `failed`. This judges the previous run, one tick late: a worker that never starts, or dies before its lease, leaves no row, and only the freshness budget shows it. `runBackgroundWorker()` records a failure itself when the route could not, and never throws, because Netlify retries a background function that throws. It also refuses a request from another deploy, with another method or without the secret. Recording copies and their limits are in [the recording worker](../stream/recording-background-worker.md), and the Stream jobs in [background sync](../stream/09-background-sync.md).
 
-For export attempt ownership, exact artifact expiry and transactional expiry-to-refund obligations, see [worker recovery](04-worker-recovery.md).
+**Escalation.** One failure is a log line, `cron-tick.target-failed-once`. A target reaches Sentry only when it has had no completed run or idle skip for three of its own cadences, and it is judged once an hour, on its first due slot of that hour. There is one Sentry issue for each target. The ingest canary is left out, because it cannot report through the system it checks.
 
-`expire-onboarding-drafts` owns its open-mode Postgres lease in its canonical core, rather than inline in the registry. Use the actual core when checking lease policy and bounds. See [bounded housekeeping](./housekeeping-bounds.md) for all four cleanup families.
+**Monitoring.** Each tick sends the `cron-tick` check-in to Sentry (marked `error` when any target failed; five-minute schedule, three-minute margin, three failures to raise an issue), one heartbeat to `BETTERSTACK_HEARTBEAT_URL` when it is set, and one summary to Better Stack. A tick that arrives proves only that the clock works, not that a given job ran. The same is true of `cron.stale` in `/api/health`: a completed production run stamps `cron:heartbeat:last`, the field turns true when the stamp is over 45 minutes old, and the status code does not change. That is the job of the health probe ([who watches whom](../start-here/08-how-we-know-a-job-did-not-run.md#3-who-watches-whom), [monitoring](10-monitoring-and-tracing-failures.md)).
 
-## The Actions-scheduled jobs
+## 6. Row limits and windows: `?limit=`
 
-The generated inventory lists every registered job with its ticker schedule, entrypoint, lease and request bounds, and counts any registered job outside the ticker (none today). No Actions workflow schedules a registry job, so the generator reads no workflow file. Successful effects in the deployed environment still require separate verification.
+The ticker sends each target its slice size as `?limit=N`. The default is 50, some targets have their own value, and a target whose work is not counted in rows gets none.
 
-Moving a job requires a bounded canonical core, restart-safe progress and a controlled deployed check that establishes cadence and backlog-drain capacity. Switch its automatic schedule as one reviewed handoff and preserve unmigrated workflow steps. Do not enable Actions as an additional automatic fallback for an already ticker-owned job.
+| Parameter     | Rule                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `limit`       | `parseLimitParam()`: absent means no value; a value that is empty, zero, negative or not a whole number answers 400; above 500 is clamped to 500 |
+| `windowStart` | An ISO instant that is not in the future, else 400. The ticker sends it only to a windowed target                                                |
 
-## Sidecars
+A route that must never run without a bound uses `parseLimitParamOrDefault()`, so that a hand-run call with no parameter is bounded too. The job function still has to enforce the bound: a limit on the request says nothing about what happens downstream. A missing parameter is not permission to run without one.
 
-The constraints, triggers, partial uniques and views the Prisma schema cannot hold were once hand-applied "sidecar" files under `prisma/sql/`. Since the cutover they live in the migration history: the guard migrations after `0_baseline` (`0_baseline_04_booking_guards` to `0_baseline_11_platform_guards`, with the ledger triggers in `0_baseline_06_ledger_guards` and the payment-leg triggers in `0_baseline_05_payment_guards`), plus any later migration. Every migration file is one transaction with `lock_timeout = '3s'`, so an unobtainable lock fails fast instead of blocking the table. The table below counts the objects as the frozen `prisma/sql/` files declared them at the cutover.
+## 7. Reconciler rules
 
-| File                        | `ADD CONSTRAINT` | Indexes | Triggers |
-| --------------------------- | ---------------- | ------- | -------- |
-| `check-constraints.sql`     | 82               | 28      | 3        |
-| `ledger-triggers.sql`       | 0                | 0       | 3        |
-| `payment-legs-triggers.sql` | 0                | 0       | 2        |
+A reconciler is a job that repairs a disagreement. Write one only where the database cannot see the truth: at a vendor's boundary, or for a cached value that can be recomputed from its source. Never write one to re-check what a `CHECK`, a trigger, an exclusion constraint or a unique index already refuses at commit ([how the database is built](../start-here/12-how-the-database-is-built-and-changed.md), [ledger integrity](../finance/20-ledger/06-integrity-and-reconciliation.md)).
 
-`scripts/db/sidecar-objects.ts` is the SQL parser, and `historyObjects()` in `scripts/ci/check-db-sidecars.ts` applies it to every migration in order, with later drops and renames; it is the authority on the exact count (1,223 named objects on the history of 12 December 2026, Prisma's own foreign keys and indexes included). The parser strips comments in a quote-aware and dollar-quote-aware way because PL/pgSQL bodies routinely contain comment markers.
+| Boundary               | Jobs                                                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Razorpay and RazorpayX | `reconcile-payment-status`, `reconcile-refunds`, `reconcile-disputes`, `reconcile-payout-status`, `handle-stuck-payouts`, `reconcile-gateway-settlements`, `reconcile-org-invoice-payments` |
+| Stream                 | `reconcile-orphaned-recordings`, `reconcile-sessions`, `reconcile-chat-channels`, `stream-sync`, `stream-control-plane-drift`                                                               |
+| Object storage         | `reconcile-document-storage` (Supabase), `reconcile-digital-product-storage` (R2)                                                                                                           |
+| A cache and its source | `reconcile-ledgers`, which also checks the wallet balance cache against the journal                                                                                                         |
 
-### The load-bearing objects
+- A vendor reconciler writes. It copies the vendor's answer onto our row with a conditional update on the expected state, and never invents a state.
+- It takes a bounded slice. A poll moves the rows it has tried behind the others, so that one stuck row cannot starve the rest ([worker recovery](04-worker-recovery.md)).
+- When it cannot repair something, it records a finding and stops. It does not guess. Exhausted attempts and unusual states go to a person.
+- It reports failures once for each run, never once for each row.
 
-| Object                                   | File                        | Enforces                                                                                                                                                                                                           |
-| ---------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `occurrence_no_confirmed_overlap`        | `check-constraints.sql`     | `EXCLUDE USING gist` over `(expertProfileId, tstzrange(startsAt, endsAt))`. Two confirmed live occurrences cannot overlap for one expert. Violation is SQLSTATE `23P01`, mapped to a typed `SCHEDULE_CONFLICT` 409 |
-| `program_assignment_no_active_overlap`   | `check-constraints.sql`     | Two active programme assignments cannot overlap for one member                                                                                                                                                     |
-| `ledger_txn_balanced`                    | `ledger-triggers.sql`       | Deferrable constraint trigger. `SUM(DEBIT) - SUM(CREDIT) = 0` per transaction, checked at `COMMIT`                                                                                                                 |
-| `ledger_entry_immutable`                 | `ledger-triggers.sql`       | Append-only journal; refuses any `UPDATE` or `DELETE`                                                                                                                                                              |
-| `payment_legs_sum_to_amount`             | `payment-legs-triggers.sql` | Deferrable constraint trigger on `PaymentLeg`. Funding legs sum to `Payment.amount`, with `REFERRAL_CREDIT` and licence-only payments carved out                                                                   |
-| `payment_amount_vs_legs`                 | `payment-legs-triggers.sql` | The same invariant from a direct `Payment.amount` write, which the leg-side trigger would not see                                                                                                                  |
-| `ledger_entry_amount_positive`           | `check-constraints.sql`     | `amountPaise > 0`. Without it a negative entry could cancel a positive one and an unbalanced transaction would sum to zero and pass                                                                                |
-| `rate_card_bps_sum_is_whole`             | `check-constraints.sql`     | `platformBps + orgBps + expertBps = 10000`                                                                                                                                                                         |
-| `SystemJobExecution_running_jobName_key` | `check-constraints.sql`     | One `RUNNING` lease per job name                                                                                                                                                                                   |
+## 8. Adding or changing a job
 
-The two carve-outs in `payment_legs_sum_to_amount` are both deliberate and both documented in the file header. `REFERRAL_CREDIT` is excluded because the credit is already netted out of `Payment.amount`, so counting the leg would demand it twice. A payment whose non-reversal legs are all zero-value licence legs skips the comparison entirely, because the licence is absorbed at contract time. A payment that mixes a licence leg with a card co-pay still enters the check.
+| Step                                                                       | Enforced by                                              |
+| -------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Write one job function, and take its lease with `withCronLock()`           | `__tests__/maintenance/cron-lock-registry.test.ts`       |
+| Register it in `cleanup-registry.ts` with its `idle` rule and console text | The type `CleanupJobEntry`, and the idle-probe test      |
+| Add it to `TARGETS` with cadence, offset, window, limit and timeout        | `checkJobCoverage()` in the build, and the cadence test  |
+| A job that moves money joins `FINANCIAL_JOB_NAMES` and fails closed        | The cron-lock registry test                              |
+| Regenerate the inventory                                                   | `npm run cron:reference`, `npm run cron:reference:check` |
 
-### Three independent verification layers
-
-| Layer        | Mechanism                                                                                | What it catches                                              |
-| ------------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Static       | `check-migrations.ts` lints every migration's shape                                      | A migration outside one transaction, or an unpinned function |
-| Live catalog | `scripts/ci/check-db-sidecars.ts` queries `pg_constraint`, `pg_indexes` and `pg_trigger` | An object the history declares but the database lacks        |
-| Round trip   | `ci.yaml` builds a throwaway `postgres:17` with `migrate deploy`, then asserts           | An object that cannot be recreated on a fresh database       |
-| Daily drift  | `scripts/ci/check-db-live-drift.ts` runs `prisma migrate diff` read-only                 | The dev project having drifted from the schema               |
-
-`check-db-sidecars.ts` exits 0 when `DATABASE_URL` is absent, which is why the `db-live-drift` workflow asserts the variable is non-empty before invoking it — otherwise the guard would skip itself and report green forever.
-
-### The `db push` trap, retired
-
-Before the cutover, `prisma db push` planned to drop every sidecar-owned index, because they were deliberately absent from the Prisma schema, so a push had to be followed by a replay of the sidecars. `db push` and the replay were deleted on 12 December 2026; a change to one of these objects is a migration.
-
-## Reconcilers
-
-Reconcilers are set-based, and there are two families plus a third category that must not exist.
-
-**They are not all read-only.** The internal-cache family only reports. The vendor-boundary family _writes_: adopting the gateway's answer means updating the local row through a conditional update, and a payment or refund reconciler can therefore re-enter the pipeline it is reconciling — `reconcile-refunds` can move a refund to `FAILED` through a CAS, and `reconcile-payment-status` adopts a terminal payment state. What no reconciler does is _invent_ a state. Every write it makes copies an external authority across a compare-and-set.
-
-**Vendor-boundary reconcilers** adopt the external system's answer when it disagrees with a local row.
-
-| Job                             | Boundary                                                                                                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reconcile-payment-status`      | Razorpay payment lookup; `unknown_id` becomes unresolvable, then retired past an age bound; orders closed in the last 72 hours are read again and a capture there is refunded |
-| `reconcile-payout-status`       | RazorpayX payout status                                                                                                                                                       |
-| `handle-stuck-payouts`          | Payouts stuck in `PROCESSING` beyond a window                                                                                                                                 |
-| `reconcile-disputes`            | Gateway dispute status; writes a reconciliation note for manual review rather than moving status                                                                              |
-| `reconcile-refunds`             | Gateway refund status for local `PENDING` refunds                                                                                                                             |
-| `reconcile-orphaned-recordings` | Stream recordings for meetings that ended                                                                                                                                     |
-| `reconcile-document-storage`    | Supabase Storage objects against database rows                                                                                                                                |
-| `sweep-stuck-webhook-events`    | Inbound events left unprocessed or transiently failed                                                                                                                         |
-
-**Internal-cache reconcilers** re-derive a cached value from the system that authored it. `reconcile-ledgers` is the largest, covering about seventeen derivation families and writing a reconciliation report. `BillingAccount.walletBalancePaise` exists only as a cache for an atomic debit guard, and this sweep asserts it against the ledger.
-
-**A reconciler must not re-verify a database invariant.** If a `CHECK` constraint, an exclusion index or a trigger already refuses the state at `COMMIT`, a sweep that re-checks it is waste. Write reconcilers only across a vendor boundary or against a cache.
-
-### Failure handling in a sweep
-
-A sweep that finds something it cannot safely repair records a finding and stops. It does not guess. The vocabulary in use is:
-
-- **Dead-letter** — the attempt budget is exhausted; a human decides.
-- **Needs-human** — the state is legitimate but unusual; the operator queue owns it.
-- **Escrow** — the row is parked in a holding state with a stamp explaining why.
-- **`AWAITING_HUMAN`** — an earnings or session marker that suppresses automatic release.
-
-## Workflow inventory
-
-Three workflows declare a `cron:` schedule. The three fleet workflows `cron-intra-day.yml`, `cron-daily.yml` and `cron-weekly.yml` are deleted; every registered job runs on the Netlify ticker.
-
-| Workflow             | Schedules (UTC) | Purpose                                             |
-| -------------------- | --------------- | --------------------------------------------------- |
-| `cron-heartbeat.yml` | `04:40`         | Dead-man's switch for the other scheduled workflows |
-| `db-live-drift.yml`  | `07:03`         | Read-only schema drift against the live database    |
-| `security-audit.yml` | Mon `07:00`     | Supply-chain audit, including between PRs           |
-
-The heartbeat watches only `db-live-drift` and `security-audit`, by reading the Actions API (`scripts/ci/check-cron-heartbeat.ts`); it alerts when one has stopped starting. It watches no runtime job, writes no Redis key and takes no lease, because it never touches the database. Runtime jobs are watched from outside Actions: `/api/health/jobs` (freshness budgets derived from `lib/cron/schedule.ts`, plus the digest verdicts), the ticker heartbeat and the daily `ops-digest`. The Redis key `cron:heartbeat:last` that `/api/health` exposes as `cron.stale` after 45 minutes is written only by `withCronLock` on a completed production run.
-
-Two workflows that act on a deployed site and its database, the load gate and the load smoke test, are `workflow_dispatch`-only and refuse to self-fire.
-
-## Known document-versus-code drift
-
-Recorded here so the next reader does not trust the prose over the source. The authoritative status of each item is the linked issue.
-
-| Area                             | Documented                                                                                     | Actual                                                                                                                                                                                                   |
-| -------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Standalone container build       | A conditional `output: "standalone"` for non-Netlify hosts                                     | No `output` key is set. The production Dockerfile is not standalone                                                                                                                                      |
-| Client IP trust                  | Platform-scoped headers trusted only on their matching runtime                                 | Trusted unconditionally, so off-Netlify a caller can choose its own rate-limit key                                                                                                                       |
-| Smoke-test auth header           | A dedicated cron header for the failback drain command                                         | The route accepts only `Authorization: Bearer`; the documented command returns 401                                                                                                                       |
-| Overlap constraint name          | A constraint named `slot_no_confirmed_overlap` in the agent instructions                       | The object is `occurrence_no_confirmed_overlap`                                                                                                                                                          |
-| Cron schedule staggering         | That CI enforces stagger minutes across the fleet                                              | `scripts/ci/check-workflow-hygiene.ts` checks the secrets manifest, not staggering. Stagger minutes are maintained by hand                                                                               |
-| Dead job names in the alert list | `cascade-refund-earnings` and `release-pending-trust-earnings` listed in `MONEY_CRITICAL_JOBS` | Both jobs were folded into the `reconcile-refunds` and `release-earnings` cores. The names remain in `scripts/ci/notify-ops-failure.sh` where they can never match, so those two failures would not page |
-
-The general rule these rows all illustrate: **verify a named object with a grep before building on it.** The repository has taught an agent a phantom constraint before, and agents trust these files as doctrine.
-
-## Verifying a change
+The health probe's freshness budget is derived from the schedule, so a new target is watched for absence as soon as it is scheduled. A job goes on the ticker only with a bounded slice and restart-safe progress, and after release, check that it drains its backlog. Never add a second automatic scheduler as a fallback.
 
 ```bash
-# The registry's own drift guards (these run in CI).
-npx vitest run __tests__/maintenance/cron-lock-registry.test.ts
-npx vitest run __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
-
-# Sidecars are present in the live catalog.
-npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts
-
-# Schema has not drifted from the live database (read-only).
-npx tsx -r dotenv/config scripts/ci/check-db-live-drift.ts
-
-# Docs cite paths that exist and resolve their links.
-npx tsx -r dotenv/config scripts/ci/check-docs-drift.ts
+npx vitest run __tests__/maintenance/cron-tick-targets.test.ts __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
+npx vitest run __tests__/maintenance/cron-lock-registry.test.ts __tests__/maintenance/idle-probe-drift.test.ts
+npm run cron:coverage && npm run cron:reference:check
 ```
 
-`check-db-sidecars.ts` exits 0 when `DATABASE_URL` is unset. Check the variable is present rather than trusting a green result.
+GitHub Actions schedules no registry job. The three scheduled workflows are checks. `db-live-drift.yml` fails when `DATABASE_URL` is missing, because `check-db-sidecars.ts` would otherwise exit 0 and report success.
 
-## Related issues
+| Workflow             | UTC schedule | What it checks                                            |
+| -------------------- | ------------ | --------------------------------------------------------- |
+| `cron-heartbeat.yml` | 04:40 daily  | That the other two still start. It watches no runtime job |
+| `db-live-drift.yml`  | 07:03 daily  | Schema drift on the dev database                          |
+| `security-audit.yml` | Monday 07:00 | The supply chain                                          |
 
-Issue 2157 (infrastructure and maintenance audit) and its sub-issues carry the ranked findings behind several rows above. Issue 2137 carries the booking productionization programme. Issue 2145 and issue 2156 cover the alert paths.
+## Where in code
+
+- `netlify/functions/cron-tick.mts`: `cronTick`, `claimTickSlot`, `bucketFor`, `isRetryable`, `alertFailedTargets`
+- `lib/cron/schedule.ts`: `TARGETS`, the cadence, window, limit and timeout tables, `slotOf`, `capToTick`
+- `app/api/health/jobs/tick/route.ts`, `app/api/health/jobs/streaks/route.ts`
+- `lib/cron/cleanup-registry.ts`, `lib/cron/cleanup-route.ts`, `app/api/cleanup/[job]/route.ts`
+- `lib/cron/idle-probe.ts`, `lib/cron/idle-skips.ts`, `lib/cron/failure-streak.ts`
+- `lib/cron/fleet-switch.ts`, `lib/cron/deploy-context.ts`, `lib/cron/dispatch-refusal.ts`
+- `lib/cron/background-worker.ts`, `lib/cron/dispatch-background.ts`
+- `netlify/functions/recording-transfer-background.mts`, `netlify/functions/stream-maintenance-background.mts`
+- `lib/maintenance-cron.ts`, `lib/cron/financial-jobs.ts`
 
 ## Deprecated & Superseded Approaches
 
-**Per-job API route files.** Replaced by the single dynamic route `app/api/cleanup/[job]/route.ts` built from `lib/cron/cleanup-route.ts`. If you find an `app/api/cleanup/<name>/route.ts`, it is residue.
-
-**Redis-based cron locking.** Replaced by the `SystemJobExecution` lease in `withCronLock`. The `CronLockUnavailableError` message in `lib/cron/cron-lock-errors.ts` still says the lock "requires a real Redis lock"; that text is stale.
-
-**An hourly GitHub Actions backstop for the booking sweeps.** The sub-hourly sweeps' duplicate Actions twins were removed once their handlers learned to loop within a time budget. Comments in the registry still refer to the old twin.
-
-**A generic `OutboundWebhook` polling daemon.** Replaced by `WebhookOutbox` rows drained by a single registered job.
-
-**A keep-warm Netlify function.** Deleted once disabling Next.js entry preloading removed the cold-start stall it existed to fight. A test asserts the file stays absent.
-
-**A "superseded" banner on `01-cron-jobs-reference.md`.** A first attempt at these two pages marked the older job catalogue partially superseded rather than correcting it, on the reasoning that a 76 KB rewrite was not a small change. That was the wrong call: it left two documents claiming the same authority with a signpost between them, and the signpost is where drift grows. The catalogue was corrected in place instead — real entrypoints, real schedules, dead rows deleted — and the division of labour between the two pages is by subject, not by recency.
+- **GitHub Actions as the job scheduler**, with per-job workflows, `tsx` entrypoints and an hourly backstop for the booking sweeps. All are deleted. A job with no ticker target runs nowhere.
+- **Per-job route files** under `app/api/cleanup/`. One dynamic route serves the registry.
+- **A Redis cron lock**, and the `X-Cron-Secret` header. The lease is a Postgres row, and the credential is a bearer token.
+- **Dispatching every due target**, a ticker with no offsets, a cap of 10, and a claim with a 2.5 s timeout that did not probe.
+- **A tick that answered 500** when a target failed.
+- **A keep-warm scheduled function.** A test asserts that the file stays absent.
+- **A polling daemon for outbound webhooks.** `WebhookOutbox` rows are drained by one registered job.

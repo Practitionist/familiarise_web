@@ -168,7 +168,7 @@ describe("Outbound webhook egress guard (#1132)", () => {
 describe("Expert payout freeze (#1132)", () => {
   const src = read("lib/payments/payouts/payout-service.ts");
 
-  // ADR 11 claims gateway submission is held behind the flag, but it was read
+  // Gateway submission must be held behind the flag, but it was read
   // only on the org rail — so the org go-live flip would have released every
   // APPROVED expert payout to a real bank account.
   // Asserted structurally rather than on a byte window: the gate must sit

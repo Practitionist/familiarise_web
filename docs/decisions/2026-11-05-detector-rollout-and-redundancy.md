@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-11-05. It records the owner steps of the two 2026-11-02 records as carried out, plus the operating decisions taken while doing them. No code changes.
 - **Date**: 2026-11-05
 - **Author**: Platform engineering
-- **Related**: [Job freshness is derived from the schedule](2026-11-02-job-freshness-from-schedule.md), [Reliable jobs: digest and release lag](2026-11-02-reliable-jobs-digest-and-release-lag.md), [How we know a job did not run](../start-here/08-how-we-know-a-job-did-not-run.md) (the explainer), [Better Stack setup guide](../maintenance/00-betterstack-setup.md) (the runbooks), [Observability system design](../observability/00-system-design.md), [Observability gaps and launch posture](2026-11-01-observability-gaps-and-launch-posture.md). Design issue: #2547. Incident: #2546.
+- **Related**: [Job freshness is derived from the schedule](../jobs/10-monitoring-and-tracing-failures.md#why-freshness-budgets-come-from-the-schedule), [Reliable jobs: digest and release lag](../jobs/10-monitoring-and-tracing-failures.md#why-a-daily-digest-and-release-lag), [How we know a job did not run](../start-here/08-how-we-know-a-job-did-not-run.md) (the explainer), [Better Stack setup guide](../maintenance/00-betterstack-setup.md) (the runbooks), [Observability system design](../observability/00-system-design.md), [Observability gaps and launch posture](2026-11-01-observability-gaps-and-launch-posture.md). Design issue: #2547. Incident: #2546.
 
 ## Context: the detectors were designed, then they had to be made real
 

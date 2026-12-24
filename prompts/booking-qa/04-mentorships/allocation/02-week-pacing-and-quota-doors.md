@@ -22,6 +22,7 @@
 **Expect:**
 
 - Step 1: the row menu and the Sessions card header on the booking page both offer **Set times**, leading to `/dashboard/expert/[cid]/requests/[sid]/allocate?type=mentorship`, while week-1 sessions are still upcoming; the booking reads Confirmed and H1 keeps Join (never "Awaiting scheduling"). B2's side shows nothing new. Heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside this booking's dates" or "Limit reached".
+- Step 1, the row of plan-week cards above the grid: "Week 1 \<dates\> Filled: 3 placed", "Week 2 … Open now: 0 of 3 placed", weeks 3 and 4 "Opens later"; dates are IST days. The cards are not buttons.
 - Step 2: 200; R-06 shows week 1 = 3, week 2 = 3.
 - Step 3: heading "Week 2 of 4 is set · next opens <first day of week 3> · 6 of 12 booked". Week 3 click → toast refusing it. With both weeks full, **Set times** is gone from the row menu and the booking page; if it still shows and leads to this "is set" page, **BUG** (P2).
 - Step 4: 400 `VALIDATION_ERROR`, "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
@@ -30,6 +31,8 @@
 
 **Probe further:**
 
+- At 390×844 the cards scroll sideways and the page does not; on a long plan the open week is in view when the page opens.
+- Release a week-2 session for a move: week 2 reads "Needs attention: 1 needs a new time". In a plan whose first week passed one session short, week 1 reads "Needs attention: 1 not placed".
 - With both weeks full, click **Auto-schedule this week**. What happens? Expect a refusal or a "nothing to place" answer (`noChange`); a 500 is a **BUG**.
 - Does the heading's "next opens" date match the first day of week 3 in IST? For B2 in London the same instant is 18:30 the day before; does B2's side show any "next sessions get scheduled on…" hint?
 

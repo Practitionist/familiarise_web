@@ -218,11 +218,11 @@ Platform profiles are per person and not exclusive: one account can hold an `Exp
 
 Records fall into three classes, and each has its own rule.
 
-| Class                       | Records                                                                                   | Rule                                                                   |
-| --------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Organisation-owned          | Catalog, programmes, contracts, purchase orders, billing, payouts, settings, integrations | The matrix decides every create, read, update, delete and special verb |
-| Member-owned content        | Messages, support chats, a member's uploads and recordings                                | No organisation role changes or deletes it. Oversight is metadata only |
-| Members' bookings and seats | Appointments, occurrences and programme seats                                             | Only named, audited verbs, shown behind an "Acting for <Org>" banner   |
+| Class                       | Records                                                                                   | Rule                                                                                                                                                                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organisation-owned          | Catalog, programmes, contracts, purchase orders, billing, payouts, settings, integrations | The matrix decides every create, read, update, delete and special verb                                                                                                                        |
+| Member-owned content        | Messages, support chats, a member's uploads and recordings                                | No organisation role changes or deletes it. Oversight is metadata only. One exception: `catalog.manage` may rename or delete a recording of a webinar or class on the organisation's own plan |
+| Members' bookings and seats | Appointments, occurrences and programme seats                                             | Only named, audited verbs, shown behind an "Acting for <Org>" banner                                                                                                                          |
 
 **Act-for-org verbs** reach only 1:1 and mentorship bookings that the organisation's own money funds (`resolveOrgActor` in `lib/booking/org-actor.ts`). A webinar or class seat is refused: the booking carries the host's id, and moving it would change every attendee's seat. Each cancel or reschedule request writes an audit row in the `MEMBER` category in the same transaction (`APPOINTMENT_CANCELLED_FOR_ORG`, `APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG`).
 

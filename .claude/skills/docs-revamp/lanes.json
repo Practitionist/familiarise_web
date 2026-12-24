@@ -44,30 +44,16 @@
         "docs/pricing/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/04-batch-payouts-over-streaming.md",
-        "docs/enterprise/70-design-decisions/08-gapless-invoice-counters.md",
-        "docs/enterprise/70-design-decisions/11-live-payout-submission-freeze.md",
         "docs/enterprise/70-design-decisions/12-pending-trust-earnings-parking.md",
-        "docs/enterprise/70-design-decisions/26-gst-principal-model.md",
         "docs/decisions/2026-09-25-class-series-money-rules.md",
         "docs/decisions/2026-10-26-launch-sweep-observability-and-money-holds.md",
-        "docs/decisions/2026-11-01-dunning-atomic-notices.md",
         "docs/decisions/2026-11-09-tax-compliance-and-pricing-levers.md",
         "docs/decisions/2026-11-11-cfo-csmo-levers.md",
         "docs/decisions/2026-11-12-bug-hunt-money-doors.md",
-        "docs/decisions/2026-11-20-invoice-dates-in-india-time.md",
-        "docs/decisions/2026-11-21-refund-idempotency-key-binding.md",
-        "docs/decisions/2026-12-05-discount-codes-seller-and-platform-funded.md",
         "docs/decisions/2026-12-11-launch-in-india-in-rupees.md",
         "docs/decisions/2026-12-11-payout-bank-details-wait-48-hours.md",
         "docs/decisions/2026-12-12-hand-refunded-capture-ends-refunded.md",
-        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md",
-        "docs/decisions/2026-12-12-mismatched-topup-capture-never-credited.md",
-        "docs/decisions/2026-12-12-payout-account-name-matches-pan.md",
-        "docs/decisions/2026-12-12-payout-approval-gates-and-controls.md",
-        "docs/decisions/2026-12-12-refunded-mismatched-topup-closes.md",
-        "docs/decisions/2026-12-15-payout-failures-and-expert-debts.md",
-        "docs/decisions/2026-12-22-outage-session-refunded-when-the-plan-closes.md"
+        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md"
       ]
     },
     {
@@ -199,10 +185,7 @@
         "docs/enterprise/30-programs-and-lifecycle/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md",
-        "docs/decisions/2026-09-27-org-role-matrix.md",
-        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md",
-        "docs/decisions/2026-12-22-sending-an-invitation-again.md"
+        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md"
       ]
     },
     {
@@ -252,24 +235,13 @@
       "notes": "`experiments/` holds almost 7,000 lines of pasted source: keep the conclusions and the measured numbers.",
       "files": ["docs/jobs/"],
       "decisions": [
-        "docs/enterprise/70-design-decisions/05-github-actions-crons.md",
         "docs/enterprise/70-design-decisions/14-async-queue-posture.md",
-        "docs/enterprise/70-design-decisions/22-queue-posture-revisited-with-measurements.md",
         "docs/enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md",
         "docs/enterprise/70-design-decisions/37-owed-refund-backoff-and-the-job-queue.md",
         "docs/decisions/2026-10-31-gpt-issue-triage.md",
         "docs/decisions/2026-10-31-job-runtime-experiments.md",
         "docs/decisions/2026-10-31-ticker-scale-path-and-queue.md",
-        "docs/decisions/2026-11-01-admin-run-requests.md",
-        "docs/decisions/2026-11-01-ticker-skip-idle-targets.md",
-        "docs/decisions/2026-11-02-job-freshness-from-schedule.md",
-        "docs/decisions/2026-11-02-reliable-jobs-digest-and-release-lag.md",
-        "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md",
-        "docs/decisions/2026-12-07-lease-abort-and-tick-evidence.md",
-        "docs/decisions/2026-12-07-redrives-page-once-per-failure.md",
-        "docs/decisions/2026-12-08-no-message-broker.md",
-        "docs/decisions/2026-12-08-outbox-and-drainer-renames.md",
-        "docs/decisions/2026-12-08-outbox-status-unification.md"
+        "docs/decisions/2026-11-06-pause-scheduled-jobs-prelaunch.md"
       ]
     },
     {

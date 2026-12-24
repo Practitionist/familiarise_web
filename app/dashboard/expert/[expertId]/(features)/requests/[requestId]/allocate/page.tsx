@@ -306,6 +306,7 @@ export default async function AllocateSlotsPage({
         pinnedAt={parsePinnedAt(at)}
         viewerZone={viewer.own ? viewer.zone : null}
         warnings={warnings}
+        planWeeks={request.planWeeks}
         nextRequestHref={nextHref}
         subject={{
           expertProfileId: expertId,

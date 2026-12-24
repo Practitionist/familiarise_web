@@ -77,6 +77,12 @@ export const BUCKET_POLICIES = {
     fileSizeLimit: Math.max(...Object.values(BLOG_FILE_MAX_BYTES)),
     allowedMimeTypes: [...BLOG_FILE_MIME_TYPES],
   },
+  // Organisation data export bundles hold personal data; the download route signs each read.
+  "org-exports": {
+    public: false,
+    fileSizeLimit: 50 * MB,
+    allowedMimeTypes: ["application/json"],
+  },
   // Every unchecked upload waits here: the largest staged target's cap and the union of their types.
   // Each target's own cap and types are enforced at its grant and its commit.
   "upload-staging": {
@@ -96,6 +102,9 @@ export const BUCKET_POLICIES = {
 /** The private bucket every browser upload lands in until its commit checks the bytes. */
 export const UPLOAD_STAGING_BUCKET =
   "upload-staging" satisfies keyof typeof BUCKET_POLICIES;
+
+export const DATA_EXPORT_BUCKET =
+  "org-exports" satisfies keyof typeof BUCKET_POLICIES;
 
 export const BLOG_SUBMISSIONS_BUCKET =
   "blog-submissions" satisfies keyof typeof BUCKET_POLICIES;

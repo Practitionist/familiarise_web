@@ -18,6 +18,11 @@ type Where = Record<string, unknown> & {
 };
 type Marker = { paymentId: string; amountPaise: number | null; key: string };
 
+/** Bookings whose freed time was announced to waiting learners. */
+const mockFreed = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => null));
+vi.mock("../../lib/booking/backup-interest", () => ({
+  stageNoticesForAppointmentHolds: mockFreed,
+}));
 const mockUserFindUnique = vi.hoisted(() => vi.fn());
 const mockMentorshipFindMany = vi.hoisted(() =>
   vi.fn(async (_args: { where: Where }): Promise<{ id: string }[]> => []),
@@ -384,6 +389,8 @@ describe("a ban refunds a plan for what was not delivered", () => {
       reason: STAFF_CANCEL_REFUND_REASON.MODERATION,
     });
     expect(summary.refundedPaise).toBe(2_400_000);
+    // Nobody is invited to book a banned expert's freed time.
+    expect(mockFreed).not.toHaveBeenCalled();
     expect(mockStampTranches).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ paymentId: "pay-1" }),
@@ -415,6 +422,10 @@ describe("a ban refunds a plan for what was not delivered", () => {
       }),
     );
     expect(summary.refundedPaise).toBe(2_400_000);
+    // The expert's time is free again, so learners waiting on it hear.
+    expect(mockFreed).toHaveBeenCalledExactlyOnceWith(mockTx, "appt-1", {
+      includeConfirmed: true,
+    });
   });
 
   it("learner banned: the bell stays required for both parties, the email only for the learner", async () => {

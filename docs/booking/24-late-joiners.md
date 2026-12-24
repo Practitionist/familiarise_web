@@ -113,7 +113,7 @@ Checkout and the invoice name the sold sessions by number (`sessionsBoughtLabel`
 
 ### The buyer's own calendar at a class checkout
 
-A learner cannot buy a seat whose sessions clash with a live booking they already have, or with one they host or co-host. Checkout asks this twice, once under the lock and once inside the commit that writes the seat, and answers "You already have a session booked during this time."
+A learner cannot buy a seat whose sessions clash with a live booking they already have, or with one they host or co-host. Checkout asks this twice, once under the lock and once inside the commit that writes the seat, and answers "You already have a session booked during this time." The page tells them the same before they confirm ([what a busy buyer is told](../finance/10-money-in/01-checkout-and-pricing.md#what-a-buyer-who-is-already-busy-is-told)).
 
 Only some of the class's sessions are checked, and `seatSessionsToClear` in `lib/payments/checkout/seat-sessions.ts` names them: the sessions the seat is sold. A session that has ended is not checked. A missed session is checked at the time of its make-up, and not at all while it has none. For example, Arjun joins before session 3 and has another booking on 16 November at 19:00 IST, when session 1 ran: he is sold the seat. With another booking on 14 December at 19:00 IST, the time of session 5, he is refused.
 

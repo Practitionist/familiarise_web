@@ -64,6 +64,10 @@ vi.mock("../../lib/collaborators/recipients", () => ({
 vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentRescheduled: vi.fn(async () => []),
 }));
+const freed = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+vi.mock("../../lib/booking/backup-interest", () => ({
+  stageNoticesForFreedWindows: freed,
+}));
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
 }));
@@ -213,7 +217,8 @@ it("writes one history row for a re-timed webinar, with who moved it", async () 
     },
     occurrences: [{ ...live }],
   });
-  const { history } = fakeTx([live]);
+  const { tx, history } = fakeTx([live]);
+  const oldEnd = live.endsAt;
 
   await retimeWebinar({
     appointmentId: "apt-1",
@@ -223,6 +228,14 @@ it("writes one history row for a re-timed webinar, with who moved it", async () 
 
   expect(live.startsAt).toEqual(to);
   expect(live.startsAt).not.toEqual(from);
+  // Learners waiting on the old time hear it is free, in the same transaction.
+  expect(freed).toHaveBeenCalledExactlyOnceWith(
+    tx,
+    "profile-1",
+    [expect.objectContaining({ startsAt: from, endsAt: oldEnd })],
+    [{ startsAt: to, endsAt: new Date(to.getTime() + HOUR) }],
+    expect.any(Date),
+  );
   expect(history).toEqual([
     expect.objectContaining({
       entity: "OCCURRENCE",
@@ -243,7 +256,8 @@ it("writes one history row per session a class series move re-timed", async () =
   db.appointmentOccurrence.findMany.mockResolvedValue(
     rows.map((row) => ({ ...row })),
   );
-  const { history } = fakeTx(rows);
+  const { tx, history } = fakeTx(rows);
+  const old = rows.map(({ startsAt, endsAt }) => ({ startsAt, endsAt }));
   const starts = [onGrid(200), onGrid(300)];
 
   const result = await retimeClassSeries({
@@ -265,6 +279,13 @@ it("writes one history row per session a class series move re-timed", async () =
   });
 
   expect(result.moved).toBe(2);
+  expect(freed).toHaveBeenCalledExactlyOnceWith(
+    tx,
+    "profile-1",
+    old.map((window) => expect.objectContaining(window)),
+    starts.map((startsAt) => expect.objectContaining({ startsAt })),
+    expect.any(Date),
+  );
   expect(rows.map((row) => row.startsAt)).toEqual(starts);
   expect(rows.every((row) => !row.isTentative)).toBe(true);
   expect(history).toHaveLength(2);

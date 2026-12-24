@@ -28,7 +28,7 @@
  * unconstrained and would admit a same-id row of another type.
  *
  * Reading it is privileged-only. ADR 20
- * (`docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md`)
+ * (`docs/enterprise/20-iam-and-security/05-what-organisations-see.md`)
  * gives organization roles no per-session drill-in at all, so the scope
  * parameter is narrowed to the single privileged kind at the type level rather
  * than branched on at runtime, and every user the trail names is read through
