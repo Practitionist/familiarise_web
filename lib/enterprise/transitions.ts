@@ -194,7 +194,8 @@ export const ASSIGNMENT_ALLOWED_FROM: Record<
   AssignmentStatus,
   AssignmentStatus[]
 > = {
-  ACTIVE: ["PAUSED"],
+  // A cancelled seat comes back when the member is assigned again from the same start date.
+  ACTIVE: ["PAUSED", "CANCELLED"],
   ROLLED: ["ACTIVE"],
   PAUSED: ["ACTIVE"],
   CLOSED: ["ACTIVE", "PAUSED"],
