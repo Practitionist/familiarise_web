@@ -107,7 +107,7 @@ sequenceDiagram
 
 1. **Production only.** Netlify's "Run now" also fires previews and branch deploys, so a tick on any other deploy returns at once.
 2. **Slot.** `slotOf()` maps a delivery from one minute early to four minutes late onto the intended boundary. The tick id is hashed from that slot, so a second delivery of one slot carries the same id.
-3. **Fleet switch.** One Upstash read with a 1 s timeout. A value other than `netlify` (the console offers `paused-prelaunch`) stops the tick. An absent key, missing credentials, an error or a timeout all mean "run", because Netlify is the active host unless the key says otherwise, and a Redis outage must not stop production silently. The summary records `fleetSwitch` as `read`, `absent` or `unreadable`, and an unreadable read also logs `cron-tick-fleet-switch-unreadable`. This is an operator's preference, not leader election. Change it with the audited `POST /api/admin/system-jobs/fleet-switch`; the pre-launch pause is described in [monitoring](10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-is-paused-until-launch).
+3. **Fleet switch.** One Upstash read with a 1 s timeout. A value other than `netlify` (the console offers `paused-prelaunch`) stops the tick. An absent key, missing credentials, an error or a timeout all mean "run", because Netlify is the active host unless the key says otherwise, and a Redis outage must not stop production silently. The summary records `fleetSwitch` as `read`, `absent` or `unreadable`, and an unreadable read also logs `cron-tick-fleet-switch-unreadable`. This is an operator's preference, not leader election, so during a failover a worker on the old host can still be running. Change it with the audited `POST /api/admin/system-jobs/fleet-switch`; the pre-launch pause is described in [monitoring](10-monitoring-and-tracing-failures.md#why-the-production-job-fleet-is-paused-until-launch).
 4. **Secret.** With no `CRON_SECRET` the ticker can call nothing. It sends a fatal Sentry message and still answers 200.
 5. **Claim and probe.** `POST /api/health/jobs/tick` inserts one `cron-tick` row whose primary key is the tick id, then asks the idle probes about the due targets. A second delivery hits the key and is told `duplicate`. If there is no readable answer within 5 s, the claim is `uncertain` and every due target runs. Claim rows are bookkeeping: job views leave them out, and the retention job deletes them like other run rows.
 6. **Cap.** Idle targets are removed first, then `capToTick()` admits at most 12. The rest are listed as `deferred` and run on their next due slot. The resumable `reconcile-ledgers` job yields first.
@@ -162,7 +162,7 @@ Netlify re-invokes a scheduled function that answers 5xx, up to three attempts a
 
 ## 3. Which targets are due
 
-The schedule is code. `lib/cron/schedule.ts` owns each target's name, cadence, offset, calendar window, row limit, HTTP timeout and background destination. It imports no database or worker code, so health checks and the inventory generator read the same values. `scheduleFor(name)` returns the values in force, and `scheduledTargets()`, `capToTick()`, `dueTargets()`, `windowStartFor()` and `targetRequest()` are its pure helpers.
+The schedule is code. `lib/cron/schedule.ts` owns each target's name, cadence, offset, calendar window, row limit, HTTP timeout and background destination. It imports no database or worker code, so health checks and the inventory generator read the same values. `scheduleFor(name)` and `JOB_SCHEDULES` give the values in force, and `scheduledTargets()`, `capToTick()`, `dueTargets()`, `windowStartFor()` and `targetRequest()` are its pure helpers.
 
 A target with no listed cadence is due on every tick. Otherwise it is due when the minute of the UTC day, less its offset, falls on a multiple of its cadence:
 
@@ -206,11 +206,11 @@ A skipped job writes no run row. The finish report stores its name in the claim 
 - A missing setting that a job reports only when it runs stays silent until work arrives.
 - A row the job can never resolve keeps its probe true, so the job keeps being dispatched. That is correct: the work is still there.
 
-| Considered                                  | Why not                                                                                              |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Run the sweeps less often                   | A slower cadence weakens the recovery time to save invocations                                       |
-| A separate route that answers "what is due" | One more billed call on every tick, and an `app/api/cleanup/_due` folder is private, so never routed |
-| Call every due job                          | Each empty call is a billed invocation                                                               |
+| Considered                                  | Why not                                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Run the sweeps less often                   | A slower cadence weakens the recovery time to save invocations                                               |
+| A separate route that answers "what is due" | One more billed call on every tick, and a `_due` folder among the cleanup routes is private, so never routed |
+| Call every due job                          | Each empty call is a billed invocation                                                                       |
 
 **Example.** At 04:40 UTC above, ten probes answered "nothing" and one call went out instead of eleven.
 
@@ -220,15 +220,15 @@ A skipped job writes no run row. The finish report stores its name in the claim 
 
 A request passes these checks in order, and the first that fails answers.
 
-| Order | Check                                    | Refusal                                                                        |
-| ----- | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| 1     | Edge middleware, when phase is `OFFLINE` | 503 with `phase`. The route never runs, so there is no run row                 |
-| 2     | Bearer secret                            | 401. The only accepted credential is `Authorization: Bearer $CRON_SECRET`      |
-| 3     | Production only (`jobsMayRunHere()`)     | 409 `JOB_RUN_PRODUCTION_ONLY`. A local `next dev` or test process may run jobs |
-| 4     | Maintenance (`assertNotInMaintenance()`) | 503 with `phase`, or 503 `MAINTENANCE_STATE_UNREADABLE`                        |
-| 5     | The job's lease (`withCronLock()`)       | 409 if another run holds it, 503 `CRON_LOCK_UNAVAILABLE` if it cannot be taken |
+| Order | Check                                    | Refusal                                                                            |
+| ----- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1     | Edge middleware, when phase is `OFFLINE` | 503 with `phase`. The route never runs, so there is no run row                     |
+| 2     | Bearer secret                            | 401. The only accepted credential is `Authorization: Bearer $CRON_SECRET`          |
+| 3     | Production only (`jobsMayRunHere()`)     | 409 `JOB_RUN_PRODUCTION_ONLY`. The money console's batch doors refuse the same way |
+| 4     | Maintenance (`assertNotInMaintenance()`) | 503 with `phase`, or 503 `MAINTENANCE_STATE_UNREADABLE`                            |
+| 5     | The job's lease (`withCronLock()`)       | 409 if another run holds it, 503 `CRON_LOCK_UNAVAILABLE` if it cannot be taken     |
 
-Refusals at checks 3 to 5 write a run row, except when no lease could be taken. The lease itself, and what `open` and `closed` jobs do when the lease table cannot be read, are on [the run and lease page](03-job-machinery-catalog.md).
+A local `next dev` or test process may run jobs, because it is not a deploy. Refusals at checks 3 to 5 write a run row, except when no lease could be taken. The lease itself, and what `open` and `closed` jobs do when the lease table cannot be read, are on [the run and lease page](03-job-machinery-catalog.md).
 
 ### Maintenance
 
@@ -281,7 +281,7 @@ The 207 list is `process-payouts`, `reconcile-ledgers`, `sweep-orphaned-topup-ca
 
 **Escalation.** One failure is a log line, `cron-tick.target-failed-once`. A target reaches Sentry only when it has had no completed run or idle skip for three of its own cadences, and it is judged once an hour, on its first due slot of that hour. There is one Sentry issue for each target. The ingest canary is left out, because it cannot report through the system it checks.
 
-**Monitoring.** Each tick sends the `cron-tick` check-in to Sentry (marked `error` when any target failed; five-minute schedule, three-minute margin, three failures to raise an issue), one heartbeat to `BETTERSTACK_HEARTBEAT_URL` when it is set, and one summary to Better Stack. A tick that arrives proves only that the clock works, not that a given job ran. That is the job of the health probe ([who watches whom](../start-here/08-how-we-know-a-job-did-not-run.md#3-who-watches-whom), [monitoring](10-monitoring-and-tracing-failures.md)).
+**Monitoring.** Each tick sends the `cron-tick` check-in to Sentry (marked `error` when any target failed; five-minute schedule, three-minute margin, three failures to raise an issue), one heartbeat to `BETTERSTACK_HEARTBEAT_URL` when it is set, and one summary to Better Stack. A tick that arrives proves only that the clock works, not that a given job ran. The same is true of `cron.stale` in `/api/health`: a completed production run stamps `cron:heartbeat:last`, the field turns true when the stamp is over 45 minutes old, and the status code does not change. That is the job of the health probe ([who watches whom](../start-here/08-how-we-know-a-job-did-not-run.md#3-who-watches-whom), [monitoring](10-monitoring-and-tracing-failures.md)).
 
 ## 6. Row limits and windows: `?limit=`
 
@@ -320,7 +320,7 @@ A reconciler is a job that repairs a disagreement. Write one only where the data
 | A job that moves money joins `FINANCIAL_JOB_NAMES` and fails closed        | The cron-lock registry test                              |
 | Regenerate the inventory                                                   | `npm run cron:reference`, `npm run cron:reference:check` |
 
-The health probe's freshness budget is derived from the schedule, so a new target is watched for absence as soon as it is scheduled.
+The health probe's freshness budget is derived from the schedule, so a new target is watched for absence as soon as it is scheduled. A job goes on the ticker only with a bounded slice and restart-safe progress, and after release, check that it drains its backlog. Never add a second automatic scheduler as a fallback.
 
 ```bash
 npx vitest run __tests__/maintenance/cron-tick-targets.test.ts __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
@@ -328,7 +328,7 @@ npx vitest run __tests__/maintenance/cron-lock-registry.test.ts __tests__/mainte
 npm run cron:coverage && npm run cron:reference:check
 ```
 
-GitHub Actions schedules no registry job. The three scheduled workflows are checks:
+GitHub Actions schedules no registry job. The three scheduled workflows are checks. `db-live-drift.yml` fails when `DATABASE_URL` is missing, because `check-db-sidecars.ts` would otherwise exit 0 and report success.
 
 | Workflow             | UTC schedule | What it checks                                            |
 | -------------------- | ------------ | --------------------------------------------------------- |
@@ -356,3 +356,4 @@ GitHub Actions schedules no registry job. The three scheduled workflows are chec
 - **Dispatching every due target**, a ticker with no offsets, a cap of 10, and a claim with a 2.5 s timeout that did not probe.
 - **A tick that answered 500** when a target failed.
 - **A keep-warm scheduled function.** A test asserts that the file stays absent.
+- **A polling daemon for outbound webhooks.** `WebhookOutbox` rows are drained by one registered job.
