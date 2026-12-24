@@ -67,6 +67,7 @@ function compliantState() {
       channel_configs: { messaging: { reminders: true, read_events: true } },
     },
     roles: [{ name: "co_presenter" }, { name: "viewer" }],
+    windows: { message_edit_window: 900, message_delete_window: 900 },
     chat: {
       messaging: inUseChat(),
       team: inUseChat(),
@@ -106,7 +107,10 @@ function readerFor(
     video: {
       getCallType: async ({ name }) => state.types[name],
     },
-    getChatTypeGrants: async (type) => state.chat[type],
+    getChatType: async (type) => ({
+      grants: state.chat[type],
+      ...state.windows,
+    }),
   };
 }
 
@@ -165,6 +169,15 @@ describe("detectStreamControlPlaneDrift", () => {
         "app:reminders_interval",
       ]),
     );
+  });
+
+  it("flags a chat type whose messages can be edited at any time", async () => {
+    const state = compliantState();
+    state.windows.message_edit_window = 0;
+    expect((await detect(state)).findings).toEqual([
+      "channel_type:messaging:message_edit_window",
+      "channel_type:team:message_edit_window",
+    ]);
   });
 
   it("flags create-call granted to the user role on livestream", async () => {

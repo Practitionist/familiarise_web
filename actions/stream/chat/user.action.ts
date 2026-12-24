@@ -22,7 +22,10 @@ import type { UpsertRefusal } from "@/lib/stream/connect-failure";
 import * as Sentry from "@sentry/nextjs";
 import { getSession } from "@/lib/auth-server";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
-import type { RunFailureReporter } from "@/lib/observability/run-failures";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 
 // Input validation schemas
 const userIdSchema = z.string().min(1, "User ID is required");
@@ -113,6 +116,15 @@ function stripStreamUserEmails<T>(payload: T, actor: StreamActorContext): T {
     );
   }
   return next as T;
+}
+
+/** The ids Stream's refusal names as deleted or deactivated accounts. */
+function accountsRefusedBy(error: unknown): Set<string> {
+  if (!(error instanceof Error)) return new Set();
+  const named = error.message.matchAll(
+    /user \\?"?([^\s"\\]+)\\?"? was (?:deleted|deactivated)/g,
+  );
+  return new Set([...named].map((match) => match[1]));
 }
 
 /**
@@ -341,23 +353,54 @@ export const upsertUsersToStream = async (
     // silently got no chat.
     // #473 — fast-fail each batch under a Stream outage.
     let result: Awaited<ReturnType<typeof client.upsertUsers>> | undefined;
+    // Stream refuses a whole batch for one deleted or deactivated account, so
+    // the accounts it names are left out and the rest are sent again.
+    const refused = new Map<string, unknown>();
     await forEachChunk(streamUsers, async (batch) => {
-      result = await withStreamCircuitBreaker(
-        () => client.upsertUsers(batch),
-        () => {
-          throw new StreamUnavailableError();
-        },
-        failures,
-      );
+      let pending = batch;
+      while (pending.length > 0) {
+        try {
+          result = await withStreamCircuitBreaker(
+            () => client.upsertUsers(pending),
+            () => {
+              throw new StreamUnavailableError();
+            },
+            failures,
+          );
+          return;
+        } catch (error) {
+          const named = accountsRefusedBy(error);
+          const kept = pending.filter((u) => !named.has(u.id));
+          if (kept.length === pending.length) throw error;
+          for (const u of pending) {
+            if (named.has(u.id)) refused.set(u.id, error);
+          }
+          pending = kept;
+        }
+      }
     });
 
-    // Mark all as synced
-    consenters.forEach((user) => markUserSynced(user.id));
+    if (refused.size > 0) {
+      const reporter = failures ?? createRunFailureReporter("stream");
+      for (const [userId, error] of refused) {
+        reporter.add(
+          "stream-upsert-account-refused",
+          error,
+          { userId },
+          { level: "warning" },
+        );
+      }
+      // A run's own reporter is flushed by its owner.
+      if (!failures) reporter.flush();
+    }
+
+    const synced = consenters.filter((user) => !refused.has(user.id));
+    synced.forEach((user) => markUserSynced(user.id));
 
     return stripStreamUserEmails(
       {
         ...result,
-        droppedIds: [...droppedIds, ...unknownIds],
+        droppedIds: [...droppedIds, ...unknownIds, ...refused.keys()],
       },
       actor,
     );

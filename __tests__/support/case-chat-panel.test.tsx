@@ -69,6 +69,7 @@ function message(id: string, overrides: Record<string, unknown> = {}) {
     attachments: [],
     createdAt: START,
     deletedBySender: false,
+    editedAt: null,
     ...overrides,
   };
 }
@@ -271,6 +272,7 @@ describe("CaseChatPanel transcript", () => {
               userName: null,
               role: "support",
               text: "We are looking into this",
+              editedAt: "2026-10-20T09:04:00.000Z",
               attachments: [{ type: "image/png", name: "receipt.png" }],
               createdAt: "2026-10-20T09:03:00.000Z",
             }),
@@ -282,7 +284,7 @@ describe("CaseChatPanel transcript", () => {
     };
   });
 
-  it("renders roles, the deleted badge and attachment names only", async () => {
+  it("renders roles, the deleted and edited badges and attachment names only", async () => {
     const { container } = renderPanel();
     const transcript = await screen.findByRole("list", {
       name: "Chat transcript",
@@ -292,6 +294,7 @@ describe("CaseChatPanel transcript", () => {
     expect(
       within(transcript).getByText("Deleted by sender"),
     ).toBeInTheDocument();
+    expect(within(transcript).getByText("Edited")).toBeInTheDocument();
     expect(
       within(transcript).getAllByText("Familiarise Support").length,
     ).toBeGreaterThan(0);

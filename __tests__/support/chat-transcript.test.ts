@@ -304,3 +304,19 @@ it("labels a DM requester as reporter and the other member as target", async () 
   const page = await read();
   expect(page.messages.map((m) => m.role)).toEqual(["target", "reporter"]);
 });
+
+it("carries the edit time of an edited message", async () => {
+  mockQuery.mockResolvedValueOnce({
+    messages: [
+      msg("edited", "u-host", "2026-10-15T00:00:00Z", {
+        message_text_updated_at: "2026-10-15T00:05:00Z",
+      }),
+      msg("plain", "u-host", "2026-10-15T00:06:00Z"),
+    ],
+  });
+  const page = await read();
+  expect(page.messages.map((m) => m.editedAt)).toEqual([
+    "2026-10-15T00:05:00.000Z",
+    null,
+  ]);
+});
