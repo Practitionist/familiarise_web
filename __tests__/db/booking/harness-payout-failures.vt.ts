@@ -1,0 +1,149 @@
+/**
+ * An expert with a verified account, READY earnings, a batched payout approved and sent through the real
+ * send path, and RazorpayX's failure delivered through the real webhook handler: what the payout failure,
+ * retry and debt suites share. The suite mocks RazorpayX's client, Redis and the live-payouts flag.
+ */
+import { expect, type Mock } from "vitest";
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
+import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
+import {
+  approvePayout,
+  createPayoutBatch,
+  processPayoutById,
+} from "../../../lib/payments/payouts/payout-service";
+import { seedConsultee, seedHost } from "./harness";
+
+export async function seedPayee() {
+  const host = await seedHost();
+  const buyer = await seedConsultee();
+  const account = await seedVerifiedAccount(host.expertProfileId);
+  return { host, buyer, account };
+}
+
+/** A verified default account past any cooling-off; any earlier default stops being the default. */
+export async function seedVerifiedAccount(expertProfileId: string) {
+  await prisma.payoutAccount.updateMany({
+    where: { expertProfileId, isDefault: true },
+    data: { isDefault: false },
+  });
+  return prisma.payoutAccount.create({
+    data: {
+      expertProfileId,
+      provider: "RAZORPAY",
+      accountType: "BANK_ACCOUNT",
+      razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
+      isVerified: true,
+      nameCheck: "MATCHED",
+      isDefault: true,
+    },
+  });
+}
+
+/** One READY earning of `sharePaise` for the expert on a fresh card payment. */
+export async function seedReadyEarning(
+  expertProfileId: string,
+  userId: string,
+  sharePaise: number,
+) {
+  const gross = sharePaise + Math.round(sharePaise / 4);
+  const payment = await prisma.payment.create({
+    data: {
+      amountPaise: BigInt(gross),
+      originalAmountPaise: BigInt(gross),
+      paymentMethod: "CARD",
+      paymentIntent: `order_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId,
+      isMockPayment: true,
+      legs: { create: [{ source: "CARD", amountPaise: BigInt(gross) }] },
+      expiresAt: null,
+    },
+  });
+  return prisma.expertEarnings.create({
+    data: {
+      expertProfileId,
+      paymentId: payment.id,
+      grossAmountPaise: BigInt(gross),
+      platformFeePaise: BigInt(gross - sharePaise),
+      expertSharePaise: BigInt(sharePaise),
+      status: "READY",
+      holdUntilAt: new Date(Date.now() - 60_000),
+    },
+  });
+}
+
+/** Batches the expert's READY earnings; a payout a gate holds is approved by a person. */
+export async function mintApproved(expertProfileId: string) {
+  const run = await createPayoutBatch([expertProfileId]);
+  expect(run).toMatchObject({ minted: 1, failed: 0 });
+  const minted = await prisma.expertPayout.findFirstOrThrow({
+    where: { expertProfileId, batchId: run.batchId },
+  });
+  if (minted.status === "PENDING") {
+    await approvePayout(minted.id, "admin_dbtier");
+  }
+  return prisma.expertPayout.findUniqueOrThrow({ where: { id: minted.id } });
+}
+
+/** Sends an APPROVED payout through the real send path; RazorpayX's mock answers `createPayout`. */
+export async function send(
+  payoutId: string,
+  createPayout: Mock,
+): Promise<string> {
+  const providerPayoutId = `pout_${randomUUID()}`;
+  createPayout.mockResolvedValueOnce({
+    id: providerPayoutId,
+    status: "processing",
+  });
+  const result = await processPayoutById(payoutId);
+  expect(result).toMatchObject({ success: true, providerPayoutId });
+  return providerPayoutId;
+}
+
+/** RazorpayX's failure, rejection or return of a payout, as its webhook delivers it. */
+export async function deliverFailure(
+  providerPayoutId: string,
+  failure: { code: string | null; source?: string | null },
+  status: "failed" | "rejected" | "reversed" = "failed",
+) {
+  await handleRazorpayPayoutWebhook(`payout.${status}`, {
+    id: providerPayoutId,
+    status,
+    failure_reason: failure.code ?? "RazorpayX failure",
+    failure: {
+      code: failure.code,
+      source: failure.source ?? null,
+      gatewayStatus: status,
+    },
+  });
+}
+
+export const payoutOf = (id: string) =>
+  prisma.expertPayout.findUniqueOrThrow({ where: { id } });
+
+/** The approved sentence staged for the expert's bell about one payout, or null. */
+export async function bellMessageFor(payoutId: string): Promise<string[]> {
+  const rows = await prisma.notificationOutbox.findMany({
+    where: { entityRef: { startsWith: `consultantPayout:${payoutId}` } },
+    select: { payload: true },
+  });
+  return rows.flatMap((r) => {
+    const message = (r.payload as { message?: unknown } | null)?.message;
+    return typeof message === "string" ? [message] : [];
+  });
+}
+
+/** An expert with one READY earning of `sharePaise`, batched, approved and sent through the real send path. */
+export async function sentPayout(sharePaise: number, createPayout: Mock) {
+  const { host, buyer, account } = await seedPayee();
+  const earning = await seedReadyEarning(
+    host.expertProfileId,
+    buyer.userId,
+    sharePaise,
+  );
+  const payout = await mintApproved(host.expertProfileId);
+  const providerPayoutId = await send(payout.id, createPayout);
+  return { host, buyer, account, earning, payout, providerPayoutId };
+}
