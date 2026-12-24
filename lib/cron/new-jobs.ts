@@ -42,7 +42,7 @@ const listedSchema = z.array(
 );
 
 /**
- * Which of these overdue jobs are new: no run row at all, and either first
+ * Which of these overdue jobs are new: no run has ended, and either first
  * listed less than one freshness budget ago or not listed yet because the
  * serving release has not ticked. Any other missing evidence stays overdue.
  */
@@ -55,7 +55,12 @@ export async function readNewJobs(
   if (overdue.length === 0) return new Set();
   const ran = await db.systemJobExecution.groupBy({
     by: ["jobName"],
-    where: { environment, jobName: { in: overdue.map((job) => job.jobName) } },
+    where: {
+      environment,
+      jobName: { in: overdue.map((job) => job.jobName) },
+      // A first run still going is no evidence yet.
+      status: { not: "RUNNING" },
+    },
   });
   const known = new Set(ran.map((row) => row.jobName));
   const neverRan = overdue.filter((job) => !known.has(job.jobName));

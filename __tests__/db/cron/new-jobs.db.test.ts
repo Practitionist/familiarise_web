@@ -17,17 +17,22 @@ const HOUR_MS = 60 * 60_000;
 /** The new-job verdict when ticks at these ages listed these targets. */
 async function verdict(
   ticks: { hoursAgo: number; targets?: string[] }[],
-  ran = false,
+  ran?: "COMPLETED" | "FAILED" | "RUNNING" | "CANCELLED",
 ) {
   return inRolledBackTransaction(async (tx) => {
     const environment = `t-${newId().slice(-12)}`;
-    const row = (jobName: string, hoursAgo: number, result: object) => {
+    const row = (
+      jobName: string,
+      hoursAgo: number,
+      result: object,
+      status: NonNullable<typeof ran> = "COMPLETED",
+    ) => {
       const at = new Date(NOW.getTime() - hoursAgo * HOUR_MS);
       return {
         id: newId(),
         jobId: jobName,
         jobName,
-        status: "COMPLETED" as const,
+        status,
         startedAt: at,
         endedAt: at,
         durationMs: 1,
@@ -44,7 +49,7 @@ async function verdict(
             ...(targets ? { [TARGETS_RESULT_KEY]: targets } : {}),
           }),
         ),
-        ...(ran ? [row(JOB.jobName, 1_000, {})] : []),
+        ...(ran ? [row(JOB.jobName, 1_000, {}, ran)] : []),
       ],
     });
     return readNewJobs(tx, environment, [JOB], NOW);
@@ -65,12 +70,18 @@ describe("readNewJobs", () => {
     ).toBe(0);
   });
 
-  it("holds nothing back for a job no tick listed, or one with a run row", async () => {
+  it("holds nothing back for a job no tick listed, or one with a finished run", async () => {
     expect(
       (await verdict([{ hoursAgo: 0, targets: ["another-job"] }])).size,
     ).toBe(0);
-    expect(
-      (await verdict([{ hoursAgo: 0, targets: [JOB.target] }], true)).size,
-    ).toBe(0);
+    const listed = [{ hoursAgo: 0, targets: [JOB.target] }];
+    expect((await verdict(listed, "COMPLETED")).size).toBe(0);
+    expect((await verdict(listed, "FAILED")).size).toBe(0);
+    expect((await verdict(listed, "CANCELLED")).size).toBe(0);
+  });
+
+  it("keeps a new job new while its first run is going", async () => {
+    const listed = [{ hoursAgo: 0, targets: [JOB.target] }];
+    expect((await verdict(listed, "RUNNING")).size).toBe(1);
   });
 });

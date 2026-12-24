@@ -130,7 +130,7 @@ A list written by hand missed fourteen jobs that had stopped for weeks. Now each
 
 **Example.** `cleanup-auth-tokens` runs daily at 03:00 UTC (08:30 IST), so its budget is 30.5 hours. If Wednesday's run leaves no row, the probe answers 503 from about 15:00 IST that day.
 
-**A new job starts pending.** With no run row at all, it is `pending` until one budget after the first tick that listed it, then it pages (`lib/cron/new-jobs.ts`). Counting from the current release instead would extend the grace at every release.
+**A new job starts pending.** Until a first run ends, it is `pending` until one budget after the first tick that listed it, then it pages (`lib/cron/new-jobs.ts`). Counting from the current release instead would extend the grace at every release.
 
 **Look again when** a job's healthy run can leave no evidence. Only then is a per-job override allowed, with its reason.
 
