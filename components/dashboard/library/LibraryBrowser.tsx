@@ -452,7 +452,9 @@ export function LibraryBrowser({
               expertName={group.session.expertName}
               kind={group.session.kind}
               timeline={group.timeline}
-              bookingHref={bookingHref(group.session.appointmentId)}
+              bookingHref={bookingHref(
+                group.session.bookingId ?? group.session.appointmentId,
+              )}
               rows={group.files as LibraryRecording[]}
               manage={
                 hostActions

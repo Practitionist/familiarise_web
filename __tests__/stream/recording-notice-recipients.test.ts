@@ -10,6 +10,18 @@
 import { describe, expect, it, vi } from "vitest";
 const mockSeats = vi.hoisted(() => vi.fn());
 const mockPayments = vi.hoisted(() => vi.fn());
+// The class's own Session 1 ran in September; its Extra 1 on 15 October.
+const mockClass = vi.hoisted(() => ({
+  classPlan: { lateJoinersGetPastRecordings: false },
+  appointment: {
+    occurrences: [
+      { startsAt: new Date("2026-09-01"), completionStatus: "COMPLETED" },
+    ],
+  },
+}));
+const mockExtraSessions = vi.hoisted(() => [
+  { startsAt: new Date("2026-10-15"), completionStatus: "COMPLETED" },
+]);
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -17,6 +29,8 @@ vi.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockSeats(...args),
     },
     payment: { findMany: (...args: unknown[]) => mockPayments(...args) },
+    class: { findUnique: async () => mockClass },
+    appointmentOccurrence: { findMany: async () => mockExtraSessions },
   },
 }));
 
@@ -92,6 +106,26 @@ describe("getEventAttendeeIds", () => {
     await expect(
       getEventAttendeeIds({ id: "a-1", class: { id: "c-1" } }),
     ).resolves.toEqual(["u-2"]);
+  });
+
+  it("tells a class's learners of an extra's recording, less those who joined after the extra ran", async () => {
+    mockSeats.mockResolvedValue([
+      seat("u-early", "a-1"),
+      {
+        ...seat("u-late", "a-1"),
+        createdAt: new Date("2026-10-20T10:00:00.000Z"),
+      },
+    ]);
+    mockPayments.mockResolvedValue([
+      payment("u-early", []),
+      payment("u-late", []),
+    ]);
+    await expect(
+      getEventAttendeeIds(
+        { id: "extra-1", class: { id: "c-1" }, extraOf: { id: "a-1" } },
+        1,
+      ),
+    ).resolves.toEqual(["u-early"]);
   });
 
   it("reads no payments when the run has no live seat", async () => {

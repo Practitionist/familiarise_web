@@ -15,6 +15,7 @@ import {
   MeetingEndReason,
 } from "@prisma/client";
 
+import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
@@ -117,6 +118,23 @@ const groupPlanSelect = {
 
 const retentionAppointment = retentionOccurrenceSelect.appointment.select;
 
+/** Read on the class or mentorship itself, for its own sessions and for its extra ones. */
+const soldSelect = {
+  class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
+  mentorship: {
+    select: {
+      ...retentionAppointment.mentorship.select,
+      mentorshipPlan: {
+        select: {
+          ...retentionAppointment.mentorship.select.mentorshipPlan.select,
+          ...planSelect,
+        },
+      },
+    },
+  },
+  participants: { where: liveLearnerSeat(), select: { userId: true } },
+} satisfies Prisma.AppointmentSelect;
+
 const uploadGateSelect = {
   ...retentionOccurrenceSelect,
   id: true,
@@ -182,19 +200,15 @@ const uploadGateSelect = {
       webinar: {
         select: { id: true, webinarPlan: { select: groupPlanSelect } },
       },
-      class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
-      consultation: { select: { consultationPlan: { select: planSelect } } },
-      mentorship: {
+      ...soldSelect,
+      extraOf: {
         select: {
-          ...retentionAppointment.mentorship.select,
-          mentorshipPlan: {
-            select: {
-              ...retentionAppointment.mentorship.select.mentorshipPlan.select,
-              ...planSelect,
-            },
-          },
+          ...retentionAppointment.extraOf.select,
+          id: true,
+          ...soldSelect,
         },
       },
+      consultation: { select: { consultationPlan: { select: planSelect } } },
       trial: {
         select: {
           id: true,
@@ -202,7 +216,6 @@ const uploadGateSelect = {
           mentorshipPlan: { select: planSelect },
         },
       },
-      participants: { where: liveLearnerSeat(), select: { userId: true } },
     },
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
@@ -211,11 +224,18 @@ async function loadUploadGates(
   db: PrismaLike,
   where: { id: string } | { appointmentId: string },
 ) {
-  const rows = await db.appointmentOccurrence.findMany({
+  const stored = await db.appointmentOccurrence.findMany({
     where,
     select: uploadGateSelect,
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
   });
+  const rows = stored.map((row) => ({
+    ...row,
+    appointment: {
+      ...withParentPlan(row.appointment),
+      participants: governingBooking(row.appointment).participants,
+    },
+  }));
   const profileIds = rows.map((row) =>
     consentRegimeFor(row.appointment) === "ONE_TO_ONE"
       ? hostProfileIds(row.appointment, row.expertProfileId)
