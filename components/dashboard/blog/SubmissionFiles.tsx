@@ -20,9 +20,11 @@ export function SubmissionFiles({
               .filter((file) => (file.round ?? 0) === round)
               .map((file) => (
                 <li key={file.id} className="break-words">
-                  {/* A plain anchor: the route answers a redirect to an attachment. */}
+                  {/* The route redirects to an attachment; a new tab keeps this page when it refuses. */}
                   <a
                     href={file.downloadUrl}
+                    target="_blank"
+                    rel="noreferrer"
                     className="underline underline-offset-2"
                   >
                     {file.originalName}

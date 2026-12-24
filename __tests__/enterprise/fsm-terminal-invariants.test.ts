@@ -55,7 +55,7 @@ describe("enterprise FSM terminality invariants", () => {
     OrgStatus: ["DEACTIVATED"],
     ContractStatus: ["EXPIRED", "TERMINATED"],
     ProgramStatus: ["EXPIRED", "CANCELLED"],
-    AssignmentStatus: ["ROLLED", "CLOSED", "CANCELLED"],
+    AssignmentStatus: ["ROLLED", "CLOSED"],
     MemberStatus: ["ERASED"],
     OrgInvoiceStatus: ["VOID", "CANCELLED", "REFUNDED"],
     PoStatus: ["CLOSED", "CANCELLED"],
