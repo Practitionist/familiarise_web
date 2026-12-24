@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,24 +10,25 @@
  *  - each end is a compare-and-set on the call id and the end (stamp and reason) it read
  * A join's reopen is pinned in session-participant-handlers and the database tier.
  */
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     meeting: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/booking/transitions", () => ({
-  transitionOccurrenceCompletion: jest.fn().mockResolvedValue(1),
+vi.mock("../../lib/booking/transitions", () => ({
+  transitionOccurrenceCompletion: vi.fn().mockResolvedValue(1),
 }));
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -39,9 +40,9 @@ import {
 } from "../../lib/stream/session-handlers";
 
 const db = prisma as unknown as {
-  meeting: { findUnique: jest.Mock; updateMany: jest.Mock };
+  meeting: { findUnique: Mock; updateMany: Mock };
 };
-const mockTransition = transitionOccurrenceCompletion as jest.Mock;
+const mockTransition = transitionOccurrenceCompletion as Mock;
 
 const STARTS = new Date("2026-09-13T10:00:00.000Z");
 const ENDS = new Date("2026-09-13T11:00:00.000Z");
@@ -57,7 +58,7 @@ function session(endedAt: Date | null, endedReason: string | null = null) {
   };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("call.ended before the booked start (#1607)", () => {
   it("stamps ended_early and leaves the slot SCHEDULED", async () => {

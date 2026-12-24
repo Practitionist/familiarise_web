@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // One 22 s budget per request, from the instant it started: a write gets what
 // is left, a replay needs 3 s of it, and a lock wait leaves the write its 2 s.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assertTimeToWrite,
   endingEarlier,
@@ -19,13 +20,13 @@ import {
 const T0 = Date.UTC(2026, 11, 17, 9);
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(T0);
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 /** Moves the request clock to `ms` after route entry. */
-const at = (ms: number) => jest.setSystemTime(T0 + ms);
+const at = (ms: number) => vi.setSystemTime(T0 + ms);
 
 describe("the budget runs from the instant the request started", () => {
   it("ends 22 s after the start it is given, not after it is minted", () => {

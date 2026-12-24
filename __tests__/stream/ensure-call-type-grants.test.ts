@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,35 +16,38 @@
  * sides of every 1:1.
  */
 
-const mockGetCallType = jest.fn();
-const mockUpdateCallType = jest.fn();
-const mockListRoles = jest.fn();
-const mockCreateRole = jest.fn();
-const mockWriteFileSync = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetCallType = vi.hoisted(() => vi.fn());
+const mockUpdateCallType = vi.hoisted(() => vi.fn());
+const mockListRoles = vi.hoisted(() => vi.fn());
+const mockCreateRole = vi.hoisted(() => vi.fn());
+const mockWriteFileSync = vi.hoisted(() => vi.fn());
 // #1270 — the pre-flight assertion reads real member records before it will
 // write. These back it.
-const mockQueryCalls = jest.fn();
-const mockQueryMembers = jest.fn();
+const mockQueryCalls = vi.hoisted(() => vi.fn());
+const mockQueryMembers = vi.hoisted(() => vi.fn());
 
 // The drift branch writes the recovery pre-image to disk. Unmocked, every run of
 // this suite would leave a real file in tmpdir — and the payload, which is the
 // only copy of a config Stream just discarded, would go unasserted.
-jest.mock("node:fs", () => ({
+vi.mock("node:fs", () => ({
   writeFileSync: (...a: unknown[]) => mockWriteFileSync(...a),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
-  getStreamVideoClient: jest.fn(() => ({
-    listRoles: mockListRoles,
-    createRole: mockCreateRole,
-    video: {
-      getCallType: mockGetCallType,
-      updateCallType: mockUpdateCallType,
-      queryCalls: mockQueryCalls,
-      call: () => ({ queryMembers: mockQueryMembers }),
-    },
-  })),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      listRoles: mockListRoles,
+      createRole: mockCreateRole,
+      video: {
+        getCallType: mockGetCallType,
+        updateCallType: mockUpdateCallType,
+        queryCalls: mockQueryCalls,
+        call: () => ({ queryMembers: mockQueryMembers }),
+      },
+    };
+  }),
 }));
 
 import { ensureCallTypeGrants } from "../../scripts/stream/ensure-call-type-grants";
@@ -135,7 +138,7 @@ function openCallWithMembers(roles: Array<string | undefined>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   stored = LIVE_GRANTS();
   mockListRoles.mockResolvedValue({
     roles: [{ name: "co_presenter" }, { name: "viewer" }],
@@ -332,7 +335,7 @@ describe("ensure-call-type-grants", () => {
     });
 
     it("the additive dry run prints one role, 13 grants and no revoke, and writes nothing", async () => {
-      const log = jest.spyOn(console, "log").mockImplementation(() => {});
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
       expect(await additive(false)).toBe(0);
       const lines = log.mock.calls.map(([line]) => String(line));
       log.mockRestore();
@@ -346,7 +349,7 @@ describe("ensure-call-type-grants", () => {
 
     it("a second additive run changes nothing, whatever order Stream lists grants in", async () => {
       await additive(true);
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       mockListRoles.mockResolvedValue({
         roles: [{ name: "viewer" }, { name: "co_presenter" }],
       });
@@ -480,7 +483,7 @@ describe("ensure-call-type-grants", () => {
    * always will, because the transform writes it a few lines earlier. It says
    * nothing about whether anybody HOLDS the role — and until the mint started
    * naming members `call_member`, the answer for every call created by the app
-   * was no: the consultant was stamped `host` (not a role on this call type at
+   * was no: the expert was stamped `host` (not a role on this call type at
    * all) and everyone else `user`. A green run and a total video outage.
    */
   describe("pre-flight: somebody has to hold the role", () => {
@@ -835,10 +838,12 @@ describe("ensure-call-type-grants", () => {
     ) {
       mockGetCallType
         .mockResolvedValueOnce(mockCallType(live))
-        .mockImplementationOnce(async () => ({
-          ...mockCallType(after(applied())),
-          settings,
-        }));
+        .mockImplementationOnce(async function () {
+          return {
+            ...mockCallType(after(applied())),
+            settings,
+          };
+        });
     }
 
     it("fails when Stream dropped a grant the run kept", async () => {
@@ -860,7 +865,7 @@ describe("ensure-call-type-grants", () => {
     });
 
     it("a grant failure still runs the settings check, after saving the snapshot", async () => {
-      const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       readBack(LIVE_GRANTS(), () => LIVE_GRANTS(), {});
       expect(await run()).toBe(1);
       const logged = errors.mock.calls.flat().join(" ");

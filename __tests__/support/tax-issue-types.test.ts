@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * are accepted at the boundary and carry their own labels.
  */
 
+import { describe, expect, it } from "vitest";
 import { SupportIssueType } from "@prisma/client";
 import { supportCaseTopicWhere, ticketTopic } from "@/lib/support/case-topic";
 import { SupportIssueTypeEnum } from "@/schemas/enums";

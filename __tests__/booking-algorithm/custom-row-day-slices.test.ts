@@ -5,6 +5,7 @@
  * the UTC half-hour lattice and daylight-saving days all hold inside it.
  */
 
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "./setup";
 import { emptySearchDb } from "../fixtures/allocator-search";
 
@@ -17,7 +18,7 @@ import { ScheduleCalculationService } from "../../utils/scheduling-engine/Schedu
 import { ScheduleValidationService } from "../../utils/scheduling-engine/ScheduleValidationService";
 import { SlotShortageError } from "../../utils/scheduling-engine/errors";
 import type {
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
   EventType,
 } from "../../utils/scheduling-engine/types";
@@ -29,11 +30,11 @@ const ATOM_MS = 30 * 60 * 1000;
 
 const at = (iso: string) => new Date(iso);
 
-function customConsultant(
+function customExpert(
   rows: { startsAt: string; endsAt: string }[],
-): ConsultantAllocationData {
+): ExpertAllocationData {
   return {
-    userId: "consultant-user",
+    userId: "expert-user",
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: rows.map((row, i) => ({
@@ -46,15 +47,15 @@ function customConsultant(
 
 /** One-hour sessions (two atoms each); `held` atoms count as booked. */
 const place = (
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   config: EventConfig,
   sessions: number,
-  eventType: EventType = "subscription",
+  eventType: EventType = "mentorship",
   held: string[] = [],
 ) =>
   findAvailableSlots(
     emptySearchDb(),
-    consultant,
+    expert,
     sessions * 2,
     2,
     eventType,
@@ -92,10 +93,10 @@ const sliceIsos = (slices: { start: Date; endMs: number }[]) =>
   slices.map((s) => [s.start.toISOString(), new Date(s.endMs).toISOString()]);
 
 beforeAll(() => {
-  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  jest.setSystemTime(new Date("2026-08-08T12:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
+  vi.setSystemTime(new Date("2026-08-08T12:00:00Z"));
 });
-afterAll(() => jest.useRealTimers());
+afterAll(() => vi.useRealTimers());
 
 // Fri 14 Aug 2026 18:00 IST to Mon 17 Aug 10:00 IST.
 const IST_WEEKEND_ROW = {
@@ -232,11 +233,7 @@ describe("customSpansInStartOrder", () => {
 
 describe("auto search inside one multi-day custom row", () => {
   it("keeps a free day between two sessions across the row's days", async () => {
-    const slots = await place(
-      customConsultant([IST_WEEKEND_ROW]),
-      istWeek(2),
-      2,
-    );
+    const slots = await place(customExpert([IST_WEEKEND_ROW]), istWeek(2), 2);
     // Friday 18:00, then Sunday 00:00: Saturday is skipped for the spacing rule.
     expect(dayKeys(slots, IST)).toEqual(["2026-08-14", "2026-08-16"]);
     expect(sessionStarts(slots)).toEqual([
@@ -246,11 +243,7 @@ describe("auto search inside one multi-day custom row", () => {
   });
 
   it("places 3 a week on three covered days: spaced first, then packed", async () => {
-    const slots = await place(
-      customConsultant([IST_WEEKEND_ROW]),
-      istWeek(3),
-      3,
-    );
+    const slots = await place(customExpert([IST_WEEKEND_ROW]), istWeek(3), 3);
     // Friday and Sunday keep the free day; the third packs onto Saturday.
     expect(dayKeys(slots, IST)).toEqual([
       "2026-08-14",
@@ -263,7 +256,7 @@ describe("auto search inside one multi-day custom row", () => {
     // The plan starts Mon 17 Aug 08:00 IST (02:30Z). The row's Monday slice
     // began on the previous UTC day, before the walk's first day.
     const slots = await place(
-      customConsultant([IST_WEEKEND_ROW]),
+      customExpert([IST_WEEKEND_ROW]),
       {
         ...istWeek(1),
         schedulingPeriodStartsAt: at("2026-08-17T02:30:00.000Z"),
@@ -277,7 +270,7 @@ describe("auto search inside one multi-day custom row", () => {
   it("keeps lattice-aligned starts in a :45 zone and reaches the row's last day", async () => {
     // Sat 15 Aug 20:15 to Mon 17 Aug 09:15 in Kathmandu.
     const slots = await place(
-      customConsultant([
+      customExpert([
         {
           startsAt: "2026-08-15T14:30:00.000Z",
           endsAt: "2026-08-17T03:30:00.000Z",
@@ -302,7 +295,7 @@ describe("auto search inside one multi-day custom row", () => {
   });
 
   describe("across the London fall-back night", () => {
-    const londonRow = customConsultant([
+    const londonRow = customExpert([
       {
         startsAt: "2026-10-24T17:00:00.000Z",
         endsAt: "2026-10-26T10:00:00.000Z",
@@ -337,7 +330,7 @@ describe("auto search inside one multi-day custom row", () => {
         "2026-10-24T23:00:00.000Z",
         "2026-10-25T23:00:00.000Z",
       );
-      const slots = await place(londonRow, londonWeek, 3, "subscription", held);
+      const slots = await place(londonRow, londonWeek, 3, "mentorship", held);
       expect(sessionStarts(slots)).toEqual([
         "2026-10-24T17:00:00.000Z",
         "2026-10-25T23:00:00.000Z",
@@ -354,7 +347,7 @@ describe("auto search inside one multi-day custom row", () => {
       "2026-08-15T13:30:00.000Z",
     );
     const slots = await place(
-      customConsultant([IST_WEEKEND_ROW]),
+      customExpert([IST_WEEKEND_ROW]),
       { sessionDurationInHours: 1, schedulingTimezone: IST },
       1,
       "consultation",
@@ -374,7 +367,7 @@ describe("the single-session horizon", () => {
     );
     await expect(
       place(
-        customConsultant([
+        customExpert([
           {
             startsAt: "2026-08-14T12:30:00.000Z",
             endsAt: "2026-12-31T12:30:00.000Z",
@@ -391,14 +384,14 @@ describe("the single-session horizon", () => {
 
 describe("the validator already accepts these placements", () => {
   const service = new ScheduleValidationService({
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
   } as never);
   const validate = (slots: Date[]) =>
     service.validate(
       "consultation",
       "c-1",
       slots,
-      customConsultant([IST_WEEKEND_ROW]),
+      customExpert([IST_WEEKEND_ROW]),
       { durationInHours: 1 },
       [],
     );

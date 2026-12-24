@@ -38,11 +38,20 @@ export const refundNeedsSchema = z.object({
       caseId: z.string().nullish(),
       /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
       disputeRowId: z.string().nullish(),
-      /** A refund left to a person: the most its own refund may send, its share before the payment's balance. */
+      /** A refund left to a person: the row's own figure, before any refund. */
       sharePaise: z.number().nullish(),
+      /** The payment as it stands for such a row, and the most the row's refund may send now. */
+      share: z
+        .object({
+          refundedPaise: z.number(),
+          refundedSincePaise: z.number(),
+          balancePaise: z.number(),
+          capPaise: z.number(),
+        })
+        .nullish(),
       /** Record refs (plan, refund) kept out of the message. */
       details: z.string().nullish(),
-      /** An ended credit plan: ops may answer that no credit is owed. */
+      /** A queued partial credit return: ops may answer that no credit is owed. */
       creditPlan: z.boolean().optional(),
       /** Who paid, and for which booking. */
       target: targetRefSchema.nullable().optional(),

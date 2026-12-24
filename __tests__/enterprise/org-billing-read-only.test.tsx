@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,16 +8,17 @@
  * leaving controls missing with no reason.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrgRole } from "@prisma/client";
 import type { OrgSurface } from "@/lib/auth/org-permissions";
 
-let mockRole: OrgRole = "MANAGER";
+let mockRole: OrgRole = vi.hoisted(() => "MANAGER");
 
 // The real permission matrix, with the viewer's role swapped per test.
-jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
-  const { hasOrgPermission } = jest.requireActual(
-    "../../lib/auth/org-permissions",
-  );
+vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", async () => {
+  const { hasOrgPermission } = await vi.importActual<
+    typeof import("../../lib/auth/org-permissions")
+  >("../../lib/auth/org-permissions");
   return {
     useOrgRole: () => ({
       role: mockRole,
@@ -28,75 +29,78 @@ jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
     useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
   };
 });
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/billing/billing-api",
-  () => ({
-    ...jest.requireActual(
-      "../../app/dashboard/organization/[orgId]/billing/billing-api",
-    ),
-    fetchBilling: jest.fn(async () => ({ fundingSource: "INVOICE" })),
+  async () => ({
+    ...(await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/billing/billing-api")
+    >("../../app/dashboard/organization/[orgId]/billing/billing-api")),
+    fetchBilling: vi.fn(async function () {
+      return { fundingSource: "INVOICE" };
+    }),
   }),
 );
-jest.mock("../../lib/api/organizations/org-details", () => ({
+vi.mock("../../lib/api/organizations/org-details", () => ({
   orgDetailsQueryKey: (id: string) => ["org-details", id],
-  fetchOrgDetails: jest.fn(async () => ({
-    organization: { name: "Wipro Limited", status: "ACTIVE" },
-  })),
+  fetchOrgDetails: vi.fn(async function () {
+    return {
+      organization: { name: "Wipro Limited", status: "ACTIVE" },
+    };
+  }),
 }));
 // The page's panels each have their own pins; here they only take up a slot.
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/billing/InvoicesPanel",
   () => ({ InvoicesPanel: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/billing/AccruedUsagePanel",
   () => ({ AccruedUsagePanel: () => null }),
 );
-jest.mock("../../app/dashboard/organization/[orgId]/billing/WalletTab", () => ({
+vi.mock("../../app/dashboard/organization/[orgId]/billing/WalletTab", () => ({
   WalletTab: () => null,
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/disputes/DisputesPanel",
   () => ({ DisputesPanel: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/reimbursements/MemberSpendPanel",
   () => ({ MemberSpendPanel: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel",
   () => ({ PurchaseOrdersPanel: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/purchase-orders/utils/api",
   () => ({
-    fetchPurchaseOrders: jest.fn(async () => ({
-      data: [
-        {
-          id: "po-1",
-          poNumber: "WIPRO-PO-1",
-          poDate: "2026-09-01T00:00:00.000Z",
-          validUntil: null,
-          totalAmountPaise: 500_000_000,
-          remainingAmountPaise: 499_764_000,
-          currency: "INR",
-          status: "ACTIVE",
-          uploadedDocUrl: null,
-          createdAt: "2026-09-01T00:00:00.000Z",
-          _count: { contracts: 1, invoices: 4 },
-        },
-      ],
-    })),
+    fetchPurchaseOrders: vi.fn(async function () {
+      return {
+        data: [
+          {
+            id: "po-1",
+            poNumber: "WIPRO-PO-1",
+            poDate: "2026-09-01T00:00:00.000Z",
+            validUntil: null,
+            totalAmountPaise: 500_000_000,
+            remainingAmountPaise: 499_764_000,
+            currency: "INR",
+            status: "ACTIVE",
+            uploadedDocUrl: null,
+            createdAt: "2026-09-01T00:00:00.000Z",
+            _count: { contracts: 1, invoices: 4 },
+          },
+        ],
+      };
+    }),
   }),
 );
-jest.mock(
-  "../../components/dashboard/shared/support/CreateTicketDialog",
-  () => ({
-    CreateTicketDialog: ({ trigger }: { trigger: React.ReactNode }) => trigger,
-  }),
-);
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+vi.mock("../../components/dashboard/shared/support/CreateTicketDialog", () => ({
+  CreateTicketDialog: ({ trigger }: { trigger: React.ReactNode }) => trigger,
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/dashboard/organization/org-1/billing",
 }));
@@ -170,9 +174,11 @@ describe("Billing for a reader without billing.manage", () => {
   });
 });
 
-describe("Purchase orders for a reader without purchaseOrders.manage", () => {
+describe("Purchase orders for a reader without purchaseOrders.manage", async () => {
   // The page module above is a stub; the real panel is rendered here.
-  const { PurchaseOrdersPanel } = jest.requireActual(
+  const { PurchaseOrdersPanel } = await vi.importActual<
+    typeof import("../../app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel")
+  >(
     "../../app/dashboard/organization/[orgId]/purchase-orders/PurchaseOrdersPanel",
   );
 

@@ -5,6 +5,7 @@
  * the composer's Insert menu lists suggested articles before search hits.
  */
 
+import { describe, expect, it } from "vitest";
 import { caseKeyOf, parseCaseKey } from "@/lib/support/case-key";
 import { threadTopic, ticketTopic } from "@/lib/support/case-topic";
 import { insertMenuArticles } from "@/lib/support/insert-articles";

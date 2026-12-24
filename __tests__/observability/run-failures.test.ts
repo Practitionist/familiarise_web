@@ -1,11 +1,12 @@
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("createRunFailureReporter", () => {
   it("sends one event per op however many rows failed, with count and a sample", () => {

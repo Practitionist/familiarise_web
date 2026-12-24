@@ -104,7 +104,7 @@ Verify:
 
 ### 3.2 Upstash Redis: one database per environment
 
-Production keeps the `Familiarise` database. Deploy previews, the branch deploy, `dev` and the main checkout's `.env` use the `familiarise-e2e` database, which has a monthly budget set, at the minimum the tooling accepts, so a runaway preview cannot spend without limit (the amount is kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend). The GitHub repository secrets that name Redis (the `race-condition-tests` workflow reads them) point at it too. The reason is that one database was shared by every context. Every Redis call is a billed command and a database at its cap rejects them, so the rate limiters and the maintenance-mode read are exposed to a preview's traffic ([the Upstash billing guardrail](../../.claude/skills/billing-guardrails/references/upstash.md)); a production maintenance window showed on previews because every context reads the maintenance mirror; and every environment shared one rate-limit bucket per IP. Writes to the maintenance mirror were already guarded by `mayWriteProductionState` (`lib/production-state.ts`).
+Production keeps the `Familiarise` database. Deploy previews, the branch deploy, `dev` and the main checkout's `.env` use the `familiarise-e2e` database, which has a monthly budget set, at the minimum the tooling accepts, so a runaway preview cannot spend without limit (the amount is kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend). The reason is that one database was shared by every context. Every Redis call is a billed command and a database at its cap rejects them, so the rate limiters and the maintenance-mode read are exposed to a preview's traffic ([the Upstash billing guardrail](../../.claude/skills/billing-guardrails/references/upstash.md)); a production maintenance window showed on previews because every context reads the maintenance mirror; and every environment shared one rate-limit bucket per IP. Writes to the maintenance mirror were already guarded by `mayWriteProductionState` (`lib/production-state.ts`).
 
 The non-production database starts empty. `ops:active_cron_platform` is unset there. An absent key does not pause anything: the ticker dispatches its due targets when the key is missing (`docs/deployment/emergency-failback-runbook.md`), so never read an absent key as proof of a pause. Non-production stays quiet for another reason: every preview and branch deploy refuses jobs (`jobsMayRunHere()` in `lib/cron/dispatch-refusal.ts`). Other worktrees' `.env` files still hold their old Redis values until each is switched.
 
@@ -112,7 +112,7 @@ Verify:
 
 1. Read the contexts of `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` with the command above: neither lists `all`.
 2. In the Upstash console, `familiarise-e2e` shows a budget.
-3. Send a few requests to `dev.familiarisenow.com/api/user/consultants`. An `rl:search:*` key appears in `familiarise-e2e` and none in the production database, whose key count does not move. Command-count graphs trail by about two minutes and production has steady job traffic, so key placement is the cleaner signal.
+3. Send a few requests to `dev.familiarisenow.com/api/user/experts`. An `rl:search:*` key appears in `familiarise-e2e` and none in the production database, whose key count does not move. Command-count graphs trail by about two minutes and production has steady job traffic, so key placement is the cleaner signal.
 4. `/api/health` reports Redis ok on both production and `dev`.
 
 ### 3.3 Netlify environment hygiene

@@ -3,6 +3,7 @@
  * one database, so the job lease and the tick claim, not the fleet switch,
  * keep a job from running twice. Real Postgres, disposable CI database only.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
@@ -27,7 +28,9 @@ it("drill (f): the second host cannot take a lease the first host holds", async 
   });
   await running;
 
-  const secondHostRan = jest.fn(async () => ({ success: true }));
+  const secondHostRan = vi.fn(async function () {
+    return { success: true };
+  });
   await expect(
     withCronLock(jobName, LEASE, secondHostRan),
   ).rejects.toBeInstanceOf(CronLockHeldError);
@@ -44,7 +47,7 @@ it("drill (f): the second host cannot take a lease the first host holds", async 
 
 it("drill (f): two hosts racing for a free lease run the job once", async () => {
   const jobName = `fleet-drill-race-${randomUUID()}`;
-  const ran = jest.fn();
+  const ran = vi.fn();
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   // Bounded: if both hosts were admitted, neither would settle on its own.

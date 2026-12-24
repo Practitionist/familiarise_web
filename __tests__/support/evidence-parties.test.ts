@@ -1,6 +1,7 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   CAPTURED_PAYMENT_WHERE,
@@ -67,7 +68,7 @@ function fakeDb(
     profiles?: ProfileRow[];
   } = {},
 ) {
-  const appointmentFindMany = jest.fn(async (args: AppointmentArgs) => {
+  const appointmentFindMany = vi.fn(async (args: AppointmentArgs) => {
     const { where } = args.select.payments;
     const rows = payments.filter((p) =>
       Object.entries(where).every(
@@ -84,7 +85,7 @@ function fakeDb(
     return [
       {
         id: "appt-1",
-        participants: [{ userId: "consultant-1" }],
+        participants: [{ userId: "expert-1" }],
         consultation: null,
         mentorship: null,
         webinar: options.webinarCollaborators
@@ -105,7 +106,7 @@ function fakeDb(
   return {
     appointment: { findMany: appointmentFindMany },
     expertProfile: {
-      findMany: jest.fn(async () => options.profiles ?? []),
+      findMany: vi.fn(async () => options.profiles ?? []),
     },
   };
 }
@@ -132,7 +133,7 @@ describe("deliveringPartiesByAppointment", () => {
       "org-paid",
     ]);
     expect([...(parties.get("appt-1")?.deliveringIds ?? [])]).toEqual([
-      "consultant-1",
+      "expert-1",
     ]);
   });
 

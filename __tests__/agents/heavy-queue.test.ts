@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -88,7 +89,7 @@ async function until(condition: () => boolean) {
 }
 
 describe("heavy.sh", () => {
-  jest.setTimeout(30_000);
+  vi.setConfig({ testTimeout: 30_000 });
 
   it("runs two small jobs at the same time", async () => {
     // Each exits 0 only if it sees the other one running.

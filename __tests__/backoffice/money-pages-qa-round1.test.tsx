@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,32 +8,32 @@
  * screen as its code.
  */
 
+import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockCapability = {
+const mockCapability = vi.hoisted(() => ({
   tree: "admin",
   basePath: "/dashboard/admin",
   role: "ADMIN",
   can: () => true,
   viewerId: "admin-1",
-};
-jest.mock(
+}));
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({ useBackofficeCapability: () => mockCapability }),
 );
-jest.mock(
-  "../../components/dashboard/backoffice/money/BookingOpsPanel",
-  () => ({ BookingOpsPanel: () => null }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../components/dashboard/backoffice/money/BookingOpsPanel", () => ({
+  BookingOpsPanel: () => null,
 }));
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   useSearchParams: () => mockSearch,
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/dashboard/admin/compliance",
 }));
 
@@ -61,10 +61,12 @@ afterEach(() => {
 });
 
 function serve(body: (url: string) => unknown) {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
-    ok: true,
-    json: async () => body(String(input)),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (input: RequestInfo | URL) {
+    return {
+      ok: true,
+      json: async () => body(String(input)),
+    };
+  }) as unknown as typeof fetch;
 }
 
 function withQuery(ui: React.ReactElement) {
@@ -81,7 +83,7 @@ function withQuery(ui: React.ReactElement) {
 
 it("Mentorships opens the booking on Appointments, never the missing /bookings page", async () => {
   serve(() => ({
-    subscriptions: [
+    mentorships: [
       {
         id: "pay-1",
         paymentId: "pay-1",
@@ -91,8 +93,8 @@ it("Mentorships opens the booking on Appointments, never the missing /bookings p
         userName: "Priya Anderson",
         userEmail: "priya@example.test",
         userId: "user-1",
-        consultantUserId: "user-2",
-        consultantName: "Aarav Anderson",
+        expertUserId: "user-2",
+        expertName: "Aarav Anderson",
         planTitle: "Career coaching, monthly",
         startDate: null,
         endDate: null,
@@ -227,9 +229,9 @@ it("a payout waiting for approval counts one earning in the singular", async () 
       {
         id: "cm9pendpayout3344ccdd",
         expertProfileId: "cp-1",
-        consultantUserId: "user-2",
-        consultantName: "Aarav Anderson",
-        consultantEmail: "aarav@example.test",
+        expertUserId: "user-2",
+        expertName: "Aarav Anderson",
+        expertEmail: "aarav@example.test",
         amountPaise: 75_000,
         currency: "INR",
         status: "PENDING",
@@ -247,7 +249,7 @@ it("a payout waiting for approval counts one earning in the singular", async () 
     ],
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
   }));
-  withQuery(<PayoutsList />);
+  withQuery(<PayoutsList livePayoutsEnabled />);
   await waitFor(() =>
     expect(
       screen.getAllByText("1 earning · Bank transfer").length,

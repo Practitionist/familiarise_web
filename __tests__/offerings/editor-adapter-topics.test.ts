@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,12 +12,13 @@
 // pulls schemas/plans, which loads `bad-words` (ESM-only) through
 // utils/contentValidation at import time, and lib/prisma via the plan
 // services — neither matters to planOf's pure mapping.
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 
-jest.mock("../../utils/contentValidation", () => ({
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   hasDuplicates: () => false,
   containsGibberish: () => false,
@@ -142,13 +143,15 @@ describe("edit save keeps the plan id", () => {
       expect(resolved.errors).toEqual({});
       expect(resolved.values).toMatchObject({ id: "plan-1" });
 
-      const fetchMock = jest.fn(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url.includes("check-duplicate-title")
-            ? { isDuplicate: false }
-            : { data: { id: instanceId } },
-      }));
+      const fetchMock = vi.fn(async function (url: string) {
+        return {
+          ok: true,
+          json: async () =>
+            url.includes("check-duplicate-title")
+              ? { isDuplicate: false }
+              : { data: { id: instanceId } },
+        };
+      });
       global.fetch = fetchMock as unknown as typeof fetch;
 
       await adapter.save(resolved.values, "cp-1", event);

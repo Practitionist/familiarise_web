@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { polledDeletionOutcome } from "@/lib/compliance/erasure/stream-deletion";
 import {
   readStreamDeletionTask,
@@ -9,10 +10,14 @@ import {
 } from "@/lib/stream/deletion-task";
 import { fakes, resetFakes } from "../fixtures/chat-channel-harness";
 
-jest.mock(
+vi.mock(
   "@/lib/stream-client",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").streamClientModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).streamClientModule,
 );
 
 const CID = "messaging:dm-1";

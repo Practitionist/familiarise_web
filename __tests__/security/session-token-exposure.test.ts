@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * instance instead.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { betterAuth } from "better-auth";

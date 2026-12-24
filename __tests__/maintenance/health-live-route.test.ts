@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Liveness checks the process only: it answers 200, uncached, with no
 // dependency read, so a database outage never restarts a container.
 
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},

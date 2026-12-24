@@ -91,7 +91,7 @@ export function useClassSessionMoves({
   classId: string | null;
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
-  role: "consultant" | "consultee";
+  role: "expert" | "learner";
   /** With no live learner seat the class is re-planned with Timings instead. */
   liveSeats: number;
   schedulingZone: string | null;
@@ -241,9 +241,7 @@ export function useClassSessionMoves({
   const rowActions = (occurrenceId: string): SessionRowAction[] => {
     const session = upcoming.find((s) => s.id === occurrenceId);
     if (!session) return [];
-    return role === "consultant"
-      ? hostActions(session)
-      : learnerActions(session);
+    return role === "expert" ? hostActions(session) : learnerActions(session);
   };
   const rowNote = (occurrenceId: string): string | null => {
     const row = movedById.get(occurrenceId);
@@ -284,7 +282,7 @@ export function useClassSessionMoves({
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm"
       >
         <p>
-          {role === "consultant"
+          {role === "expert"
             ? "Couldn't check which sessions were moved."
             : "Couldn't check for moved sessions and what you can get back."}
         </p>
@@ -319,7 +317,7 @@ export function useClassSessionMoves({
                 {expertProfileId && (
                   <SingleTimePicker
                     className="w-full"
-                    consultantId={expertProfileId}
+                    expertId={expertProfileId}
                     zone={viewer.zone}
                     theme="light"
                     audience="host"
@@ -327,7 +325,6 @@ export function useClassSessionMoves({
                     purpose="retime"
                     event={classId ? { classId, moving: true } : undefined}
                     fullDays={fullDays}
-                    ownHoursOnly
                     staying={staying}
                     value={picked}
                     onChange={setPicked}

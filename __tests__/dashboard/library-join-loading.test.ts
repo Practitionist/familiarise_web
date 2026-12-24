@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,18 +7,19 @@
  * join loading must not change what a nested list's consumer sees first.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { count: jest.fn(), findMany: jest.fn() },
-    user: { findMany: jest.fn() },
-    planMaterial: { findMany: jest.fn() },
-    recording: { findMany: jest.fn() },
-    digitalProductPurchase: { findMany: jest.fn() },
+    appointment: { count: vi.fn(), findMany: vi.fn() },
+    user: { findMany: vi.fn() },
+    planMaterial: { findMany: vi.fn() },
+    recording: { findMany: vi.fn() },
+    digitalProductPurchase: { findMany: vi.fn() },
   },
 }));
-jest.mock("../../lib/digital-products/buyer-files", () => ({
-  readBuyerFiles: jest.fn(async () => new Map()),
+vi.mock("../../lib/digital-products/buyer-files", () => ({
+  readBuyerFiles: vi.fn(async () => new Map()),
 }));
 
 import prisma from "../../lib/prisma";
@@ -28,17 +29,17 @@ import { readRecordingLibrary } from "../../lib/data/recording-library";
 import { parseLibraryQuery } from "../../lib/library/library-query";
 
 const db = prisma as unknown as {
-  appointment: { count: jest.Mock; findMany: jest.Mock };
-  user: { findMany: jest.Mock };
-  planMaterial: { findMany: jest.Mock };
-  recording: { findMany: jest.Mock };
-  digitalProductPurchase: { findMany: jest.Mock };
+  appointment: { count: Mock; findMany: Mock };
+  user: { findMany: Mock };
+  planMaterial: { findMany: Mock };
+  recording: { findMany: Mock };
+  digitalProductPurchase: { findMany: Mock };
 };
 
 const query = parseLibraryQuery(() => null);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.appointment.count.mockResolvedValue(0);
   db.appointment.findMany.mockResolvedValue([]);
   db.user.findMany.mockResolvedValue([]);

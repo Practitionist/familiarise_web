@@ -1,9 +1,9 @@
 /**
- * The one status a booking or seat shows to every viewer: one of eight words
+ * The one status a booking or seat shows to every viewer: one of ten words
  * (Requested, Awaiting payment, Confirmed or Registered, Being moved, Waiting
- * on a decision, Completed, Cancelled, Refunded) with one plain reason line. A
- * host's own webinar or class keeps its event words, except Waiting on a
- * decision. Prisma-free: lists, the detail page
+ * on a decision, Completed, Missed, Cancelled, Refunded, Partly refunded) with
+ * one plain reason line. A host's own webinar or class keeps its event words, except Waiting on
+ * a decision and Missed. Prisma-free: lists, the detail page
  * and the back office all call it. It names what the rows say; legality lives
  * in `lib/booking/transitions.ts`.
  */
@@ -31,7 +31,7 @@ export const BOOKING_STAGES = [
 ] as const;
 export type BookingStage = (typeof BOOKING_STAGES)[number];
 
-/** The eight words; "Registered" is how a seat says Confirmed. */
+/** The ten words; "Registered" is how a seat says Confirmed. */
 export const BOOKING_WORDS = [
   "Requested",
   "Awaiting payment",
@@ -40,8 +40,10 @@ export const BOOKING_WORDS = [
   "Being moved",
   "Waiting on a decision",
   "Completed",
+  "Missed",
   "Cancelled",
   "Refunded",
+  "Partly refunded",
 ] as const;
 export type BookingWord = (typeof BOOKING_WORDS)[number];
 
@@ -52,13 +54,13 @@ export type HistoryEdgeInput = {
   fromStatus: string;
   toStatus: string;
   reason?: string | null;
-  by?: "CONSULTANT" | "REQUESTER" | "OTHER" | null;
+  by?: "EXPERT" | "REQUESTER" | "OTHER" | null;
   createdAt?: Date | string | null;
 };
 
 /** An open reschedule: who proposed it, the first proposed and the original start. */
 export interface OpenRescheduleInput {
-  by: "CONSULTANT" | "REQUESTER";
+  by: "EXPERT" | "REQUESTER";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
   proposedStartsAt: Date | string | null;
@@ -88,12 +90,15 @@ export interface BookingStatusFacts {
   /** An unpaid pay link was minted at some point (reads a history-less EXPIRED row). */
   unpaidLinkSeen?: boolean;
   reschedule?: OpenRescheduleInput | null;
-  /** Refunds that have landed, summed. */
+  /** Refunds that have landed, summed, beside what was paid. */
   refunded?: {
     paise: number;
+    paidPaise: number;
     currency: string;
     at: Date | string | null;
   } | null;
+  /** The learner's refund that is recorded and not sent yet. */
+  refundOnItsWay?: { paise: number; currency: string } | null;
   /** Live sessions on the calendar; omitted when the read carries none. */
   sessions?: {
     live: number;
@@ -104,6 +109,8 @@ export interface BookingStatusFacts {
   };
   /** Sessions parked for ops (`AWAITING_HUMAN`); the booking settles only once they decide. */
   parkedSessions?: number;
+  /** From `missedSessionOf`: a one-session booking whose session was voided. */
+  missed?: { outcome: string | null };
   /** A plan's end has passed; until then held sessions never complete the plan. */
   planEnded?: boolean;
   /** A paid plan waiting for its first or its next placement. */
@@ -116,7 +123,7 @@ export interface BookingStatusFacts {
   cancelledAt?: Date | string | null;
   /** A short line a completed plan carries (the sessions it never held). */
   completedNote?: string | null;
-  names?: { payer: string; consultant: string };
+  names?: { payer: string; expert: string };
 }
 
 export interface BookingStatus {
@@ -140,8 +147,10 @@ const WORD_TONE: Record<BookingWord, Tone> = {
   "Being moved": "info",
   "Waiting on a decision": "caution",
   Completed: "success",
+  Missed: "warning",
   Cancelled: "neutral",
   Refunded: "neutral",
+  "Partly refunded": "neutral",
 };
 
 const EVENT_TONE: Record<string, Tone> = {
@@ -161,8 +170,8 @@ const UNPAID_OPEN = new Set([
 const CONFIRMED_FAMILY = new Set(["APPROVED", "SCHEDULED", ""]);
 const COMPLETED_FAMILY = new Set(["COMPLETED", "CONVERTED"]);
 const RELEASED_SEAT = new Set(["CANCELLED", "REFUNDED"]);
-// The consultant's withdraw-approval and the capture write these reasons.
-const WITHDRAWN_BY_CONSULTANT = "WITHDRAWN_BY_CONSULTANT";
+// The expert's withdraw-approval and the capture write these reasons.
+const WITHDRAWN_BY_EXPERT = "WITHDRAWN_BY_EXPERT";
 const PAYMENT_CAPTURED = "payment captured";
 
 const upper = (v: string | null | undefined) => v?.toUpperCase() ?? "";
@@ -184,6 +193,36 @@ type EndCause =
   | "APPROVAL_WITHDRAWN"
   | "SEAT_RELEASED"
   | "CANCELLED";
+
+/**
+ * Set when every live session of a one-session booking was voided: nothing was
+ * given, so it never reads Completed. A plan or class says so on its own rows.
+ */
+export function missedSessionOf(
+  kind: string,
+  live: ReadonlyArray<{
+    completionStatus?: string | null;
+    outcome?: string | null;
+  }>,
+): BookingStatusFacts["missed"] {
+  if (!ONE_SESSION_KINDS.has(upper(kind)) || live.length === 0) return;
+  if (!live.every((s) => s.completionStatus === "VOIDED")) return;
+  return { outcome: live.at(-1)?.outcome ?? null };
+}
+
+function missedLine(outcome: string | null, viewer: StatusViewer): string {
+  if (outcome === "PLATFORM_OUTAGE") {
+    return "The session was lost to a platform problem on our side.";
+  }
+  if (outcome === "HOST_ABSENT") {
+    return viewer === "EXPERT"
+      ? "You did not join, so the session does not count."
+      : "The expert did not join, so the session does not count.";
+  }
+  return outcome === "CUT_SHORT"
+    ? "The session ended early, so it does not count."
+    : "The session does not count.";
+}
 
 /** Is this a host looking at their own webinar or class? */
 function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
@@ -227,7 +266,7 @@ function endCause(f: BookingStatusFacts, status: string): EndCause {
     if (from === "PENDING" && source !== "DIRECT_CHECKOUT") return "UNANSWERED";
     return "PAYMENT_LAPSED";
   }
-  if (edge?.reason === WITHDRAWN_BY_CONSULTANT) return "APPROVAL_WITHDRAWN";
+  if (edge?.reason === WITHDRAWN_BY_EXPERT) return "APPROVAL_WITHDRAWN";
   if (edge && !edge.by && UNPAID_OPEN.has(from)) return "PAYMENT_LAPSED";
   if (
     edge?.by === "REQUESTER" &&
@@ -337,8 +376,12 @@ function wordOf(
       return GROUP_KINDS.has(upper(f.kind)) && viewer !== "EXPERT"
         ? "Registered"
         : "Confirmed";
-    default:
-      return (f.refunded?.paise ?? 0) > 0 ? "Refunded" : "Cancelled";
+    default: {
+      const back = f.refunded;
+      if (!back || back.paise <= 0) return "Cancelled";
+      // Billing's words: Refunded only once everything paid has come back.
+      return back.paise < back.paidPaise ? "Partly refunded" : "Refunded";
+    }
   }
 }
 
@@ -378,15 +421,20 @@ function reasonOf(
   zone: string,
   now: Date,
 ): string {
-  const consultant = f.names?.consultant ?? "the expert";
+  const expert = f.names?.expert ?? "the expert";
   const payer = f.names?.payer ?? "the learner";
   const isExpert = viewer === "EXPERT";
   const isLearner = viewer === "LEARNER";
   const day = (d: Date) => formatInViewerZone(d, zone, "d MMM");
   const dayTime = (d: Date) => formatInViewerZone(d, zone, "EEE d MMM, h:mm a");
   const deadline = asDate(f.payDeadline);
+  // Billing's words for the same money.
+  const onItsWay =
+    isLearner && f.refundOnItsWay
+      ? `${formatCurrencyAmount(f.refundOnItsWay.paise, f.refundOnItsWay.currency)} refund on its way.`
+      : "";
 
-  if (word === "Refunded" && f.refunded) {
+  if ((word === "Refunded" || word === "Partly refunded") && f.refunded) {
     const at = asDate(f.refunded.at);
     const amount = formatCurrencyAmount(f.refunded.paise, f.refunded.currency);
     const money = at
@@ -395,15 +443,15 @@ function reasonOf(
     // How it ended, and by whom, is read before what came back.
     const ended =
       stage === "CANCELLED" || stage === "DECLINED"
-        ? endedReason(cause, f, viewer, consultant, payer, day)
+        ? endedReason(cause, f, viewer, expert, payer, day)
         : "";
-    return [ended, money].filter(Boolean).join(" ");
+    return [ended, money, onItsWay].filter(Boolean).join(" ");
   }
   switch (stage) {
     case "REQUESTED":
-      if (f.paid) return `Paid; ${consultant} is asked to approve next.`;
+      if (f.paid) return `Paid; ${expert} is asked to approve next.`;
       if (isExpert) return `${cap(payer)} is waiting for your answer.`;
-      return `Waiting for ${consultant} to answer (within 48 hours).`;
+      return `Waiting for ${expert} to answer (within 48 hours).`;
     case "AWAITING_PAYMENT":
       if (!deadline)
         return isLearner
@@ -420,7 +468,7 @@ function reasonOf(
         const next = f.nextBatch ?? 0;
         const wait = isExpert
           ? `Schedule the next ${next}.`
-          : `${cap(consultant)} is placing the next ${next}.`;
+          : `${cap(expert)} is placing the next ${next}.`;
         return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
@@ -430,25 +478,23 @@ function reasonOf(
       }
       if (f.planWait === "CYCLE_1" && by && by.getTime() <= now.getTime()) {
         return isLearner
-          ? `Paid. ${cap(consultant)} has not arranged times yet; they were due by ${dayTime(by)}. You can cancel this plan from this page.`
-          : `Paid. ${cap(consultant)} has not arranged times yet; they were due by ${dayTime(by)}.`;
+          ? `Paid. ${cap(expert)} has not arranged times yet; they were due by ${dayTime(by)}. You can cancel this plan from this page.`
+          : `Paid. ${cap(expert)} has not arranged times yet; they were due by ${dayTime(by)}.`;
       }
       return f.planWait === "CYCLE_1"
         ? isLearner
           ? "Paid. Your expert is arranging times (within 48 hours)."
-          : `Paid. ${cap(consultant)} is arranging times (within 48 hours).`
-        : `${cap(consultant)} has not placed the sessions on the calendar yet.`;
+          : `Paid. ${cap(expert)} is arranging times (within 48 hours).`
+        : `${cap(expert)} has not placed the sessions on the calendar yet.`;
     }
     case "BEING_MOVED": {
       const r = f.reschedule;
       if (!r) return "";
       const mine =
         r.mine ??
-        ((r.by === "CONSULTANT" && isExpert) ||
+        ((r.by === "EXPERT" && isExpert) ||
           (r.by === "REQUESTER" && isLearner));
-      const who = cap(
-        mine ? "you" : r.by === "CONSULTANT" ? consultant : payer,
-      );
+      const who = cap(mine ? "you" : r.by === "EXPERT" ? expert : payer);
       const proposed = asDate(r.proposedStartsAt);
       const original = asDate(r.originalStartsAt);
       const asked = proposed
@@ -459,7 +505,7 @@ function reasonOf(
         : `${asked}.`;
       const by = asDate(r.expiresAt);
       if (!by) return line;
-      const answerer = r.by === "CONSULTANT" ? payer : consultant;
+      const answerer = r.by === "EXPERT" ? payer : expert;
       const answersHere = !mine && (isExpert || isLearner);
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
@@ -492,7 +538,9 @@ function reasonOf(
       }
       return "Payment was not completed in time.";
     default:
-      return endedReason(cause, f, viewer, consultant, payer, day);
+      return [endedReason(cause, f, viewer, expert, payer, day), onItsWay]
+        .filter(Boolean)
+        .join(" ");
   }
 }
 
@@ -500,7 +548,7 @@ function endedReason(
   cause: EndCause | undefined,
   f: BookingStatusFacts,
   viewer: StatusViewer,
-  consultant: string,
+  expert: string,
   payer: string,
   day: (d: Date) => string,
 ): string {
@@ -531,13 +579,13 @@ function endedReason(
     case "APPROVAL_WITHDRAWN":
       return isExpert
         ? "You withdrew the approval before it was paid."
-        : `${cap(consultant)} withdrew the approval before it was paid.`;
+        : `${cap(expert)} withdrew the approval before it was paid.`;
     default: {
       const status = upper(f.status);
       const edge = edgeInto(f, status);
       if (RELEASED_SEAT.has(upper(f.seatStatus))) {
         let canceller = "";
-        if (edge?.by === "CONSULTANT") canceller = " by the host";
+        if (edge?.by === "EXPERT") canceller = " by the host";
         // As the cancel notice says it, for staff and an organisation alike.
         else if (edge?.by === "OTHER") canceller = " by the platform";
         return `This event was cancelled${canceller}.`;
@@ -545,10 +593,10 @@ function endedReason(
       const at = asDate(edge?.createdAt ?? f.cancelledAt);
       const by = edge?.by;
       const mine =
-        (by === "CONSULTANT" && isExpert) || (by === "REQUESTER" && isLearner);
+        (by === "EXPERT" && isExpert) || (by === "REQUESTER" && isLearner);
       let who = "";
       if (mine) who = " by you";
-      else if (by === "CONSULTANT") who = ` by ${consultant}`;
+      else if (by === "EXPERT") who = ` by ${expert}`;
       else if (by === "REQUESTER") who = ` by ${payer}`;
       // With no history edge or date there is no reason to give; the chip already says Cancelled.
       if (!who && !at) return "";
@@ -567,6 +615,15 @@ export function bookingStatus(
   const zone = zoneOf(options.zone);
   const { stage, cause } = stageOf(f, now);
   const status = upper(f.status);
+  // A voided session reads Missed to every viewer, whatever status is stored.
+  if (f.missed && (stage === "COMPLETED" || stage === "CONFIRMED")) {
+    return {
+      stage,
+      label: "Missed",
+      tone: WORD_TONE.Missed,
+      line: missedLine(f.missed.outcome, viewer),
+    };
+  }
   if (
     isHostEvent(f, viewer) &&
     status in EVENT_TONE &&

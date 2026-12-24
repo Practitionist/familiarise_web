@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,15 +7,16 @@
  * payment's credits ride one aggregated REFERRAL_CREDIT leg.
  */
 
+import { describe, expect, it, vi } from "vitest";
 const WINDOW_DAYS = 30;
 
-const mockTx = {
-  referral: { findMany: jest.fn() },
-  referralCode: { findUnique: jest.fn() },
-  referralProgramConfig: { findUnique: jest.fn() },
-};
+const mockTx = vi.hoisted(() => ({
+  referral: { findMany: vi.fn() },
+  referralCode: { findUnique: vi.fn() },
+  referralProgramConfig: { findUnique: vi.fn() },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => unknown) => fn(mockTx),
@@ -32,7 +33,7 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
@@ -51,7 +52,7 @@ describe("REF-2 — reverseCreditsForPayment skips expired credits", () => {
 
     const tx = {
       referralCreditUsage: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: "use-expired",
             creditId: "credit-expired",
@@ -69,11 +70,11 @@ describe("REF-2 — reverseCreditsForPayment skips expired credits", () => {
             credit: { expiresAt: future },
           },
         ]),
-        delete: jest.fn().mockResolvedValue({}),
-        update: jest.fn().mockResolvedValue({}),
+        delete: vi.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
       },
       referralCredit: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
 
@@ -101,7 +102,7 @@ describe("REF-2 — reverseCreditsForPayment skips expired credits", () => {
   it("treats null expiresAt as never-expiring (restores it)", async () => {
     const tx = {
       referralCreditUsage: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           {
             id: "use-1",
             creditId: "credit-1",
@@ -111,11 +112,11 @@ describe("REF-2 — reverseCreditsForPayment skips expired credits", () => {
             credit: { expiresAt: null },
           },
         ]),
-        delete: jest.fn().mockResolvedValue({}),
-        update: jest.fn().mockResolvedValue({}),
+        delete: vi.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
       },
       referralCredit: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
 
@@ -129,19 +130,19 @@ describe("applyCreditsToPayment — one REFERRAL_CREDIT leg per payment", () => 
   it("spends two credit rows through two usages and a single aggregated leg", async () => {
     const tx = {
       referralCredit: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           { id: "c1", remainingAmountPaise: 3000 },
           { id: "c2", remainingAmountPaise: 5000 },
         ]),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       referralCreditUsage: {
-        create: jest
+        create: vi
           .fn()
           .mockResolvedValueOnce({ id: "use-1" })
           .mockResolvedValueOnce({ id: "use-2" }),
       },
-      paymentLeg: { create: jest.fn() },
+      paymentLeg: { create: vi.fn() },
     };
 
     const res = await applyCreditsToPayment("u1", 6000, tx as never, "pay-1");

@@ -26,6 +26,10 @@ import AccountRestrictedEmail, {
 import NewReviewEmail, {
   newReviewSubject,
 } from "@/emails/reviews/NewReviewEmail";
+import BlogSubmissionStatusEmail, {
+  blogSubmissionStatusSubject,
+  type BlogNoticeStatus,
+} from "@/emails/blog/BlogSubmissionStatusEmail";
 import SupportTicketResponseEmail, {
   supportTicketResponseSubject,
 } from "@/emails/support/SupportTicketResponseEmail";
@@ -482,7 +486,7 @@ export const sendAccountBannedEmail =
 
 export interface NewReviewEmailArgs {
   reviewId: string;
-  consultantUserId: string;
+  expertUserId: string;
   reviewerName: string;
   rating: number;
   comment?: string | null;
@@ -494,7 +498,7 @@ function buildNewReviewEmail(args: NewReviewEmailArgs): {
   spec: RecipientEmailSpec;
 } {
   return {
-    userIds: [args.consultantUserId],
+    userIds: [args.expertUserId],
     spec: {
       emailType: "NEW_REVIEW_RECEIVED",
       category: "FEEDBACK",
@@ -503,7 +507,7 @@ function buildNewReviewEmail(args: NewReviewEmailArgs): {
       subject: () => newReviewSubject(args),
       render: (r) =>
         React.createElement(NewReviewEmail, {
-          consultantName: greet(r),
+          expertName: greet(r),
           reviewerName: args.reviewerName,
           rating: args.rating,
           excerpt: excerptOf(args.comment),
@@ -519,3 +523,42 @@ export const sendNewReviewEmail =
 
 export const stageNewReviewEmail =
   defineLifecycleStager<NewReviewEmailArgs>(buildNewReviewEmail);
+
+// ── Blog submissions ────────────────────────────────────────────────────────
+
+export interface BlogSubmissionStatusEmailArgs {
+  submissionId: string;
+  authorUserId: string;
+  status: BlogNoticeStatus;
+  title: string;
+  feedback: string | null;
+  url: string;
+}
+
+function buildBlogSubmissionStatusEmail(args: BlogSubmissionStatusEmailArgs): {
+  userIds: string[];
+  spec: RecipientEmailSpec;
+} {
+  return {
+    userIds: [args.authorUserId],
+    spec: {
+      emailType: "BLOG_SUBMISSION_STATUS",
+      category: null,
+      entityRef: `blog-submission:${args.submissionId}`,
+      subject: () => blogSubmissionStatusSubject(args.status),
+      render: (r) =>
+        React.createElement(BlogSubmissionStatusEmail, {
+          recipientName: greet(r),
+          status: args.status,
+          title: args.title,
+          feedback: args.feedback,
+          url: absolute(args.url),
+        }),
+    },
+  };
+}
+
+export const stageBlogSubmissionStatusEmail =
+  defineLifecycleStager<BlogSubmissionStatusEmailArgs>(
+    buildBlogSubmissionStatusEmail,
+  );

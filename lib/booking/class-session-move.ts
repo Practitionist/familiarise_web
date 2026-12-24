@@ -1,6 +1,7 @@
 /**
  * The host moves chosen sessions of a sold class, each once, at least 24 hours
- * ahead, to a time the host and every co-host have published and are free at.
+ * ahead, to a time the host and every co-host are free at and every co-host
+ * has published; the host's own hours only warn, on the screen.
  * The other sessions stay. A learner who bought before the move may take a
  * moved session's own share back (`moved-session-share.ts`); the class keeps
  * its normal leave terms, so the rows are not stamped `movedAt`.
@@ -90,7 +91,6 @@ async function moveOnce({
     actorUserId,
     viewer,
     assertMovable: (tx, now) => assertEachMayMove(tx, hosted, windows, now),
-    withinHostHours: true,
     reasonOf: (session) => sessionMoveReason(session.startsAt),
     stampMovedAt: false,
     onlySessions: true,

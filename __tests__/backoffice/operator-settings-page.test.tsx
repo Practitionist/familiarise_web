@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,20 +8,21 @@
  * timezone alone.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: () => <span role="img" aria-label="photo preview" />,
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: {
@@ -37,44 +38,43 @@ jest.mock("../../lib/auth-client", () => ({
     },
   }),
 }));
-const mockSave = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockSave = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockSave(...args),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ basePath: "/dashboard/staff" }),
   }),
 );
 // The sections this page only hosts; the account details form is the real one.
-jest.mock("../../components/dashboard/account", () => ({
-  AccountDetailsSection: jest.requireActual(
-    "../../components/dashboard/account/AccountDetailsSection",
+vi.mock("../../components/dashboard/account", async () => ({
+  AccountDetailsSection: (
+    await vi.importActual<
+      typeof import("../../components/dashboard/account/AccountDetailsSection")
+    >("../../components/dashboard/account/AccountDetailsSection")
   ).AccountDetailsSection,
   PasswordSection: () => <p>password section</p>,
   SessionsSection: () => <p>sessions section</p>,
   ConnectedAccountsSection: () => <p>connected accounts section</p>,
   ConsentSection: () => <p>consent section</p>,
 }));
-jest.mock("../../components/auth/TwoFactorSettings", () => ({
+vi.mock("../../components/auth/TwoFactorSettings", () => ({
   TwoFactorSettings: () => <p>two-factor section</p>,
 }));
-jest.mock(
-  "../../components/notifications/NotificationPreferencesPanel",
-  () => ({
-    NotificationPreferencesPanel: () => <p>notification section</p>,
-  }),
-);
+vi.mock("../../components/notifications/NotificationPreferencesPanel", () => ({
+  NotificationPreferencesPanel: () => <p>notification section</p>,
+}));
 
 import SettingsPage from "../../app/dashboard/(backoffice)/[tree]/settings/SettingsPageClient";
 import { AccountDetailsSection } from "../../components/dashboard/account/AccountDetailsSection";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSave.mockResolvedValue({ ok: true, json: async () => ({}) });
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("has no Role card and no timezone field", () => {
   render(<SettingsPage />);
@@ -126,9 +126,10 @@ it("saves the details without a timezone, so the stored one is left alone", asyn
 
 it("the personal dashboards keep the timezone field and send it", async () => {
   // The field lists every zone the runtime knows, about 400 options; two are enough here.
-  jest
-    .spyOn(Intl, "supportedValuesOf")
-    .mockReturnValue(["Asia/Kolkata", "Europe/London"]);
+  vi.spyOn(Intl, "supportedValuesOf").mockReturnValue([
+    "Asia/Kolkata",
+    "Europe/London",
+  ]);
   render(<AccountDetailsSection />);
   expect(screen.getByText("Timezone")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Full name"), {

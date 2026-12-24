@@ -1,12 +1,13 @@
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -42,7 +43,7 @@ const json = (body: unknown, status = 200) =>
     json: () => Promise.resolve(body),
   } as Response);
 
-function renderDialog(onOpenChange = jest.fn()) {
+function renderDialog(onOpenChange = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -59,7 +60,7 @@ function renderDialog(onOpenChange = jest.fn()) {
   return onOpenChange;
 }
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   mockToast.mockReset();

@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it } from "vitest";
 import { fileFingerprint } from "@/lib/storage/file-fingerprint";
 import { UPLOAD_PART_SIZE_BYTES } from "@/lib/storage/multipart-contract";
 

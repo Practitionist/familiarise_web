@@ -1,4 +1,5 @@
 import type { AppointmentsType } from "@prisma/client";
+import { CO_PRESENTER_CALL_ROLE, HOST_CALL_ROLE } from "@/lib/stream/call-cid";
 import {
   TARGET_RESOLUTIONS,
   type PlatformVideoConfig,
@@ -44,11 +45,15 @@ export const GROUP_CALL_HEADROOM = 5;
 export const PAIR_CALL_MAX_PARTICIPANTS = 6;
 
 /** Roles that never count toward a 1-to-Many room's cap. */
-const GROUP_CAP_EXEMPT_ROLES = ["co_presenter", "admin"];
+const GROUP_CAP_EXEMPT_ROLES = [
+  HOST_CALL_ROLE,
+  CO_PRESENTER_CALL_ROLE,
+  "admin",
+];
 
 /**
  * The participant cap a call is created with: sold capacity plus headroom for a 1-to-Many
- * room (call owner and presenter roles excluded), a fixed small cap for a 1:1 room.
+ * room (host and presenter roles excluded), a fixed small cap for a 1:1 room.
  */
 export function resolveCallParticipantLimits(
   appointmentType: AppointmentTypeInput,
@@ -62,7 +67,6 @@ export function resolveCallParticipantLimits(
   }
   return {
     max_participants: capacity + GROUP_CALL_HEADROOM,
-    max_participants_exclude_owner: true,
     max_participants_exclude_roles: GROUP_CAP_EXEMPT_ROLES,
   };
 }
@@ -103,8 +107,8 @@ const PAIR_CALL_VIDEO = {
 } as const;
 
 /**
- * Builds per-call Stream settings_override: the staff-chosen video, screen-share and recording
- * quality for every room, duration and participant limits, and 1-to-Many backstage moderation.
+ * Per-call settings_override: quality, limits and 1-to-Many backstage. A block sent here replaces
+ * the call type's block, so each one carries every switch it needs.
  */
 export function buildCallSettingsOverride(
   appointmentType: AppointmentTypeInput,
@@ -142,6 +146,8 @@ export function buildCallSettingsOverride(
         }
       : { ...PAIR_CALL_VIDEO, target_resolution: targetResolution },
     screensharing: {
+      enabled: true,
+      access_request_enabled: true,
       target_resolution:
         TARGET_RESOLUTIONS[videoConfig.screenshareTargetResolution],
     },

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { programFacts } from "@/lib/explore/program-facts";
 import type { Program } from "@/lib/explore/programs";
 

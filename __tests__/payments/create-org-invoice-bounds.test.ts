@@ -1,31 +1,32 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoiceIssued: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoiceIssued: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   supplierStateCode: () => "29",
   SupplierStateMismatchError: class extends Error {},
 }));
-const mockGenerateNumber = jest.fn();
-jest.mock("../../lib/payments/billing/invoice-numbering", () => ({
+const mockGenerateNumber = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: (...a: unknown[]) => mockGenerateNumber(...a),
 }));
-jest.mock("../../lib/payments/billing/org-invoice-journal", () => ({
-  postInvoiceIssuedJournal: jest.fn(),
+vi.mock("../../lib/payments/billing/org-invoice-journal", () => ({
+  postInvoiceIssuedJournal: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/purchase-order-draw", () => ({
-  drawPurchaseOrder: jest.fn(),
+vi.mock("../../lib/payments/billing/purchase-order-draw", () => ({
+  drawPurchaseOrder: vi.fn(),
 }));
 
 import {
@@ -68,16 +69,18 @@ describe("createOrgInvoice total overflow", () => {
   it("refuses a total beyond a safe integer before numbering the invoice", async () => {
     const tx = {
       organization: {
-        findUnique: jest.fn(async () => ({
-          id: "org_1",
-          name: "Acme",
-          slug: "acme",
-          taxInfo: { gstStateCode: "29", gstin: null, hsnDefault: null },
-          dataResidencyRegion: "IN",
-          billingAccountId: "ba_1",
-          invoiceNumberPrefix: null,
-          requiresPO: false,
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "org_1",
+            name: "Acme",
+            slug: "acme",
+            taxInfo: { gstStateCode: "29", gstin: null, hsnDefault: null },
+            dataResidencyRegion: "IN",
+            billingAccountId: "ba_1",
+            invoiceNumberPrefix: null,
+            requiresPO: false,
+          };
+        }),
       },
     } as unknown as Tx;
     const input = CreateOrgInvoiceSchema.parse({

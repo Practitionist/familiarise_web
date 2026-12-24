@@ -90,7 +90,7 @@ export function OrgInfoStep({
     // on a useless inert org.
     if (!data.canSponsor && !data.canHost) {
       setCapabilityError(
-        "Pick at least one capability. An organization that neither sponsors members nor hosts consultants has nothing to do.",
+        "Pick at least one capability. An organization that neither sponsors members nor hosts experts has nothing to do.",
       );
       return;
     }
@@ -131,11 +131,11 @@ export function OrgInfoStep({
                 className="mt-0.5"
               />
               <div>
-                <p className="text-sm font-medium">Host consultants</p>
+                <p className="text-sm font-medium">Host experts</p>
                 <p className="text-xs text-zinc-500">
-                  The organization hosts consultants who deliver sessions.
-                  Enables the payout account and rate cards. Admin verification
-                  required before the first booking.
+                  The organization hosts experts who deliver sessions. Enables
+                  the payout account and rate cards. Admin verification required
+                  before the first booking.
                 </p>
               </div>
             </label>

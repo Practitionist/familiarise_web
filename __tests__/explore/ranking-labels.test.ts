@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -51,7 +52,7 @@ describe("ranking labels", () => {
 
 describe("mentorship plan price period", () => {
   const toggle = read(
-    "app/explore/experts/[consultantId]/components/SubscriptionPricingToggle.tsx",
+    "app/explore/experts/[expertId]/components/MentorshipPricingToggle.tsx",
   );
 
   it("says the price is for the whole plan, never per month", () => {

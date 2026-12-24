@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,39 +10,36 @@
  */
 
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-// jest.mock() specifiers are resolved by Jest's own resolver before SWC
-// rewrites "@/" imports, which is not aliased here (see the relative-path
-// pattern in __tests__/enterprise/consumer-org-routing.test.ts) — so these
-// two use relative paths while the route/type imports below use "@/".
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultationPlan: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      update: vi.fn(),
     },
     mentorshipPlan: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      update: vi.fn(),
     },
-    webinarPlan: { findUnique: jest.fn(), update: jest.fn() },
-    classPlan: { findUnique: jest.fn(), update: jest.fn() },
+    webinarPlan: { findUnique: vi.fn(), update: vi.fn() },
+    classPlan: { findUnique: vi.fn(), update: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
 }));
 
 // schemas/plans pulls `bad-words` (ESM-only) in through utils/contentValidation
@@ -54,12 +51,12 @@ jest.mock("@sentry/nextjs", () => ({
 // React build) — boundary-mock it the same way
 // __tests__/plans/plan-detail-pages-gated.test.ts does. Only GET (untouched
 // here) uses it.
-jest.mock("../../lib/data/plan-details", () => ({
-  fetchWebinarPlanDetail: jest.fn(),
-  fetchClassPlanDetail: jest.fn(),
+vi.mock("../../lib/data/plan-details", () => ({
+  fetchWebinarPlanDetail: vi.fn(),
+  fetchClassPlanDetail: vi.fn(),
 }));
 
-jest.mock("../../utils/contentValidation", () => ({
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   hasDuplicates: () => false,
   containsGibberish: () => false,
@@ -79,15 +76,15 @@ import {
   PATCH as consultationPatch,
 } from "@/app/api/plans/consultations/[consultationPlanId]/route";
 import {
-  GET as subscriptionGet,
-  PATCH as subscriptionPatch,
-} from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
+  GET as mentorshipGet,
+  PATCH as mentorshipPatch,
+} from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
 import { PATCH as webinarPatch } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import { PATCH as classPatch } from "@/app/api/plans/classes/[classPlanId]/route";
 
-const mockedGetSession = getSession as jest.Mock;
+const mockedGetSession = getSession as Mock;
 
-type Delegate = { findUnique: jest.Mock; update: jest.Mock };
+type Delegate = { findUnique: Mock; update: Mock };
 
 function makeRequest(body: unknown) {
   return new NextRequest("http://localhost/api/plans/x", {
@@ -107,10 +104,10 @@ const families = [
     paramKey: "consultationPlanId",
   },
   {
-    name: "subscription",
-    patch: subscriptionPatch,
+    name: "mentorship",
+    patch: mentorshipPatch,
     delegate: prisma.mentorshipPlan as unknown as Delegate,
-    paramKey: "subscriptionPlanId",
+    paramKey: "mentorshipPlanId",
   },
   {
     name: "webinar",
@@ -130,7 +127,7 @@ describe.each(families)(
   "$name plan PATCH archive/restore",
   ({ patch, delegate, paramKey }) => {
     beforeEach(() => {
-      jest.clearAllMocks();
+      vi.clearAllMocks();
       mockedGetSession.mockResolvedValue({ user: { id: OWNER_USER_ID } });
     });
 
@@ -272,14 +269,14 @@ describe.each([
   {
     name: "consultation",
     get: consultationGet,
-    find: prisma.consultationPlan.findUniqueOrThrow as jest.Mock,
+    find: prisma.consultationPlan.findUniqueOrThrow as Mock,
     paramKey: "consultationPlanId",
   },
   {
-    name: "subscription",
-    get: subscriptionGet,
-    find: prisma.mentorshipPlan.findUniqueOrThrow as jest.Mock,
-    paramKey: "subscriptionPlanId",
+    name: "mentorship",
+    get: mentorshipGet,
+    find: prisma.mentorshipPlan.findUniqueOrThrow as Mock,
+    paramKey: "mentorshipPlanId",
   },
 ])("$name plan GET of an archived plan", ({ get, find, paramKey }) => {
   const read = () =>
@@ -288,7 +285,7 @@ describe.each([
     });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     find.mockResolvedValue({
       id: "plan-1",
       expertProfileId: "cp-owner",

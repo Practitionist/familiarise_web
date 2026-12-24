@@ -9,7 +9,7 @@ import {
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
 import type { CheckoutInput } from "@/schemas/checkout";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 import { getInvoiceCreditLimitPaise } from "@/lib/enterprise/governance";
 import { checkConsent } from "@/lib/compliance/dpdp";
@@ -18,7 +18,7 @@ import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { verifyPlanExistsInsideLock } from "@/lib/payments/checkout/locks";
 import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 import {
-  assertConsulteeHasNoOverlappingSession,
+  assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
@@ -76,13 +76,13 @@ export async function revalidateInsideLock(
   // Re-run the same validation as calculateAmountAndValidate
   // but this time we're inside the lock, so it's safe
   return prisma.$transaction(async (tx) => {
-    await ensureConsulteeProfile(tx, userId);
+    await ensureLearnerProfile(tx, userId);
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
         learnerProfile: true,
         // For the self-booking guard below. A user may hold both profiles —
-        // ConsultantProfile and LearnerProfile are independent 1:1s and
+        // ExpertProfile and LearnerProfile are independent 1:1s and
         // deliberately not mutually exclusive (ADR 18, and the roles doc says
         // so outright), which is exactly what makes the guard necessary.
         expertProfile: { select: { id: true } },
@@ -279,7 +279,7 @@ export async function revalidateInsideLock(
 
     // ADR 18 — curated-panel enforcement (#971 shipped the stub). Rows on
     // the funding Program restrict org-sponsored bookings to listed
-    // consultants; zero rows keep the sponsor network open. Checked under
+    // experts; zero rows keep the sponsor network open. Checked under
     // the distributed lock to close the check-then-book race.
     if (programId) {
       const panel = await tx.programExpertAllowlist.findMany({
@@ -292,14 +292,14 @@ export async function revalidateInsideLock(
       ) {
         throw Object.assign(
           new Error(
-            "This consultant is not on your organization's approved panel for this program. Choose a listed consultant or ask your organization admin.",
+            "This expert is not on your organization's approved panel for this program. Choose a listed expert or ask your organization admin.",
           ),
-          { httpStatus: 409, code: "CONSULTANT_NOT_ON_PANEL" },
+          { httpStatus: 409, code: "EXPERT_NOT_ON_PANEL" },
         );
       }
     }
 
-    // ADR 18 — isExclusive blocks the consultant's independent
+    // ADR 18 — isExclusive blocks the expert's independent
     // plans (no org ownership) while an ACTIVE membership declares
     // exclusivity. Org-owned plans stay bookable. The "hide" half
     // (marketplace visibility filtering) remains future work per the ADR.
@@ -315,9 +315,9 @@ export async function revalidateInsideLock(
       if (exclusive) {
         throw Object.assign(
           new Error(
-            "This consultant works exclusively through their organization; their independent plans cannot be booked.",
+            "This expert works exclusively through their organization; their independent plans cannot be booked.",
           ),
-          { httpStatus: 409, code: "CONSULTANT_EXCLUSIVE_ENGAGEMENT" },
+          { httpStatus: 409, code: "EXPERT_EXCLUSIVE_ENGAGEMENT" },
         );
       }
     }
@@ -327,7 +327,7 @@ export async function revalidateInsideLock(
       case "CONSULTATION": {
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
-          // FIX: Fetch plan to get consultant user ID for filtering
+          // FIX: Fetch plan to get expert user ID for filtering
           const consultationPlan = await tx.consultationPlan.findUnique({
             where: { id: data.planId },
             include: { expertProfile: { include: { user: true } } },
@@ -335,7 +335,7 @@ export async function revalidateInsideLock(
           if (!consultationPlan) throw new Error("Consultation plan not found");
 
           // #1463 — the buyer's User id, and the self-held appointments it
-          // resolves are excluded from the consultee-side check below too.
+          // resolves are excluded from the learner-side check below too.
           const { selfHoldAppointmentIds } = await validateSlotAvailability(
             tx,
             data,
@@ -345,30 +345,30 @@ export async function revalidateInsideLock(
             consultationPlan.expertProfile.id,
           );
 
-          // Consultee-side conflict check.
+          // Learner-side conflict check.
           //
           // validateNoConflicts (ScheduleValidationService) is scoped to the
-          // consultant's User ID — it ensures the consultant is not double-booked
+          // expert's User ID — it ensures the expert is not double-booked
           // but says nothing about the learner's own calendar. A learner who is
           // a member of two orgs (e.g., Org A with SEAT_PACK and Org B with
           // PREPAID_UNLIMITED) faces zero cost friction on either side, making
           // it easy to accidentally book overlapping sessions with two different
-          // consultants. Both would pass the consultant-side check because they
-          // involve different consultants, leaving the learner double-booked.
+          // experts. Both would pass the expert-side check because they
+          // involve different experts, leaving the learner double-booked.
           //
-          // The same scenario exists on the open marketplace — any consultee can
-          // book overlapping sessions with two different consultants. Enterprise
+          // The same scenario exists on the open marketplace — any learner can
+          // book overlapping sessions with two different experts. Enterprise
           // multi-org membership increases the probability because the learner
           // has multiple "free" billing paths with no payment step to slow them.
           //
           // This call is the CHEAP EARLY EXIT and nothing more: it runs under
-          // the distributed consultee lock, in a transaction that COMMITS before
+          // the distributed learner lock, in a transaction that COMMITS before
           // the booking is written. The authoritative re-assertion is the same
           // predicate read again inside the Serializable transaction that
           // creates the occurrence, where a rw-dependency forms and SSI aborts
           // one of a racing pair. See the arm in handleCheckout and
-          // assertConsulteeHasNoOverlappingSession.
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          // assertLearnerHasNoOverlappingSession.
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
             windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
             selfHoldAppointmentIds,
@@ -379,30 +379,30 @@ export async function revalidateInsideLock(
       case "MENTORSHIP": {
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
-          // FIX: Fetch plan to get consultant user ID for filtering
-          const subscriptionPlan = await tx.mentorshipPlan.findUnique({
+          // FIX: Fetch plan to get expert user ID for filtering
+          const mentorshipPlan = await tx.mentorshipPlan.findUnique({
             where: { id: data.planId },
             include: { expertProfile: { include: { user: true } } },
           });
-          if (!subscriptionPlan) throw new Error("Subscription plan not found");
+          if (!mentorshipPlan) throw new Error("Mentorship plan not found");
 
           // #1463 — the buyer's User id; see the consultation arm above.
           const { selfHoldAppointmentIds } = await validateSlotAvailability(
             tx,
             data,
             userId,
-            subscriptionPlan.expertProfile.user.id,
+            mentorshipPlan.expertProfile.user.id,
             orgContext?.organizationId ?? null,
-            subscriptionPlan.expertProfile.id,
+            mentorshipPlan.expertProfile.id,
           );
 
-          // Consultee-side conflict check for direct-slot subscriptions.
-          // Same reasoning as the CONSULTATION case above — a subscription
+          // Learner-side conflict check for direct-slot mentorships.
+          // Same reasoning as the CONSULTATION case above — a mentorship
           // booked with an explicit slot window must not overlap an existing
-          // consultee appointment, regardless of which org or marketplace
+          // learner appointment, regardless of which org or marketplace
           // context that prior appointment came from. This is the under-lock
           // early exit only, exactly as above.
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
             windows: [{ startsAt: data.startsAt, endsAt: data.endsAt }],
             selfHoldAppointmentIds,
@@ -440,11 +440,11 @@ export async function revalidateInsideLock(
         if (!webinar) throw new Error("Webinar not found");
 
         const plan = webinar.webinarPlan;
-        const consultantUserId = plan.expertProfile?.userId;
+        const expertUserId = plan.expertProfile?.userId;
         const capacity = getWebinarCapacity({
           webinar,
           plan,
-          excludeUserIds: consultantUserId ? [consultantUserId] : [],
+          excludeUserIds: expertUserId ? [expertUserId] : [],
         });
 
         if (capacity.isFull) {
@@ -456,7 +456,7 @@ export async function revalidateInsideLock(
           });
         }
 
-        await assertConsulteeHasNoOverlappingSession(tx, {
+        await assertLearnerHasNoOverlappingSession(tx, {
           userId,
           windows: seatSessionsToClear(
             webinar.appointment?.occurrences ?? [],
@@ -508,7 +508,7 @@ export async function revalidateInsideLock(
           });
         }
 
-        await assertConsulteeHasNoOverlappingSession(tx, {
+        await assertLearnerHasNoOverlappingSession(tx, {
           userId,
           windows: seatSessionsToClear(
             classInstance.appointment?.occurrences ?? [],

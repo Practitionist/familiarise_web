@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 import {
   invoiceRefundDebits,
@@ -10,11 +11,15 @@ import type { Posting, postLedgerTxn } from "@/lib/payments/ledger/post";
 import type { Tx } from "@/lib/prisma";
 import { txDouble } from "../fixtures/tx-double";
 
-const mockPost = jest.fn<
-  ReturnType<typeof postLedgerTxn>,
-  Parameters<typeof postLedgerTxn>
->();
-jest.mock("../../lib/payments/ledger/post", () => ({
+const mockPost = await vi.hoisted(async () => {
+  const { postLedgerTxn } = await import("@/lib/payments/ledger/post");
+  return vi.fn<
+    (
+      ...args: Parameters<typeof postLedgerTxn>
+    ) => ReturnType<typeof postLedgerTxn>
+  >();
+});
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...args: Parameters<typeof postLedgerTxn>) =>
     mockPost(...args),
 }));
@@ -31,9 +36,9 @@ const invoice = {
 
 function makeTx(issued: unknown, note: unknown = null): Tx {
   return txDouble({
-    organizationInvoice: { findUniqueOrThrow: jest.fn(async () => invoice) },
-    ledgerTransaction: { findUnique: jest.fn(async () => issued) },
-    creditNote: { findUnique: jest.fn(async () => note) },
+    organizationInvoice: { findUniqueOrThrow: vi.fn(async () => invoice) },
+    ledgerTransaction: { findUnique: vi.fn(async () => issued) },
+    creditNote: { findUnique: vi.fn(async () => note) },
   });
 }
 
@@ -45,7 +50,9 @@ const net = (postings: Posting[], kind: string) =>
       0,
     );
 
-beforeEach(() => mockPost.mockReset());
+beforeEach(() => {
+  mockPost.mockReset();
+});
 
 describe("org invoice issue journal", () => {
   it("books receivable, fee and GST at issue", async () => {
@@ -97,10 +104,10 @@ describe("org invoice issue journal", () => {
     const prismaClient = (await import("@/lib/prisma")).default;
     const { orgInvoiceGstFindings } =
       await import("../../scripts/reconcile/tax-and-clawback-steps");
-    const invSpy = jest
+    const invSpy = vi
       .spyOn(prismaClient.organizationInvoice, "findMany")
       .mockResolvedValueOnce([] as never);
-    const entrySpy = jest
+    const entrySpy = vi
       .spyOn(prismaClient.ledgerEntry, "findMany")
       .mockResolvedValueOnce([
         {
@@ -109,12 +116,12 @@ describe("org invoice issue journal", () => {
           transaction: { paymentId: "pay-wallet-1" },
         },
       ] as never);
-    const paySpy = jest
+    const paySpy = vi
       .spyOn(prismaClient.payment, "findMany")
       .mockResolvedValueOnce([
         { id: "pay-wallet-1", taxAmountPaise: 22_500 },
       ] as never);
-    const overageSpy = jest
+    const overageSpy = vi
       .spyOn(prismaClient.overageEvent, "findMany")
       .mockResolvedValueOnce([
         {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * validated in a later folder, so no populated table is scanned while its
  * ACCESS EXCLUSIVE lock is held; the CONCURRENTLY index comes after both.
  */
+import { expect, it } from "vitest";
 import { readdirSync, readFileSync } from "fs";
 import { join } from "path";
 

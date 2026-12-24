@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     recording: {

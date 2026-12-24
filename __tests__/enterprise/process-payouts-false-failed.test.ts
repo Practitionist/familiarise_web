@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,39 +14,47 @@
  * payout already claimed by a concurrent run must be skipped without ever
  * touching the gateway.
  */
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     platformPayoutConfig: {
       findUnique: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .OPEN_CONTROLS_ROW,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).OPEN_CONTROLS_ROW,
     },
     expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     expertPayout: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
       // The send boundary reads the payout and its account again.
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
       groupBy: async () => [],
     },
     // #1020 — the disbursement dispute guard probes for live disputes.
     expertEarnings: {
-      updateMany: jest.fn(),
-      findFirst: jest.fn().mockResolvedValue(null),
-      aggregate: jest.fn().mockResolvedValue({
+      updateMany: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn().mockResolvedValue({
         _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
-    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
-    overageEvent: { updateMany: jest.fn() },
+    expertTaxInfo: { findUnique: vi.fn().mockResolvedValue(null) },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: vi.fn() },
   };
   // #1846 — the FAILED write and the earnings release share one transaction.
-  db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db));
+  db.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 });
 import "../fixtures/payout-tds-stub";
@@ -57,43 +65,43 @@ import { processApprovedPayouts } from "../../lib/payments/payouts/payout-servic
 const cp = (
   prisma as unknown as {
     expertPayout: {
-      findMany: jest.Mock;
-      findUnique: jest.Mock;
-      updateMany: jest.Mock;
-      update: jest.Mock;
+      findMany: Mock;
+      findUnique: Mock;
+      updateMany: Mock;
+      update: Mock;
     };
-    expertEarnings: { updateMany: jest.Mock };
+    expertEarnings: { updateMany: Mock };
   }
 ).expertPayout;
 const ce = (
   prisma as unknown as {
-    expertEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
+    expertEarnings: { updateMany: Mock; findFirst: Mock };
   }
 ).expertEarnings;
 
 const unlinkedEarnings = () =>
   ce.updateMany.mock.calls.some(
-    ([arg]: [{ data?: { payoutId?: unknown } }]) =>
+    ([arg]: { data?: { payoutId?: unknown } }[]) =>
       arg?.data?.payoutId === null,
   );
 const markedFailed = () =>
   cp.updateMany.mock.calls.some(
-    ([arg]: [{ data?: { status?: unknown } }]) =>
+    ([arg]: { data?: { status?: unknown } }[]) =>
       arg?.data?.status === "FAILED",
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // Live payouts run on the RazorpayX settings alone.
   process.env.RAZORPAYX_KEY_SECRET = "s";
   process.env.RAZORPAYX_KEY_ID = "kx";
   process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
-  (global as unknown as { fetch: unknown }).fetch = jest
+  (global as unknown as { fetch: unknown }).fetch = vi
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
   (
-    prisma as unknown as { expertTaxInfo: { findUnique: jest.Mock } }
+    prisma as unknown as { expertTaxInfo: { findUnique: Mock } }
   ).expertTaxInfo.findUnique.mockResolvedValue(null);
   cp.findUnique.mockResolvedValue(APPROVED);
   cp.updateMany.mockResolvedValue({ count: 1 }); // CAS claim APPROVED→PROCESSING
@@ -114,16 +122,14 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 
     const results = await processApprovedPayouts();
 
-    expect(
-      (global as unknown as { fetch: jest.Mock }).fetch,
-    ).toHaveBeenCalled();
+    expect((global as unknown as { fetch: Mock }).fetch).toHaveBeenCalled();
     // the double-pay vector — earnings must STAY linked.
     expect(unlinkedEarnings()).toBe(false);
     expect(markedFailed()).toBe(false);
     // quarantined with the gateway id so handle-stuck-payouts reconciles; the
     // status is left PROCESSING because nothing writes it.
     const quarantined = cp.updateMany.mock.calls.filter(
-      ([arg]: [{ data?: { providerPayoutId?: unknown; status?: unknown } }]) =>
+      ([arg]: { data?: { providerPayoutId?: unknown; status?: unknown } }[]) =>
         arg?.data?.providerPayoutId === "pout_x" &&
         arg?.data?.status === undefined,
     );
@@ -139,7 +145,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
   it("genuine pre-gateway failure (gateway rejects) → FAILs + unlinks earnings", async () => {
     cp.findMany.mockResolvedValue([APPROVED]);
     cp.update.mockResolvedValue({});
-    (global as unknown as { fetch: jest.Mock }).fetch.mockResolvedValue({
+    (global as unknown as { fetch: Mock }).fetch.mockResolvedValue({
       ok: false,
       status: 400,
       statusText: "Bad Request",
@@ -154,7 +160,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 
   it("#1846 N1 — a submit that times out stays PROCESSING with its earnings BATCHED, so no later batch re-pays it", async () => {
     cp.findMany.mockResolvedValue([APPROVED]);
-    (global as unknown as { fetch: jest.Mock }).fetch.mockRejectedValue(
+    (global as unknown as { fetch: Mock }).fetch.mockRejectedValue(
       new DOMException(
         "The operation was aborted due to timeout",
         "TimeoutError",
@@ -178,7 +184,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
     await processApprovedPayouts();
 
     const staged = cp.updateMany.mock.calls
-      .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
+      .map(([arg]: { data: Record<string, unknown> }[]) => arg.data)
       .find((data) => "netAmountPaise" in data);
     expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
   });
@@ -191,9 +197,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({ payoutId: "po_1", skipped: true });
-    expect(
-      (global as unknown as { fetch: jest.Mock }).fetch,
-    ).not.toHaveBeenCalled();
+    expect((global as unknown as { fetch: Mock }).fetch).not.toHaveBeenCalled();
     expect(markedFailed()).toBe(false);
     expect(unlinkedEarnings()).toBe(false);
   });
@@ -209,29 +213,27 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
  */
 describe("processApprovedPayouts — Redis degradation (ADR 13)", () => {
   it("throws (fail closed) when Redis is unreachable, rather than silently returning []", async () => {
-    const redis = jest.requireMock("../../lib/redis");
-    redis.checkRedisHealth.mockResolvedValueOnce(false);
+    const redis = await import("../../lib/redis");
+    vi.mocked(redis.checkRedisHealth).mockResolvedValueOnce(false);
 
     await expect(processApprovedPayouts()).rejects.toThrow(/process-payouts/);
 
     // Crucially: it must not have looked for work or touched the gateway.
     expect(cp.findMany).not.toHaveBeenCalled();
-    expect(
-      (global as unknown as { fetch: jest.Mock }).fetch,
-    ).not.toHaveBeenCalled();
+    expect((global as unknown as { fetch: Mock }).fetch).not.toHaveBeenCalled();
   });
 
   it("throws (fail closed) when Redis is not configured at all", async () => {
-    const redis = jest.requireMock("../../lib/redis");
-    redis.isMockRedis.mockReturnValueOnce(true);
+    const redis = await import("../../lib/redis");
+    vi.mocked(redis.isMockRedis).mockReturnValueOnce(true);
 
     await expect(processApprovedPayouts()).rejects.toThrow(/process-payouts/);
     expect(cp.findMany).not.toHaveBeenCalled();
   });
 
   it("still treats a HELD lock as a clean skip, not a failure", async () => {
-    const redis = jest.requireMock("../../lib/redis");
-    redis.acquireLock.mockResolvedValueOnce(null); // another run holds it
+    const redis = await import("../../lib/redis");
+    vi.mocked(redis.acquireLock).mockResolvedValueOnce(null); // another run holds it
 
     const results = await processApprovedPayouts();
 

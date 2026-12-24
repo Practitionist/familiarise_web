@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: shrinking availability never refuses; the bookings it leaves
 // outside the new hours are listed before the save, and only the new ones,
 // each with its learner and plan from one batched read.
 
-jest.mock("../../lib/profiles/profile-completion", () => ({
-  recomputeProfileCompletion: jest.fn(),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/profiles/profile-completion", () => ({
+  recomputeProfileCompletion: vi.fn(),
 }));
 
 import {
@@ -32,21 +33,23 @@ const window = (start: string, end: string) => ({
 function dbWith(storedCustom: { startsAt: Date; endsAt: Date }[]) {
   return {
     appointmentOccurrence: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         session("inside", "05T10:00"),
         session("moved-out", "06T10:00", true),
         session("already-out", "07T10:00"),
       ]),
     },
     expertProfile: {
-      findUnique: jest.fn(async () => ({
-        scheduleType: "CUSTOM",
-        availabilityWindowsWeekly: [],
-        availabilityWindowsCustom: storedCustom,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          scheduleType: "CUSTOM",
+          availabilityWindowsWeekly: [],
+          availabilityWindowsCustom: storedCustom,
+        };
+      }),
     },
     appointment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "moved-out",
           appointmentType: "CONSULTATION",

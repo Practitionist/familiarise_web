@@ -1,18 +1,19 @@
 /**
  * Mobile-safe screen share and the host's mute-everyone control.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-let capabilities: string[] = [];
-const toast = jest.fn();
-const call = { muteAllUsers: jest.fn() };
+let capabilities: string[] = vi.hoisted(() => []);
+const toast = vi.hoisted(() => vi.fn());
+const call = vi.hoisted(() => ({ muteAllUsers: vi.fn() }));
 
-jest.mock("../../components/ui/use-toast", () => ({
+vi.mock("../../components/ui/use-toast", () => ({
   toast: (...args: unknown[]) => toast(...args),
   useToast: () => ({ toast }),
 }));
-jest.mock("@stream-io/video-react-sdk", () => ({
+vi.mock("@stream-io/video-react-sdk", () => ({
   OwnCapability: { MUTE_USERS: "mute-users" },
   ScreenShareButton: () => <div data-testid="screen-share" />,
   useCall: () => call,
@@ -60,7 +61,7 @@ describe("ScreenShareControl", () => {
   });
 
   it("renders the SDK button when getDisplayMedia exists", () => {
-    setMediaDevices({ getDisplayMedia: jest.fn() });
+    setMediaDevices({ getDisplayMedia: vi.fn() });
     render(<ScreenShareControl />);
     expect(screen.getByTestId("screen-share")).toBeTruthy();
   });

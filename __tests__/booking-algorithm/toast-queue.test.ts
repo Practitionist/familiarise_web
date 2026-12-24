@@ -5,6 +5,7 @@
  * StrictMode double-invoked updaters).
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import { enqueueToast } from "@/hooks/scheduling/useScheduling";

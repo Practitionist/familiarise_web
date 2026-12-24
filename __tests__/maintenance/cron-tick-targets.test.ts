@@ -1,18 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The ticker's per-target request shape, cadence, calendar windows and fleet
- * gate. Schedule helpers are imported from the shared catalog. Jest has no
- * transform for `.mts`, so only the platform adapter is transpiled here.
+ * gate. Schedule helpers are imported from the shared catalog.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
-
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import {
   capToTick,
   dueTargets,
@@ -28,6 +31,7 @@ import {
   applyErrorBudget,
   resetSentryBudgetState,
 } from "../../sentry.shared.config";
+import * as cronTick from "../../netlify/functions/cron-tick.mjs";
 
 type Ticker = Pick<
   typeof import("../../netlify/functions/cron-tick.mjs"),
@@ -38,34 +42,7 @@ type Ticker = Pick<
   | "otherActivePlatform"
 >;
 
-function loadTicker(): Ticker {
-  const file = path.join(
-    __dirname,
-    "..",
-    "..",
-    "netlify",
-    "functions",
-    "cron-tick.mts",
-  );
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const mod = { exports: {} as Ticker };
-  vm.runInNewContext(outputText, {
-    module: mod,
-    exports: mod.exports,
-    require,
-    process,
-    setTimeout,
-    clearTimeout,
-    AbortController,
-    console,
-  });
-  return mod.exports;
-}
+const loadTicker = (): Ticker => cronTick;
 
 describe("cron-tick targetRequest", () => {
   const base = "https://site.test";
@@ -134,8 +111,8 @@ describe("cron-tick targetRequest", () => {
       url: "https://site.test/api/cleanup/auto-complete-appointments?limit=25",
       timeoutMs: 24_000,
     });
-    expect(targetRequest(base, "detect-consultant-no-shows")).toEqual({
-      url: "https://site.test/api/cleanup/detect-consultant-no-shows?limit=10",
+    expect(targetRequest(base, "detect-expert-no-shows")).toEqual({
+      url: "https://site.test/api/cleanup/detect-expert-no-shows?limit=10",
       timeoutMs: 24_000,
     });
   });
@@ -309,7 +286,7 @@ describe("cron-tick dueTargets cadence", () => {
         dueTargets(at(minute)).includes(name),
       );
     expect(firing("auto-complete-appointments")).toEqual([15, 45]);
-    expect(firing("detect-consultant-no-shows")).toEqual([20, 50]);
+    expect(firing("detect-expert-no-shows")).toEqual([20, 50]);
   });
 
   it("fires the Stream control-plane drift check once a day at 01:15 UTC, without a limit", () => {
@@ -576,9 +553,9 @@ describe("cron-tick failed-target reporting", () => {
 
   beforeEach(() => {
     resetSentryBudgetState();
-    jest.useFakeTimers().setSystemTime(new Date("2026-10-04T00:00:00Z"));
+    vi.useFakeTimers().setSystemTime(new Date("2026-10-04T00:00:00Z"));
   });
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("names the target in the message and fingerprint", () => {
     const ev = buildFailedTargetEvent({
@@ -650,13 +627,13 @@ describe("cron-tick fleet gate (ops:active_cron_platform)", () => {
     UPSTASH_REDIS_REST_TOKEN: "tok",
   };
   const replying = (body: unknown, status = 200) =>
-    jest.fn(
+    vi.fn(
       async (_url: string | URL | Request, _init?: RequestInit) =>
         new Response(JSON.stringify(body), { status }),
     );
-  let warn: jest.SpyInstance;
+  let warn: MockInstance;
   beforeEach(() => {
-    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
   afterEach(() => warn.mockRestore());
   const unreadableLines = () =>
@@ -689,7 +666,7 @@ describe("cron-tick fleet gate (ops:active_cron_platform)", () => {
 
   it("fails open on every unreadable read and logs one line naming why", async () => {
     const unreadable = { platform: null, fleetSwitch: "unreadable" };
-    const rejecting = jest.fn(async () => {
+    const rejecting = vi.fn(async () => {
       throw new Error("network down");
     });
     await expect(otherActivePlatform(env, rejecting)).resolves.toEqual(
@@ -722,7 +699,7 @@ describe("cron-tick fleet gate (ops:active_cron_platform)", () => {
 
   it("names a read that outlives its one-second budget a timeout", async () => {
     // The ticker holds the real timer functions it was loaded with.
-    const hanging = jest.fn(
+    const hanging = vi.fn(
       (_url: string | URL | Request, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>

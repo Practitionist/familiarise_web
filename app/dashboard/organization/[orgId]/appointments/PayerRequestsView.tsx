@@ -84,7 +84,7 @@ export function PayerRequestsView({
             header: "Type",
             cell: (row) => (
               <Badge variant="secondary">
-                {row.kind === "CONSULTATION" ? "Consultation" : "Subscription"}
+                {row.kind === "CONSULTATION" ? "Consultation" : "Mentorship"}
               </Badge>
             ),
           },
@@ -99,7 +99,7 @@ export function PayerRequestsView({
                   source: "REQUEST_SUBMITTED",
                   sessions: { live: 0, allTentative: false, done: false },
                   names: {
-                    consultant: row.expertName ?? "the expert",
+                    expert: row.expertName ?? "the expert",
                     payer: row.learnerName ?? "the learner",
                   },
                 },

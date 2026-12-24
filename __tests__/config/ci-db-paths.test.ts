@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it } from "vitest";
 import { rmSync } from "node:fs";
 
 import { ciYaml, runStep, throwawayRepo } from "../fixtures/ci-workflow";
@@ -42,7 +43,8 @@ it.each([
   "jobs/email/x.ts",
   "scripts/appointments/x.ts",
   "app/api/checkout/route.ts",
-  "jest.db.config.ts",
+  "vitest.db.config.mts",
+  "vitest.env.ts",
   "package-lock.json",
   ".github/workflows/ci.yaml",
   ".github/actions/setup-app/action.yml",
@@ -55,7 +57,7 @@ it.each([
   "app/explore/page.tsx",
   "__tests__/payments/x.test.ts",
   "public/logo.svg",
-  ".github/workflows/knip.yml",
+  ".github/workflows/novu-sync.yml",
 ])("skips them for %s", (file) => {
   expect(dbPathPattern().test(file)).toBe(false);
 });

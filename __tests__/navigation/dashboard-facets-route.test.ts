@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
-const mockSession = jest.fn();
-const mockMemberships = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSession = vi.hoisted(() => vi.fn());
+const mockMemberships = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/auth-server", () => ({ getSession: () => mockSession() }));
-jest.mock("@/lib/dashboard/switcher-memberships", () => ({
+vi.mock("@/lib/auth-server", () => ({ getSession: () => mockSession() }));
+vi.mock("@/lib/dashboard/switcher-memberships", () => ({
   findSwitcherMemberships: (id: string, all: boolean) =>
     mockMemberships(id, all),
 }));
@@ -40,7 +41,7 @@ describe("GET /api/user/dashboard-facets", () => {
     mockSession.mockResolvedValue({
       user: {
         id: "u1",
-        role: "CONSULTANT",
+        role: "EXPERT",
         onboardingCompleted: true,
         expertProfileId: "c1",
       },

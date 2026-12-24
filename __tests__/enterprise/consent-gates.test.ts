@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,10 +8,11 @@
  * for a live, non-withdrawn, non-expired artifact carrying the purpose code.
  */
 
-const mockFindFirst = jest.fn();
-const mockUpdateMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindFirst = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consentArtifact: {
@@ -23,8 +24,8 @@ jest.mock("../../lib/prisma", () => ({
 
 // withdrawConsent fires a SESSION_BOOKING cascade event through a dynamic
 // import; the gate under test does not depend on it.
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemEvent = jest.fn();
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemEvent = vi.fn();
   return {
     __esModule: true,
     recordSystemEvent,
@@ -78,7 +79,7 @@ describe("checkConsent — fail-closed (#701)", () => {
 /**
  * #1472 — the pre-taxonomy kebab-case codes are still on disk (no backfill:
  * pre-MVP reset). A consent record is a legal artifact, so the gate that
- * decides whether a consultant can be booked must recognise every code the
+ * decides whether an expert can be booked must recognise every code the
  * platform ever wrote for that purpose, and a narrow withdrawal must reach the
  * same rows the gate reads.
  */

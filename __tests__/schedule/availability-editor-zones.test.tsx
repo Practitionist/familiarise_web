@@ -3,6 +3,7 @@
  * names it: weekly hours as wall-clock times that follow daylight saving,
  * custom dates as dates and times. Both say when this device is elsewhere.
  */
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 

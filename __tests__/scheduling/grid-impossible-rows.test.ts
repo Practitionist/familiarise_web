@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,29 +11,30 @@
  * one of them: rows coalesce on save, so it is painted on every day it covers.
  */
 
-jest.mock("../../lib/appointments/report-anomalies", () => ({
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/appointments/report-anomalies", () => ({
   __esModule: true,
-  scheduleAnomalyReport: jest.fn(),
+  scheduleAnomalyReport: vi.fn(),
 }));
 
 import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
-import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET } from "../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import prisma from "@/lib/prisma";
 import { scheduleAnomalyReport } from "@/lib/appointments/report-anomalies";
 
-const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
-const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
+const EXPERT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
+const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${EXPERT_ID}`;
 const NOW = new Date("2026-09-01T00:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
 const DAY_QUERY =
   "startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-08T00:00:00.000Z&timezone=UTC";
-const params = Promise.resolve({ consultantId: CONSULTANT_ID });
+const params = Promise.resolve({ expertId: EXPERT_ID });
 
-const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
-const mockedAppointments = prisma.appointment.findMany as jest.Mock;
-const mockedReport = scheduleAnomalyReport as jest.Mock;
+const mockedMarker = prisma.$queryRaw as unknown as Mock;
+const mockedProfile = prisma.expertProfile.findUnique as Mock;
+const mockedAppointments = prisma.appointment.findMany as Mock;
+const mockedReport = scheduleAnomalyReport as Mock;
 
 type Cell = { startsAt: string; endsAt: string; bookingStatus: string };
 
@@ -69,10 +70,10 @@ function expectNoOverlap(cells: Cell[]) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers({
+  vi.clearAllMocks();
+  vi.useFakeTimers({
     now: NOW,
-    doNotFake: [
+    toNotFake: [
       "hrtime",
       "nextTick",
       "performance",
@@ -88,7 +89,7 @@ beforeEach(() => {
   mockedMarker.mockResolvedValue([
     {
       profileUpdatedAt: new Date("2026-08-01T10:00:00.000Z"),
-      consultantDeletedAt: null,
+      expertDeletedAt: null,
       availabilityUpdatedAt: new Date("2026-08-01T11:00:00.000Z"),
       availabilityRowCount: 1,
       paymentsUpdatedAt: null,
@@ -100,8 +101,8 @@ beforeEach(() => {
     },
   ]);
   mockedProfile.mockResolvedValue({
-    id: CONSULTANT_ID,
-    userId: "user-consultant",
+    id: EXPERT_ID,
+    userId: "user-expert",
     deletedAt: null,
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],
@@ -116,7 +117,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("answers 200, keeps real off-grid time busy, and reports impossible rows once", async () => {
@@ -223,10 +224,10 @@ it("survives a 10k-session series overlapping the window", async () => {
 
 it("paints a coalesced multi-day custom row on every viewer day it covers", async () => {
   // Fri 14 Aug 2026 18:00 to Mon 17 Aug 10:00 in Asia/Kolkata: 64 hours.
-  jest.setSystemTime(new Date("2026-08-08T00:00:00.000Z"));
+  vi.setSystemTime(new Date("2026-08-08T00:00:00.000Z"));
   mockedProfile.mockResolvedValue({
-    id: CONSULTANT_ID,
-    userId: "user-consultant",
+    id: EXPERT_ID,
+    userId: "user-expert",
     deletedAt: null,
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],

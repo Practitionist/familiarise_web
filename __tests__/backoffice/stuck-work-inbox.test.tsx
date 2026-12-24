@@ -5,6 +5,16 @@
  * retry an email). Failed emails are listed only here, and the ticked ones are
  * sent again in one request.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   cleanup,
@@ -15,48 +25,53 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
 // A rendered test here draws a 25-row page as a table and as cards, opens a dialog over it and
 // walks it by role: about a second alone, and past the default 5 seconds beside other workers.
-jest.setTimeout(20_000);
+vi.setConfig({ testTimeout: 20_000 });
 
-const HOUR = 60 * 60 * 1000;
-const mockNow = new Date("2026-11-01T10:00:00Z");
+const HOUR = vi.hoisted(() => 60 * 60 * 1000);
+const mockNow = vi.hoisted(() => new Date("2026-11-01T10:00:00Z"));
 
 type Args = {
   orderBy: Array<Record<string, "asc" | "desc">>;
   take: number;
   skip?: number;
 };
-const mockRows = (rows: Array<Record<string, unknown>>, field: string) =>
-  jest.fn(async ({ orderBy, take, skip = 0 }: Args) => {
-    const at = (r: Record<string, unknown>) => (r[field] as Date).getTime();
-    const asc = [...rows].sort((a, b) => at(a) - at(b));
-    return (orderBy[0][field] === "asc" ? asc : asc.reverse()).slice(
-      skip,
-      skip + take,
-    );
-  });
+const mockRows = vi.hoisted(
+  () => (rows: Array<Record<string, unknown>>, field: string) =>
+    vi.fn(async ({ orderBy, take, skip = 0 }: Args) => {
+      const at = (r: Record<string, unknown>) => (r[field] as Date).getTime();
+      const asc = [...rows].sort((a, b) => at(a) - at(b));
+      return (orderBy[0][field] === "asc" ? asc : asc.reverse()).slice(
+        skip,
+        skip + take,
+      );
+    }),
+);
 /** The second oldest carries a credential, which is never sent again; the third has a two-word type. */
-const mockEmailType = (i: number) => {
+const mockEmailType = vi.hoisted(() => (i: number) => {
   if (i === 1) return "PASSWORD_RESET";
   return i === 2 ? "APPOINTMENT_RESCHEDULED" : "BOOKING";
-};
-const mockEmails = Array.from({ length: 60 }, (_, i) => ({
-  id: `e${String(i).padStart(2, "0")}`,
-  recipient: "learner@example.com",
-  emailType: mockEmailType(i),
-  status: "DEAD_LETTER",
-  attempts: 5,
-  lastError: "bounced",
-  nextRetryAt: null,
-  resendId: null,
-  sentAt: null,
-  firstAttemptAt: null,
-  createdAt: new Date(mockNow.getTime() - (100 - i) * HOUR),
-  updatedAt: new Date(mockNow.getTime() - (100 - i) * HOUR),
-}));
-const mockDisputes = [
+});
+const mockEmails = vi.hoisted(() =>
+  Array.from({ length: 60 }, (_, i) => ({
+    id: `e${String(i).padStart(2, "0")}`,
+    recipient: "learner@example.com",
+    emailType: mockEmailType(i),
+    status: "DEAD_LETTER",
+    attempts: 5,
+    lastError: "bounced",
+    nextRetryAt: null,
+    resendId: null,
+    sentAt: null,
+    firstAttemptAt: null,
+    createdAt: new Date(mockNow.getTime() - (100 - i) * HOUR),
+    updatedAt: new Date(mockNow.getTime() - (100 - i) * HOUR),
+  })),
+);
+const mockDisputes = vi.hoisted(() => [
   {
     id: "d-late",
     paymentId: "p1",
@@ -69,8 +84,8 @@ const mockDisputes = [
     status: "NEEDS_RESPONSE",
     dueAt: new Date(mockNow.getTime() + 5 * HOUR),
   },
-];
-const mockWebhooks = [
+]);
+const mockWebhooks = vi.hoisted(() => [
   {
     id: "wh-gave-up",
     eventType: "payment.captured",
@@ -85,8 +100,8 @@ const mockWebhooks = [
     deferCount: 2,
     error: "timeout",
   },
-];
-const mockParked = [
+]);
+const mockParked = vi.hoisted(() => [
   {
     gatewayPaymentId: "pay_Parked0000001",
     gatewayOrderId: "order_Parked0001",
@@ -101,11 +116,11 @@ const mockParked = [
     createdAt: new Date(mockNow.getTime() - 2 * HOUR),
     refunds: [],
   },
-];
-const mockEmpty = () => ({
-  findMany: jest.fn(async () => []),
-  count: jest.fn(async () => 0),
-});
+]);
+const mockEmpty = vi.hoisted(() => () => ({
+  findMany: vi.fn(async () => []),
+  count: vi.fn(async () => 0),
+}));
 /** A captured top-up the wallet never received. */
 const mockTopUp = {
   id: "topup-1",
@@ -121,34 +136,37 @@ const mockTopUp = {
     organization: { name: "Acme Learning" },
   },
 };
-const mockFull = (topUps: Array<Record<string, unknown>> = []) => ({
-  payment: mockEmpty(),
-  expertPayout: mockEmpty(),
-  organizationPayout: mockEmpty(),
-  organizationInvoice: mockEmpty(),
-  dispute: {
-    findMany: mockRows(mockDisputes, "dueAt"),
-    count: jest.fn(async () => 2),
-  },
-  webhookEvent: {
-    findMany: mockRows(mockWebhooks, "receivedAt"),
-    count: jest.fn(async () => 2),
-  },
-  emailOutbox: {
-    findMany: mockRows(mockEmails, "updatedAt"),
-    count: jest.fn(async () => 60),
-  },
-  notificationOutbox: mockEmpty(),
-  parkedCapture: {
-    findMany: mockRows(mockParked, "createdAt"),
-    count: jest.fn(async () => 1),
-  },
-  walletTopUp: {
-    findMany: mockRows(topUps, "capturedAt"),
-    count: jest.fn(async () => topUps.length),
-  },
-});
-const mockNothing = () => ({
+const mockFull = vi.hoisted(
+  () =>
+    (topUps: Array<Record<string, unknown>> = []) => ({
+      payment: mockEmpty(),
+      expertPayout: mockEmpty(),
+      organizationPayout: mockEmpty(),
+      organizationInvoice: mockEmpty(),
+      dispute: {
+        findMany: mockRows(mockDisputes, "dueAt"),
+        count: vi.fn(async () => 2),
+      },
+      webhookEvent: {
+        findMany: mockRows(mockWebhooks, "receivedAt"),
+        count: vi.fn(async () => 2),
+      },
+      emailOutbox: {
+        findMany: mockRows(mockEmails, "updatedAt"),
+        count: vi.fn(async () => 60),
+      },
+      notificationOutbox: mockEmpty(),
+      parkedCapture: {
+        findMany: mockRows(mockParked, "createdAt"),
+        count: vi.fn(async () => 1),
+      },
+      walletTopUp: {
+        findMany: mockRows(topUps, "capturedAt"),
+        count: vi.fn(async () => topUps.length),
+      },
+    }),
+);
+const mockNothing = vi.hoisted(() => () => ({
   payment: mockEmpty(),
   expertPayout: mockEmpty(),
   organizationPayout: mockEmpty(),
@@ -159,12 +177,12 @@ const mockNothing = () => ({
   notificationOutbox: mockEmpty(),
   parkedCapture: mockEmpty(),
   walletTopUp: mockEmpty(),
-});
+}));
 let mockDb: ReturnType<typeof mockFull> | ReturnType<typeof mockNothing> =
-  mockFull();
+  vi.hoisted(() => mockFull());
 // The refunded-live-bookings selection, empty here.
-const mockQueryRaw = jest.fn(async () => []);
-jest.mock("@/lib/prisma", () => ({
+const mockQueryRaw = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return { ...mockDb, $queryRaw: mockQueryRaw };
@@ -173,15 +191,15 @@ jest.mock("@/lib/prisma", () => ({
 
 // A URL store that re-renders on writes, standing in for the App Router's
 // sync of `history.replaceState` into `useSearchParams`.
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/system-jobs",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -191,18 +209,18 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("@/lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
 }));
 
@@ -214,6 +232,9 @@ import {
   readNeedsAttention,
 } from "@/lib/backoffice/needs-attention";
 import { uncreditedTopUpWhere } from "@/lib/backoffice/queue-predicates";
+import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
+import { parkedCaptureRefundBody } from "@/lib/payments/operations/parked-capture-refund";
+import { systemBacklogSchema } from "@/schemas/backoffice/system-backlog";
 import {
   EMAIL_REPLAY_EXPLANATIONS,
   EMAIL_REPLAY_MAX,
@@ -233,10 +254,12 @@ async function backlogBody(url: string) {
 }
 
 function renderBacklog() {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
-    ok: true,
-    json: async () => backlogBody(String(input)),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (input: RequestInfo | URL) {
+    return {
+      ok: true,
+      json: async () => backlogBody(String(input)),
+    };
+  }) as unknown as typeof fetch;
   return render(
     <QueryClientProvider
       client={
@@ -259,7 +282,7 @@ function renderBacklog() {
 }
 
 const requested = () =>
-  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+  (global.fetch as Mock).mock.calls.map(([url]) => String(url));
 
 /** The card of one queue, found by the start of its heading. */
 const queueCard = async (label: RegExp) => {
@@ -294,7 +317,7 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb = mockFull();
   window.history.replaceState(null, "", "/dashboard/admin/system-jobs");
 });
@@ -330,7 +353,7 @@ function confirmReplay(reason: string) {
 
 describe("the reader", () => {
   it("reads each queue oldest first, one page at a time, with one statement for a queue that fits its first page", async () => {
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const queues = await readNeedsAttention(mockNow);
     expect(warn).not.toHaveBeenCalled();
     const emails = queues.find((q) => q.key === "emailRetries")?.items;
@@ -687,6 +710,69 @@ describe("the tab", () => {
     ).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["at the typed-confirm amount", { amountMinor: 1_500_000 }],
+    ["in another currency", { amountMinor: 5_000, currency: "USD" }],
+  ])(
+    "asks for the word the refund route requires on a parked capture %s, and sends it",
+    async (_case, capture) => {
+      mockDb = {
+        ...mockFull(),
+        parkedCapture: {
+          findMany: mockRows([{ ...mockParked[0], ...capture }], "createdAt"),
+          count: vi.fn(async () => 1),
+        },
+      };
+      mockFetchWithReauth.mockResolvedValue({
+        ok: true,
+        json: async () => ({ result: {} }),
+      });
+      renderBacklog();
+      const parked = await queueCard(
+        /^Captures no booking or invoice can take/,
+      );
+      fireEvent.click(
+        parked.getAllByRole("button", { name: "Refund to source" })[0],
+      );
+      const dialog = within(screen.getByRole("dialog"));
+      fireEvent.change(
+        dialog.getByLabelText("Reason (kept in the audit log)"),
+        { target: { value: "no booking behind this capture" } },
+      );
+      const confirm = dialog.getByRole("button", { name: /^Refund / });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(dialog.getByLabelText(/to confirm/), {
+        target: { value: "REFUND" },
+      });
+      fireEvent.click(confirm);
+      await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+      const sent = z
+        .object({ ...parkedCaptureRefundBody, ...typedConfirmShape })
+        .parse(JSON.parse(mockFetchWithReauth.mock.calls[0][1].body));
+      expect(sent).toMatchObject({
+        gatewayPaymentId: mockParked[0].gatewayPaymentId,
+        confirm: "REFUND",
+      });
+    },
+  );
+
+  it("keeps every field the reader answers", async () => {
+    mockDb = {
+      ...mockFull(),
+      parkedCapture: {
+        findMany: mockRows(
+          [{ ...mockParked[0], amountMinor: 1_500_000 }],
+          "createdAt",
+        ),
+        count: vi.fn(async () => 1),
+      },
+    };
+    const body = JSON.parse(
+      JSON.stringify(await backlogBody("/api/admin/system-jobs/backlog")),
+    );
+    expect(systemBacklogSchema.parse(body)).toEqual(body);
+  });
+
   it("shows one line and no queue when nothing is stuck", async () => {
     mockDb = mockNothing();
     renderBacklog();
@@ -698,10 +784,12 @@ describe("the tab", () => {
   });
 
   it("says a failed load failed, not that nothing is stuck", async () => {
-    global.fetch = jest.fn(async () => ({
-      ok: false,
-      json: async () => ({}),
-    })) as unknown as typeof fetch;
+    global.fetch = vi.fn(async function () {
+      return {
+        ok: false,
+        json: async () => ({}),
+      };
+    }) as unknown as typeof fetch;
     render(
       <QueryClientProvider
         client={

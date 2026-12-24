@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,25 +16,25 @@
  * anything moved — these cases are that abort.
  */
 
-const mockGetApp = jest.fn();
-const mockUpdateApp = jest.fn();
-const mockWriteFileSync = jest.fn();
-const mockMkdirSync = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetApp = vi.hoisted(() => vi.fn());
+const mockUpdateApp = vi.hoisted(() => vi.fn());
+const mockWriteFileSync = vi.hoisted(() => vi.fn());
+const mockMkdirSync = vi.hoisted(() => vi.fn());
 
-jest.mock("node:fs", () => ({
+vi.mock("node:fs", () => ({
   writeFileSync: (...a: unknown[]) => mockWriteFileSync(...a),
   mkdirSync: (...a: unknown[]) => mockMkdirSync(...a),
 }));
 
-// Relative path, not the `@/` alias — the alias resolves to a different module
-// instance under jest here, so the mock silently does not bind and the failure
-// looks identical to a bad fixture.
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
-  getStreamVideoClient: jest.fn(() => ({
-    getApp: mockGetApp,
-    updateApp: mockUpdateApp,
-  })),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      getApp: mockGetApp,
+      updateApp: mockUpdateApp,
+    };
+  }),
 }));
 
 import { ensureAppSettings } from "../../scripts/stream/ensure-app-settings";
@@ -81,7 +81,7 @@ const LIVE_APP = (over: Record<string, unknown> = {}) => ({
 const HARDENED_APP = () => LIVE_APP({ guest_user_creation_disabled: true });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("ensure-app-settings", () => {
@@ -184,7 +184,7 @@ describe("ensure-app-settings", () => {
     const code = await ensureAppSettings({ apply: true });
 
     // The intended change landed, and it still fails — because the webhook
-    // subscription went with it, and a green tick here would hide that.
+    // mentorship went with it, and a green tick here would hide that.
     expect(code).toBe(1);
   });
 

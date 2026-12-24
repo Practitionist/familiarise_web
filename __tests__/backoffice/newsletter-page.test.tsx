@@ -4,6 +4,15 @@
  * test goes to the admin with no reason asked, and a send to the list is
  * confirmed with the count the server gave for that audience.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -20,15 +29,15 @@ import { join } from "node:path";
 
 // A URL store that re-renders on writes, standing in for the App Router's
 // sync of `history.replaceState` into `useSearchParams`.
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/newsletter",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -38,24 +47,24 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-const mockCan = { send: true };
-jest.mock(
+const mockCan = vi.hoisted(() => ({ send: true }));
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ can: () => mockCan.send }),
   }),
 );
-const mockToast = jest.fn();
-jest.mock("@/components/ui/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/hooks/use-media-query", () => ({
+vi.mock("@/hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
@@ -70,7 +79,7 @@ import {
 /** What the broadcast route answers: `listRecentCampaigns()` as JSON. */
 const mockCampaigns: { list: CampaignSummary[] } = { list: [] };
 const RENDERED = "<meta x><p>Hello</p><div>footer</div>";
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const mockTestSend = { sent: 1, failed: 0 };
 
 const posts = () =>
@@ -143,7 +152,7 @@ async function writeMessage() {
   });
   // The preview is asked for once typing has paused.
   await act(async () => {
-    jest.advanceTimersByTime(500);
+    vi.advanceTimersByTime(500);
   });
 }
 
@@ -156,7 +165,7 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   mockFetch.mockReset();
   mockToast.mockReset();
   mockCan.send = true;
@@ -166,7 +175,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("tabs", () => {
@@ -373,7 +382,7 @@ describe("compose", () => {
     ["Warm-up send", "Send warm-up", "Launch"],
     ["Send newsletter", "Send newsletter", ""],
   ])(
-    "after %s (confirmed with %s) the subject reads %p",
+    "after %s (confirmed with %s) the subject reads %j",
     async (trigger, confirmLabel, subjectAfter) => {
       renderPage();
       await writeMessage();

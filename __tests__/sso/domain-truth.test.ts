@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,39 +8,42 @@
  * routes refuse to leave enforcement on with no approved provider.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgSsoProviderDeleted: jest.fn(async () => undefined),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgSsoProviderDeleted: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "m_1" },
-    org: { name: "Acme" },
-    session: { user: { name: "Owner", email: "o@acme.com" } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "m_1" },
+      org: { name: "Acme" },
+      session: { user: { name: "Owner", email: "o@acme.com" } },
+    };
+  }),
 }));
-jest.mock("../../lib/enterprise/governance", () => ({
+vi.mock("../../lib/enterprise/governance", () => ({
   DomainVerificationRequiredError: class extends Error {},
-  hasVerifiedDomain: jest.fn(async () => true),
+  hasVerifiedDomain: vi.fn(async () => true),
 }));
 
-const tx = {
+const tx = vi.hoisted(() => ({
   ssoProvider: {
-    findFirst: jest.fn(),
-    findMany: jest.fn(),
-    count: jest.fn(),
-    delete: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+    count: vi.fn(),
+    delete: vi.fn(),
+    updateMany: vi.fn(),
   },
   organizationSSOSettings: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
-    upsert: jest.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
+    upsert: vi.fn(),
   },
-  orgDomainClaim: { findUnique: jest.fn(), delete: jest.fn() },
-  orgAuditLog: { create: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+  orgDomainClaim: { findUnique: vi.fn(), delete: vi.fn() },
+  orgAuditLog: { create: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: async (fn: (t: unknown) => unknown) => fn(tx) },
 }));
@@ -57,7 +60,7 @@ const req = (method: string, body?: unknown) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.organizationSSOSettings.findUnique.mockResolvedValue({
     enforceSSO: true,
     version: 1,

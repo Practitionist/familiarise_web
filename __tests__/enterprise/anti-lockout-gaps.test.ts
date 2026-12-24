@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,45 +22,46 @@
  * we only assert the explicit guards.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     contract: {
-      findFirst: jest.fn(),
-      update: jest.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
       // Status moves go through the CAS helper: guarded updateMany +
       // in-tx findUniqueOrThrow re-read.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "c-1" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "c-1" }),
     },
     program: {
-      findFirst: jest.fn(),
-      delete: jest.fn(),
+      findFirst: vi.fn(),
+      delete: vi.fn(),
       // #779 — TERMINATED cascade (programs → EXPIRED).
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     programAssignment: {
-      count: jest.fn(),
+      count: vi.fn(),
       // #779 / #1846 SM-C14 — TERMINATED cascade reads the live seats, then
       // closes each through the assignment CAS.
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    bookingUtilization: { findFirst: jest.fn() },
-    purchaseOrder: { findUnique: jest.fn() },
+    bookingUtilization: { findFirst: vi.fn() },
+    purchaseOrder: { findUnique: vi.fn() },
     // #779 — outstanding-invoice terminate guard; default = no invoices owed.
-    organizationInvoice: { count: jest.fn().mockResolvedValue(0) },
+    organizationInvoice: { count: vi.fn().mockResolvedValue(0) },
     billingSubscription: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      update: jest.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
+      update: vi.fn().mockResolvedValue({}),
     },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn(),
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    $transaction: vi.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
+vi.mock("../../lib/auth-helpers", () => {
   const RANK: Record<string, number> = {
     OWNER: 5,
     MAINTAINER: 4,
@@ -70,7 +71,7 @@ jest.mock("../../lib/auth-helpers", () => {
     LEARNER: 1,
   };
   return {
-    requireOrgAccess: jest.fn(),
+    requireOrgAccess: vi.fn(),
     orgRoleSatisfies: (caller: string, minimum: string) =>
       (RANK[caller] ?? 0) >= (RANK[minimum] ?? 0),
   };
@@ -89,21 +90,21 @@ import { DELETE as programDELETE } from "@/app/api/organizations/[orgId]/program
 
 const mockedPrisma = prisma as unknown as {
   contract: {
-    findFirst: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
-    findUniqueOrThrow: jest.Mock;
+    findFirst: Mock;
+    update: Mock;
+    updateMany: Mock;
+    findUniqueOrThrow: Mock;
   };
-  program: { findFirst: jest.Mock; delete: jest.Mock; updateMany: jest.Mock };
-  programAssignment: { count: jest.Mock; updateMany: jest.Mock };
-  bookingUtilization: { findFirst: jest.Mock };
-  purchaseOrder: { findUnique: jest.Mock };
-  organizationInvoice: { count: jest.Mock };
-  billingSubscription: { findUnique: jest.Mock; update: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
+  program: { findFirst: Mock; delete: Mock; updateMany: Mock };
+  programAssignment: { count: Mock; updateMany: Mock };
+  bookingUtilization: { findFirst: Mock };
+  purchaseOrder: { findUnique: Mock };
+  organizationInvoice: { count: Mock };
+  billingSubscription: { findUnique: Mock; update: Mock };
+  orgAuditLog: { create: Mock };
+  $transaction: Mock;
 };
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 
 function ownerAccess() {
   return {
@@ -133,15 +134,15 @@ function wireTxShim() {
       organizationInvoice: mockedPrisma.organizationInvoice,
       billingSubscription: mockedPrisma.billingSubscription,
       orgAuditLog: mockedPrisma.orgAuditLog,
-      notificationOutbox: { upsert: jest.fn().mockResolvedValue(null) },
-      user: { findMany: jest.fn().mockResolvedValue([]) },
+      notificationOutbox: { upsert: vi.fn().mockResolvedValue(null) },
+      user: { findMany: vi.fn().mockResolvedValue([]) },
     };
     return (fn as (tx: unknown) => unknown)(tx);
   });
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedRequireOrgAccess.mockResolvedValue(ownerAccess());
   wireTxShim();
 });

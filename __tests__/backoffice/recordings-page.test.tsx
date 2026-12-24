@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -15,15 +16,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
  * in the URL, and names storage files with no recording in one line.
  */
 
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/recordings",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -33,14 +34,14 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock(
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -49,7 +50,7 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/recordings/RefusedOrphanPagesPanel",
   () => ({
     RefusedOrphanPagesPanel: ({ canDelete }: { canDelete: boolean }) => (
@@ -98,7 +99,7 @@ const rows: RecordingListRow[] = [
   },
 ];
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const reads = () =>
   fetchMock.mock.calls.map(([url]) =>
     Object.fromEntries(new URL(String(url), "http://x").searchParams),
@@ -119,14 +120,16 @@ function renderPage(url: string, orphanFiles: OrphanFiles = "none") {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ rows, total: 2, page: 1, pageSize: 50 }),
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({ rows, total: 2, page: 1, pageSize: 50 }),
+    };
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("opens on Needs attention, with All as the second tab, each read from the list's route", async () => {
@@ -189,13 +192,13 @@ it("lists recordings and uploads as one table: session, host, recorded and state
 });
 
 it("searches after the pause and keeps the search and page in the URL", async () => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   renderPage("/dashboard/admin/recordings?tab=all&page=3");
   fireEvent.change(screen.getByLabelText("Search recordings"), {
     target: { value: "appt-1" },
   });
   await act(async () => {
-    jest.advanceTimersByTime(300);
+    vi.advanceTimersByTime(300);
   });
   expect(window.location.search).toBe("?tab=all&q=appt-1");
   await waitFor(() =>
@@ -204,10 +207,12 @@ it("searches after the pause and keeps the search and page in the URL", async ()
 });
 
 it("says all is well on an empty Needs attention, and that nothing matches on an empty search", async () => {
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ rows: [], total: 0, page: 1, pageSize: 50 }),
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({ rows: [], total: 0, page: 1, pageSize: 50 }),
+    };
+  });
   const first = renderPage("/dashboard/admin/recordings");
   expect(
     await screen.findByText("No recording needs attention"),

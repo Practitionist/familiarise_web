@@ -11,6 +11,8 @@ export interface BookingOpsView {
   type: AppointmentsType;
   classId: string | null;
   mentorshipId: string | null;
+  /** Whether the booking's own status still allows a cancel. */
+  cancellable: boolean;
   sessions: {
     id: string;
     ordinal: number;

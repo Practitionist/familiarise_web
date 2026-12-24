@@ -675,7 +675,11 @@ const sendingStopSchema = z.object({
   code: z.literal(EMAIL_SENDING_STOPPED),
   sendingStop: z.object({
     reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
-    until: z.string().datetime(),
+    // The auth client turns every ISO string in an answer into a Date; a plain fetch keeps the string.
+    until: z.union([
+      z.date().transform((at) => at.toISOString()),
+      z.string().datetime(),
+    ]),
   }),
 });
 

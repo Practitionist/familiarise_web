@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,35 +10,38 @@
  * `__tests__/db/booking/lapse-returns-what-checkout-consumed.db.test.ts`.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/booking/expiry-notices", () => ({
+  notifyLearnerRequestExpired: vi.fn(),
 }));
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
-  cancelPaymentIntent: jest.fn(),
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+  cancelPaymentIntent: vi.fn(),
 }));
 
-const calls: string[] = [];
-const giveBack = (name: string) =>
-  jest.fn(async (...a: unknown[]) => {
-    const id = typeof a[0] === "string" ? a[0] : a[1];
-    const paymentId =
-      typeof id === "string" ? id : (id as { paymentId: string }).paymentId;
-    calls.push(`${name}:${paymentId}`);
-    return name === "engagement"
-      ? { reversed: true, engagementsReversed: 1, fullyReversed: true }
-      : 0;
-  });
-const reverseCreditsForPayment = giveBack("credit");
-const returnDiscountUse = giveBack("discount");
-const reverseBookingUtilization = giveBack("engagement");
-jest.mock("../../lib/referrals/service", () => ({
+const calls: string[] = vi.hoisted(() => []);
+const giveBack = vi.hoisted(
+  () => (name: string) =>
+    vi.fn(async (...a: unknown[]) => {
+      const id = typeof a[0] === "string" ? a[0] : a[1];
+      const paymentId =
+        typeof id === "string" ? id : (id as { paymentId: string }).paymentId;
+      calls.push(`${name}:${paymentId}`);
+      return name === "engagement"
+        ? { reversed: true, engagementsReversed: 1, fullyReversed: true }
+        : 0;
+    }),
+);
+const reverseCreditsForPayment = vi.hoisted(() => giveBack("credit"));
+const returnDiscountUse = vi.hoisted(() => giveBack("discount"));
+const reverseBookingUtilization = vi.hoisted(() => giveBack("engagement"));
+vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => reverseCreditsForPayment(...a),
 }));
-jest.mock("../../lib/payments/checkout/discount-use", () => ({
+vi.mock("../../lib/payments/checkout/discount-use", () => ({
   returnDiscountUse: (...a: unknown[]) => returnDiscountUse(...a),
 }));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   reverseBookingUtilization: (...a: unknown[]) =>
     reverseBookingUtilization(...a),
 }));
@@ -54,22 +57,28 @@ function fakeTx(opts: {
 }) {
   const tx = {
     consultation: {
-      findUnique: jest.fn(async () => ({
-        status: "APPROVED_PENDING_PAYMENT",
-        appointment: { id: "a-1" },
-      })),
-      updateMany: jest.fn(async () => {
+      findUnique: vi.fn(async function () {
+        return {
+          status: "APPROVED_PENDING_PAYMENT",
+          appointment: { id: "a-1" },
+        };
+      }),
+      updateMany: vi.fn(async () => {
         calls.push("request-cas");
         return { count: opts.requestMoves ? 1 : 0 };
       }),
     },
-    appointment: { findFirst: jest.fn(async () => ({ id: "a-1" })) },
+    appointment: {
+      findFirst: vi.fn(async function () {
+        return { id: "a-1" };
+      }),
+    },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => []),
-      updateManyAndReturn: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
+      updateManyAndReturn: vi.fn(async () => []),
     },
     payment: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         opts.pending.map((id) => ({
           id,
           paymentIntent: `order_${id}`,
@@ -77,19 +86,23 @@ function fakeTx(opts: {
           isMockPayment: false,
         })),
       ),
-      updateMany: jest.fn(async (q: { where: { id?: string } }) => {
+      updateMany: vi.fn(async (q: { where: { id?: string } }) => {
         const id = q.where.id;
         calls.push(`claim:${id ?? "all"}`);
         return {
           count: id ? Number(opts.claimed.includes(id)) : opts.claimed.length,
         };
       }),
-      updateManyAndReturn: jest.fn(async () => {
+      updateManyAndReturn: vi.fn(async () => {
         calls.push("claim:all");
         return opts.claimed.map((id) => ({ id }));
       }),
     },
-    bookingStatusHistory: { create: jest.fn(async () => ({})) },
+    bookingStatusHistory: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   };
   return tx as unknown as Tx;
 }
@@ -107,7 +120,7 @@ const gaveBack = (paymentId: string) =>
 
 beforeEach(() => {
   calls.length = 0;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("lapseApprovedRequest gives back what the expired order's checkout consumed", () => {
@@ -118,7 +131,7 @@ describe("lapseApprovedRequest gives back what the expired order's checkout cons
       claimed: ["p-1"],
     });
     await lapse(tx);
-    const payment = (tx as unknown as { payment: { updateMany: jest.Mock } })
+    const payment = (tx as unknown as { payment: { updateMany: Mock } })
       .payment;
     expect(payment.updateMany).toHaveBeenCalledWith({
       where: { id: "p-1", paymentStatus: "PENDING" },

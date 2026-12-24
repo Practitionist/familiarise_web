@@ -5,12 +5,13 @@
  * sessions) rather than a per-card claim.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import Review from "@/app/explore/experts/[consultantId]/components/Review";
-import { ReviewsSection } from "@/app/explore/experts/[consultantId]/components/ReviewsSection";
-import type { TPublicConsultantReview } from "@/types/review";
+import Review from "@/app/explore/experts/[expertId]/components/Review";
+import { ReviewsSection } from "@/app/explore/experts/[expertId]/components/ReviewsSection";
+import type { TPublicExpertReview } from "@/types/review";
 import {
   publicReviewsQuerySchema,
   type PublicReviewsSource,
@@ -19,11 +20,11 @@ import { CreateReportSchema } from "@/schemas/moderation";
 import { reviewReportBody } from "@/components/reviews/ReportReviewDialog";
 import { publicScoreCaption } from "@/lib/reviews-display";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-const review = (over: Partial<TPublicConsultantReview> = {}) =>
+const review = (over: Partial<TPublicExpertReview> = {}) =>
   ({
     id: "r1",
     rating: 4,
@@ -37,7 +38,7 @@ const review = (over: Partial<TPublicConsultantReview> = {}) =>
     learnerProfile: { user: { name: "Ravi" } },
     expertProfile: { user: { name: "Asha Rao" } },
     ...over,
-  }) as unknown as TPublicConsultantReview;
+  }) as unknown as TPublicExpertReview;
 
 it("fills the earned stars amber and leaves the rest outlined", () => {
   render(<Review {...review({ rating: 3 })} />);
@@ -66,7 +67,7 @@ it("shows the expert's reply as a callout under the review", () => {
 const breakdown = { 5: 2, 4: 0, 3: 0, 2: 0, 1: 0 };
 const EXPERT_ID = "0190a000-0000-7000-8000-000000000001";
 const section = (
-  reviews: TPublicConsultantReview[],
+  reviews: TPublicExpertReview[],
   over: {
     nextCursor?: string | null;
     viewerSignedIn?: boolean;
@@ -79,7 +80,7 @@ const section = (
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ReviewsSection
-        source={over.source ?? { consultantId: EXPERT_ID }}
+        source={over.source ?? { expertId: EXPERT_ID }}
         firstPage={{ reviews, nextCursor: over.nextCursor ?? null }}
         summary={{ breakdown }}
         viewerSignedIn={over.viewerSignedIn ?? false}
@@ -138,7 +139,7 @@ describe("the reviews section", () => {
   });
 
   it.each<[string, PublicReviewsSource]>([
-    ["an expert's profile", { consultantId: EXPERT_ID }],
+    ["an expert's profile", { expertId: EXPERT_ID }],
     [
       "a webinar page",
       { webinarPlanId: "0190a000-0000-7000-8000-0000000000b1" },
@@ -148,14 +149,16 @@ describe("the reviews section", () => {
     "on %s asks for the page after the cursor with a query the route accepts, and appends it",
     async (_where, source) => {
       const cursor = "1765357200000~0190a000-0000-7000-8000-0000000000aa";
-      // jsdom has no Response; an untyped jest.Mock stands in for fetch, as in the other UI suites.
-      const fetchMock: jest.Mock = jest.fn(async (_url: string) => ({
-        ok: true,
-        json: async () => ({
-          data: [{ ...review({ id: "r3" }), reviewDescription: "Page two." }],
-          nextCursor: null,
-        }),
-      }));
+      // jsdom has no Response; an untyped Mock stands in for fetch, as in the other UI suites.
+      const fetchMock: Mock = vi.fn(async function (_url: string) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{ ...review({ id: "r3" }), reviewDescription: "Page two." }],
+            nextCursor: null,
+          }),
+        };
+      });
       global.fetch = fetchMock;
       section([review()], { nextCursor: cursor, source });
       fireEvent.click(
@@ -168,7 +171,7 @@ describe("the reviews section", () => {
       );
       expect(url.pathname).toBe("/api/user/reviews");
       const parsed = publicReviewsQuerySchema.safeParse({
-        consultantId: url.searchParams.get("consultantId"),
+        expertId: url.searchParams.get("expertId"),
         webinarPlanId: url.searchParams.get("webinarPlanId"),
         classPlanId: url.searchParams.get("classPlanId"),
         search: url.searchParams.get("search"),

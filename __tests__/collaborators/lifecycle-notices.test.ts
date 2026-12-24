@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Each collaborator transition stages its bells and emails inside its own
 // transaction, to the party that did not make it; a co-presenter joining or
@@ -6,71 +6,92 @@
 // committed; and an org member removal stages only the host's WITHDRAWN notice
 // per row.
 
-const mockStageNotices = jest.fn();
-const mockFlush = jest.fn(async (..._args: unknown[]) => undefined);
-const mockRevoke = jest.fn(async (..._args: unknown[]) => undefined);
-const mockReport = jest.fn();
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockStageNotices = vi.hoisted(() => vi.fn());
+const mockFlush = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+const mockRevoke = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+const mockReport = vi.hoisted(() => vi.fn());
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-jest.mock("@/lib/collaborators/notifications", () => {
-  const actual = jest.requireActual("@/lib/collaborators/notifications");
+vi.mock("@/lib/collaborators/notifications", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/lib/collaborators/notifications")
+  >("@/lib/collaborators/notifications");
   return {
-    stageCollaboratorNotifications: (...args: unknown[]) =>
+    stageCollaboratorNotifications: (
+      ...args: Parameters<typeof actual.stageCollaboratorNotifications>
+    ) =>
       mockStageNotices(...args) ??
       actual.stageCollaboratorNotifications(...args),
     sendOwedCohostEmails: actual.sendOwedCohostEmails,
   };
 });
-jest.mock("@/lib/observability/report", () => ({
-  ...jest.requireActual("@/lib/observability/report"),
+vi.mock("@/lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/observability/report")>(
+    "@/lib/observability/report",
+  )),
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("@/lib/email/render", () => ({
-  renderEmail: jest.fn(async () => ({ html: "<p>hi</p>", text: "hi" })),
+vi.mock("@/lib/email/render", () => ({
+  renderEmail: vi.fn(async function () {
+    return { html: "<p>hi</p>", text: "hi" };
+  }),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) => mockFlush(...args),
 }));
-jest.mock("@/lib/stream/org-access-revocation", () => ({
-  revokeMemberStreamAccess: jest.fn(async () => ({ complete: true })),
+vi.mock("@/lib/stream/org-access-revocation", () => ({
+  revokeMemberStreamAccess: vi.fn(async function () {
+    return { complete: true };
+  }),
 }));
-const GENERATION = new Date("2026-11-08T00:00:00Z");
-jest.mock("@/lib/stream/access-revocation", () => ({
-  persistCollaboratorRevocationInTx: jest.fn(async () => GENERATION),
+const GENERATION = vi.hoisted(() => new Date("2026-11-08T00:00:00Z"));
+vi.mock("@/lib/stream/access-revocation", () => ({
+  persistCollaboratorRevocationInTx: vi.fn(async () => GENERATION),
   revokeCollaboratorAccess: (...args: unknown[]) => mockRevoke(...args),
-  enqueueOrgMemberRevocationRetry: jest.fn(),
+  enqueueOrgMemberRevocationRetry: vi.fn(),
 }));
-jest.mock("@/lib/enterprise/membership-guards", () => ({
-  assertRemovable: jest.fn(async () => ({ obligations: {}, forced: false })),
+vi.mock("@/lib/enterprise/membership-guards", () => ({
+  assertRemovable: vi.fn(async function () {
+    return { obligations: {}, forced: false };
+  }),
 }));
-jest.mock("@/lib/enterprise/transitions", () => ({
-  transitionMembership: jest.fn(),
+vi.mock("@/lib/enterprise/transitions", () => ({
+  transitionMembership: vi.fn(),
 }));
-jest.mock("@/lib/sso/session-sweeps", () => ({
-  revokeOrgManagedUserSessions: jest.fn(async () => ({ ended: [] })),
+vi.mock("@/lib/sso/session-sweeps", () => ({
+  revokeOrgManagedUserSessions: vi.fn(async function () {
+    return { ended: [] };
+  }),
 }));
-jest.mock("@/lib/auth/session-access-log", () => ({
-  stampSessionEnds: jest.fn(),
+vi.mock("@/lib/auth/session-access-log", () => ({
+  stampSessionEnds: vi.fn(),
 }));
-jest.mock("@/lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(),
+vi.mock("@/lib/api/organizations/seat-count", () => ({
+  releaseSeatsForTerminatedAssignments: vi.fn(),
 }));
-jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("@/lib/booking/participants", () => ({
-  ...jest.requireActual("@/lib/booking/participants"),
-  transitionParticipant: jest.fn(),
+vi.mock("@/lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/participants")>(
+    "@/lib/booking/participants",
+  )),
+  transitionParticipant: vi.fn(),
 }));
-jest.mock("@/lib/db/serializable-retry", () => ({
+vi.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),
 }));
 
-const row = {
+const row = vi.hoisted(() => ({
   id: "c-1",
   expertProfileId: "cp-guest",
   webinarPlanId: "wp-1",
@@ -81,7 +102,7 @@ const row = {
   acceptedAt: new Date("2026-11-01T00:00:00Z") as Date | null,
   endedByUserId: null as string | null,
   updatedAt: new Date("2026-11-07T00:00:00Z"),
-};
+}));
 const person = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
   email: `${id}@example.com`,
@@ -90,10 +111,10 @@ const person = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 const MUTED = { notificationPreferences: { inAppEnabled: false } };
 let users: Record<string, Record<string, unknown>>;
-const hostProfile = {
+const hostProfile = vi.hoisted(() => ({
   userId: "u-host",
   user: { name: "Host", erasedAt: null },
-};
+}));
 let plan: {
   title: string;
   organizationId: string | null;
@@ -103,65 +124,71 @@ let plan: {
 let seatHolders: string[];
 let claims: Set<string>;
 type Claim = { scope: string; key: string; userId: string };
-const claimOf = (c: Claim) => `${c.scope}|${c.key}|${c.userId}`;
+const claimOf = vi.hoisted(
+  () => (c: Claim) => `${c.scope}|${c.key}|${c.userId}`,
+);
 
 type Created = { recipients: string[]; payload: Record<string, unknown> };
-const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
-  $transaction: jest.Mock;
+const tx: Record<string, Record<string, Mock> | Mock> & {
+  $transaction: Mock;
   idempotencyRecord: {
-    createMany: jest.Mock;
-    findMany: jest.Mock;
-    createManyAndReturn: jest.Mock;
+    createMany: Mock;
+    findMany: Mock;
+    createManyAndReturn: Mock;
   };
-  notificationOutbox: { upsert: jest.Mock; createManyAndReturn: jest.Mock };
-  emailOutbox: { create: jest.Mock; createManyAndReturn: jest.Mock };
-  orgMembership: { findFirst: jest.Mock; findMany: jest.Mock };
-  appointmentParticipant: { findMany: jest.Mock };
-  collaborator: { findMany: jest.Mock; updateManyAndReturn: jest.Mock };
-} = {
-  $transaction: jest.fn(async (run: (db: unknown) => unknown) => run(tx)),
-  webinarPlan: { findUnique: jest.fn(async () => plan) },
+  notificationOutbox: { upsert: Mock; createManyAndReturn: Mock };
+  emailOutbox: { create: Mock; createManyAndReturn: Mock };
+  orgMembership: { findFirst: Mock; findMany: Mock };
+  appointmentParticipant: { findMany: Mock };
+  collaborator: { findMany: Mock; updateManyAndReturn: Mock };
+} = vi.hoisted(() => ({
+  $transaction: vi.fn(async (run: (db: unknown) => unknown) => run(tx)),
+  webinarPlan: { findUnique: vi.fn(async () => plan) },
   expertProfile: {
-    findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
       where.id === "cp-guest"
         ? { userId: "u-guest", user: { name: "Guest", erasedAt: null } }
         : hostProfile,
     ),
   },
   user: {
-    findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
       users[where.id] ? { name: users[where.id].name, erasedAt: null } : null,
     ),
-    findMany: jest.fn(async (q: { where: { id: { in: string[] } } }) =>
+    findMany: vi.fn(async (q: { where: { id: { in: string[] } } }) =>
       q.where.id.in.map((id) => users[id]).filter(Boolean),
     ),
   },
   notificationOutbox: {
-    upsert: jest.fn(async (q: { create: Record<string, unknown> }) => ({
-      id: "bell",
-      ...q.create,
-    })),
-    createManyAndReturn: jest.fn(async (q: { data: Created[] }) =>
+    upsert: vi.fn(async function (q: { create: Record<string, unknown> }) {
+      return {
+        id: "bell",
+        ...q.create,
+      };
+    }),
+    createManyAndReturn: vi.fn(async (q: { data: Created[] }) =>
       q.data.map((d, i) => ({ id: `page-${i}`, ...d })),
     ),
   },
   emailOutbox: {
-    create: jest.fn(async () => ({ id: "fe" })),
-    createManyAndReturn: jest.fn(async (q: { data: { recipient: string }[] }) =>
+    create: vi.fn(async function () {
+      return { id: "fe" };
+    }),
+    createManyAndReturn: vi.fn(async (q: { data: { recipient: string }[] }) =>
       q.data.map((d, i) => ({ id: `fe-${i}`, recipient: d.recipient })),
     ),
   },
   emailSuppression: {
-    findUnique: jest.fn(async () => null),
-    findMany: jest.fn(async () => []),
+    findUnique: vi.fn(async () => null),
+    findMany: vi.fn(async () => []),
   },
   idempotencyRecord: {
-    createMany: jest.fn(async (q: { data: { key: string }[] }) => {
+    createMany: vi.fn(async (q: { data: { key: string }[] }) => {
       const fresh = q.data.filter((d) => !claims.has(d.key));
       for (const d of fresh) claims.add(d.key);
       return { count: fresh.length };
     }),
-    findMany: jest.fn(
+    findMany: vi.fn(
       async (q: {
         where: Omit<Claim, "userId"> & { userId: { in: string[] } };
       }) =>
@@ -169,35 +196,41 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
           .filter((userId) => claims.has(claimOf({ ...q.where, userId })))
           .map((userId) => ({ userId })),
     ),
-    createManyAndReturn: jest.fn(async (q: { data: Claim[] }) => {
+    createManyAndReturn: vi.fn(async (q: { data: Claim[] }) => {
       const fresh = q.data.filter((d) => !claims.has(claimOf(d)));
       for (const d of fresh) claims.add(claimOf(d));
       return fresh.map(({ userId }) => ({ userId }));
     }),
   },
   orgMembership: {
-    findFirst: jest.fn(async () => ({
-      id: "m-1",
-      organizationId: "org",
-      userId: "u-guest",
-      role: "LEARNER",
-      status: "ACTIVE",
-    })),
-    findMany: jest.fn(async () => [{ userId: "u-op1" }, { userId: "u-op2" }]),
+    findFirst: vi.fn(async function () {
+      return {
+        id: "m-1",
+        organizationId: "org",
+        userId: "u-guest",
+        role: "LEARNER",
+        status: "ACTIVE",
+      };
+    }),
+    findMany: vi.fn(async () => [{ userId: "u-op1" }, { userId: "u-op2" }]),
   },
   appointmentParticipant: {
-    findMany: jest.fn(async () => seatHolders.map((userId) => ({ userId }))),
+    findMany: vi.fn(async () => seatHolders.map((userId) => ({ userId }))),
   },
   collaborator: {
-    findMany: jest.fn(async () => [{ id: row.id }]),
-    updateManyAndReturn: jest.fn(async () => [row]),
+    findMany: vi.fn(async () => [{ id: row.id }]),
+    updateManyAndReturn: vi.fn(async () => [row]),
   },
-  chatChannelDirtyMark: { createMany: jest.fn() },
-  programAssignment: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  orgAuditLog: { create: jest.fn() },
-  organization: { findUnique: jest.fn(async () => null) },
-};
-jest.mock("@/lib/prisma", () => ({
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  programAssignment: {
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  orgAuditLog: { create: vi.fn() },
+  organization: { findUnique: vi.fn(async () => null) },
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return tx;
@@ -237,7 +270,7 @@ const stage = (
 ) => stageCollaboratorNotifications(tx as never, event, { ...row, ...over });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStageNotices.mockReturnValue(undefined);
   process.env.EMAIL_DELIVERY_MODE = "live";
   users = {

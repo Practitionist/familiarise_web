@@ -1,36 +1,43 @@
-/** @jest-environment node */
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    supportCase: { findFirst: jest.fn() },
-    supportCaseMessage: { findMany: jest.fn() },
-    supportFinancialRecommendation: { findMany: jest.fn(async () => []) },
+    supportCase: { findFirst: vi.fn() },
+    supportCaseMessage: { findMany: vi.fn() },
+    supportFinancialRecommendation: { findMany: vi.fn(async () => []) },
   },
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  ...jest.requireActual("../../lib/support/case-access"),
-  visibleCaseWhere: jest.fn(async () => ({ deletedAt: null })),
-  canCorrespondOnCase: jest.fn(async () => true),
+vi.mock("../../lib/support/case-access", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/support/case-access")>(
+    "../../lib/support/case-access",
+  )),
+  visibleCaseWhere: vi.fn(async function () {
+    return { deletedAt: null };
+  }),
+  canCorrespondOnCase: vi.fn(async () => true),
 }));
-jest.mock("../../lib/support/case-workspace", () => ({
+vi.mock("../../lib/support/case-workspace", () => ({
   TIMELINE_LIMIT: 200,
-  readPayment: jest.fn(async () => null),
+  readPayment: vi.fn(async () => null),
 }));
 import { readOwnSupportCase } from "../../lib/support/own-case-read";
 import { canCorrespondOnCase } from "../../lib/support/case-access";
 import { readPayment } from "../../lib/support/case-workspace";
 
-const db = jest.requireMock<{
-  default: {
-    supportCase: { findFirst: jest.Mock };
-    supportCaseMessage: { findMany: jest.Mock };
-    supportFinancialRecommendation: { findMany: jest.Mock };
-  };
-}>("../../lib/prisma").default;
+const db = (
+  (await import("../../lib/prisma")) as unknown as {
+    default: {
+      supportCase: { findFirst: Mock };
+      supportCaseMessage: { findMany: Mock };
+      supportFinancialRecommendation: { findMany: Mock };
+    };
+  }
+).default;
 const cases = db.supportCase.findFirst;
 const messages = db.supportCaseMessage.findMany;
-const access = jest.mocked(canCorrespondOnCase);
-const payment = jest.mocked(readPayment);
+const access = vi.mocked(canCorrespondOnCase, { deep: true });
+const payment = vi.mocked(readPayment, { deep: true });
 const now = new Date("2026-10-19T10:00:00Z");
 const fixture = {
   id: "case-1",
@@ -52,7 +59,7 @@ const fixture = {
   submitterUserId: "user-1",
 };
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   access.mockResolvedValue(true);
   messages.mockResolvedValue([]);
 });

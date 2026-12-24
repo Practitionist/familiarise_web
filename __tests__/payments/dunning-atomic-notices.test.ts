@@ -1,51 +1,60 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Overdue notices are outbox rows written inside the winning claim's
 // transaction: a rollback takes them, a lost claim stages none.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 type Row = { key: string; channel: "bell" | "email" };
 
-const mockFindMany = jest.fn();
-const mockRoster = jest.fn();
-const mockAttemptTrigger = jest.fn();
-const mockAttemptStaged = jest.fn();
-let mockOutbox: Row[] = [];
-let mockPending: Row[] = [];
-const mockTx = {
-  organizationInvoice: { updateMany: jest.fn() },
-  orgAuditLog: { create: jest.fn(async () => ({})) },
-};
-const mockTransaction = jest.fn(
-  async (run: (tx: typeof mockTx) => Promise<unknown>) => {
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockRoster = vi.hoisted(() => vi.fn());
+const mockAttemptTrigger = vi.hoisted(() => vi.fn());
+const mockAttemptStaged = vi.hoisted(() => vi.fn());
+let mockOutbox: Row[] = vi.hoisted(() => []);
+let mockPending: Row[] = vi.hoisted(() => []);
+const mockTx = vi.hoisted(() => ({
+  organizationInvoice: { updateMany: vi.fn() },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+}));
+const mockTransaction = await vi.hoisted(async () =>
+  vi.fn(async (run: (tx: typeof mockTx) => Promise<unknown>) => {
     mockPending = [];
     const result = await run(mockTx);
     for (const row of mockPending) {
       if (!mockOutbox.some((r) => r.key === row.key)) mockOutbox.push(row);
     }
     return result;
-  },
+  }),
 );
-const mockNotify = jest.fn(
-  async (
-    _orgId: string,
-    _payload: unknown,
-    opts: { tx: unknown; dedupeKey: string },
-  ) => {
-    if (opts.tx !== mockTx) throw new Error("bell staged outside the claim");
-    mockPending.push({ key: opts.dedupeKey, channel: "bell" });
-    return [{ id: opts.dedupeKey }];
-  },
+const mockNotify = vi.hoisted(() =>
+  vi.fn(
+    async (
+      _orgId: string,
+      _payload: unknown,
+      opts: { tx: unknown; dedupeKey: string },
+    ) => {
+      if (opts.tx !== mockTx) throw new Error("bell staged outside the claim");
+      mockPending.push({ key: opts.dedupeKey, channel: "bell" });
+      return [{ id: opts.dedupeKey }];
+    },
+  ),
 );
-const mockStageEmail = jest.fn(
-  async (tx: unknown, args: { invoiceId: string; reminderStage: number }) => {
-    if (tx !== mockTx) throw new Error("email staged outside the claim");
-    const key = `email:${args.invoiceId}:${args.reminderStage}`;
-    mockPending.push({ key, channel: "email" });
-    return [{ staged: { id: key } }];
-  },
+const mockStageEmail = vi.hoisted(() =>
+  vi.fn(
+    async (tx: unknown, args: { invoiceId: string; reminderStage: number }) => {
+      if (tx !== mockTx) throw new Error("email staged outside the claim");
+      const key = `email:${args.invoiceId}:${args.reminderStage}`;
+      mockPending.push({ key, channel: "email" });
+      return [{ staged: { id: key } }];
+    },
+  ),
 );
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationInvoice: {
@@ -55,21 +64,27 @@ jest.mock("@/lib/prisma", () => ({
       mockTransaction(run),
   },
 }));
-jest.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: true }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: true }));
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/db/serializable-retry", () => ({
+vi.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),
 }));
-jest.mock("@/lib/payments/core/razorpay", () => ({
-  readRazorpayOrderHolding: jest.fn(async () => ({ kind: "empty" })),
+vi.mock("@/lib/payments/core/razorpay", () => ({
+  readRazorpayOrderHolding: vi.fn(async function () {
+    return { kind: "empty" };
+  }),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
-  applyOrgInvoiceCapture: jest.fn(),
-  invoiceOutstandingPaise: jest.fn(async () => 100_000),
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  applyOrgInvoiceCapture: vi.fn(),
+  invoiceOutstandingPaise: vi.fn(async () => 100_000),
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({
+vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: (
     orgId: string,
     payload: unknown,
@@ -78,10 +93,11 @@ jest.mock("@/lib/novu/org-workflows", () => ({
   rosterForOrg: (...args: unknown[]) => mockRoster(...args),
   VISIBILITY_ROLES: ["OWNER"],
 }));
-jest.mock("@/lib/novu/outbox", () => ({
+vi.mock("@/lib/novu/outbox", () => ({
   attemptTrigger: (...args: unknown[]) => mockAttemptTrigger(...args),
 }));
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/email", () => ({
+  prepareOrgInvoiceOverdueEmail: undefined,
   attemptStaged: (...args: unknown[]) => mockAttemptStaged(...args),
   EMAIL_BUDGET_MS: { JOB: 1 },
   MONEY_EMAIL_TYPES: { ORG_INVOICE_OVERDUE: "ORG_INVOICE_OVERDUE" },
@@ -119,16 +135,16 @@ function queue(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockReset();
   mockOutbox = [];
   mockTx.organizationInvoice.updateMany.mockResolvedValue({ count: 1 });
   mockRoster.mockResolvedValue(["owner-1"]);
   mockAttemptTrigger.mockResolvedValue({ success: true });
   mockAttemptStaged.mockResolvedValue(undefined);
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("stages both notices in the winning OVERDUE transaction, then attempts them", async () => {
   queue([invoice]);

@@ -3,7 +3,8 @@
  * page that takes it raw from the session, from the first render on. The
  * writers of the field refuse such a value.
  */
-jest.mock("../../lib/auth-client", () => ({
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -22,15 +23,15 @@ const END = new Date("2027-11-07T06:30:00Z");
 
 beforeEach(() => {
   const real = Intl.DateTimeFormat.prototype.resolvedOptions;
-  jest
-    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-    .mockImplementation(function (this: Intl.DateTimeFormat) {
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(
+    function (this: Intl.DateTimeFormat) {
       return { ...real.call(this), timeZone: "Asia/Kolkata" };
-    });
+    },
+  );
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
-it.each(["Mars/Base", "", null])("a stored %p never crashes a page", (zone) => {
+it.each(["Mars/Base", "", null])("a stored %j never crashes a page", (zone) => {
   const drawn: DisplayZone[] = [];
   const { result } = renderHook(() => {
     const display = useDisplayZone(zone);

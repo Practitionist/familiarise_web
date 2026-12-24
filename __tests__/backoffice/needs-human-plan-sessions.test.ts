@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A failed support refund that removed plan sessions tells ops that a void
  * gives those sessions back; a money-only remedy says nothing about the plan.
  */
+import { expect, it, vi } from "vitest";
 type Plan = {
   id: string;
   status: string;
@@ -13,48 +14,51 @@ type Plan = {
   startsAt: string;
 };
 
-const LIVE_PLAN: Plan = {
+const LIVE_PLAN: Plan = vi.hoisted(() => ({
   id: "sub-1",
   status: "APPROVED",
   planEndsAt: "2026-12-01",
   startsAt: "2026-06-01",
-};
+}));
 
 /** An approved support refund that failed (or never went out) on a plan payment. */
-const unsent = (
-  id: string,
-  n: number,
-  amountPaise: number,
-  sessionsRemoved: number | null,
-  refundStatus: string | null,
-  plan: Plan = LIVE_PLAN,
-) => ({
-  id,
-  caseId: `case-${n}`,
-  paymentId: `pay-${n}`,
-  amountPaise,
-  sessionsRemoved,
-  decidedAt: new Date("2026-11-01T10:00:00Z"),
-  createdAt: new Date("2026-11-01T09:00:00Z"),
-  refund: refundStatus ? { status: refundStatus } : null,
-  case: {
-    referenceNumber: `FAM-2026-${String(n + 8).padStart(6, "0")}`,
-  },
-  payment: {
-    appointment: {
-      mentorship: {
-        id: plan.id,
-        status: plan.status,
-        planEndsAt: new Date(`${plan.planEndsAt}T00:00:00Z`),
-        schedulingPeriodStartsAt: new Date(`${plan.startsAt}T00:00:00Z`),
-        schedulingTimezone: "UTC",
-        mentorshipPlan: { durationInMonths: 6 },
+const unsent = vi.hoisted(
+  () =>
+    (
+      id: string,
+      n: number,
+      amountPaise: number,
+      sessionsRemoved: number | null,
+      refundStatus: string | null,
+      plan: Plan = LIVE_PLAN,
+    ) => ({
+      id,
+      caseId: `case-${n}`,
+      paymentId: `pay-${n}`,
+      amountPaise,
+      sessionsRemoved,
+      decidedAt: new Date("2026-11-01T10:00:00Z"),
+      createdAt: new Date("2026-11-01T09:00:00Z"),
+      refund: refundStatus ? { status: refundStatus } : null,
+      case: {
+        referenceNumber: `FAM-2026-${String(n + 8).padStart(6, "0")}`,
       },
-    },
-  },
-});
+      payment: {
+        appointment: {
+          mentorship: {
+            id: plan.id,
+            status: plan.status,
+            planEndsAt: new Date(`${plan.planEndsAt}T00:00:00Z`),
+            schedulingPeriodStartsAt: new Date(`${plan.startsAt}T00:00:00Z`),
+            schedulingTimezone: "UTC",
+            mentorshipPlan: { durationInMonths: 6 },
+          },
+        },
+      },
+    }),
+);
 
-const rows = [
+const rows = vi.hoisted(() => [
   unsent("rec-plan", 1, 180_000, 9, "FAILED"),
   unsent("rec-one", 2, 20_000, 1, null),
   unsent("rec-money", 3, 50_000, null, "FAILED"),
@@ -70,9 +74,9 @@ const rows = [
     planEndsAt: "2026-10-01",
     startsAt: "2026-04-01",
   }),
-];
+]);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportFinancialRecommendation: { findMany: async () => rows },

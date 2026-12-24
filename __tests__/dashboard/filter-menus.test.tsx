@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 
@@ -107,7 +108,7 @@ describe("FilterMenu", () => {
   ];
 
   it("offers an All item for a clearable group and clears back to null", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     const { rerender } = render(
       <FilterMenu
         label="Status"
@@ -142,7 +143,7 @@ describe("FilterMenu", () => {
   });
 
   it("uses the group's own All option when one is given", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     render(
       <FilterMenu
         label="Role"
@@ -164,15 +165,15 @@ describe("FilterBar", () => {
   it("renders the chip group as one menu in the same row as search", () => {
     render(
       <FilterBar
-        search={{ label: "Search users", value: "", onChange: jest.fn() }}
+        search={{ label: "Search users", value: "", onChange: vi.fn() }}
         chips={{
           label: "Role",
           options: [{ value: "ADMIN", label: "Admin" }],
           value: "ADMIN",
-          onChange: jest.fn(),
+          onChange: vi.fn(),
           clearable: true,
         }}
-        onClear={jest.fn()}
+        onClear={vi.fn()}
       />,
     );
     const search = screen.getByRole("searchbox", { name: "Search users" });
@@ -228,7 +229,7 @@ describe("AppointmentsFilterBar", () => {
     ).toEqual([
       "All types",
       "Consultations",
-      "Subscriptions",
+      "Mentorships",
       "Trials",
       "Webinars",
       "Classes",
@@ -248,7 +249,7 @@ describe("AppointmentsFilterBar", () => {
 
 describe("an active filter menu", () => {
   it("keeps its trigger and clear button in one box, and clears", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     render(
       <FilterMenu
         label="Status"
@@ -270,7 +271,7 @@ describe("an active filter menu", () => {
         label="Status"
         options={[{ value: "OPEN", label: "Open" }]}
         value="OPEN"
-        onChange={jest.fn()}
+        onChange={vi.fn()}
         disabled
       />,
     );
@@ -288,7 +289,7 @@ describe("FilterMenu edge cases", () => {
   ];
 
   it("clears a clearable group when its current option is picked again", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     render(
       <FilterMenu
         label="Status"
@@ -303,7 +304,7 @@ describe("FilterMenu edge cases", () => {
   });
 
   it("keeps a non-clearable group's pick when it is picked again", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     render(
       <FilterMenu
         label="Kind"
@@ -319,7 +320,7 @@ describe("FilterMenu edge cases", () => {
   });
 
   it("says Several, not All, when a non-clearable group holds a pick it cannot show", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     render(
       <FilterMenu
         label="Role"
@@ -338,8 +339,8 @@ describe("FilterMenu edge cases", () => {
 });
 
 describe("FilterBar search", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("keeps a typed trailing space when the caller stores the value trimmed", () => {
     function Harness() {
@@ -357,10 +358,10 @@ describe("FilterBar search", () => {
     render(<Harness />);
     const box = screen.getByRole("searchbox", { name: "Search users" });
     fireEvent.change(box, { target: { value: "John " } });
-    act(() => jest.advanceTimersByTime(400));
+    act(() => vi.advanceTimersByTime(400));
     expect(box).toHaveValue("John ");
     fireEvent.change(box, { target: { value: "John Doe" } });
-    act(() => jest.advanceTimersByTime(400));
+    act(() => vi.advanceTimersByTime(400));
     expect(box).toHaveValue("John Doe");
   });
 
@@ -385,7 +386,7 @@ describe("FilterBar search", () => {
     render(<Harness />);
     const box = screen.getByRole("searchbox", { name: "Search users" });
     fireEvent.change(box, { target: { value: "John" } });
-    act(() => jest.advanceTimersByTime(400));
+    act(() => vi.advanceTimersByTime(400));
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(box).toHaveValue("");
   });
@@ -398,7 +399,7 @@ describe("menu popups", () => {
         label="Status"
         options={[]}
         value={null}
-        onChange={jest.fn()}
+        onChange={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Status: All" }));

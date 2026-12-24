@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The refund of a share left to a person asks for REFUND at the typed-confirm line on the
  * server, before any audit row, as every other refund door does.
  */
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "op-1", role: "ADMIN" },
@@ -13,38 +14,43 @@ jest.mock("../../lib/auth-helpers", () => ({
     },
   }),
 }));
-const mockAudit = jest.fn(async () => ({ id: "log-1" }));
-jest.mock("../../lib/prisma", () => ({
+const mockAudit = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "log-1" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { opsActionLog: { create: () => mockAudit() } },
 }));
-jest.mock("../../lib/backoffice/money-limit", () => ({
-  assertMoneyOpsBudget: jest.fn(async () => undefined),
+vi.mock("../../lib/backoffice/money-limit", () => ({
+  assertMoneyOpsBudget: vi.fn(async () => undefined),
 }));
-let mockReplay = false;
-jest.mock("../../lib/backoffice/refund-eligibility", () => ({
+let mockReplay = vi.hoisted(() => false);
+vi.mock("../../lib/backoffice/refund-eligibility", () => ({
   assertRefundDoorOpen: async () => mockReplay,
 }));
-jest.mock("../../lib/backoffice/refund-doors", () => ({
-  refundablePaymentPaise: async () => 5_000_000,
-  refundInFlightOr: jest.fn(),
+vi.mock("../../lib/backoffice/refund-doors", () => ({
+  refundInFlightOr: vi.fn(),
 }));
-jest.mock("../../lib/backoffice/unrecorded-share", () => ({
+vi.mock("../../lib/backoffice/unrecorded-share", () => ({
   readUnrecordedShareRow: async () => ({
     id: "0193b2c4-0000-7000-8000-0000000000aa",
     paymentId: "pay-1",
     sharePaise: 5_000_000,
     refundKey: "seat-share:row:pay:pay-1",
   }),
-  assertNotClosedNothingOwed: async () => undefined,
-  assertNoOwedRefund: async () => undefined,
-  shareRefundCapPaise: () => 5_000_000,
+  assertShareRefundFits: async () => undefined,
 }));
-const mockRefund = jest.fn(async () => ({ amountRefundedPaise: 1_000_000 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const mockRefund = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { amountRefundedPaise: 1_000_000 };
+  }),
+);
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: () => mockRefund(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   RefundReplayExpiredError: class extends Error {},
 }));
 
@@ -66,7 +72,7 @@ const send = (body: Record<string, unknown>) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockReplay = false;
 });
 

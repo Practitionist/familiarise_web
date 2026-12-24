@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * once, and only then — a timeout that fired on schedule is real and stays.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   measureEventLoopStall,
   probeWithBudget,
@@ -113,7 +114,7 @@ describe("probeWithBudget", () => {
 
 describe("probeWithStallRetry", () => {
   it("does not retry a success", async () => {
-    const op = jest.fn(async () => "row");
+    const op = vi.fn(async () => "row");
     const outcome = await probeWithStallRetry(op, 1_000, scriptedClock([0, 1]));
     expect(outcome.ok).toBe(true);
     expect(outcome.retried).toBe(false);
@@ -121,7 +122,7 @@ describe("probeWithStallRetry", () => {
   });
 
   it("does not retry a genuine timeout — a saturated pooler has earned its verdict", async () => {
-    const op = jest.fn(never);
+    const op = vi.fn(never);
     const outcome = await probeWithStallRetry(op, 20, scriptedClock([0, 25]));
     expect(outcome.ok).toBe(false);
     expect(outcome.timedOut).toBe(true);
@@ -130,15 +131,15 @@ describe("probeWithStallRetry", () => {
   });
 
   it("does not retry the operation's own rejection", async () => {
-    const op = jest.fn(() => Promise.reject(new Error("refused")));
+    const op = vi.fn(() => Promise.reject(new Error("refused")));
     const outcome = await probeWithStallRetry(op, 1_000, scriptedClock([0, 2]));
     expect(outcome.retried).toBe(false);
     expect(op).toHaveBeenCalledTimes(1);
   });
 
   it("retries a stale timeout exactly once and reports the second attempt", async () => {
-    const op = jest
-      .fn<Promise<unknown>, []>()
+    const op = vi
+      .fn<() => Promise<unknown>>()
       .mockImplementationOnce(never)
       .mockResolvedValueOnce("row");
     // First attempt: armed at 0, woke at 30 000 (stale). Second: 0 → 330 ms,
@@ -159,7 +160,7 @@ describe("probeWithStallRetry", () => {
   });
 
   it("a second stale timeout is reported, not retried again", async () => {
-    const op = jest.fn(never);
+    const op = vi.fn(never);
     const outcome = await probeWithStallRetry(
       op,
       20,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,27 +7,49 @@
  * more, and on any capture in another currency, before any audit row or gateway call.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").adminSurfaceModule(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).adminSurfaceModule(),
 );
-jest.mock("../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+vi.mock("../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).moneyBudgetModule(),
 );
-let mockCapture = { amountMinor: BigInt(1_200_000), currency: "INR" };
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+let mockCapture = vi.hoisted(() => ({
+  amountMinor: BigInt(1_200_000),
+  currency: "INR",
+}));
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     parkedCapture: { findUnique: async () => mockCapture },
     opsActionLog: { create: (a: unknown) => create(a) },
   },
 }));
-const refundToSource = jest.fn(async (..._a: unknown[]) => ({
-  captureStatus: "REFUND_REQUESTED",
-}));
-jest.mock("../../lib/payments/operations/parked-capture-refund", () => ({
-  ...jest.requireActual("../../lib/payments/operations/parked-capture-refund"),
+const refundToSource = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      captureStatus: "REFUND_REQUESTED",
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/parked-capture-refund", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/operations/parked-capture-refund")
+  >("../../lib/payments/operations/parked-capture-refund")),
   refundParkedCaptureToSource: (...a: unknown[]) => refundToSource(...a),
 }));
 
@@ -48,7 +70,7 @@ const refund = (extra: Record<string, unknown> = {}) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCapture = { amountMinor: BigInt(1_200_000), currency: "INR" };
 });
 

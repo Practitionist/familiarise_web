@@ -4,6 +4,7 @@
  * The chrome decides on the server-rendered path while hydrating, so the first
  * client render matches, then hides once hydrated.
  */
+import { expect, it, vi } from "vitest";
 import "../fixtures/text-encoding";
 import * as React from "react";
 import { act } from "@testing-library/react";
@@ -15,9 +16,11 @@ import HeaderSpacer from "@/components/HeaderSpacer";
 import NotFound from "@/app/not-found";
 import { ChromePathMarker } from "@/lib/navigation/use-chrome-pathname";
 
-let mockPathname = "/_not-found";
-jest.mock("next/navigation", () => ({
-  ...jest.requireActual("next/navigation"),
+let mockPathname = vi.hoisted(() => "/_not-found");
+vi.mock("next/navigation", async () => ({
+  ...(await vi.importActual<typeof import("next/navigation")>(
+    "next/navigation",
+  )),
   usePathname: () => mockPathname,
 }));
 
@@ -41,7 +44,7 @@ async function hydrateOnDashboard(marker: boolean) {
 
   mockPathname = "/dashboard/x";
   const errors: unknown[] = [];
-  const consoleError = jest
+  const consoleError = vi
     .spyOn(console, "error")
     .mockImplementation((...args) => errors.push(args[0]));
   await act(async () => {

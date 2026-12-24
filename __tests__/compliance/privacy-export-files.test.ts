@@ -1,60 +1,65 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The self-serve export lists the files a user uploaded and their product
 // purchases as metadata only: never bytes, a storage path or a URL.
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@supabase/supabase-js", () => ({
-  createClient: jest.fn(() => ({
-    storage: {
-      from: () => {
-        throw new Error("Supabase reached in a test");
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: vi.fn(function () {
+    return {
+      storage: {
+        from: () => {
+          throw new Error("Supabase reached in a test");
+        },
       },
-    },
-  })),
+    };
+  }),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   __esModule: true,
   supabaseAdmin: null,
   adminStorage: () => {
     throw new Error("Storage reached in a test");
   },
-  removeObjects: jest.fn(async () => {
+  removeObjects: vi.fn(async () => {
     throw new Error("Storage reached in a test");
   }),
 }));
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-const db = {
-  user: { findUnique: jest.fn() },
-  consentArtifact: { findMany: jest.fn(async () => []) },
-  dpdpGrievance: { findMany: jest.fn(async () => []) },
-  payment: { findMany: jest.fn(async () => []) },
-  consumerInvoice: { findMany: jest.fn(async () => []) },
-  supportCase: { findMany: jest.fn(async () => []) },
-  supportCaseMessage: { findMany: jest.fn(async () => []) },
-  supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
-  supportCaseAttachment: { findMany: jest.fn(async () => []) },
-  supportCaseChatAccess: { findMany: jest.fn(async () => []) },
-  orgMembership: { findMany: jest.fn(async () => []) },
-  appointmentParticipant: { findMany: jest.fn(async () => []) },
-  sessionAccessLog: { findMany: jest.fn(async () => []) },
-  collaborator: { findMany: jest.fn(async () => []) },
-  expertProfile: { findUnique: jest.fn() },
-  certification: { findMany: jest.fn() },
-  profileVerificationDocument: { findMany: jest.fn() },
-  appointmentDocument: { findMany: jest.fn() },
-  planMaterial: { findMany: jest.fn() },
-  recording: { findMany: jest.fn() },
-  digitalProductPurchase: { findMany: jest.fn() },
-};
+const db = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
+  consentArtifact: { findMany: vi.fn(async () => []) },
+  dpdpGrievance: { findMany: vi.fn(async () => []) },
+  payment: { findMany: vi.fn(async () => []) },
+  consumerInvoice: { findMany: vi.fn(async () => []) },
+  supportCase: { findMany: vi.fn(async () => []) },
+  supportCaseMessage: { findMany: vi.fn(async () => []) },
+  supportCaseEvidenceRequest: { findMany: vi.fn(async () => []) },
+  supportCaseAttachment: { findMany: vi.fn(async () => []) },
+  supportCaseChatAccess: { findMany: vi.fn(async () => []) },
+  orgMembership: { findMany: vi.fn(async () => []) },
+  appointmentParticipant: { findMany: vi.fn(async () => []) },
+  sessionAccessLog: { findMany: vi.fn(async () => []) },
+  collaborator: { findMany: vi.fn(async () => []) },
+  expertProfile: { findUnique: vi.fn() },
+  certification: { findMany: vi.fn() },
+  profileVerificationDocument: { findMany: vi.fn() },
+  appointmentDocument: { findMany: vi.fn() },
+  planMaterial: { findMany: vi.fn() },
+  recording: { findMany: vi.fn() },
+  digitalProductPurchase: { findMany: vi.fn() },
+  blogSubmission: { findMany: vi.fn() },
+  blogSubmissionFile: { findMany: vi.fn() },
+}));
 // A getter: the route reads the client at call time, after `db` exists.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -75,7 +80,7 @@ const accountRow = {
   phone: null,
   address: null,
   timezone: "Asia/Kolkata",
-  role: "CONSULTANT",
+  role: "EXPERT",
   dateOfBirth: null,
   gender: null,
   city: null,
@@ -99,10 +104,12 @@ const accountRow = {
 
 /** Rows as the reads answer them; the stored paths and URLs ride along to prove the export drops them. */
 function withEveryFile() {
-  db.user.findUnique.mockImplementation(async () => ({
-    ...accountRow,
-    profileDisplayImage: `${STORAGE}/profile-images/display/${USER}/d.webp`,
-  }));
+  db.user.findUnique.mockImplementation(async function () {
+    return {
+      ...accountRow,
+      profileDisplayImage: `${STORAGE}/profile-images/display/${USER}/d.webp`,
+    };
+  });
   db.expertProfile.findUnique.mockResolvedValue({
     coverImagePath: `${STORAGE}/profile-media/covers/cp1/c.jpg`,
     videoIntroPath: `${STORAGE}/profile-media/intro/cp1/i.mp4`,
@@ -160,6 +167,21 @@ function withEveryFile() {
       storagePath: "plans/class-plans/plan_1/h.pdf",
     },
   ]);
+  db.blogSubmission.findMany.mockResolvedValue([
+    { id: "blog_1", title: "My article", status: "SUBMITTED" },
+  ]);
+  db.blogSubmissionFile.findMany.mockResolvedValue([
+    {
+      kind: "ARTICLE",
+      originalName: "draft.md",
+      mimeType: "text/markdown",
+      fileSize: 512,
+      submissionId: "blog_1",
+      round: 1,
+      uploadedAt: at,
+      storagePath: `articles/${USER}/d.md`,
+    },
+  ]);
   db.recording.findMany.mockResolvedValue([
     {
       recordedAt: at,
@@ -196,10 +218,12 @@ function withEveryFile() {
 }
 
 function withNoFiles() {
-  db.user.findUnique.mockImplementation(async () => ({
-    ...accountRow,
-    profileDisplayImage: null,
-  }));
+  db.user.findUnique.mockImplementation(async function () {
+    return {
+      ...accountRow,
+      profileDisplayImage: null,
+    };
+  });
   db.expertProfile.findUnique.mockResolvedValue(null);
   db.certification.findMany.mockResolvedValue([]);
   db.profileVerificationDocument.findMany.mockResolvedValue([]);
@@ -207,6 +231,8 @@ function withNoFiles() {
   db.planMaterial.findMany.mockResolvedValue([]);
   db.recording.findMany.mockResolvedValue([]);
   db.digitalProductPurchase.findMany.mockResolvedValue([]);
+  db.blogSubmission.findMany.mockResolvedValue([]);
+  db.blogSubmissionFile.findMany.mockResolvedValue([]);
 }
 
 async function exported() {
@@ -238,7 +264,7 @@ function expectNoStorageReference(body: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: USER } });
 });
 
@@ -334,6 +360,24 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
       },
     ]);
     expect(activitySummary.digitalProductPurchasesTruncated).toBe(false);
+    expect(files.blogSubmissionFiles).toEqual([
+      {
+        kind: "ARTICLE",
+        fileName: "draft.md",
+        mimeType: "text/markdown",
+        sizeBytes: 512,
+        submissionId: "blog_1",
+        version: 1,
+        uploadedAt: at.toISOString(),
+      },
+    ]);
+    expect(activitySummary.blogSubmissions).toEqual([
+      { id: "blog_1", title: "My article", status: "SUBMITTED" },
+    ]);
+    // The staff note is not the expert's to read.
+    expect(
+      db.blogSubmission.findMany.mock.calls[0][0].select,
+    ).not.toHaveProperty("internalNote");
     expectNoStorageReference(body);
   });
 
@@ -360,6 +404,8 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
       planMaterialsTruncated: false,
       uploadedRecordings: [],
       uploadedRecordingsTruncated: false,
+      blogSubmissionFiles: [],
+      blogSubmissionFilesTruncated: false,
     });
     expect(activitySummary.digitalProductPurchases).toEqual([]);
     expectNoStorageReference(body);

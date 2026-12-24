@@ -1,27 +1,28 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockReplace = jest.fn();
-let mockSearch = "";
+const mockReplace = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => "");
 
 // The session-backed zone hook loads the auth client, which jsdom cannot import.
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mockReplace, push: vi.fn() }),
   usePathname: () => "/dashboard/organization/org-1/appointments",
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
 
 // React 18.3 has no `use`; the audit page unwraps its params promise with it.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   use: () => ({ orgId: "org-1" }),
 }));
 
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ role: "OWNER", can: () => true }),
   useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
 }));
@@ -30,29 +31,31 @@ import AuditLogPage from "@/app/dashboard/organization/[orgId]/audit/page";
 import { MemberSpendPanel } from "@/app/dashboard/organization/[orgId]/reimbursements/MemberSpendPanel";
 import { AppointmentsPageClient } from "@/app/dashboard/organization/[orgId]/appointments/AppointmentsPageClient";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   mockReplace.mockReset();
   mockSearch = "";
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    status: 200,
-    headers: new Headers({ "content-type": "application/json" }),
-    json: async () => ({
-      rows: [],
-      nextCursor: null,
-      items: [],
-      total: 0,
-      page: 1,
-      perPage: 20,
-      totalPaise: 0,
-      totalRefundedPaise: 0,
-      totalNetPaise: 0,
-      byMember: [],
-    }),
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({
+        rows: [],
+        nextCursor: null,
+        items: [],
+        total: 0,
+        page: 1,
+        perPage: 20,
+        totalPaise: 0,
+        totalRefundedPaise: 0,
+        totalNetPaise: 0,
+        byMember: [],
+      }),
+    };
+  });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 

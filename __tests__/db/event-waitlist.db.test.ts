@@ -3,6 +3,7 @@
  * the sidecar CHECKs on status timestamps, and the notify compare-and-set
  * flipping each waiter exactly once when two releasers race.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";

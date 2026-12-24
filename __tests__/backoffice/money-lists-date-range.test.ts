@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * counted.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
@@ -28,26 +29,26 @@ import { todayListQuery } from "../../lib/backoffice/money-list-schemas";
 import { OPEN_DISPUTE_WHERE } from "../../lib/backoffice/queue-predicates";
 import { todayMoneyWhere } from "../../lib/backoffice/today-money";
 
-const mockPrisma = {
-  payment: { findMany: jest.fn(), count: jest.fn() },
-  refund: { findMany: jest.fn(), count: jest.fn() },
-  dispute: { findMany: jest.fn(), count: jest.fn() },
-  expertPayout: { findMany: jest.fn(), count: jest.fn() },
-  user: { findMany: jest.fn() },
+const mockPrisma = vi.hoisted(() => ({
+  payment: { findMany: vi.fn(), count: vi.fn() },
+  refund: { findMany: vi.fn(), count: vi.fn() },
+  dispute: { findMany: vi.fn(), count: vi.fn() },
+  expertPayout: { findMany: vi.fn(), count: vi.fn() },
+  user: { findMany: vi.fn() },
   // A CSV export writes its audit row here before it answers the file.
-  opsActionLog: { create: jest.fn() },
-};
+  opsActionLog: { create: vi.fn() },
+}));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   getPayoutStats: async () => ({}),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
@@ -76,7 +77,7 @@ const call = (route: (r: NextRequest) => Promise<Response>, path: string) =>
 const linkParams = (query: string) => new URLSearchParams(query);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const model of [
     mockPrisma.payment,
     mockPrisma.refund,

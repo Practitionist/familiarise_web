@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,21 +16,26 @@
  * on the outgoing event's `level` and `tags`.
  */
 
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import Module, { createRequire } from "node:module";
 import type { ErrorEvent } from "@sentry/nextjs";
 
-const sent: ErrorEvent[] = [];
+const sent: ErrorEvent[] = vi.hoisted(() => []);
 
 /**
  * A recording transport. `initSentry` layers caller overrides LAST
  * (`sentry.shared.config.ts:165`), so overriding only `transport` keeps the
  * repo's real `beforeSend` in the pipeline — which is the code under test.
  */
-jest.mock("@sentry/nextjs", () => {
-  const actual = jest.requireActual("@sentry/nextjs");
+vi.mock("@sentry/nextjs", async () => {
+  const actual =
+    await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
   return {
     ...actual,
     init: (options: Record<string, unknown>) => {
-      const { init } = jest.requireActual("@sentry/nextjs");
+      const init = actual.init as (
+        options: Record<string, unknown>,
+      ) => ReturnType<typeof actual.init>;
       return init({
         ...options,
         transport: () => ({
@@ -55,13 +60,11 @@ jest.mock("@sentry/nextjs", () => {
   };
 });
 
-jest.mock("next/headers", () => ({ headers: jest.fn() }));
-// `lib/auth-session-lookup` reaches `lib/auth-server` -> `lib/auth` -> the
-// ESM-only `better-auth/plugins`, which this jest config does not transform.
-// The lookup's own logic is covered elsewhere; it is imported here only for the
-// error class, so a bare stub is the honest dependency.
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("next/headers", () => ({ headers: vi.fn() }));
+// `lib/auth-session-lookup` reaches `lib/auth-server` and `lib/auth`. The lookup's own logic is
+// covered elsewhere; it is imported here only for the error class, so a bare stub is enough.
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import * as Sentry from "@sentry/nextjs";
 import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";
@@ -84,6 +87,13 @@ function eventFor(needle: string): ErrorEvent {
 }
 
 beforeAll(() => {
+  // The VM pool's `Module.prototype.require` is a getter that throws on the prototype, and the SDK's
+  // Node instrumentation reads it as `initSentry` runs.
+  Object.defineProperty(Module.prototype, "require", {
+    configurable: true,
+    writable: true,
+    value: createRequire(__filename),
+  });
   process.env.NEXT_PUBLIC_SENTRY_DSN = SYNTHETIC_DSN;
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "test";
   initSentry();
@@ -202,7 +212,7 @@ describe("a malformed id that reaches a uuid column", () => {
 
   it.each([
     ["a route handler", "GET /api/trials/[trialId]"],
-    ["a page", "Page Server Component (/explore/experts/[consultantId])"],
+    ["a page", "Page Server Component (/explore/experts/[expertId])"],
     ["a server action", "serverAction/createEventChannel"],
   ])("is an expected warning in %s", async (_label, transaction) => {
     captureIn(transaction);
@@ -251,7 +261,7 @@ describe("a malformed id that reaches a uuid column", () => {
   });
 
   it("writes the fault log outside a caller's request only", async () => {
-    const fault = jest.spyOn(console, "error").mockImplementation(() => {});
+    const fault = vi.spyOn(console, "error").mockImplementation(() => {});
     Sentry.withScope((scope) => {
       scope.setTransactionName("GET /api/trials/[trialId]");
       reportSentryError(invalidUuidFindError(), { subsystem: "api" });

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,53 +7,54 @@
  * `POST /api/uploads/image/upload-url` and `/commit` (target PLAN_COVER) and
  * `DELETE /api/plans/image`, with the real `canManagePlanImage` and
  * `requireOrgAccess`: an organisation's product takes a catalog manager of
- * that organisation only; a consultant's product takes its consultant only.
+ * that organisation only; an expert's product takes its expert only.
  * A member without `catalog.manage`, another organisation's manager and a
  * stranger are refused before anything is minted, written or removed.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Actor = { id: string; role: "USER"; expertProfileId: string | null };
-const ACTORS: Record<string, Actor> = {
+const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
   otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
-  consultantOwner: {
+  expertOwner: {
     id: "u_cp_owner",
     role: "USER",
     expertProfileId: "cp_owner",
   },
   stranger: { id: "u_x", role: "USER", expertProfileId: null },
-};
-let mockActor: Actor = ACTORS.manager;
+}));
+let mockActor: Actor = vi.hoisted(() => ACTORS.manager);
 
-jest.mock("server-only", () => ({}));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({ user: mockActor }),
 }));
-jest.mock("@/lib/auth-session-lookup", () => ({
+vi.mock("@/lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () => ({
     kind: "found",
     session: { user: { ...mockActor, twoFactorEnabled: true } },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentUploadUrlLimiter: {},
   documentCommitLimiter: {},
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockCreate = jest.fn();
-const mockCommit = jest.fn();
-const mockRemove = jest.fn();
-jest.mock("@/lib/storage/image-upload", () => ({
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockCommit = vi.hoisted(() => vi.fn());
+const mockRemove = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/storage/image-upload", () => ({
   createImageUpload: (...a: unknown[]) => mockCreate(...a),
   commitImageUpload: (...a: unknown[]) => mockCommit(...a),
   removeImage: (...a: unknown[]) => mockRemove(...a),
 }));
-jest.mock("@/lib/storage/r2-client", () => ({}));
+vi.mock("@/lib/storage/r2-client", () => ({}));
 
 const PRODUCTS: Record<
   string,
@@ -61,16 +62,18 @@ const PRODUCTS: Record<
     organizationId: string | null;
     expertProfile: { userId: string } | null;
   }
-> = {
+> = vi.hoisted(() => ({
   dp_org: { organizationId: "org_a", expertProfile: null },
   dp_cp: { organizationId: null, expertProfile: { userId: "u_cp_owner" } },
-};
-const MEMBERS: Record<string, { status: string; role: string }> = {
-  "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
-  "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
-  "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+const MEMBERS: Record<string, { status: string; role: string }> = vi.hoisted(
+  () => ({
+    "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
+    "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
+    "u_other|org_b": { status: "ACTIVE", role: "OWNER" },
+  }),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {
@@ -141,7 +144,7 @@ async function doors(planId: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.ENABLE_HOST_ORGS = "true";
   mockCreate.mockResolvedValue({
     ok: true,
@@ -166,7 +169,7 @@ describe("an organisation's product cover", () => {
     expect(mockRemove).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["member", "otherOrg", "consultantOwner", "stranger"])(
+  it.each(["member", "otherOrg", "expertOwner", "stranger"])(
     "%s is refused at every door",
     async (who) => {
       mockActor = ACTORS[who];
@@ -178,9 +181,9 @@ describe("an organisation's product cover", () => {
   );
 });
 
-describe("a consultant's product cover (unchanged)", () => {
-  it("its consultant uploads, replaces and removes it", async () => {
-    mockActor = ACTORS.consultantOwner;
+describe("an expert's product cover (unchanged)", () => {
+  it("its expert uploads, replaces and removes it", async () => {
+    mockActor = ACTORS.expertOwner;
     expect(await doors("dp_cp")).toEqual([200, 200, 200]);
   });
 

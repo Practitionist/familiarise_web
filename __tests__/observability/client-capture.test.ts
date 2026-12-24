@@ -1,33 +1,40 @@
 // Invariant: an error-boundary capture before the lazy Sentry init is queued
 // (bounded), sent after `initSentry()` runs once, and passes straight through after.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ClientCaptureModule from "../../lib/observability/client-capture";
 
-const order: string[] = [];
-const initSentry = jest.fn(() => {
-  order.push("init");
-});
-const captureException = jest.fn((_error: unknown, _hint: unknown) => {
-  order.push("capture");
-  return "sdk-id";
-});
+const order: string[] = vi.hoisted(() => []);
+const initSentry = vi.hoisted(() =>
+  vi.fn(() => {
+    order.push("init");
+  }),
+);
+const captureException = vi.hoisted(() =>
+  vi.fn((_error: unknown, _hint: unknown) => {
+    order.push("capture");
+    return "sdk-id";
+  }),
+);
 
-jest.mock("../../sentry.shared.config", () => ({ initSentry }));
-jest.mock("@sentry/nextjs", () => ({ captureException }));
+vi.mock("../../sentry.shared.config", () => ({ initSentry }));
+vi.mock("@sentry/nextjs", () => ({ captureException }));
 
 type ClientCapture = typeof ClientCaptureModule;
 
-function loadClientCapture(): ClientCapture {
+async function loadClientCapture(): Promise<ClientCapture> {
   let mod: ClientCapture | undefined;
-  jest.isolateModules(() => {
-    mod = jest.requireActual<ClientCapture>(
+  vi.resetModules();
+  await (async () => {
+    mod = await vi.importActual<ClientCapture>(
       "../../lib/observability/client-capture",
     );
-  });
+  })();
   return mod as ClientCapture;
 }
 
 async function settle() {
+  await vi.dynamicImportSettled();
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
@@ -39,7 +46,7 @@ beforeEach(() => {
 
 describe("captureClientException", () => {
   it("queues a capture made before init and sends it after initSentry", async () => {
-    const { captureClientException } = loadClientCapture();
+    const { captureClientException } = await loadClientCapture();
     const error = new Error("render crash");
 
     const id = captureClientException(error, {
@@ -63,7 +70,7 @@ describe("captureClientException", () => {
   });
 
   it("initialises once however many captures and loaders race", async () => {
-    const { captureClientException, ensureSentry } = loadClientCapture();
+    const { captureClientException, ensureSentry } = await loadClientCapture();
     void ensureSentry();
     captureClientException(new Error("a"));
     captureClientException(new Error("b"));
@@ -75,7 +82,8 @@ describe("captureClientException", () => {
   });
 
   it("bounds the pre-init queue and drops the overflow", async () => {
-    const { captureClientException, MAX_QUEUED_CAPTURES } = loadClientCapture();
+    const { captureClientException, MAX_QUEUED_CAPTURES } =
+      await loadClientCapture();
     const ids = Array.from({ length: MAX_QUEUED_CAPTURES + 5 }, (_, i) =>
       captureClientException(new Error(`crash ${i}`)),
     );
@@ -87,7 +95,7 @@ describe("captureClientException", () => {
   });
 
   it("captures synchronously once Sentry is initialised", async () => {
-    const { captureClientException, ensureSentry } = loadClientCapture();
+    const { captureClientException, ensureSentry } = await loadClientCapture();
     await ensureSentry();
     initSentry.mockClear();
 
@@ -107,7 +115,7 @@ describe("captureClientException", () => {
     initSentry.mockImplementationOnce(() => {
       throw new Error("blocked");
     });
-    const { captureClientException } = loadClientCapture();
+    const { captureClientException } = await loadClientCapture();
 
     expect(() => captureClientException(new Error("x"))).not.toThrow();
     await settle();

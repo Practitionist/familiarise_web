@@ -3,6 +3,7 @@
  * gate the host's person score labelled "Instructor"; with neither it shows no star.
  * The plan's own page shows only the plan's score, or "Not enough ratings yet".
  */
+import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import ProgramCard from "@/app/explore/programs/components/ProgramCard";

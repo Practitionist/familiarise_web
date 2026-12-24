@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,7 +9,7 @@
  * session. #1144 recorded this feature as ending calls "at the slot boundary";
  * #1160 corrected that, and the correction is the whole design: Stream's timer
  * counts from the moment the FIRST PARTICIPANT JOINS, not from `starts_at`. Set
- * to the booked length, a consultant arriving fifteen minutes early to check
+ * to the booked length, an expert arriving fifteen minutes early to check
  * their camera would have the SFU hard-terminate the session before the booked
  * end, ejecting both parties mid-sentence.
  *
@@ -17,13 +17,11 @@
  * existing only so a corrupt booking cannot disable the bound entirely.
  */
 
-// No mocks needed: the resolver lives in its own module with no Prisma and no
-// Stream client behind it. That is why it was extracted out of the server
-// action — and jest.mock() needs relative paths here anyway, because the `@/`
-// alias resolves to a different module instance and the mock silently does not
-// bind.
+// No mocks needed: the resolver lives in its own module with no Prisma and no Stream client behind
+// it. That is why it was extracted out of the server action.
+import { describe, expect, it } from "vitest";
 import { resolveMaxCallDurationSeconds } from "../../lib/meetings/duration-cap";
-import { CONSULTANT_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";
+import { EXPERT_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";
 
 const MIN = 60;
 const start = new Date("2026-09-01T10:00:00Z");
@@ -31,14 +29,14 @@ const after = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 
 describe("resolveMaxCallDurationSeconds", () => {
   it("always leaves room for the earliest legitimate arrival", () => {
-    // The consultant may be in the room CONSULTANT_JOIN_WINDOW_MS before the
+    // The expert may be in the room EXPERT_JOIN_WINDOW_MS before the
     // booked start, and the clock starts when they arrive. A cap that did not
     // cover that window would eat the end of the session.
     const booked = 120;
     const cap = resolveMaxCallDurationSeconds({ endsAt: after(booked) }, start);
 
     expect((cap as number) * 1000).toBeGreaterThanOrEqual(
-      booked * MIN * 1000 + CONSULTANT_JOIN_WINDOW_MS,
+      booked * MIN * 1000 + EXPERT_JOIN_WINDOW_MS,
     );
   });
 

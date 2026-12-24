@@ -2,6 +2,15 @@
  * The inbox: people first, pinned chats on top, and per-user pin and remove that
  * take effect at once and undo themselves when the server refuses.
  */
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -35,7 +44,7 @@ function dm(id: string, name: string, pinnedAt: string | null = null) {
     },
     initialized: true,
     countUnread: () => 0,
-    watch: jest.fn(() => Promise.resolve()),
+    watch: vi.fn(() => Promise.resolve()),
     on: () => ({ unsubscribe: () => undefined }),
   };
 }
@@ -49,56 +58,56 @@ function team(id: string, name: string) {
     state: { messages: [] as FixtureMessage[], members: {}, membership: {} },
     initialized: true,
     countUnread: () => 0,
-    watch: jest.fn(() => Promise.resolve()),
+    watch: vi.fn(() => Promise.resolve()),
     on: () => ({ unsubscribe: () => undefined }),
   };
 }
 
-const handlers = new Set<Handler>();
-const mockToast = jest.fn();
-const mockClient = {
+const handlers = vi.hoisted(() => new Set<Handler>());
+const mockToast = vi.hoisted(() => vi.fn());
+const mockClient = vi.hoisted(() => ({
   userID: "me",
-  queryChannels: jest.fn(),
-  channel: jest.fn(),
+  queryChannels: vi.fn(),
+  channel: vi.fn(),
   // The real client takes `on(handler)` or `on(type, handler)`; only the first is tracked.
   on: (...args: unknown[]) => {
     if (typeof args[0] === "function") handlers.add(args[0] as Handler);
     return { unsubscribe: () => undefined };
   },
   off: (handler: Handler) => handlers.delete(handler),
-};
+}));
 
-jest.mock("stream-chat-react", () => ({
-  useChatContext: () => ({ client: mockClient, setActiveChannel: jest.fn() }),
+vi.mock("stream-chat-react", () => ({
+  useChatContext: () => ({ client: mockClient, setActiveChannel: vi.fn() }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
-  useChatPane: () => ({ openConversation: jest.fn() }),
+vi.mock("../../components/chat/ChatPaneContext", () => ({
+  useChatPane: () => ({ openConversation: vi.fn() }),
 }));
-jest.mock("../../hooks/useOrgScope", () => ({
+vi.mock("../../hooks/useOrgScope", () => ({
   useOrgScope: () => ({ scope: { kind: "personal" } }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { role: "LEARNER" } } }),
 }));
-jest.mock("../../components/dashboard/ServerUserId", () => ({
+vi.mock("../../components/dashboard/ServerUserId", () => ({
   useServerSessionFacts: () => ({ role: "LEARNER" }),
 }));
-jest.mock("next/navigation", () => ({ useSearchParams: () => null }));
-jest.mock("../../components/ui/use-toast", () => ({
+vi.mock("next/navigation", () => ({ useSearchParams: () => null }));
+vi.mock("../../components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("../../components/chat/ChannelSearch", () => ({
+vi.mock("../../components/chat/ChannelSearch", () => ({
   ChannelSearch: () => null,
 }));
-jest.mock("../../components/chat/CreateChannelDialog", () => ({
+vi.mock("../../components/chat/CreateChannelDialog", () => ({
   CreateChannelDialog: () => null,
 }));
-jest.mock("../../components/chat/DebugDialog", () => ({
+vi.mock("../../components/chat/DebugDialog", () => ({
   DebugDialog: () => null,
 }));
 // The picker hands back whatever it opened; this stands in for it.
-let mockOpened: unknown = null;
-jest.mock("../../components/chat/NewMessageDialog", () => ({
+let mockOpened: unknown = vi.hoisted(() => null);
+vi.mock("../../components/chat/NewMessageDialog", () => ({
   NewMessageDialog: ({ onOpened }: { onOpened: (c: unknown) => void }) => (
     <button type="button" onClick={() => onOpened(mockOpened)}>
       open-new
@@ -122,7 +131,7 @@ const asha = dm("asha", "Asha Rao", "2026-10-20T00:00:00Z");
 const beginner = team("class-1", "Beginner Class");
 const workshop = team("webinar-1", "Expert Workshop");
 
-let fetchMock: jest.Mock;
+let fetchMock: Mock;
 
 beforeEach(() => {
   handlers.clear();
@@ -144,7 +153,7 @@ beforeEach(() => {
   liam.state.membership = {};
   asha.state.membership = { pinned_at: "2026-10-20T00:00:00Z" };
   // The server records a pin, so the re-read that follows reports it.
-  fetchMock = jest.fn(async (_url: string, init: { body: string }) => {
+  fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
     const { channelId, action } = JSON.parse(init.body);
     const row = [karen, liam, asha].find((c) => c.id === channelId);
     if (row && action === "pin") {

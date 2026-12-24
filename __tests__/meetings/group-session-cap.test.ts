@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // schemas/plans loads `bad-words` (ESM-only) through utils/contentValidation.
-jest.mock("../../utils/contentValidation", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   hasDuplicates: () => false,
   isProfanityFree: () => true,

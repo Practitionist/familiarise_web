@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * soft-deleted) changes which products the cached marketplace lists, so the
  * organisation purge clears the products data cache as well as its pages.
  */
-const mockRevalidatePath = jest.fn();
-const mockRevalidateTag = jest.fn();
-jest.mock("next/cache", () => ({
+import { expect, it, vi } from "vitest";
+const mockRevalidatePath = vi.hoisted(() => vi.fn());
+const mockRevalidateTag = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({
   revalidatePath: (...a: unknown[]) => mockRevalidatePath(...a),
   revalidateTag: (...a: unknown[]) => mockRevalidateTag(...a),
 }));

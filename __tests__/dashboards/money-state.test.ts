@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * plus the schedule-only session-row words.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   deriveBookingPresentation,
   derivePaymentPresentation,
@@ -17,7 +18,7 @@ import {
 } from "@/lib/dashboard/money-state";
 import { entitlementSummary } from "@/lib/appointments/presentation-input";
 import { exitThresholdFor } from "@/lib/booking/class-series";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 import { PLAN_END_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -61,7 +62,7 @@ const base = (
   childPayments: [],
   sponsorOrgName: null,
   holdExpiresAt: IN_4D,
-  names: { payer: "Rachel", consultant: "Ethan" },
+  names: { payer: "Rachel", expert: "Ethan" },
   ...over,
 });
 
@@ -69,7 +70,7 @@ const req = (status: string) => ({ status, kind: "MENTORSHIP" });
 const paid = [pay("SUCCEEDED", 708_000)];
 const confirmed = [slot(false)];
 
-// state · fixture · money · consultant next · consultee next · session row · label
+// state · fixture · money · expert next · learner next · session row · label
 const TABLE: [
   string,
   Partial<BookingPresentationInput>,
@@ -183,23 +184,23 @@ const TABLE: [
 describe("deriveBookingPresentation — the eight booking states", () => {
   it.each(TABLE)(
     "%s",
-    (state, over, moneyKind, consultantNext, consulteeNext, row, label) => {
+    (state, over, moneyKind, expertNext, learnerNext, row, label) => {
       const input = base(over);
-      const asConsultant = deriveBookingPresentation(input, "EXPERT", {
+      const asExpert = deriveBookingPresentation(input, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       });
-      const asConsultee = deriveBookingPresentation(input, "LEARNER", {
+      const asLearner = deriveBookingPresentation(input, "LEARNER", {
         viewerZone: "UTC",
         now: NOW,
       });
-      expect(asConsultant.bookingState.state).toBe(state);
-      expect(asConsultant.bookingState.label).toBe(label);
-      expect(asConsultant.moneyState.state).toBe(moneyKind);
-      expect(asConsultant.nextAction.kind).toBe(consultantNext);
-      expect(asConsultee.nextAction.kind).toBe(consulteeNext);
+      expect(asExpert.bookingState.state).toBe(state);
+      expect(asExpert.bookingState.label).toBe(label);
+      expect(asExpert.moneyState.state).toBe(moneyKind);
+      expect(asExpert.nextAction.kind).toBe(expertNext);
+      expect(asLearner.nextAction.kind).toBe(learnerNext);
       const rowLabel = input.occurrences[0]
-        ? asConsultant.sessionRowLabel(input.occurrences[0])
+        ? asExpert.sessionRowLabel(input.occurrences[0])
         : "";
       expect(rowLabel).toBe(row);
       // The session row never carries a money word; the badge is one or two words.
@@ -210,7 +211,7 @@ describe("deriveBookingPresentation — the eight booking states", () => {
 });
 
 describe("deriveBookingPresentation — the money line and the timeline", () => {
-  it("consultant REQUESTED: not-due line names the payer; consultee: 'you'", () => {
+  it("expert REQUESTED: not-due line names the payer; learner: 'you'", () => {
     const input = base({
       plan: { pricePaise: 600_000, currency: "INR", sessions: 6 },
     });
@@ -242,7 +243,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     );
   });
 
-  it("consultant AWAITING_PAYMENT: REMIND_OR_WITHDRAW carries the pay order's deadline (#1775)", () => {
+  it("expert AWAITING_PAYMENT: REMIND_OR_WITHDRAW carries the pay order's deadline (#1775)", () => {
     const input = base(TABLE[1][1]);
     const c = deriveBookingPresentation(input, "EXPERT", {
       viewerZone: "UTC",
@@ -255,14 +256,14 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     });
   });
 
-  it("consultee AWAITING_PAYMENT: the PAY action carries the amount and the deadline", () => {
+  it("learner AWAITING_PAYMENT: the PAY action carries the amount and the deadline", () => {
     const input = base({
       ...TABLE[1][1],
       history: [
         {
           fromStatus: "PENDING",
           toStatus: "APPROVED_PENDING_PAYMENT",
-          by: "CONSULTANT",
+          by: "EXPERT",
         },
       ],
     });
@@ -354,7 +355,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     expect(u.bookingState.state).toBe("CONFIRMED");
   });
 
-  it("#1766 — a fresh subscription reads 0 of 12, never a blank", () => {
+  it("#1766 — a fresh mentorship reads 0 of 12, never a blank", () => {
     const input = base({
       occurrences: [],
       plan: { pricePaise: 14_400, currency: "INR", sessions: 12 },
@@ -366,7 +367,7 @@ describe("deriveBookingPresentation — the money line and the timeline", () => 
     expect(u.sessionProgress).toBe("0 of 12 sessions scheduled");
   });
 
-  it("#1675 — one session-count story: a 6-held / 144-plan subscription", () => {
+  it("#1675 — one session-count story: a 6-held / 144-plan mentorship", () => {
     const input = base({
       occurrences: Array.from({ length: 6 }, (_, i) =>
         slot(true, new Date(IN_4D.getTime() + i * 3_600_000)),
@@ -464,7 +465,7 @@ describe("derivePaymentPresentation — a list row's money is the detail page's"
   });
 });
 
-// #1775 C-5 — a paid plan waits on the consultant: cycle 1 within 48 h of the
+// a paid plan waits on the expert: cycle 1 within 48 h of the
 // capture, then each next cycle once the last one is done.
 describe("ALLOCATE (#1775 C-5)", () => {
   const capturedAt = new Date("2026-09-19T12:00:00Z");
@@ -474,13 +475,13 @@ describe("ALLOCATE (#1775 C-5)", () => {
     holdExpiresAt: null,
   });
 
-  it("asks the consultant to schedule cycle 1 by capture + 48 h; the consultee waits", () => {
-    const consultant = deriveBookingPresentation(paidPending, "EXPERT", {
+  it("asks the expert to schedule cycle 1 by capture + 48 h; the learner waits", () => {
+    const expert = deriveBookingPresentation(paidPending, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     });
-    expect(consultant.bookingState.state).toBe("AWAITING_ALLOCATION");
-    expect(consultant.nextAction).toEqual({
+    expect(expert.bookingState.state).toBe("AWAITING_ALLOCATION");
+    expect(expert.nextAction).toEqual({
       kind: "ALLOCATE",
       label: "Schedule cycle 1",
       deadline: new Date("2026-09-21T12:00:00Z"),
@@ -533,7 +534,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
         payments: paid,
         holdExpiresAt: null,
         entitlement: entitlementSummary(
-          subscriptionEntitlement({
+          mentorshipEntitlement({
             sessionsTotal: 8,
             sessionsRefunded: 0,
             sessionsPerWeek: 2,

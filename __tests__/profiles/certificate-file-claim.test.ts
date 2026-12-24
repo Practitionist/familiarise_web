@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * A certificate file commit checks a private claim copy of the staged object
  * and publishes from it, and deletes its published copy only when its write
  * is known not to have happened: a lost commit acknowledgement keeps the file
  * the row names.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EXE_BYTES,
   PDF_BYTES,
@@ -21,41 +22,46 @@ interface CertRow {
   fileMimeType: string | null;
   fileSize: number | null;
 }
-const mockCert: CertRow = {
+const mockCert: CertRow = vi.hoisted(() => ({
   id: "c1",
   userId: "u1",
   fileStoragePath: null,
   fileOriginalName: null,
   fileMimeType: null,
   fileSize: null,
-};
-const mockHooks = {
+}));
+const mockHooks = vi.hoisted(() => ({
   /** The write lands and then throws, as a lost commit acknowledgement does. */
   failAfterWrite: false,
   /** Another write moves the row first, so this compare-and-swap matches nothing. */
   moveBeforeWrite: null as string | null,
-};
+}));
 
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("@/lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+vi.mock("@/lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     certification: {
-      findFirst: jest.fn(async ({ where }: { where: Partial<CertRow> }) =>
+      findFirst: vi.fn(async ({ where }: { where: Partial<CertRow> }) =>
         where.id === mockCert.id && where.userId === mockCert.userId
           ? { ...mockCert }
           : null,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -79,11 +85,19 @@ jest.mock("@/lib/prisma", () => {
         },
       ),
     },
-    expertProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
-    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+    expertProfile: {
+      findUnique: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
+    },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { erasedAt: null };
+      }),
+    },
     // The owner is not erased: the share lock finds the user's row.
-    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $queryRaw: vi.fn(async () => [{ id: "u1" }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
 });
@@ -130,9 +144,9 @@ beforeEach(() => {
   });
   mockHooks.failAfterWrite = false;
   mockHooks.moveBeforeWrite = null;
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("the private claim", () => {
   it("publishes the checked bytes when the staged object is replaced between the check and the publish", async () => {

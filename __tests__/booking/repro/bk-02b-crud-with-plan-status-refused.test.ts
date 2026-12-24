@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a plan-editor PATCH only saves a draft or publishes; any other status answers 409 USE_CANCEL_ROUTE before a write.
 
-const transaction = jest.fn();
-const webinarPlanFindUnique = jest.fn();
-const classPlanFindUnique = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const transaction = vi.hoisted(() => vi.fn());
+const webinarPlanFindUnique = vi.hoisted(() => vi.fn());
+const classPlanFindUnique = vi.hoisted(() => vi.fn());
 
-jest.mock("../../../lib/prisma", () => ({
+vi.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => transaction(...a),
@@ -18,12 +19,16 @@ jest.mock("../../../lib/prisma", () => ({
     classPlan: { findUnique: (...a: unknown[]) => classPlanFindUnique(...a) },
   },
 }));
-jest.mock("../../../lib/auth-server", () => ({
+vi.mock("../../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  getSession: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
 }));
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
 
 import {
@@ -38,7 +43,7 @@ import {
 const request = (body: unknown) =>
   ({ json: async () => body }) as unknown as Parameters<typeof webinarPatch>[0];
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("crud-with-plan PATCH refuses a cancel-shaped status", () => {
   it.each(["CANCELLED", "COMPLETED"])(

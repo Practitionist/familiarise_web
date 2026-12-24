@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * answer parses on the client.
  */
 
+import { afterEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { ReviewableSession } from "@/lib/reviews";
 
-const mockResolve = jest.fn();
-const mockList = jest.fn();
-jest.mock("@/lib/reviews", () => ({
+const mockResolve = vi.hoisted(() => vi.fn());
+const mockList = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/reviews", () => ({
   resolveReviewableSession: (...args: unknown[]) => mockResolve(...args),
   listReviewableSessions: (...args: unknown[]) => mockList(...args),
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({
     user: { id: "u_daniel", learnerProfileId: "ce_daniel" },
   }),
@@ -29,7 +30,7 @@ import { fetchReviewableSessions } from "@/components/reviews/reviewable-session
 const held: ReviewableSession = {
   appointmentId: "appt_held",
   expertProfileId: "cp_pending_verification",
-  consultantName: "Michael Anderson",
+  expertName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,
   appointmentType: "CONSULTATION",
@@ -47,16 +48,14 @@ const held: ReviewableSession = {
 };
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("resolves exactly the booking the form sits on", async () => {
   mockResolve.mockResolvedValue(held);
-  jest
-    .spyOn(global, "fetch")
-    .mockImplementation(async (input) =>
-      GET(new NextRequest(new URL(String(input), "http://localhost"))),
-    );
+  vi.spyOn(global, "fetch").mockImplementation(async (input) =>
+    GET(new NextRequest(new URL(String(input), "http://localhost"))),
+  );
 
   const rows = await fetchReviewableSessions({ appointmentId: "appt_held" });
 
@@ -69,7 +68,7 @@ it("resolves exactly the booking the form sits on", async () => {
   expect(rows).toEqual([
     {
       appointmentId: "appt_held",
-      consultantName: "Michael Anderson",
+      expertName: "Michael Anderson",
       title: "Career consultation",
       heldAt: "2026-11-10T05:30:00.000Z",
       profileIsPublic: false,

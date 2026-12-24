@@ -3,53 +3,56 @@
  * profile zone from the first (server) render, an anonymous viewer's browser
  * zone once mounted, each time labelled.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../fixtures/text-encoding";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { render } from "@testing-library/react";
 
-let mockSessionUser: { id: string; timezone: string } | null = null;
+let mockSessionUser: { id: string; timezone: string } | null = vi.hoisted(
+  () => null,
+);
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/explore/programs/plans/classes/plan-1",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: mockSessionUser ? { user: mockSessionUser } : null,
     isPending: false,
   }),
 }));
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("framer-motion", () => ({
+vi.mock("framer-motion", () => ({
   motion: {
     div: ({ children }: { children?: React.ReactNode }) => (
       <div>{children}</div>
     ),
   },
 }));
-jest.mock("@/app/explore/programs/plans/components/PlanDetailBody", () => ({
+vi.mock("@/app/explore/programs/plans/components/PlanDetailBody", () => ({
   PlanDetailBody: () => null,
 }));
-jest.mock("@/app/explore/programs/plans/components/CoHostList", () => ({
+vi.mock("@/app/explore/programs/plans/components/CoHostList", () => ({
   CoHostList: () => null,
   hasPublicExpertPage: () => false,
 }));
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   BuyerPrice: () => null,
   useBuyerPrice: () => ({ formatBuyerPriceLabel: () => "₹500" }),
 }));
-jest.mock("@/components/booking/GroupSessionDisclosure", () => ({
+vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
 }));
-jest.mock("@/components/booking/NotifyMeButton", () => ({
+vi.mock("@/components/booking/NotifyMeButton", () => ({
   NotifyMeButton: () => null,
 }));
-jest.mock("@/hooks/useRefreshOnViewerChange", () => ({
+vi.mock("@/hooks/useRefreshOnViewerChange", () => ({
   useRefreshOnViewerChange: () => undefined,
 }));
 
@@ -120,15 +123,15 @@ const text = (html: string) =>
 
 beforeEach(() => {
   // The browser zone is pinned before the fake clock, which also replaces Intl.
-  jest.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
     timeZone: "Asia/Kolkata",
   } as Intl.ResolvedDateTimeFormatOptions);
-  jest.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z") });
+  vi.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z") });
 });
 
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   mockSessionUser = null;
 });
 

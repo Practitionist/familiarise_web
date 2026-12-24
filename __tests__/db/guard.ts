@@ -34,7 +34,7 @@ export function assertDisposableDatabase(
     );
 }
 
-// Jest globalSetup: runs once, after next/jest has loaded .env and before any test connects.
+// Global setup: runs once, before any test connects.
 export default function globalSetup(): void {
   assertDisposableDatabase();
 }

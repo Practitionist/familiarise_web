@@ -5,6 +5,7 @@
  * the reconcile pass) leaves the seat held and unpaid, refunds nothing, writes one finding keyed on the gateway
  * payment id, and takes the order out of the reconcile pass so it is not read again.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-capture-doors";
 import { newId } from "../../../lib/ids/new-id";
 import prisma from "../../../lib/prisma";
@@ -45,7 +46,7 @@ const seatedOn = closeUnpaidSeatOrdersAfterAll();
 const MIN = 60_000;
 /** Names this run's left-behind orders apart from any other run's. */
 const seat0 = Date.now().toString(36);
-const gatewayReads = jest.fn(gatewayRest);
+const gatewayReads = vi.fn(gatewayRest);
 gatewayKeysForSuite(gatewayReads as typeof fetch);
 
 /**

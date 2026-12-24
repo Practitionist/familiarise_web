@@ -1,16 +1,25 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Confirming a trial reschedule moves the one released session in place onto
  * the proposal's single window and closes the proposal in the same
- * transaction; a consultant's proposal never auto-confirms; a window that is
+ * transaction; an expert's proposal never auto-confirms; a window that is
  * not the trial's length, too soon, outside open hours or taken writes
  * nothing. Each side may move a trial once.
  */
 
-const db = {
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
+const db = vi.hoisted(() => ({
   request: null as Record<string, unknown> | null,
   refusal: null as null | "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN",
   moved: 1,
@@ -20,73 +29,79 @@ const db = {
   proposalRowHeldMs: 0,
   /** The application clock once a test pins it; null leaves it real. */
   clockMs: null as number | null,
-};
+}));
 /** The first statement to touch the proposal's row waits out whoever holds it. */
 function waitForProposalRow() {
   if (db.clockMs !== null) db.clockMs += db.proposalRowHeldMs;
   db.proposalRowHeldMs = 0;
 }
-const lockProposalRow = jest.fn(async () => {
-  waitForProposalRow();
-  if (db.lockedProposal) return [db.lockedProposal];
-  return db.request
-    ? [{ status: db.request.status, expiresAt: db.request.expiresAt }]
-    : [];
-});
-const lockSessionRows = jest.fn(async () => 1);
-const closeConfirmedProposal = jest.fn(async () => {
-  waitForProposalRow();
-});
-const transitionOccurrenceCompletion = jest.fn(async () => db.moved);
-const release = jest.fn(async () => undefined);
-const lockTrialPick = jest.fn(async () => release);
-const lockTrialPickInTx = jest.fn(async () => undefined);
+const lockProposalRow = vi.hoisted(() =>
+  vi.fn(async () => {
+    waitForProposalRow();
+    if (db.lockedProposal) return [db.lockedProposal];
+    return db.request
+      ? [{ status: db.request.status, expiresAt: db.request.expiresAt }]
+      : [];
+  }),
+);
+const lockSessionRows = vi.hoisted(() => vi.fn(async () => 1));
+const closeConfirmedProposal = vi.hoisted(() =>
+  vi.fn(async () => {
+    waitForProposalRow();
+  }),
+);
+const transitionOccurrenceCompletion = vi.hoisted(() =>
+  vi.fn(async () => db.moved),
+);
+const release = vi.hoisted(() => vi.fn(async () => undefined));
+const lockTrialPick = vi.hoisted(() => vi.fn(async () => release));
+const lockTrialPickInTx = vi.hoisted(() => vi.fn(async () => undefined));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    rescheduleRequest: { findUnique: jest.fn(async () => db.request) },
-    expertProfile: { findUnique: jest.fn(async () => null) },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+    rescheduleRequest: { findUnique: vi.fn(async () => db.request) },
+    expertProfile: { findUnique: vi.fn(async () => null) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
-        rescheduleRequest: { findUnique: jest.fn(async () => null) },
+        rescheduleRequest: { findUnique: vi.fn(async () => null) },
         $queryRaw: (...a: unknown[]) => lockProposalRow(...(a as [])),
         $executeRaw: (...a: unknown[]) => lockSessionRows(...(a as [])),
       }),
     ),
   },
 }));
-jest.mock("../../lib/booking/reschedule-confirm", () => ({
+vi.mock("../../lib/booking/reschedule-confirm", () => ({
   closeConfirmedProposal: (...a: unknown[]) =>
     closeConfirmedProposal(...(a as [])),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
+vi.mock("../../lib/booking/transitions", () => ({
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...(a as [])),
 }));
-jest.mock("../../lib/trials/book-trial", () => ({
+vi.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockTrialPick(...(a as [])),
   lockTrialPickInTx: (...a: unknown[]) => lockTrialPickInTx(...(a as [])),
 }));
-jest.mock("../../lib/trials/slot-check", () => ({
-  trialWindowRefusal: jest.fn(async () => db.refusal),
+vi.mock("../../lib/trials/slot-check", () => ({
+  trialWindowRefusal: vi.fn(async () => db.refusal),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: jest.fn(
+vi.mock("../../utils/appointmentlock", () => ({
+  withAppointmentLock: vi.fn(
     async (_id: string, fn: (lock: unknown) => unknown) => fn({ key: "a" }),
   ),
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
+  LearnerBookingBusyError: class extends Error {},
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn(async () => []),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn(async () => []),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentRescheduledEmail: jest.fn(async () => []),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentRescheduledEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import {
@@ -135,17 +150,15 @@ function openRequest(overrides: Record<string, unknown> = {}) {
   };
 }
 
-let pinnedClock: jest.SpyInstance | null = null;
+let pinnedClock: MockInstance | null = null;
 /** Pins the application clock; only a wait for the proposal's row moves it. */
 function pinClock() {
   db.clockMs = Date.now();
-  pinnedClock = jest
-    .spyOn(Date, "now")
-    .mockImplementation(() => db.clockMs ?? 0);
+  pinnedClock = vi.spyOn(Date, "now").mockImplementation(() => db.clockMs ?? 0);
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.request = openRequest();
   db.refusal = null;
   db.moved = 1;
@@ -173,7 +186,7 @@ describe("proposedTrialWindow", () => {
 });
 
 describe("confirmTrialProposal", () => {
-  it("auto-confirms a consultee proposal: closes it and moves the session in place", async () => {
+  it("auto-confirms a learner proposal: closes it and moves the session in place", async () => {
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
@@ -202,7 +215,7 @@ describe("confirmTrialProposal", () => {
     );
     expect(lockTrialPick).toHaveBeenCalledWith(
       expect.objectContaining({
-        consulteeUserId: "u-learner",
+        learnerUserId: "u-learner",
         expertProfileId: "cp-1",
         startsAt: NEW_START,
       }),
@@ -210,18 +223,18 @@ describe("confirmTrialProposal", () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it("never auto-confirms a consultant's proposal", async () => {
+  it("never auto-confirms an expert's proposal", async () => {
     db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
       now: NOW,
     });
-    expect(out).toEqual({ confirmed: false, reason: "CONSULTANT_INITIATED" });
+    expect(out).toEqual({ confirmed: false, reason: "EXPERT_INITIATED" });
     expect(lockTrialPick).not.toHaveBeenCalled();
   });
 
-  it("the consultee's Accept confirms a consultant's proposal", async () => {
+  it("the learner's Accept confirms an expert's proposal", async () => {
     db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
@@ -291,7 +304,7 @@ describe("confirmTrialProposal", () => {
       proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 5_000))],
     });
     const realNow = Date.now.bind(Date);
-    const clock = jest.spyOn(Date, "now");
+    const clock = vi.spyOn(Date, "now");
     lockTrialPickInTx.mockImplementationOnce(async () => {
       // The slot lock is granted ten seconds later.
       const granted = realNow() + 10_000;
@@ -319,7 +332,7 @@ describe("confirmTrialProposal", () => {
       proposedTimes: [atom(new Date(NOW.getTime() + 24 * 3_600_000 + 60_000))],
     });
     const realNow = Date.now.bind(Date);
-    const clock = jest.spyOn(Date, "now");
+    const clock = vi.spyOn(Date, "now");
     lockTrialPickInTx.mockImplementationOnce(async () => {
       const granted = realNow() + 10_000;
       clock.mockImplementation(() => granted);
@@ -367,11 +380,10 @@ describe("confirmTrialProposal", () => {
     expect(out).toEqual({ confirmed: false, reason: "VALIDATION_FAILED" });
   });
 
-  it("a busy consultee key answers APPOINTMENT_BUSY and moves nothing", async () => {
-    const { ConsulteeBookingBusyError } = jest.requireMock(
-      "../../utils/appointmentlock",
-    );
-    lockTrialPick.mockRejectedValueOnce(new ConsulteeBookingBusyError());
+  it("a busy learner key answers APPOINTMENT_BUSY and moves nothing", async () => {
+    const { LearnerBookingBusyError } =
+      await import("../../utils/appointmentlock");
+    lockTrialPick.mockRejectedValueOnce(new LearnerBookingBusyError());
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
@@ -497,9 +509,9 @@ describe("a trial move that waits for its proposal's row", () => {
   });
 
   it("a closing write that finds the proposal closed answers no-longer-open and moves nothing", async () => {
-    const { AllocationConflictError } = jest.requireActual(
-      "../../utils/scheduling-engine/errors",
-    );
+    const { AllocationConflictError } = await vi.importActual<
+      typeof import("../../utils/scheduling-engine/errors")
+    >("../../utils/scheduling-engine/errors");
     closeConfirmedProposal.mockRejectedValueOnce(
       new AllocationConflictError("closed", "RESCHEDULE_NO_LONGER_OPEN"),
     );

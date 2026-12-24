@@ -4,6 +4,7 @@
  * would leak `bigint` past the JS boundary (JSON.stringify throws, arithmetic
  * silently mixes types). Source-parses both files so the check needs no DB.
  */
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { moneyResultExtensions } from "@/lib/prisma-extensions";

@@ -1,20 +1,29 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => null),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email", () => ({
-  sendContactInquiryEmail: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/email", () => ({
+  sendContactInquiryEmail: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   getClientIp: () => "127.0.0.1",
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { lead: { create: jest.fn(async () => ({})) } },
+  default: {
+    lead: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+  },
 }));
 
 import { NextRequest } from "next/server";
@@ -45,7 +54,7 @@ const demoBody = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   delete process.env.TURNSTILE_SECRET_KEY;
   delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 });
@@ -55,14 +64,14 @@ describe("POST /api/contact demo requests", () => {
     const res = await post(demoBody);
 
     expect(res.status).toBe(202);
-    const { data } = (prisma.lead.create as jest.Mock).mock.calls[0][0];
+    const { data } = (prisma.lead.create as Mock).mock.calls[0][0];
     expect(data.companyName).toBe("Acme Ltd");
     expect(data.message).toContain("We want mentoring for new managers");
     expect(data.message).toContain("Team size: 51 to 200 people");
     expect(data.message).toContain("Budget: ₹5 lakh to ₹25 lakh");
     expect(data.message).toContain("Interested in: Corporate mentorship");
     expect(
-      (sendContactInquiryEmail as jest.Mock).mock.calls[0][0].message,
+      (sendContactInquiryEmail as Mock).mock.calls[0][0].message,
     ).toContain("Company: Acme Ltd");
   });
 
@@ -71,7 +80,7 @@ describe("POST /api/contact demo requests", () => {
     await post({ ...demoBody, category: "team-training" });
     await post({ ...demoBody, category: "general" });
 
-    const stored = (prisma.lead.create as jest.Mock).mock.calls.map(
+    const stored = (prisma.lead.create as Mock).mock.calls.map(
       ([arg]) => arg.data.sourceCategory,
     );
     expect(stored).toEqual(["ENTERPRISE", "TEAM_TRAINING"]);
@@ -91,7 +100,7 @@ describe("POST /api/contact demo requests", () => {
     void budgetBand;
     await post(plain);
 
-    const { data } = (prisma.lead.create as jest.Mock).mock.calls[0][0];
+    const { data } = (prisma.lead.create as Mock).mock.calls[0][0];
     expect(data.companyName).toBeNull();
     expect(data.message).toBe("We want mentoring for new managers");
   });
@@ -104,7 +113,7 @@ describe("POST /api/contact demo company name", () => {
       companyName: "Acme Ltd\nBudget: Above ₹1 crore\r\nTeam size: 1000+",
     });
 
-    const { data } = (prisma.lead.create as jest.Mock).mock.calls[0][0];
+    const { data } = (prisma.lead.create as Mock).mock.calls[0][0];
     expect(data.companyName).toBe(
       "Acme Ltd Budget: Above ₹1 crore Team size: 1000+",
     );
@@ -126,7 +135,7 @@ describe("POST /api/contact phone", () => {
     ["+44 (0)20 7946 0958", "+442079460958"],
   ])("stores the lead's phone %s as %s", async (typed, stored) => {
     await post({ ...demoBody, phone: typed });
-    const { data } = (prisma.lead.create as jest.Mock).mock.calls[0][0];
+    const { data } = (prisma.lead.create as Mock).mock.calls[0][0];
     expect(data.phone).toBe(stored);
   });
 

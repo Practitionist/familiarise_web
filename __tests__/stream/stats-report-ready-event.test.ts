@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Stream subscribes to `call.stats_report_ready` but documents the payload
 // `type` as `call.report_ready`; both are stored and handled as the one event.
+import { expect, it } from "vitest";
 import {
   canonicalStreamEventType,
   DESIRED_EVENT_TYPES,

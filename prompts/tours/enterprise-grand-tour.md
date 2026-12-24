@@ -507,8 +507,8 @@ can inspect each in isolation.
 > **Closed — issue #710 (PR-1a).** `engagementsConsumed` is now
 > derived from the actual count of allocated slots
 > (`classInstance.appointments.length`) rather than hardcoded to 1.
-> An 8-week CLASS consumes 8 cap units, a 12-call SUBSCRIPTION lazy-
-> debits 1 per consultant allocation, and CONSULTATION/WEBINAR debit 1
+> An 8-week CLASS consumes 8 cap units, a 12-call MENTORSHIP lazy-
+> debits 1 per expert allocation, and CONSULTATION/WEBINAR debit 1
 > at checkout. LICENSE orgs (cap=null) remain unaffected. T.7.5 (next)
 > verifies the fix end-to-end and includes a BLOCK-overage drill.
 
@@ -724,7 +724,7 @@ ledger entries, reconcile invariant E, and BLOCK overage rejection.
 
 > Pick one:
 >
-> - `auto` — Use the existing CLASS plan from a seeded consultant (or
+> - `auto` — Use the existing CLASS plan from a seeded expert (or
 >   create a tiny tour CLASS via Supabase MCP with `totalSessions=8`).
 >   Have the tour learner book it via the marketplace flow. Watch the
 >   network tab for the checkout call.
@@ -782,8 +782,8 @@ booking succeed but `wasOverage=true` flagged on `BookingUtilization`.
 **Watch for.** Reconcile invariant E (T.26) — sum of
 `UsageLedgerEntry.engagementsConsumed` must equal
 `ProgramAssignment.engagementsUsed`. After this stop both values land
-at `N+8` and the invariant holds. SUBSCRIPTION plans use the lazy
-debit path (one engagement per consultant allocation) — covered by
+at `N+8` and the invariant holds. MENTORSHIP plans use the lazy
+debit path (one engagement per expert allocation) — covered by
 T.6's earlier debit pattern, no change needed here.
 
 ---
@@ -793,7 +793,7 @@ T.6's earlier debit pattern, no change needed here.
 **What we're about to do.** Create `tour-2026-04-25-invoice-seat`
 with `fundingSource=INVOICE`, `creditLimit=500000` (₹5000), and a
 LICENSED_SEAT Program. We'll skip the actual booking-and-accrual
-flow here (it requires a learner + a consultant + an availability
+flow here (it requires a learner + an expert + an availability
 slot). Instead we'll just observe the schema rows and confirm the
 dashboard shows "INVOICE — billed monthly" in the funding label.
 
@@ -858,7 +858,7 @@ guard from PR-1d through three steps:
 
 **Why it matters.** Issue #687's threat: a malicious INVOICE org
 books unlimited consultations, ghosts before the monthly invoice
-cuts, and the platform has already accrued real consultant
+cuts, and the platform has already accrued real expert
 payables. PR-1d closes both halves: the credit-limit gate at
 checkout caps cumulative exposure, and the PENDING_TRUST status
 holds earnings hostage until the org pays an invoice or an admin
@@ -1135,7 +1135,7 @@ stepping on each other.
 
 **What we're about to do.** Take `tour-2026-04-25-wallet-pool` (T.7,
 the IIT-students shape) and flip `canHost = true`. Add 2 EXPERT
-memberships pointing at fake `ConsultantProfile` rows we create via
+memberships pointing at fake `ExpertProfile` rows we create via
 Supabase MCP. Configure an `OrganizationPayoutAccount` and a
 `RateCard` (`platformBps=1000, orgBps=1000, expertBps=8000` —
 the standard 10/10/80 split). The org now sponsors student coaching
@@ -1195,7 +1195,7 @@ the Goldman-style flat-fee org) and flip `canHost = true`. Add 3
 EXPERT memberships. Same rate-card setup as T.10.5.
 
 **Real customer pattern.** Boston Consulting Group EMEA — flat
-license (~₹1.2 Cr/year) for internal coaching of 600 consultants
+license (~₹1.2 Cr/year) for internal coaching of 600 experts
 (consume side, cap=null) PLUS 25 senior partners listed as experts
 to external paying clients (host side, ~₹8L/month earnings, 80%
 to BCG via `OrganizationEarnings`).
@@ -1389,7 +1389,7 @@ read-only (or hidden entirely).
 ### T.14 — EXPERT lens
 
 **What we're about to do.** Create a tour EXPERT (this requires the
-user to also have a `ConsultantProfile` — see
+user to also have an `ExpertProfile` — see
 `prisma/seedFiles/1a-create-users.ts` for the pattern). Sign in as
 that user, navigate to `/dashboard/organization/<acmeId>`, and
 expect the entry router to land them on `/my-arrangement` — the
@@ -1407,12 +1407,12 @@ data was buried with no UI surface.
 
 **Drive.**
 
-> Pick one (analogous to T.12, but also create a `ConsultantProfile`
+> Pick one (analogous to T.12, but also create an `ExpertProfile`
 > for the user via Supabase MCP). Then navigate to
 > `/dashboard/organization/<acmeId>` and confirm the URL ends up at
 > `/my-arrangement`.
 
-**Verify.** OrgMembership row + `ConsultantProfile` row exist for the
+**Verify.** OrgMembership row + `ExpertProfile` row exist for the
 tour expert. The /my-arrangement page renders three sections: payout
 arrangement (SELF or ORGANIZATION), revenue split (Platform / Org /
 You percentages), and a recent-earnings table (empty if the expert
@@ -1447,11 +1447,11 @@ own ProgramAssignment rows, never other members'.
 **Drive.**
 
 > Pick one (analogous to T.12; LEARNER also needs a
-> `ConsulteeProfile` for the booking flow to work). Then navigate
+> `LearnerProfile` for the booking flow to work). Then navigate
 > to `/dashboard/organization/<acmeId>` and confirm the URL ends up
 > at `/my-program`.
 
-**Verify.** OrgMembership row + `ConsulteeProfile` row exist for the
+**Verify.** OrgMembership row + `LearnerProfile` row exist for the
 tour learner. The /my-program page renders the assignment grid (or
 an empty state if the LEARNER hasn't been assigned to any Program
 yet — that's expected for a fresh tour learner; the page must not
@@ -1574,7 +1574,7 @@ dual-entry behavior (in-dashboard `/create` vs unbranded
 
 **Watch for.**
 
-- A non-OrgWorkspace user (regular CONSULTANT or CONSULTEE without an
+- A non-OrgWorkspace user (regular EXPERT or LEARNER without an
   `OrgWorkspaceProfile`) hitting `/dashboard/organization` should be
   redirected to `/dashboard` (NOT `/dashboard/org-workspace/<id>/home`,
   because they have no profile). They navigate between orgs via the
@@ -1969,7 +1969,7 @@ eligibility probe → batch create → process state machine. Verify the
 
 The 3-way split itself is unchanged — bps snapshotting in
 `OrganizationEarnings.platformBpsApplied / orgBpsApplied /
-consultantBpsApplied` still keeps a rate-card rotation from
+expertBpsApplied` still keeps a rate-card rotation from
 retroactively rewriting history.
 
 **Coverage.** Closes #700 (LED-4), Part of #713 (item 2). Verifies
@@ -2120,7 +2120,7 @@ should name the offending assignment count.
 
 **What we're about to do.** Sign in as a user who's a member of
 multiple orgs (any of the tour learners we created in T.15 — they're
-all members of Acme). Navigate to the consultant or consultee
+all members of Acme). Navigate to the expert or learner
 dashboard. Find the OrgContextFilter dropdown. Switch between
 "Personal", "Org: tour-2026-04-25-acme", and "All". Observe the
 appointment list change as the filter changes.
@@ -2136,7 +2136,7 @@ analytics get muddied. The component is at
 
 > Pick one:
 >
-> - `auto` — Navigate to the consultant dashboard, take_snapshot
+> - `auto` — Navigate to the expert dashboard, take_snapshot
 >   to find the filter combobox, click each option, take snapshot
 >   between each.
 > - `manual` — Same.

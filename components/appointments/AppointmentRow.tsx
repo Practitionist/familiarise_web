@@ -24,7 +24,7 @@ import { timeRangeParts } from "@/lib/time/time-range";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -39,7 +39,7 @@ interface AppointmentRowProps {
   sponsoredLabel?: string | null;
   onOpen?: (vm: AppointmentVM) => void;
   highlighted?: boolean;
-  /** Consultant Requests URL: pre-confirmation rows link there (#1527). */
+  /** Expert Requests URL: pre-confirmation rows link there. */
   requestsHref?: string;
   registerRef?: (el: HTMLDivElement | null) => void;
 }
@@ -138,10 +138,13 @@ export function AppointmentRow({
                 {formatRole(vm.collaboratorRole)}
               </span>
             )}
-            {vm.meta && <span className="truncate">{vm.meta}</span>}
-            {endedLine && endedLine !== vm.meta && (
-              <span className="truncate">{endedLine}</span>
+            {/* An end line wraps: its money comes last. */}
+            {vm.meta && (
+              <span className={endedLine === vm.meta ? undefined : "truncate"}>
+                {vm.meta}
+              </span>
             )}
+            {endedLine && endedLine !== vm.meta && <span>{endedLine}</span>}
             {vm.group && (
               <span className="shrink-0 font-medium text-foreground/80">
                 {groupProgressLabel(vm.group)}

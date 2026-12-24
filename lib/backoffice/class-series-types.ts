@@ -6,6 +6,8 @@ export interface ClassSeriesView {
   appointmentId: string;
   title: string;
   status: string;
+  /** Whether the class's own status still allows a cancel. */
+  cancellable: boolean;
   /** The series ledger; the host-miss times stay on the server. */
   series: Omit<SeriesLedger, "hostMissAts">;
   reliability: { active: boolean; since: string | null };

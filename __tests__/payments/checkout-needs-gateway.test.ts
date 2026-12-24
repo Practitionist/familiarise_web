@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,6 +13,7 @@
  * that decision, so pinning it pins the fix for all four checkout pages.
  */
 
+import { describe, expect, it } from "vitest";
 import { checkoutNeedsGateway } from "@/app/checkout/plans/utils";
 
 describe("checkoutNeedsGateway", () => {

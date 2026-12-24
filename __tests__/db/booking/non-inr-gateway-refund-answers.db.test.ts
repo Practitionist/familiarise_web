@@ -4,21 +4,24 @@
  * job's poll of a stored refund and its reservation match both leave the
  * refund pending and uncascaded.
  */
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_dbtier";
 process.env.RAZORPAY_SECRET = "dbtier-secret";
 
-const mockSdk = {
-  refundsFetch: jest.fn(),
-  paymentRefunds: jest.fn(),
-};
-jest.mock("razorpay", () => ({
+const mockSdk = vi.hoisted(() => ({
+  refundsFetch: vi.fn(),
+  paymentRefunds: vi.fn(),
+}));
+vi.mock("razorpay", () => ({
   __esModule: true,
-  default: jest.fn().mockImplementation(() => ({
-    refunds: { fetch: (...a: unknown[]) => mockSdk.refundsFetch(...a) },
-    payments: {
-      fetchMultipleRefund: (...a: unknown[]) => mockSdk.paymentRefunds(...a),
-    },
-  })),
+  default: vi.fn().mockImplementation(function () {
+    return {
+      refunds: { fetch: (...a: unknown[]) => mockSdk.refundsFetch(...a) },
+      payments: {
+        fetchMultipleRefund: (...a: unknown[]) => mockSdk.paymentRefunds(...a),
+      },
+    };
+  }),
 }));
 
 import { seedCapturedConsultation } from "./harness-discovery";
@@ -27,12 +30,18 @@ import prisma from "../../../lib/prisma";
 import { HOUR_MS } from "./harness";
 import { quietRefundDiscovery } from "../../fixtures/quiet-discovery";
 
-jest.mock("../../../lib/payments/discovery/refund-discovery", () => ({
+vi.mock("../../../lib/payments/discovery/refund-discovery", () => ({
   discoverGatewayRefunds: async () => quietRefundDiscovery(),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
@@ -72,7 +81,7 @@ const stateOf = (id: string) =>
   });
 
 beforeEach(async () => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // Other suites' pending refunds leave the run's oldest-first cohort.
   await prisma.refund.updateMany({
     where: { status: "PENDING" },
@@ -84,13 +93,15 @@ it.each(["USD", ""])(
   "a stored refund the gateway reports processed in %j stays pending",
   async (currency) => {
     const refund = await pendingRefund(`rfnd_dbtier_${randomUUID()}`);
-    mockSdk.refundsFetch.mockImplementation(async (id: string) => ({
-      id,
-      amount: 1_000,
-      currency,
-      status: "processed",
-      notes: {},
-    }));
+    mockSdk.refundsFetch.mockImplementation(async function (id: string) {
+      return {
+        id,
+        amount: 1_000,
+        currency,
+        status: "processed",
+        notes: {},
+      };
+    });
 
     const run = await reconcilePendingRefunds({ limit: 1 });
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,23 +8,26 @@
  * payer's email, and only on the detail route.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
+  captureException: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     dispute: {
-      findMany: jest.fn(async () => []),
-      findUnique: jest.fn(async () => ({
-        id: "0193a8b2-0000-7000-8000-0000000000d1",
-      })),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "0193a8b2-0000-7000-8000-0000000000d1",
+        };
+      }),
+      count: vi.fn(async () => 0),
     },
   },
 }));
@@ -36,11 +39,11 @@ import { GET as listDisputes } from "../../app/api/admin/disputes/route";
 import { GET as readDispute } from "../../app/api/admin/disputes/[disputeId]/route";
 
 const asRole = (role: "STAFF" | "ADMIN") =>
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     session: { user: { id: `${role}-1`, role } },
   });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("dispute views by role", () => {
   it.each(["STAFF", "ADMIN"] as const)(
@@ -50,7 +53,7 @@ describe("dispute views by role", () => {
       await listDisputes(
         new NextRequest("http://localhost/api/admin/disputes?state=won"),
       );
-      const { select } = (prisma.dispute.findMany as jest.Mock).mock.calls
+      const { select } = (prisma.dispute.findMany as Mock).mock.calls
         .map(([args]) => args)
         .find((args) => args.take);
       expect(select).not.toHaveProperty("evidence");
@@ -73,8 +76,7 @@ describe("dispute views by role", () => {
         }),
       },
     );
-    const { select } = (prisma.dispute.findUnique as jest.Mock).mock
-      .calls[0][0];
+    const { select } = (prisma.dispute.findUnique as Mock).mock.calls[0][0];
     expect(select).not.toHaveProperty("evidence");
     expect(select).not.toHaveProperty("internalNotes");
     expect(select.evidenceSubmittedAt).toBe(true);
@@ -91,8 +93,7 @@ describe("dispute views by role", () => {
         }),
       },
     );
-    const { select } = (prisma.dispute.findUnique as jest.Mock).mock
-      .calls[0][0];
+    const { select } = (prisma.dispute.findUnique as Mock).mock.calls[0][0];
     expect(select.evidence).toBe(true);
     expect(select).not.toHaveProperty("internalNotes");
     expect(select.payment.select.user.select.email).toBe(true);

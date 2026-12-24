@@ -1,59 +1,101 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
-jest.mock(
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock(
   "@/lib/prisma",
-  () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).prismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/stream-client",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").streamClientModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).streamClientModule,
 );
-jest.mock("@/lib/stream/chat-channel/desired-state", () =>
-  jest.requireActual("../fixtures/chat-channel-harness").desiredStateModule(),
+vi.mock("@/lib/stream/chat-channel/desired-state", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+      "../fixtures/chat-channel-harness",
+    )
+  ).desiredStateModule(),
 );
-jest.mock("@/lib/stream/chat-channel/marks", () =>
-  jest.requireActual("../fixtures/chat-channel-harness").marksModule(),
+vi.mock("@/lib/stream/chat-channel/marks", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+      "../fixtures/chat-channel-harness",
+    )
+  ).marksModule(),
 );
-jest.mock(
+vi.mock(
   "@/actions/stream/chat/user.action",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .userAction,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.userAction,
 );
-jest.mock(
+vi.mock(
   "@/lib/stream/system-message",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .systemMessage,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.systemMessage,
 );
-jest.mock(
+vi.mock(
   "@/lib/cron/with-cron-lock",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules.cronLock,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.cronLock,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/standing-finding",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules.standing,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.standing,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/report",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules.report,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.report,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/run-failures",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .runFailures,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.runFailures,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-helpers",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .authHelpers,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.authHelpers,
 );
 
 import {
@@ -434,8 +476,8 @@ describe("a delete Stream reports failed", () => {
     const result = await reconcileChatChannels();
 
     const [reporter] = fakes.breakerReporters as {
-      add: jest.Mock;
-      flush: jest.Mock;
+      add: Mock;
+      flush: Mock;
     }[];
     expect(reporter.add).toHaveBeenCalledTimes(2);
     expect(reporter.flush).toHaveBeenCalledTimes(1);

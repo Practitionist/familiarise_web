@@ -3,6 +3,7 @@
  * hours are all valid, it asks which days, says which of them already have
  * hours that will be replaced, and copies only once the expert confirms.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
@@ -22,7 +23,7 @@ const copyButton = (day: string) =>
   });
 
 function renderWeek(weeklySlots: SlotsType = WEEK) {
-  const onCopyDay = jest.fn();
+  const onCopyDay = vi.fn();
   render(<AvailabilityEditor {...editorProps({ weeklySlots, onCopyDay })} />);
   return onCopyDay;
 }

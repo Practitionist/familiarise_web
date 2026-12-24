@@ -4,20 +4,21 @@
  * hold. These pin how the two hand off without contradicting each other.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
-    client: { userID: "me", channel: jest.fn() },
-    setActiveChannel: jest.fn(),
+    client: { userID: "me", channel: vi.fn() },
+    setActiveChannel: vi.fn(),
   }),
 }));
-jest.mock("../../components/chat/ChatPaneContext", () => ({
-  useChatPane: () => ({ openConversation: jest.fn() }),
+vi.mock("../../components/chat/ChatPaneContext", () => ({
+  useChatPane: () => ({ openConversation: vi.fn() }),
 }));
-jest.mock("next/image", () => ({ __esModule: true, default: () => null }));
+vi.mock("next/image", () => ({ __esModule: true, default: () => null }));
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -43,10 +44,12 @@ const consultation = (
 });
 
 function respondWith(rows: unknown[]) {
-  const fetchMock = jest.fn(async () => ({
-    ok: true,
-    json: async () => rows,
-  }));
+  const fetchMock = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => rows,
+    };
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
@@ -65,7 +68,7 @@ async function type(value: string) {
 
 async function settle() {
   await act(async () => {
-    jest.advanceTimersByTime(350);
+    vi.advanceTimersByTime(350);
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -74,7 +77,7 @@ async function settle() {
 const input = () => host.querySelector("input") as HTMLInputElement;
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -83,14 +86,14 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("handing the term to the sidebar", () => {
   it("reports every keystroke at once, without waiting for the debounce", async () => {
     respondWith([]);
-    const onTermChange = jest.fn();
+    const onTermChange = vi.fn();
     await act(async () =>
       root.render(<ChannelSearch onTermChange={onTermChange} />),
     );
@@ -102,7 +105,7 @@ describe("handing the term to the sidebar", () => {
 
   it("clears the term from the clear button", async () => {
     respondWith([]);
-    const onTermChange = jest.fn();
+    const onTermChange = vi.fn();
     await act(async () =>
       root.render(<ChannelSearch onTermChange={onTermChange} />),
     );
@@ -164,7 +167,7 @@ describe("handing off to the list", () => {
 describe("closing", () => {
   it("an outside click closes the dropdown but keeps the term", async () => {
     respondWith([consultation("Karl Marx", "dm-karl")]);
-    const onTermChange = jest.fn();
+    const onTermChange = vi.fn();
     await act(async () =>
       root.render(<ChannelSearch onTermChange={onTermChange} />),
     );
@@ -199,7 +202,7 @@ describe("closing", () => {
 
   it("Escape empties the search", async () => {
     respondWith([consultation("Karl Marx", "dm-karl")]);
-    const onTermChange = jest.fn();
+    const onTermChange = vi.fn();
     await act(async () =>
       root.render(<ChannelSearch onTermChange={onTermChange} />),
     );

@@ -3,11 +3,12 @@
  *
  * Provides factories and fixtures for:
  * - Time slots (30-min, 1-hour, multi-hour)
- * - Subscription plans & subscriptions
+ * - Mentorship plans & mentorships
  * - Appointments with slot records
- * - Consultant availability (weekly & custom)
+ * - Expert availability (weekly & custom)
  */
 
+import { vi } from "vitest";
 import { ScheduleType, DayOfWeek } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
@@ -124,34 +125,34 @@ export function makeWeekOfAvailability(
   return slots;
 }
 
-// ─── Subscription / Plan Mocks ──────────────────────────────────────────────
+// ─── Mentorship / Plan Mocks ──────────────────────────────────────────────
 
-export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
+export function makeMentorshipPlan(overrides: Record<string, unknown> = {}) {
   return {
     id: "plan-1",
     title: "Test Plan",
     sessionsPerWeek: 2,
     sessionDurationInHours: 1,
     durationInMonths: 1,
-    // #1766 — the entitlement a row without `sessionsTotal` falls back to.
+    // The entitlement a row without `sessionsTotal` falls back to.
     totalSessions: 8,
     ...overrides,
   };
 }
 
-/** The purchase-frozen Subscription columns a row sold before the freeze carries. */
+/** The purchase-frozen Mentorship columns a row sold before the freeze carries. */
 export const SOLD_TERMS_DEFAULTS = {
   sessionsPerWeek: null,
   sessionMinutes: null,
   sessionsRefunded: 0,
 };
 
-export function makeSubscription(overrides: Record<string, unknown> = {}) {
+export function makeMentorship(overrides: Record<string, unknown> = {}) {
   return {
     id: "sub-1",
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00.000Z"), // Monday
     schedulingPeriodEndsAt: new Date("2025-02-02T23:59:59.000Z"), // Sunday
-    mentorshipPlan: makeSubscriptionPlan(),
+    mentorshipPlan: makeMentorshipPlan(),
     ...SOLD_TERMS_DEFAULTS,
     requestedBy: {
       user: { name: "Test User", id: "user-1" },
@@ -163,7 +164,7 @@ export function makeSubscription(overrides: Record<string, unknown> = {}) {
 // ─── Appointment Mocks ──────────────────────────────────────────────────────
 
 /**
- * #1554 — one held call is ONE occurrence row spanning its 30-minute
+ * One held call is ONE occurrence row spanning its 30-minute
  * intervals, so a list of interval starts collapses into a single row from the
  * earliest start to the latest start plus one interval.
  */
@@ -191,20 +192,20 @@ export function makeAppointmentWithSlots(
 // ─── Prisma Mock Factory ────────────────────────────────────────────────────
 
 export function makeMockPrisma(
-  subscriptionData: unknown = null,
+  mentorshipData: unknown = null,
   appointmentData: unknown[] = [],
 ) {
   return {
     mentorship: {
-      findUnique: jest.fn().mockResolvedValue(subscriptionData),
+      findUnique: vi.fn().mockResolvedValue(mentorshipData),
     },
     appointment: {
-      findMany: jest.fn().mockResolvedValue(appointmentData),
-      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue(appointmentData),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
-    // #1554 — the validator counts occurrence rows, so flatten the wrappers.
+    // The validator counts occurrence rows, so flatten the wrappers.
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue(
+      findMany: vi.fn().mockResolvedValue(
         (appointmentData as { id: string; occurrences?: object[] }[]).flatMap(
           (appointment) =>
             (appointment.occurrences ?? []).map((occurrence) => ({
@@ -217,9 +218,9 @@ export function makeMockPrisma(
   } as unknown as PrismaLike;
 }
 
-// ─── Consultant Mock Data ───────────────────────────────────────────────────
+// ─── Expert Mock Data ───────────────────────────────────────────────────
 
-export function makeConsultantData(overrides: Record<string, unknown> = {}): {
+export function makeExpertData(overrides: Record<string, unknown> = {}): {
   userId: string;
   scheduleType: string;
   availabilityWindowsWeekly: unknown[];
@@ -227,7 +228,7 @@ export function makeConsultantData(overrides: Record<string, unknown> = {}): {
   timezone?: string;
 } {
   return {
-    userId: "consultant-user-1",
+    userId: "expert-user-1",
     scheduleType: ScheduleType.WEEKLY,
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],

@@ -22,7 +22,7 @@ The separate ADMIN booking-remediation panel requires a start, end and reason. T
 
 `maintenance-booking-remediation` runs one booking per fifteen-minute slice under its own fail-closed cron lease. It is a financial job, held in DEGRADED/OFFLINE; requests can be queued during maintenance and execute after recovery. Failed items retain their error and attempt count and rotate behind unattempted items. One booking every fifteen minutes gives four scheduled attempts per hour; a twenty-booking request can require five hours without additional authorized manual slices, before any refund relay/gateway delay. Inspect item age and pending count; a successful slice does not establish that the request finished.
 
-The worker retains the existing whole-booking cancellation/refund policy. An overlapping recurring booking may affect sessions outside the selected interval; the panel states this before confirmation. Cancellation uses the domain CAS transitions. Refund-owed markers, trial tombstones, notification outboxes and subscription extension commit with the booking transaction. The canonical refund retry and notification relays deliver these obligations after commit. A crash before an item completion mark replays the domain CAS safely and does not extend a subscription twice.
+The worker retains the existing whole-booking cancellation/refund policy. An overlapping recurring booking may affect sessions outside the selected interval; the panel states this before confirmation. Cancellation uses the domain CAS transitions. Refund-owed markers, trial tombstones, notification outboxes and mentorship extension commit with the booking transaction. The canonical refund retry and notification relays deliver these obligations after commit. A crash before an item completion mark replays the domain CAS safely and does not extend a mentorship twice.
 
 ## Recovery and deployment
 
@@ -40,7 +40,7 @@ The automatic whole-booking cancellation path currently supports at most eight l
 
 Larger bookings remain unsupported by this maintenance action and require a separately reviewed cancellation procedure. No ready large-roster procedure is implied. An oversized queued booking remains pending with a visible error while other items can rotate; it must not be marked completed, partially cancelled or silently dropped. Verify supported-size execution against the deployed runtime before using this action operationally.
 
-Tests that mock `@sentry/nextjs` and assert captures also mock `@sentry/core` with `jest.requireMock("@sentry/nextjs")`. Native workers and framework handlers then use the same asserted telemetry functions.
+Tests that mock `@sentry/nextjs` and assert captures also mock `@sentry/core` with `vi.importMock("@sentry/nextjs")`. Native workers and framework handlers then use the same asserted telemetry functions.
 
 ## Job history and messaging retention
 

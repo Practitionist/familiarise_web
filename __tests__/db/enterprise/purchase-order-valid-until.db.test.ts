@@ -2,6 +2,7 @@
  * A purchase order valid until 31 December (a DATE) draws through the whole of
  * that IST day and lapses at 00:00 IST on 1 January, on any session zone.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { drawCoveringPurchaseOrder } from "../../../lib/payments/billing/purchase-order-draw";

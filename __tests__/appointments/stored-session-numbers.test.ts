@@ -1,6 +1,7 @@
 // Invariant: a class session is named by its stored number, and the live row
 // that shares a missed session's number is its make-up.
 
+import { describe, expect, it } from "vitest";
 import { buildSessionsFromAppointment } from "@/app/explore/programs/plans/schedule-utils";
 import {
   storedSessionNumbers,

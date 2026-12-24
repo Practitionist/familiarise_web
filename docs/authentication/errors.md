@@ -1,12 +1,12 @@
 # Auth errors: what a customer is told
 
-| Field         | Value                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Status        | Live                                                                                                                                  |
-| Audience      | Engineers changing auth pages or minting auth refusals                                                                                |
-| Last reviewed | 2026-10-10                                                                                                                            |
-| Source        | `lib/labels/auth-errors.ts`                                                                                                           |
-| Tests         | `__tests__/auth/auth-error-catalog.test.ts`, `__tests__/auth/auth-errors.test.ts`, `__tests__/auth/auth-error-callback-codes.test.ts` |
+| Field         | Value                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status        | Live                                                                                                                                                                                 |
+| Audience      | Engineers changing auth pages or minting auth refusals                                                                                                                               |
+| Last reviewed | 2026-10-10                                                                                                                                                                           |
+| Source        | `lib/labels/auth-errors.ts`                                                                                                                                                          |
+| Tests         | `__tests__/auth/auth-error-catalog.test.ts`, `__tests__/auth/auth-errors.test.ts`, `__tests__/auth/auth-error-callback-codes.test.ts`, `__tests__/auth/sending-stop-screens.test.ts` |
 
 ## 1. The rules
 
@@ -19,7 +19,13 @@
    for developers. `humanizeAuthError` maps a code or a status to our own copy
    and never echoes `error.message` (it reads the message only to pick a field
    out of a `VALIDATION_ERROR`).
-3. **One file owns every sentence.** `lib/labels/auth-errors.ts` is the whole
+3. **The client hands over dates, not strings.** BetterAuth's client turns every
+   ISO string in an answer into a `Date` before we see it, so a schema that
+   reads one from an auth error accepts a `Date` (the sending stop's `until`).
+   Test it through `authClient`, as
+   `__tests__/auth/sending-stop-screens.test.ts` does, never with
+   `res.json()`.
+4. **One file owns every sentence.** `lib/labels/auth-errors.ts` is the whole
    catalog: types, entries, flow overrides and the humanizer. There is no
    separate codes file and no generated union.
 

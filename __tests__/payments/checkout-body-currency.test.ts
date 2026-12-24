@@ -3,6 +3,7 @@
  * stale client's `displayCurrency` is stripped by the route's schema like any
  * other unknown key, so it neither refuses the checkout nor reaches the server.
  */
+import { expect, it } from "vitest";
 import { checkoutSchema, createCheckoutData } from "@/schemas/checkout";
 
 const seat = {

@@ -1,15 +1,16 @@
 /**
  * A 1:1 session, request or trial starts at most 90 days ahead. Every door a
  * buyer or an expert places a 1:1 through refuses a later start with the same
- * sentence; a subscription's plan weeks follow their own period rule.
+ * sentence; a mentorship's plan weeks follow their own period rule.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 
 import { ScheduleType } from "@prisma/client";
 import type { ZodSafeParseResult } from "zod";
 
-import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import { refusalCopyFor } from "@/lib/booking/allocation/refusal-copy";
 import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { isTerminalSlotRefusal } from "@/lib/errors/classification/payment-error-classification";
@@ -32,10 +33,10 @@ const window = (start: Date) => ({
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(NOW);
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("slotStartRefusal", () => {
   it("refuses a start 90 days and 30 minutes ahead, and accepts one exactly 90 days ahead", () => {
@@ -110,7 +111,7 @@ describe("the buyer's doors", () => {
         },
       }),
     });
-    const fetchMock = jest.fn();
+    const fetchMock = vi.fn();
     global.fetch = fetchMock;
     const end = new Date(pastHorizon.getTime() + HALF_HOUR);
 
@@ -125,7 +126,7 @@ describe("the buyer's doors", () => {
   });
 
   it("checkout's re-ask keeps a one-hour session whose start is inside the horizon", async () => {
-    const fetchMock = jest.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
         data: {
@@ -153,14 +154,14 @@ describe("the buyer's doors", () => {
 
 describe("the allocator's validator", () => {
   const validate = (
-    eventType: "consultation" | "subscription",
+    eventType: "consultation" | "mentorship",
     start: Date,
     atoms = 1,
   ) =>
     new ScheduleValidationService({
-      appointment: { findMany: jest.fn().mockResolvedValue([]) },
-      appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
-      mentorship: { findUnique: jest.fn().mockResolvedValue(null) },
+      appointment: { findMany: vi.fn().mockResolvedValue([]) },
+      appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
+      mentorship: { findUnique: vi.fn().mockResolvedValue(null) },
     } as never).validate(
       eventType,
       "event-1",
@@ -196,8 +197,8 @@ describe("the allocator's validator", () => {
     expect(past.errors[0]).toMatch(/^\[TOO_FAR\] 1 time/);
   });
 
-  it("never refuses a subscription time for the horizon", async () => {
-    const result = await validate("subscription", pastHorizon);
+  it("never refuses a mentorship time for the horizon", async () => {
+    const result = await validate("mentorship", pastHorizon);
     expect(result.errors.some((e) => e.startsWith("[TOO_FAR]"))).toBe(false);
   });
 });

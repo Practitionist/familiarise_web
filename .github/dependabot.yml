@@ -208,7 +208,8 @@ updates:
       testing:
         patterns:
           - "@testing-library/*"
-          - "jest*"
+          - "vitest"
+          - "@vitest/*"
         update-types:
           - "minor"
           - "patch"

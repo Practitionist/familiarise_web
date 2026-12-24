@@ -3,6 +3,7 @@
  * a refusal can name a time as the page does. The bodies are read back through
  * the allocate route's own schema.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import {
   act,
@@ -13,16 +14,16 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+vi.mock("@/components/dashboard/ConfirmDialog", () => ({
   // Answers "outside your hours" with yes.
   ConfirmDialog: ({ onConfirm }: { onConfirm: () => void }) => (
     <button onClick={onConfirm}>Confirm</button>
   ),
 }));
-jest.mock("@/hooks/use-now-tick", () => ({
+vi.mock("@/hooks/use-now-tick", () => ({
   useNowTick: () => new Date("2027-03-01T12:00:00.000Z"),
 }));
 
@@ -36,7 +37,7 @@ import { allocationRequestSchema } from "@/schemas/slotAllocation/validationSche
 const CLASS_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 const ATOM = 30 * 60 * 1000;
 const START = Date.UTC(2030, 5, 12, 4, 30);
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 /** The body the allocate route would act on, or undefined while none was sent. */
 const sentBody = () => {
@@ -48,12 +49,14 @@ const sentBody = () => {
 
 beforeEach(() => {
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string) => ({
-    ok: !String(url).endsWith("/allocate"),
-    status: String(url).endsWith("/allocate") ? 409 : 200,
-    headers: { get: () => null },
-    json: async () => ({ data: {} }),
-  }));
+  fetchMock.mockImplementation(async function (url: string) {
+    return {
+      ok: !String(url).endsWith("/allocate"),
+      status: String(url).endsWith("/allocate") ? 409 : 200,
+      headers: { get: () => null },
+      json: async () => ({ data: {} }),
+    };
+  });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
@@ -62,7 +65,7 @@ function Grid() {
   const value = useEventSlotAllocation({
     eventType: "class",
     eventId: CLASS_ID,
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 1,
     startDate: new Date(Date.UTC(2030, 5, 10)),
@@ -102,13 +105,13 @@ it("the weekly pattern's save", async () => {
     <QueryClientProvider client={new QueryClient()}>
       <ClassPatternScheduler
         classId={CLASS_ID}
-        consultantId="cp-1"
+        expertId="cp-1"
         zone="America/New_York"
         sessionMinutes={30}
         totalSessions={1}
         sessionsPerWeek={1}
         hasSessions={false}
-        onSaved={jest.fn()}
+        onSaved={vi.fn()}
       />
     </QueryClientProvider>,
   );

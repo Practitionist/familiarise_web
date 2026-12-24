@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,12 +8,13 @@
  * and 500 sentences, and the Sentry subsystem each family has always used.
  */
 
-const mockGetSession = jest.fn();
-const mockCapture = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCapture(...a),
 }));
 
@@ -31,8 +32,8 @@ const answer = async (response: Response) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 describe("planRouteFailure", () => {
@@ -43,17 +44,17 @@ describe("planRouteFailure", () => {
 
   it("answers 404 for a vanished row, naming the plan, and reports nothing", async () => {
     expect(
-      await answer(planRouteFailure(gone, "subscription plan", "updating")),
+      await answer(planRouteFailure(gone, "mentorship plan", "updating")),
     ).toEqual({
       status: 404,
-      json: { error: "Subscription plan not found" },
+      json: { error: "Mentorship plan not found" },
     });
     expect(mockCapture).not.toHaveBeenCalled();
   });
 
   it.each([
     ["consultation plan", "bookings", "fetching", "fetching"],
-    ["subscription plan", "plans", "deleting", "deleting"],
+    ["mentorship plan", "plans", "deleting", "deleting"],
     ["consultation plan", "bookings", "archiving", "updating"],
   ] as const)(
     "reports a %s failure once under %s and answers 500 for %s",
@@ -121,9 +122,9 @@ describe("planOwnedByUser", () => {
 });
 
 describe("openPlanEdit", () => {
-  const open = (load: jest.Mock) =>
+  const open = (load: Mock) =>
     openPlanEdit({
-      noun: "subscription plan",
+      noun: "mentorship plan",
       verb: "update",
       planId: Promise.resolve("sp-1"),
       load,
@@ -132,7 +133,7 @@ describe("openPlanEdit", () => {
 
   it("loads nothing for a caller who is not signed in", async () => {
     mockGetSession.mockResolvedValue(null);
-    const load = jest.fn();
+    const load = vi.fn();
 
     const out = await open(load);
 
@@ -143,7 +144,7 @@ describe("openPlanEdit", () => {
 
   it("loads the plan by the id from the params and hands back the owner's session and plan", async () => {
     mockGetSession.mockResolvedValue({ user: { id: "u1" } });
-    const load = jest.fn().mockResolvedValue({ owner: "u1" });
+    const load = vi.fn().mockResolvedValue({ owner: "u1" });
 
     const out = await open(load);
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,19 @@
  * signed-in admin's own address, read from the session, with no reason asked.
  */
 
-const mockBatchUpsert = jest.fn();
-const mockBatchSend = jest.fn();
-const mockDeliver = jest.fn();
-const mockMembers = jest.fn();
-const mockOpsLog = jest.fn(
-  async (_args: { data: Record<string, unknown> }) => ({ id: "ops_1" }),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockBatchUpsert = vi.hoisted(() => vi.fn());
+const mockBatchSend = vi.hoisted(() => vi.fn());
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockMembers = vi.hoisted(() => vi.fn());
+const mockOpsLog = vi.hoisted(() =>
+  vi.fn(async function (_args: { data: Record<string, unknown> }) {
+    return { id: "ops_1" };
+  }),
 );
-const mockUserFind = jest.fn();
+const mockUserFind = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     newsletterMailingListMember: {
@@ -26,7 +29,7 @@ jest.mock("@/lib/prisma", () => ({
     consentArtifact: { findMany: async () => [] },
     emailBatchOutbox: {
       upsert: (...args: unknown[]) => mockBatchUpsert(...args),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     user: { findUnique: (...args: unknown[]) => mockUserFind(...args) },
     opsActionLog: {
@@ -34,11 +37,11 @@ jest.mock("@/lib/prisma", () => ({
     },
   },
 }));
-const mockRole = { current: "ADMIN" };
-jest.mock("@/lib/auth-helpers", () => {
+const mockRole = vi.hoisted(() => ({ current: "ADMIN" }));
+vi.mock("@/lib/auth-helpers", async () => {
   const { NextResponse } =
-    jest.requireActual<typeof import("next/server")>("next/server");
-  const { hasBackofficePermission } = jest.requireActual<
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
     typeof import("@/lib/auth/backoffice-permissions")
   >("@/lib/auth/backoffice-permissions");
   return {
@@ -56,8 +59,8 @@ jest.mock("@/lib/auth-helpers", () => {
         : { error: NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }) },
   };
 });
-jest.mock("@/lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("@/lib/email", () => ({
   SENDERS: { newsletter: "Familiarise <news@familiarise.test>" },
   getResendClient: () => ({
     batch: {
@@ -68,21 +71,23 @@ jest.mock("@/lib/email", () => ({
     },
   }),
 }));
-jest.mock("@/lib/email/deliver", () => ({
+vi.mock("@/lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
 }));
-jest.mock("@/lib/email/suppression", () => ({
-  ...jest.requireActual("@/lib/email/suppression"),
+vi.mock("@/lib/email/suppression", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/email/suppression")>(
+    "@/lib/email/suppression",
+  )),
   findSuppressed: async () => new Set(),
 }));
-jest.mock("@/lib/email/delivery-guard", () => ({
+vi.mock("@/lib/email/delivery-guard", () => ({
   heldRecipientDomain: () => null,
 }));
-jest.mock("@/lib/retry/provider-window", () => ({
+vi.mock("@/lib/retry/provider-window", () => ({
   UNSETTLED: { in: ["PENDING", "RETRY"] },
-  stampFirstAttempt: jest.fn(),
+  stampFirstAttempt: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/admin/newsletter/broadcast/route";
@@ -100,13 +105,13 @@ function post(body: unknown) {
 }
 
 const sentTo = () =>
-  mockDeliver.mock.calls.map(([email]: [{ to: string }]) => email.to);
+  (mockDeliver.mock.calls as [{ to: string }][]).map(([email]) => email.to);
 
 const message = { subject: "Launch", htmlBody: "<p>Hello</p>" };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
   mockRole.current = "ADMIN";
   mockBatchUpsert.mockResolvedValue({ id: "batch_1" });
   mockUserFind.mockResolvedValue({ email: "Admin@Familiarise.test" });

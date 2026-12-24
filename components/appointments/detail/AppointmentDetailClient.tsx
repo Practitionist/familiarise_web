@@ -94,7 +94,7 @@ import {
 } from "@/lib/appointments/seat-payments";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getOccurrenceVMJoinState,
   isDeadOccurrence,
   isDeliberateEnd,
@@ -115,8 +115,8 @@ import {
   storedSessionNumbers,
   makeUpOf,
 } from "@/lib/appointments/stored-session-numbers";
-import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
-import { useSubscriptionDropActions } from "./SubscriptionDropControls";
+import { useMentorshipReturnActions } from "./MentorshipReturnControls";
+import { useMentorshipDropActions } from "./MentorshipDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
 import { sessionTakesRating } from "@/components/appointments/SessionTimeline";
 import { SessionAttendance } from "./SessionAttendance";
@@ -163,7 +163,7 @@ const SCHEDULE_KEYS = new Set([
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
-// Decline (consultant) instead.
+// Decline (expert) instead.
 const POST_APPROVAL = new Set<BookingStateKind>([
   "CONFIRMED",
   "AWAITING_ALLOCATION",
@@ -278,7 +278,7 @@ function RatingsUnavailable({ onRetry }: { onRetry: () => void }) {
 /**
  * The rating of a single-sitting booking's one session, in the header's
  * primary slot once the Sessions card is folded away. Same gates as the
- * session row: stars only where a rating would be accepted, the consultant
+ * session row: stars only where a rating would be accepted, the expert
  * reads what it scored and sets nothing.
  */
 function SoleSessionRating({
@@ -289,12 +289,12 @@ function SoleSessionRating({
 }: {
   appointmentId: string;
   session: AppointmentVM["occurrences"][number];
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   feedback: ReturnType<typeof useSessionFeedback>;
 }) {
   const rating = feedback.ratings[session.occurrenceId] ?? null;
   const canRate = feedback.rateable.has(session.occurrenceId);
-  const readOnly = role !== "consultee" || !canRate;
+  const readOnly = role !== "learner" || !canRate;
   if (rating === null && readOnly) return null;
   return (
     <div className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-1.5 text-xs">
@@ -318,17 +318,17 @@ function SoleSessionRating({
 
 interface AppointmentDetailClientProps {
   appointmentId: string;
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   adapter: AppointmentActionAdapter;
   backHref: string;
   /** This booking's Documents workspace and Recording details pages in the viewer's tree. */
   resourceHrefs: ResourceHrefs;
-  /** Consultant-only: participants management link resolver. */
+  /** Expert-only: participants management link resolver. */
   participantsHref?: (detail: TAppointmentDetail) => string | null;
   joinWindowMs?: number;
-  /** Consultant-only: the dashboard whose Requests/allocate pages answer a request. */
-  consultantId?: string;
-  /** Extra buttons for the header action row, e.g. the consultee's Book again / Add to calendar. */
+  /** Expert-only: the dashboard whose Requests/allocate pages answer a request. */
+  expertId?: string;
+  /** Extra buttons for the header action row, e.g. the learner's Book again / Add to calendar. */
   renderExtraActions?: (
     vm: AppointmentVM,
     actions: { openChat: (target: AppointmentChatTarget) => void },
@@ -349,7 +349,7 @@ export function AppointmentDetailClient({
   resourceHrefs,
   participantsHref,
   joinWindowMs,
-  consultantId,
+  expertId,
   renderExtraActions,
   renderNotices,
   supportRequestsBase,
@@ -376,7 +376,7 @@ export function AppointmentDetailClient({
     refetch,
   } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
 
-  // The consultant's two actions on an unpaid approval, which only a 1:1 can be;
+  // The expert's two actions on an unpaid approval, which only a 1:1 can be;
   // the callout reads the 429 / 409 answers off the ApiResponseError these throw.
   const requestPath = detail?.appointment.consultation
     ? `/api/bookings/consultations/${detail.appointment.consultation.id}`
@@ -399,7 +399,7 @@ export function AppointmentDetailClient({
         detail,
         role,
         new Date(),
-        consultantId,
+        expertId,
         session?.user?.id ?? null,
       )
     : null;
@@ -459,17 +459,17 @@ export function AppointmentDetailClient({
     () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
     [classSessions],
   );
-  const returnActions = useSubscriptionReturnActions({
+  const returnActions = useMentorshipReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsReturned: detail?.appointment.mentorship?.sessionsReturned ?? 0,
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultee" &&
+      role === "learner" &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
-  const dropActions = useSubscriptionDropActions({
+  const dropActions = useMentorshipDropActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsDropped:
@@ -477,7 +477,7 @@ export function AppointmentDetailClient({
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultant" &&
+      role === "expert" &&
       !operatorView &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
@@ -543,9 +543,7 @@ export function AppointmentDetailClient({
   // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    (role === "consultee" ||
-      !consultantId ||
-      vm.expertProfileId === consultantId);
+    (role === "learner" || !expertId || vm.expertProfileId === expertId);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -580,7 +578,7 @@ export function AppointmentDetailClient({
       names,
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
-    role === "consultant" ? "EXPERT" : "LEARNER",
+    role === "expert" ? "EXPERT" : "LEARNER",
     // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
@@ -595,7 +593,7 @@ export function AppointmentDetailClient({
   // "Review reschedule request" list affordance would only link back here.
   // "Report issue" opens the same per-appointment support thread as the
   // "Get help" button beside it — one entry point on this page.
-  // #1675 — "Cancel booking" only from CONFIRMED on: the consultant answers
+  // "Cancel booking" only from CONFIRMED on: the expert answers
   // a request with Decline, and the payer's exit from one is a withdrawal.
   const overflow = adapter
     .overflowItems(vm)
@@ -607,7 +605,7 @@ export function AppointmentDetailClient({
         item.key !== SERIES_MOVE_KEY,
     )
     .filter(
-      (item) => item.key !== "cancel" || postApproval || role === "consultee",
+      (item) => item.key !== "cancel" || postApproval || role === "learner",
     )
     // A hold whose pay window closed is over; the sweep ends it.
     .filter(
@@ -633,16 +631,22 @@ export function AppointmentDetailClient({
     vm.kind === "CLASS" && vm.group?.scheduled !== undefined
       ? { ...vm.group, scheduled: vm.group.scheduled }
       : null;
+  // A class counts by session number, as its list row does; a plan by its entitlement.
+  const groupTotal = vm.group?.total ?? 0;
+  const done =
+    vm.kind === "CLASS" && vm.group?.completed
+      ? ` · ${vm.group.completed} completed`
+      : "";
   const groupCountLine = hostClassGroup
     ? hostClassCountLine(hostClassGroup)
-    : usesSessionProgress
+    : usesSessionProgress && vm.kind === "MENTORSHIP"
       ? presentation.sessionProgress
-      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+      : `${groupTotal} session${groupTotal === 1 ? "" : "s"}${done}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
   ].filter((fact): fact is string => Boolean(fact));
-  // The consultant's answer to a request, through the Requests page's own
+  // The expert's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
     detail.appointment.consultation ?? detail.appointment.mentorship;
@@ -650,7 +654,7 @@ export function AppointmentDetailClient({
     ? AppointmentsType.CONSULTATION
     : AppointmentsType.MENTORSHIP;
   const decision =
-    role === "consultant" && request && consultantId
+    role === "expert" && request && expertId
       ? {
           request: {
             id: request.id,
@@ -663,8 +667,8 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
-          requestsHref: `/dashboard/consultant/${consultantId}/requests`,
+          allocateHref: `/dashboard/expert/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
+          requestsHref: `/dashboard/expert/${expertId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
               queryKey: ["appointment-detail", appointmentId],
@@ -705,7 +709,7 @@ export function AppointmentDetailClient({
   // live proposal; the card is the answer surface "Awaiting schedule
   // confirmation" never offered.
   const openProposal = detail.appointment.rescheduleRequests?.[0] ?? null;
-  const showSeatSummary = role === "consultant" && isGroup;
+  const showSeatSummary = role === "expert" && isGroup;
   // Which side of a 1:1 the viewer is a party to; an operator is neither.
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
@@ -843,9 +847,9 @@ export function AppointmentDetailClient({
     !!vm.group && vm.group.total > 0 && postApproval && !usesSessionProgress;
   const hasDetails =
     vm.kind === "TRIAL" || !!sponsoredBy || vm.collaborators.length > 0;
-  // A one-sitting consultee booking has nothing for a main column once the
+  // A one-sitting learner booking has nothing for a main column once the
   // header carries its session, so its cards flow as one grid instead.
-  const compactLayout = !!soleSession && role === "consultee";
+  const compactLayout = !!soleSession && role === "learner";
   // The other party's wall clock for the next session, when their zone is
   // known and differs, so neither side has to convert a time in their head.
   const counterpartZone = (() => {
@@ -854,12 +858,12 @@ export function AppointmentDetailClient({
       user: { id: string; timezone?: string | null };
     }>;
     if (isGroup) {
-      return role === "consultee"
+      return role === "learner"
         ? (seats.find((s) => s.role === "EXPERT")?.user.timezone ?? null)
         : null;
     }
     const other = seats.filter((s) =>
-      role === "consultee" ? s.role === "EXPERT" : s.role === "LEARNER",
+      role === "learner" ? s.role === "EXPERT" : s.role === "LEARNER",
     );
     return other.length === 1 ? (other[0].user.timezone ?? null) : null;
   })();
@@ -878,7 +882,7 @@ export function AppointmentDetailClient({
   // The next session's Join lives in the Next up panel the whole time: live
   // once the join window opens, and until then a disabled button that says
   // when it opens, so nobody hunts for it at the last minute.
-  const joinWindow = joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
+  const joinWindow = joinWindowMs ?? LEARNER_JOIN_WINDOW_MS;
   const joinOpensAt = anchorSession
     ? new Date(anchorSession.startsAt.getTime() - joinWindow)
     : null;
@@ -892,9 +896,13 @@ export function AppointmentDetailClient({
     vm.bucket !== "cancelled" &&
     now.getTime() < joinOpensAt.getTime();
 
+  // With nothing upcoming the anchor is the last session held, whatever tab the booking is in.
+  const lastHeld =
+    vm.bucket === "past" ||
+    (!!anchorSession && isOccurrenceOver(anchorSession, now));
   const heroCaption = canJoinNow
     ? "Your session is open"
-    : vm.bucket === "past"
+    : lastHeld
       ? "Last session"
       : isGroup || (vm.group?.total ?? 0) > 1
         ? "Next session"
@@ -941,7 +949,7 @@ export function AppointmentDetailClient({
   // Move every session 24 h or more away to a new weekly pattern: a sold class
   // with one to move. An unsold class is re-planned with Timings.
   const seriesMove =
-    role === "consultant" &&
+    role === "expert" &&
     classControls &&
     classSeriesMovable(vm, detail.appointment.occurrences, now) &&
     detail.appointment.class &&
@@ -1006,7 +1014,7 @@ export function AppointmentDetailClient({
           renderSessionExtra={(session) => {
             // The host side sees who attended each session.
             const attendance =
-              role === "consultant" ? (
+              role === "expert" ? (
                 <SessionAttendance
                   appointmentId={session.appointmentId ?? appointmentId}
                   occurrenceId={session.occurrenceId}
@@ -1021,7 +1029,7 @@ export function AppointmentDetailClient({
             // above explains instead.
             if (sessionFeedback.isError) return attendance;
             if (!sessionTakesRating(session)) return attendance;
-            if (role === "consultee" && !canRate && rating === null) {
+            if (role === "learner" && !canRate && rating === null) {
               return attendance;
             }
             return (
@@ -1032,8 +1040,8 @@ export function AppointmentDetailClient({
                   bookingAppointmentId={appointmentId}
                   occurrenceId={session.occurrenceId}
                   existingRating={rating}
-                  // Only the attendee sets a rating; the consultant reads it.
-                  readOnly={role !== "consultee" || !canRate}
+                  // Only the attendee sets a rating; the expert reads it.
+                  readOnly={role !== "learner" || !canRate}
                 />
               </>
             );
@@ -1096,7 +1104,7 @@ export function AppointmentDetailClient({
     </Section>
   );
 
-  const participantsCard = role === "consultant" && rosterVisible && (
+  const participantsCard = role === "expert" && rosterVisible && (
     <Section
       title={
         participants.length > 0
@@ -1251,10 +1259,10 @@ export function AppointmentDetailClient({
                 </p>
               )}
             </div>
-            {role === "consultee" && isGroup && (
+            {role === "learner" && isGroup && (
               <SeatTrailNote appointmentId={appointmentId} />
             )}
-            {(paidReceipt || role === "consultee") && (
+            {(paidReceipt || role === "learner") && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                 {paidReceipt && (
                   <a
@@ -1267,7 +1275,7 @@ export function AppointmentDetailClient({
                     View receipt
                   </a>
                 )}
-                {role === "consultee" && (
+                {role === "learner" && (
                   <button
                     type="button"
                     className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -1451,7 +1459,7 @@ export function AppointmentDetailClient({
           pending={pendingRow}
           onPay={payHref ? openPendingPayment : undefined}
           exitSeries={
-            role === "consultee" && detail.appointment.class && viewerId
+            role === "learner" && detail.appointment.class && viewerId
               ? {
                   appointmentId,
                   exit: (quote) =>
@@ -1470,7 +1478,7 @@ export function AppointmentDetailClient({
           }
           decision={decision}
           awaitingPayment={
-            role === "consultant" && requestPath
+            role === "expert" && requestPath
               ? {
                   reminderExpiresAt: detail.reminderExpiresAt,
                   remind: remindMutation.mutateAsync,
@@ -1697,10 +1705,10 @@ export function AppointmentDetailClient({
               />
             )}
             {/* The review route decides whether this learner may review this session. */}
-            {role === "consultee" && (
+            {role === "learner" && (
               <SessionReviewCard
                 appointmentId={appointmentId}
-                consultantName={vm.counterpart.name}
+                expertName={vm.counterpart.name}
               />
             )}
             {sessionsCard}

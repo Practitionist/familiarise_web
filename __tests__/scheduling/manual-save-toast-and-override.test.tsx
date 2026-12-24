@@ -2,17 +2,18 @@
  * What a hand-placed save says and sends: a partial save names the sessions
  * still to be placed, and the override goes out only when the host asks for it.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import { act, render } from "@testing-library/react";
 
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
 
-const mockToast = jest.fn();
-const mockManualAllocate = jest.fn();
-jest.mock("@/components/ui/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+const mockManualAllocate = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/lib/scheduling/allocationAlgorithms", () => ({
+vi.mock("@/lib/scheduling/allocationAlgorithms", () => ({
   AllocationAlgorithms: {
     manualAllocate: (...args: unknown[]) => mockManualAllocate(...args),
   },
@@ -40,9 +41,9 @@ function Probe({
   mentorship,
 }: Readonly<{ allowOverride?: boolean; mentorship?: boolean }>) {
   const value = useEventSlotAllocation({
-    eventType: mentorship ? "subscription" : "consultation",
+    eventType: mentorship ? "mentorship" : "consultation",
     eventId: "event-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     ...(mentorship
       ? {
           sessionDurationInHours: 1,

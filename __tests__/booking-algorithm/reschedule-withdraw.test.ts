@@ -5,10 +5,11 @@
  * a WITHDRAWAL restores the booking, a DECLINE does not. Both end the same
  * request, but they mean opposite things — the initiator no longer wants the
  * move, versus the other party not agreeing to it. Collapsing them would leave
- * a consultee who was declined silently back where they started with no
+ * a learner who was declined silently back where they started with no
  * pending request, and would make the audit trail unable to say who ended it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   RESCHEDULE_ALLOWED_FROM,
   RESCHEDULE_OPEN_STATUSES,

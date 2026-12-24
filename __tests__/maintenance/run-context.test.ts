@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   adminActorId,
   currentRun,
@@ -16,8 +17,8 @@ import {
 import { emitTelemetryLog } from "../../lib/observability/betterstack-telemetry";
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 describe("run context", () => {
@@ -70,11 +71,13 @@ describe("run context", () => {
     process.env.ENABLE_BETTERSTACK_TELEMETRY = "true";
     process.env.BETTERSTACK_SOURCE_TOKEN = "tok";
     process.env.BETTERSTACK_INGEST_URL = "https://in.example.test";
-    jest.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const statuses = [202, 402, 503];
-    global.fetch = jest.fn(async () => ({
-      status: statuses.shift() ?? 403,
-    })) as never;
+    global.fetch = vi.fn(async function () {
+      return {
+        status: statuses.shift() ?? 403,
+      };
+    }) as never;
     const result = await withRunContext({ trigger: "CRON" }, async () => {
       for (let i = 0; i < 4; i++) {
         void emitTelemetryLog({ level: "warn", message: "x" });

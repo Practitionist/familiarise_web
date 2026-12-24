@@ -3,20 +3,41 @@
  * after it: Redis that answers, the cron lease run in place, live payouts on, a balance that covers the
  * run, and the RazorpayX client. A suite imports it first; it imports nothing itself.
  */
-jest.doMock("../../../lib/redis", () =>
-  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
+import { vi } from "vitest";
+vi.doMock("../../../lib/redis", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).redisOpenMock(),
 );
-jest.doMock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
+vi.doMock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).cronLeaseMock(),
 );
-jest.doMock("../../../lib/feature-flags", () =>
-  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
+vi.doMock("../../../lib/feature-flags", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).livePayoutsMock(),
 );
-jest.doMock("../../../lib/payments/payouts/balance-preflight", () =>
-  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
+vi.doMock("../../../lib/payments/payouts/balance-preflight", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).balanceCoversMock(),
 );
-jest.doMock("../../../lib/payments/payouts/razorpay-payouts", () =>
-  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
+vi.doMock("../../../lib/payments/payouts/razorpay-payouts", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
+    )
+  ).razorpayXMock(),
 );
 
 export {};

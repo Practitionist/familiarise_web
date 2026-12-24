@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,

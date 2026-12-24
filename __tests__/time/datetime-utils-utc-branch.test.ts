@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,7 +10,7 @@
  * `new Date(`${dateStr}T${timeStr}:00`)`. An ES date-time form with no offset
  * designator is a LOCAL-TIME form: it is read in the host's own zone. So the one
  * branch whose name promised an absolute answer was the only branch that
- * depended on the machine — and every consultant whose profile timezone failed
+ * depended on the machine — and every expert whose profile timezone failed
  * to resolve landed in it, because the settings form and the onboarding wizard
  * both fall back to the literal string "UTC" (`timezone || "UTC"`). On a host
  * that is not UTC their whole week was published shifted by the host's offset,
@@ -23,6 +23,7 @@
  * ISO string would have passed on the CI host either way; these would not.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   convertTimezoneToUtc,
   convertTimezoneToUtcWithOvernight,
@@ -138,7 +139,7 @@ describe('the "UTC" branch agrees with the general path', () => {
 describe("no zone is answered by a different rule from the others", () => {
   it("an unusable zone is still a failed conversion, not a silent zero", () => {
     // The refactor leans on this: `formatSlotsForApi` decides between "omit this
-    // row" and "throw at the consultant" purely by whether it got "" (#1125),
+    // row" and "throw at the expert" purely by whether it got "",
     // and its suite pins that an unresolvable zone throws rather than saves less.
     expect(convertTimezoneToUtc("09:00", DATES[1], "Not/AZone")).toBe("");
     expect(
@@ -211,9 +212,9 @@ describe("an overnight end lands one day after its start", () => {
 
 // ─── 4. The write path the fallback actually feeds ──────────────────────────
 
-describe("a consultant whose zone did not resolve publishes their own hours", () => {
+describe("an expert whose zone did not resolve publishes their own hours", () => {
   it('the weekly row stores the typed minutes when the fallback is "UTC"', () => {
-    // `timezone || "UTC"` in `use-consultant-settings-form` and in the onboarding
+    // `timezone || "UTC"` in `use-expert-settings-form` and in the onboarding
     // wizard is the whole reason this branch was load-bearing, and a weekly row
     // carries nothing but this minute-of-day — so a host shift here is a
     // published availability nobody can book.

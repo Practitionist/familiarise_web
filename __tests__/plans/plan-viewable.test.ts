@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isPlanViewable } from "@/lib/api/plans/visibility";
 
 /**
@@ -6,8 +7,8 @@ import { isPlanViewable } from "@/lib/api/plans/visibility";
  * holding its id and an archived plan still rendered a working page.
  */
 describe("isPlanViewable", () => {
-  const noMembership = jest.fn(async () => false);
-  const hasMembership = jest.fn(async () => true);
+  const noMembership = vi.fn(async () => false);
+  const hasMembership = vi.fn(async () => true);
 
   beforeEach(() => {
     noMembership.mockClear();
@@ -117,12 +118,12 @@ describe("isPlanViewable", () => {
 });
 
 /**
- * Owner preview. A consultant may open their own DRAFT or archived offering at
+ * Owner preview. An expert may open their own DRAFT or archived offering at
  * the REAL detail URL, so "preview" is the actual page rather than a second
  * renderer that can drift from it. Nobody else's access changes.
  */
 describe("isPlanViewable — owner preview", () => {
-  const noMembership = jest.fn(async () => false);
+  const noMembership = vi.fn(async () => false);
 
   const ownedPlan = (over: Record<string, unknown> = {}) =>
     ({
@@ -150,7 +151,7 @@ describe("isPlanViewable — owner preview", () => {
     ).resolves.toBe(true);
   });
 
-  it("does not widen anything for a different consultant", async () => {
+  it("does not widen anything for a different expert", async () => {
     await expect(
       isPlanViewable(ownedPlan(), "user-2", noMembership, "cp-2"),
     ).resolves.toBe(false);

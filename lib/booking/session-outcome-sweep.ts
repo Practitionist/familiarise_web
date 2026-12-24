@@ -104,7 +104,7 @@ import {
   readOverlappingOutages,
   toOutageWindows,
 } from "./outage-windows";
-import { confirmConsultantNoShow } from "./consultant-no-show";
+import { confirmExpertNoShow } from "./expert-no-show";
 import {
   applyPlanNoShowTx,
   finishPlanNoShow,
@@ -126,11 +126,9 @@ import {
 } from "./outcome-notices";
 import { isId } from "@/schemas/common/id";
 import { lockBookingPayments } from "./plan-advances";
+import { settleCancelledClassMissTx } from "./cancelled-class-miss";
 import { oweReleasedSeats } from "./released-seat-outage";
-import {
-  lockPlanTranches,
-  settleSubscriptionCycle,
-} from "./subscription-cycle";
+import { lockPlanTranches, settleMentorshipCycle } from "./mentorship-cycle";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
@@ -465,7 +463,7 @@ async function writeSlotOutcomeTransaction(
       // A plan's cycle settles with the verdict that may close it: its tranche dates, bell and required email.
       const cycle =
         count > 0 && plan
-          ? await settleSubscriptionCycle(tx, {
+          ? await settleMentorshipCycle(tx, {
               appointmentId: slot.appointmentId,
               now,
             })
@@ -493,7 +491,7 @@ async function writeSlotOutcomeTransaction(
         },
         {
           rows: txResult.cycle?.emails ?? [],
-          emailType: "SUBSCRIPTION_RENEWED",
+          emailType: "MENTORSHIP_RENEWED",
         },
         ...(txResult.voided?.emails ?? []),
       ],
@@ -729,7 +727,7 @@ async function buildSeatMissedRecordingBell(
   const { slot, seat, planTitle, zone } = args;
   const profileId = seat.user.learnerProfile?.id ?? null;
   const recordingUrl = profileId
-    ? personalHref("consultee", profileId, "recordings")
+    ? personalHref("learner", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
   return stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SESSION_MISSED_RECORDING,
@@ -1165,9 +1163,9 @@ function isStrongVerdict(
 }
 
 export interface OutcomeConfirmRun {
-  /** Stamped confirmed this run, the consultant no-shows claimed among them. */
+  /** Stamped confirmed this run, the expert no-shows claimed among them. */
   confirmed: number;
-  /** Consultant no-shows confirmed and claimed: cancelled, refund owed and driven, strike written. */
+  /** Expert no-shows confirmed and claimed: cancelled, refund owed and driven, strike written. */
   claimed: number;
   /** Strong no-show proposals whose booking no longer meets the detector's rules: left for ops. */
   declined: number;
@@ -1343,11 +1341,13 @@ async function confirmClassVoid(
 ): Promise<boolean> {
   const seatEmail = await prepareClassVoidEmail(row.appointmentId, row.id, now);
   const voided = await prisma.$transaction(async (tx) => {
+    await lockBookingPayments(tx, row.appointmentId);
     const { count } = await tx.appointmentOccurrence.updateMany({
       where: confirmGuard(where, row),
       data: { outcomeConfirmedAt: now },
     });
     if (count === 0) return null;
+    await settleCancelledClassMissTx(tx, row.id);
     return onClassVoidConfirmed(tx, {
       appointmentId: row.appointmentId,
       occurrenceId: row.id,
@@ -1440,7 +1440,7 @@ const confirmVerb = (row: {
   if (row.hostMiss) return "confirm the expert's absence";
   return row.planNoShow
     ? "confirm the plan no-show"
-    : "claim the consultant no-show";
+    : "claim the expert no-show";
 };
 
 /** Judges one page and confirms its strong verdicts that are closed or agreed and not disputed. */
@@ -1544,7 +1544,7 @@ async function confirmPage(
         else if (result === "outage") run.weak++;
         continue;
       }
-      const result = await confirmConsultantNoShow(row.id, {
+      const result = await confirmExpertNoShow(row.id, {
         now,
         guard: confirmGuard(where, row),
         // Another proposed session of the booking is cancelled with this one only when this page judged it strong, closed or agreed, and undisputed too.

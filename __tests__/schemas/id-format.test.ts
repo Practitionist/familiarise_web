@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** One id rule for the whole app: a uuid of any version passes; a cuid or anything else does not. */
+import { describe, expect, it } from "vitest";
 import { idSchema, isId } from "@/schemas/common/id";
 
 const CUID = "cjld2cyuq0000t3rmniod1foy";
@@ -20,7 +21,7 @@ describe("isId / idSchema", () => {
     CUID,
     "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU",
     "not-a-uuid",
-    "consultant-1",
+    "expert-1",
     "qa2186_w6",
     "' OR 1=1 --",
     `${UUID_V7}x`,

@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The friend offer names the order floor and that a low-priced session can earn less, from config alone. */
+import { expect, it } from "vitest";
 import { welcomeOfferText } from "@/lib/referrals/promo-math";
 
 const inr = (paise: number) => `₹${paise / 100}`;

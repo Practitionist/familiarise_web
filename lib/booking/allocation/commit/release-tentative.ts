@@ -9,7 +9,6 @@ import {
 } from "@/utils/scheduling-engine/types";
 import type { FreedWindow } from "@/lib/booking/class-series";
 import { TWENTY_FOUR_HOURS_IN_MS } from "@/utils/scheduling-engine/slotTimeUtils";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 
@@ -47,7 +46,7 @@ export async function deleteExistingAppointments(
   // reuse: its @unique event FK is still taken, so a fresh create would P2002.
   reusableAppointmentId?: string;
 }> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const whereClause = {
     [`${relationField}Id`]: eventId,
   } as Prisma.AppointmentWhereInput;
@@ -71,7 +70,7 @@ export async function deleteExistingAppointments(
     const deletedAppointmentIds: string[] = [];
     // The learners seated on the appointments being emptied. A group event's
     // enrolment lives only on AppointmentParticipant and createAppointments
-    // seats just the consultant, so reconnectEnrolledUsers re-seats these.
+    // seats just the expert, so reconnectEnrolledUsers re-seats these.
     const enrolledUserIdSet = new Set<string>();
     const freed: { ordinal: number; startsAt: Date; endsAt: Date }[] = [];
     for (const appointment of appointments) {

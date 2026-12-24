@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it } from "vitest";
 import {
   countV4Mints,
   findV4Violations,

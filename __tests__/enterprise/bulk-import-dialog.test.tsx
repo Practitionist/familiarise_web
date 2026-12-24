@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   act,
@@ -19,8 +20,8 @@ import {
 } from "@/schemas/organizations";
 
 // Desktop layout: the modal and the table render as dialog and table.
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-const fetchMock = jest.fn();
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+const fetchMock = vi.fn();
 
 function answer(body: Partial<BulkImportResponse>) {
   return {
@@ -254,8 +255,8 @@ describe("BulkImportDialog continues a large import", () => {
 });
 
 describe("BulkImportDialog waits for a first entry still being sent", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
   const stillSending = () =>
     answer({
@@ -264,7 +265,7 @@ describe("BulkImportDialog waits for a first entry still being sent", () => {
     });
   const settle = (ms: number) =>
     act(async () => {
-      await jest.advanceTimersByTimeAsync(ms);
+      await vi.advanceTimersByTimeAsync(ms);
     });
 
   it("asks again after a pause under the same import, and finishes", async () => {

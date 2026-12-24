@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * read: one cached result shows the earlier price just before the 30-day
  * deadline and drops it just after, and the price history never leaves the reader.
  */
-const mockFindMany = jest.fn();
-const cachedRuns = { count: 0 };
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const cachedRuns = vi.hoisted(() => ({ count: 0 }));
 
-jest.mock("server-only", () => ({}));
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("server-only", () => ({}));
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
 // One stored result, kept as JSON as the data cache keeps it.
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache:
     <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
     async (...args: A): Promise<R> => {
@@ -27,8 +28,8 @@ jest.mock("next/cache", () => ({
       return JSON.parse(mockStore[key]) as R;
     },
 }));
-const mockStore: Record<string, string> = {};
-jest.mock("../../lib/prisma", () => ({
+const mockStore: Record<string, string> = vi.hoisted(() => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {
@@ -71,16 +72,16 @@ beforeEach(() => {
     },
   ]);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("applies the 30-day deadline when the cached cards are read, not when they were stored", async () => {
   const query = parseProductsQuery({});
-  jest.useFakeTimers({ now: deadline - 60_000 });
+  vi.useFakeTimers({ now: deadline - 60_000 });
   const before = await listPublicDigitalProducts(query);
   expect(before.items[0].struckPricePaise).toBe(80_000);
   expect(before.items[0].struckUntil).toBe(new Date(deadline).toISOString());
 
-  jest.setSystemTime(deadline + 60_000);
+  vi.setSystemTime(deadline + 60_000);
   const after = await listPublicDigitalProducts(query);
   expect(after.items[0].struckPricePaise).toBeNull();
   expect(after.items[0].struckUntil).toBeNull();

@@ -152,6 +152,10 @@ The wire changes with the value. The session `role`, every JSON `role` of a user
 
 Sessions: the cookie cache is off, so Better Auth rebuilds `session.user.role` from the user row on every request and no session needs a reset. A tab opened before the deploy keeps its old bundle until it reloads. An onboarding draft saved before the deploy whose JSON payload carries `role: "CONSULTEE"` is quarantined, not restored: `ONBOARDING_DRAFT_PAYLOAD_VERSION` moves from 1 to 2, so the reader discards the old payload and the wizard says the answers did not come back.
 
+### The post-cutover sweep, word 2
+
+The sweep moved what the pre-cutover scope left behind: code identifiers, file and folder names, the dashboard and API URLs (`/dashboard/learner`, `/api/dashboard/learner/[learnerId]`, `/api/profiles/learner`, `/api/user/learners`, `/api/stream/search-learners`), the route parameter `learnerId`, the remaining JSON and query keys, the error code `LEARNER_BOOKING_BUSY` and the Novu payload key `learnerName`. No URL redirects and no old spelling is accepted as an alias. Stored strings (audit kinds, event ids, the lock key `consultee-booking:` and the storage folder `consultee-<id>`) keep the old word for a later pull request. `docs/api/wire-change-ledger.md` section 5.2, Part 5, lists every wire change.
+
 ## Word 3: the mentorship
 
 Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `Mentorship`, `MentorshipPlan` and `MentorshipContent`. It follows the same split by Prisma surface as word 2, each pull request is compiler-atomic and green on its own, and the wire rule above applies: a JSON or query key moves in the pull request that renames the schema field it mirrors, and URLs wait for the post-cutover sweep.
@@ -220,9 +224,9 @@ Left as they are: the route parameters `[subscriptionId]` and `[subscriptionPlan
 
 Stored values do not change. Each value keeps its `@map`, so the database enums and every existing row still say `SUBSCRIPTION`, and the schema-to-schema `prisma migrate diff` against `dev` is empty. Raw SQL that compares the stored value keeps it: `h.entity = 'SUBSCRIPTION'` in `scripts/appointments/expire-stale-requests.ts` and the `appointment_parent_matches_type` check in `prisma/sql/check-constraints.sql`. No other `$queryRaw` reads or compares one of these columns.
 
-The lowercase wire label `"subscription"` (the `{ consultation, subscription, webinar, class }` maps, `PlanKind`, the `?type=subscription` of the allocate page, the staff appointment `type`, the pending-payments `type`, the email `appointmentType`) is a different vocabulary and keeps its spelling until the sweep. Every place that converted an enum value into that label, or the label back into the enum value, with `toLowerCase()` or `toUpperCase()` now maps `MENTORSHIP` and `"subscription"` explicitly, because the case conversion no longer reaches the old spelling (the staff appointment list, the pending-payments widget and route, the org materials panel, the payment-success email, the cancellation notice fallback, the allocate link of the request detail, the slot read of the scheduling service, the library player's type label and the notices that hand the label to the Novu type label). The identifiers and codes that merely contain the word (`SUBSCRIPTION_STARTED`, `SUBSCRIPTION_UNPAID`, `LIVE_SUBSCRIPTION_STATUSES`, `MAX_SUBSCRIPTION_SESSIONS_PER_DAY`, the Novu workflow ids) are not values of these enums and wait for the sweep.
+The lowercase wire label `"subscription"` (the `{ consultation, subscription, webinar, class }` maps, `PlanKind`, the `?type=subscription` of the allocate page, the staff appointment `type`, the pending-payments `type`) is a different vocabulary and keeps its spelling until the sweep. Every place that converted an enum value into that label, or the label back into the enum value, with `toLowerCase()` or `toUpperCase()` now maps `MENTORSHIP` and `"subscription"` explicitly, because the case conversion no longer reaches the old spelling (the staff appointment list, the pending-payments widget and route, the org materials panel, the cancellation notice fallback, the allocate link of the request detail, the slot read of the scheduling service, the library player's type label and the notices that hand the label to the Novu type label). The identifiers and codes that merely contain the word (`SUBSCRIPTION_STARTED`, `SUBSCRIPTION_UNPAID`, `LIVE_SUBSCRIPTION_STATUSES`, `MAX_SUBSCRIPTION_SESSIONS_PER_DAY`, the Novu workflow ids) are not values of these enums and wait for the sweep.
 
-The wire changes with the value: every `appointmentType`, `planType`, `planKind`, `entity` and `kind` that carries the enum now reads `MENTORSHIP`, and the three query values above. There is no alias for the old value. Stored JSON: no Novu template reads the appointment type code (`appointmentTypeCode` is informational), so a queued `NotificationOutbox` payload that still carries `SUBSCRIPTION` renders the same text and needs no rewrite. The one persisted copy that is read back is a Razorpay order's `notes.appointmentType`, and it is read only for a capture that has no booking yet: a booking that exists names its own type (`lib/payments/webhooks/handlers.ts`), and a mentorship checkout creates its placeholder `Appointment` and links the `Payment` to it in the same request, so no mentorship capture reads the old note. No Data Cache shape carries the value. The Redis checkout lock key `event-checkout:SUBSCRIPTION:{planId}` is now `event-checkout:MENTORSHIP:{planId}`; the lock lives 45 to 60 seconds, so a deploy overlap cannot strand one.
+The wire changes with the value: every `appointmentType`, `planType`, `planKind`, `entity` and `kind` that carries the enum now reads `MENTORSHIP`, and the three query values above. There is no alias for the old value. Stored JSON: no Novu template reads the appointment type code (`appointmentTypeCode` is informational), so a queued `NotificationOutbox` payload that still carries `SUBSCRIPTION` renders the same text and needs no rewrite. The one persisted copy that is read back is a Razorpay order's `notes.appointmentType`, and it is read only for a capture that has no booking yet: a booking that exists names its own type (`lib/payments/webhooks/handlers.ts`), and a mentorship checkout creates its placeholder `Appointment` and links the `Payment` to it in the same request, so no mentorship capture reads the old note. No Data Cache shape carries the value. The Redis checkout lock key stays `event-checkout:SUBSCRIPTION:{planId}`, so an old and a new build contend on one mutex.
 
 ### Wire keys in word 3
 
@@ -235,6 +239,16 @@ No model name is a JSON or query key, so pull request 1 changes nothing on the w
 ### What stays old on purpose
 
 The database. Every sidecar, `$queryRaw` string and migration fixture that spells `"Subscription"`, `"SubscriptionPlan"` or `"SubscriptionContent"` keeps the old table name, because the shared database still has it. Prose and code comments that say "subscription" for the product's recurring mentorship plan keep the word until the post-cutover sweep.
+
+### What a person reads
+
+Every bell, email and notification setting says "mentorship". The Novu workflow family `subscription` is `mentorship`, and the email `appointmentType` and the buyer word of `planTypeWord` are `mentorship` too. The event ids (`subscription-started` and the rest), the email types (`SUBSCRIPTION_STARTED`), the stored entity references (`subscription:<id>`) and the `"subscription"` wire label are stored or compared values and keep their spelling until the sweep. Screen labels outside notices and settings, and help and policy copy, also wait for it.
+
+## The post-cutover sweep, word 3
+
+Code identifiers, file and folder names, URLs, route parameters, wire keys, the lowercase kind label (`mentorship`) and the plan storage folders now use the new word; `docs/api/wire-change-ledger.md` section 5.3 part 5 lists the wire rows. There is no alias and no redirect.
+
+What keeps the old word: organisation billing (`BillingSubscription`), newsletter and webhook subscriptions, the stored ids (Novu workflow and event ids, email types, entity refs, dedupe and lock keys, the audit target kind, permission keys, Stream channel id prefix) and the database constraint names, which move in a later pull request. Prose and comments follow in their own pull request.
 
 ## Roles
 
@@ -343,6 +357,21 @@ The baseline rebuilds the database, so each new member is also the stored value:
 `SupportCase.category` stores a ticket's issue type name, and the rebuilt database holds no row written under the old spelling, so `ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the new names only.
 
 Not renamed, because they are other vocabularies that share a spelling: the expert-reliability strike cause and the session outcome `CONSULTANT_NO_SHOW` (stored in `SystemEvent.context`, read by the reliability card), and the `PROPOSED_CONSULTANT_NO_SHOW` filter. The history reason `EXPERT_UNAVAILABLE` for a lapsed approval already existed under that spelling, so the trace now words it like the cancellation reason of the same name.
+
+## The post-cutover sweep, word 4
+
+Code, file names, page URLs, API paths, parameters, JSON keys and error codes now say `expert`. The wire rows are in section 6.35 of the [wire-change ledger](../api/wire-change-ledger.md). There are no redirects and no aliases.
+
+What keeps the old spelling, because stored rows or a vendor already carry it:
+
+- the audit `target.kind` values that begin `Consultant`, and the keys `consultantProfileId`, `consultantEarningsId` and `consultantBps` inside audit and `SystemEvent` JSON;
+- the values `CONSULTANT_NO_SHOW` (session outcome and strike cause) and `WITHDRAWN_BY_CONSULTANT`;
+- stored refund reasons ending `consultant-initiated`, and the contact category value `consultant`, which the help articles' front matter names;
+- refund and email dedupe keys, including the entity ref `consultantPayout:<id>`;
+- the cron job name `detect-consultant-no-shows`, the storage prefix `consultant-<profileId>`, the Stream custom keys `consultantUserId` and `dm_consultant_user_id`, the Novu workflow id `new-consultant-application` and the database constraint names;
+- `scripts/db/recompute-consultant-ratings.ts`, which a deny rule names, and the GitHub secret and variable names `LOAD_GATE_CONSULTANT_*`.
+
+Comments, prose and copy that say "consultant" are changed in a later pull request.
 
 ## Leftover names on the cutover baseline
 

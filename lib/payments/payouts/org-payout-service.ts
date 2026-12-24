@@ -1993,7 +1993,7 @@ export async function processPendingOrgPayouts(
   });
   result.scanned = pending.length;
 
-  // One balance read per run, for what this run can disburse, as on the consultant rail; reported once.
+  // One balance read per run, for what this run can disburse, as on the expert rail; reported once.
   const slice = pending.slice(0, opts.limit);
   const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
   const balance = await assertPayoutBalance(checkedPaise, { report: false });

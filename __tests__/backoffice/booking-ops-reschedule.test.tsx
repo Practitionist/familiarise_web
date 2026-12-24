@@ -1,11 +1,12 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { BookingOpsView } from "../../lib/backoffice/booking-ops-types";
 
-const mockSurfaces = new Set<string>(["appointments.manage"]);
-jest.mock(
+const mockSurfaces = vi.hoisted(() => new Set<string>(["appointments.manage"]));
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -14,21 +15,18 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/money/BookingDocumentsOps",
   () => ({ BookingDocumentsOps: () => null }),
 );
-jest.mock(
-  "../../components/dashboard/backoffice/money/ClassSeriesDoors",
-  () => ({
-    ClassSeriesDoors: () => null,
-  }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../components/dashboard/backoffice/money/ClassSeriesDoors", () => ({
+  ClassSeriesDoors: () => null,
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockFetchWithReauth(...args),
 }));
 
@@ -61,6 +59,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     type: "MENTORSHIP",
     classId: null,
     mentorshipId: "sub-1",
+    cancellable: true,
     sessions: [
       session("past-1", 1, -2 * DAY, "COMPLETED"),
       session("next-2", 2, 3 * DAY),
@@ -73,7 +72,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
 
 const originalFetch = global.fetch;
 function serve(v: BookingOpsView) {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => v });
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => v });
 }
 
 function renderPanel() {
@@ -105,7 +104,7 @@ async function confirmWithReason() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSurfaces.clear();
   mockSurfaces.add("appointments.manage");
   mockFetchWithReauth.mockResolvedValue({
@@ -131,7 +130,7 @@ describe("BookingOpsPanel reschedule door", () => {
     expect(body).toEqual({ reason: "Expert asked to move it" });
   });
 
-  it("releases one live session of a subscription, and offers none for a past one", async () => {
+  it("releases one live session of a mentorship, and offers none for a past one", async () => {
     serve(view());
     renderPanel();
     const perSession = await screen.findAllByRole("button", {

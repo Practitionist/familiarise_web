@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 /** The Sentry subsystem tag each route family has always reported under. */
 const SUBSYSTEM = {
   "consultation plan": "bookings",
-  "subscription plan": "plans",
+  "mentorship plan": "plans",
 } as const;
 
 /**
@@ -16,7 +16,7 @@ const SUBSYSTEM = {
  */
 export function planRouteFailure(
   error: unknown,
-  plan: "consultation plan" | "subscription plan",
+  plan: "consultation plan" | "mentorship plan",
   verb: "fetching" | "updating" | "archiving" | "deleting",
   answerVerb: "fetching" | "updating" | "deleting" = verb === "archiving"
     ? "updating"

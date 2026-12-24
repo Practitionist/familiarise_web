@@ -9,16 +9,14 @@
  * bare `true` in a later cleanup, so the exclude list is pinned here. This reads
  * the config as SOURCE rather than importing it — `next.config.mjs` uses
  * top-level await and wraps its export in `withSentryConfig`, so importing it
- * under Jest would drag in the Sentry webpack plugin to assert one literal. Same
+ * in a test would drag in the Sentry webpack plugin to assert one literal. Same
  * technique as __tests__/explore/isr-routes-never-fail-open.test.ts.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const src = readFileSync(
-  path.join(process.cwd(), "next.config.mjs"),
-  "utf8",
-);
+const src = readFileSync(path.join(process.cwd(), "next.config.mjs"), "utf8");
 
 // The `compiler: { ... }` block, isolated so a `removeConsole` mentioned in a
 // comment elsewhere in the file cannot satisfy or break these assertions.

@@ -3,6 +3,7 @@
  * Postgres: the editor's own save runs against the create route, which schedules the
  * sessions on the delivering expert's calendar by the rules an expert's own create follows.
  */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "../booking/harness-request-doors";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -16,10 +17,14 @@ import {
   type SeededOrg,
 } from "./harness-org";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("../booking/harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/api/after-safe", () => ({
+vi.mock("../../../lib/api/after-safe", () => ({
   scheduleAfter: async () => undefined,
 }));
 
@@ -177,7 +182,7 @@ describe("an organisation creates an offering its expert delivers", () => {
       details: {
         planId: plan.id,
         kind: "WEBINAR",
-        consultantProfileId: org.host.expertProfileId,
+        expertProfileId: org.host.expertProfileId,
       },
     });
     const listed = await listCatalog(
@@ -291,7 +296,7 @@ describe("an organisation creates an offering its expert delivers", () => {
       status: 409,
       code: "HOST_OUTSIDE_HOURS",
       message: expect.stringMatching(
-        /^Database tier consultant's published hours don't cover .* 10:00 AM UTC\. Pick another time\.$/,
+        /^Database tier expert's published hours don't cover .* 10:00 AM UTC\. Pick another time\.$/,
       ),
     });
     expect(await plansOf(org)).toEqual([0, 0]);

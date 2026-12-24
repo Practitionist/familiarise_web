@@ -4,6 +4,7 @@
  * requests (operations.read OR billing.read).
  */
 
+import { describe, expect, it } from "vitest";
 import { canRaiseAboutOrg } from "@/lib/support/about-org";
 
 describe("canRaiseAboutOrg", () => {

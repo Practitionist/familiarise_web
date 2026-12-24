@@ -11,11 +11,11 @@ import {
 } from "@/lib/appointments/occurrences";
 import {
   assertCollaboratorsAvailableForWindows,
-  assertConsultantAvailableForWindows,
+  assertExpertAvailableForWindows,
   cohostHoursSentence,
   CollaboratorUnavailableError,
   type CollaboratorWindow,
-  ConsultantScheduleConflictError,
+  ExpertScheduleConflictError,
   findWindowOutsideCohostHours,
 } from "@/lib/collaborators/availability";
 import {
@@ -37,7 +37,8 @@ import { recordParticipants } from "./participants";
 interface EditorTimes {
   planType: "WEBINAR" | "CLASS";
   planId: string;
-  host: { profileId: string; userId?: string };
+  /** `namedAs` when the reader is not the host: an organisation's manager picking for its expert. */
+  host: { profileId: string; userId?: string; namedAs?: string };
   windows: CollaboratorWindow[];
   /** The event's own booking, whose sessions are being replaced. */
   appointmentId?: string | null;
@@ -53,9 +54,9 @@ export async function assertEditorTimesFree(
 ): Promise<void> {
   const excludeAppointmentIds = appointmentId ? [appointmentId] : [];
   try {
-    await assertConsultantAvailableForWindows(tx, {
+    await assertExpertAvailableForWindows(tx, {
       expertProfileId: host.profileId,
-      consultantUserId: host.userId,
+      expertUserId: host.userId,
       windows,
       excludeAppointmentIds,
     });
@@ -66,7 +67,7 @@ export async function assertEditorTimesFree(
       excludeAppointmentIds,
     });
   } catch (error) {
-    throw (await busyRefusal(tx, host.profileId, error)) ?? error;
+    throw (await busyRefusal(tx, host, error)) ?? error;
   }
   const closed = await findWindowOutsideCohostHours(tx, {
     planType,
@@ -76,40 +77,47 @@ export async function assertEditorTimesFree(
   if (closed) {
     throw new BookingRuleError(
       "COHOST_OUTSIDE_HOURS",
-      cohostHoursSentence(closed, await hostZone(tx, host.profileId)),
+      cohostHoursSentence(closed, await hostZone(tx, host)),
     );
   }
 }
 
-async function hostZone(tx: Tx, profileId: string): Promise<ViewerZone> {
+/** The host's zone, named in the sentence when the reader is someone else. */
+async function hostZone(
+  tx: Tx,
+  { profileId, namedAs }: EditorTimes["host"],
+): Promise<ViewerZone> {
   const profile = await tx.expertProfile.findUnique({
     where: { id: profileId },
     select: { user: { select: { timezone: true } } },
   });
   const saved = profile?.user.timezone;
   const zone = resolveViewerZone({ userTimezone: saved });
-  return { zone, own: zone === saved };
+  return { zone, own: !namedAs && zone === saved };
 }
 
 /** A calendar conflict as the editor says it, or null for any other error. */
 async function busyRefusal(
   tx: Tx,
-  hostProfileId: string,
+  host: EditorTimes["host"],
   error: unknown,
 ): Promise<BookingRuleError | null> {
   const cohosts = error instanceof CollaboratorUnavailableError;
-  if (!cohosts && !(error instanceof ConsultantScheduleConflictError)) {
+  if (!cohosts && !(error instanceof ExpertScheduleConflictError)) {
     return null;
   }
   if (!error.window) return null;
   const when = formatForViewer(
     error.window.startsAt,
-    await hostZone(tx, hostProfileId),
+    await hostZone(tx, host),
     "EEE d MMM, h:mm a",
   );
+  const hostBusy = host.namedAs
+    ? `${host.namedAs} is already booked`
+    : "You already have something booked";
   const who = cohosts
     ? `${error.namesThen.join(", ")} ${error.namesThen.length > 1 ? "are" : "is"} already booked`
-    : "You already have something booked";
+    : hostBusy;
   return new BookingRuleError(
     "SCHEDULE_CONFLICT",
     `${who} at ${when}. Pick another time.`,
