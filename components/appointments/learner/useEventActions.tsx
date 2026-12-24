@@ -482,6 +482,17 @@ export function useEventActions({
         invalidateBookingData();
         return true;
       }
+      // Someone else holds the booking (the expert may be approving it).
+      if (error instanceof ApiResponseError && error.status === 423) {
+        toast({
+          title: "Not cancelled",
+          description:
+            "This booking is being changed right now, and a session time may have been set. Check it, then cancel again if you still want to.",
+        });
+        setShowCancelDialog(false);
+        invalidateBookingData();
+        return true;
+      }
       reportActionFailure(error, "appointment.cancel");
       console.error("Error cancelling appointment:", error);
       toast({

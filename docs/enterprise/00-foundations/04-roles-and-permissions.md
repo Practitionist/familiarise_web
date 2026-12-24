@@ -75,6 +75,7 @@ The 4 keys below govern the `appointments` surface.
 | ------------------------------------ | :---: | :--------: | :-----------: | :-----: | :-----: | :----: | :-----: |
 | `appointments.actForOrg.cancel`      |   ✓   |     ✓      |       —       |    —    |    —    |   —    |    —    |
 | `appointments.actForOrg.reschedule`  |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    |    —    |
+| `appointments.allocate`              |   ✓   |     ✓      |       —       |    —    |    —    |   —    |    —    |
 | `appointments.allocate.calendarRead` |   ✓   |     ✓      |       —       |    —    |    —    |   —    |    —    |
 | `appointments.unscheduled.read`      |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    |    —    |
 
@@ -321,6 +322,7 @@ The table below names, for every key in the matrix above, the surface it belongs
 | **Activity**        | `activity.read`                                                               | Org activity feed                                                                                                                                                                                        |
 | **Appointments**    | `appointments.actForOrg.cancel`                                               | Cancel org-funded 1:1/mentorship booking (triggers refund)                                                                                                                                               |
 |                     | `appointments.actForOrg.reschedule`                                           | Request reschedule on org-funded 1:1/mentorship booking                                                                                                                                                  |
+|                     | `appointments.allocate`                                                       | Set the times of an org-funded booking                                                                                                                                                                   |
 |                     | `appointments.allocate.calendarRead`                                          | Read calendar availability for allocation                                                                                                                                                                |
 |                     | `appointments.unscheduled.read`                                               | View unscheduled bookings queue                                                                                                                                                                          |
 | **Audit**           | `audit.read`                                                                  | Access audit log surface                                                                                                                                                                                 |

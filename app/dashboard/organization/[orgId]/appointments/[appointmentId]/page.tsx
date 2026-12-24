@@ -223,10 +223,7 @@ export default async function OrgAppointmentDetailPage({
   ) {
     notFound();
   }
-  const mayAllocate = hasOrgPermission(
-    { role },
-    "appointments.allocate.calendarRead",
-  );
+  const mayAllocate = hasOrgPermission({ role }, "appointments.allocate");
 
   const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
