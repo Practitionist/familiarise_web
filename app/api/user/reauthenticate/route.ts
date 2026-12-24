@@ -8,6 +8,7 @@ import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, reauthLimiter } from "@/lib/rate-limit";
+import { AUTH_ERROR_COPY } from "@/lib/labels/auth-errors";
 import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
@@ -15,6 +16,7 @@ import {
   recordTwoFactorFailure,
   resetTwoFactorFailures,
 } from "@/lib/auth/two-factor-lockout";
+import { TWO_FACTOR_SECRET_UNREADABLE } from "@/lib/auth/two-factor-policy";
 
 const bodySchema = z.object({
   password: z.string().min(1).max(128),
@@ -121,6 +123,16 @@ export async function POST(req: NextRequest) {
       });
     } catch (err) {
       if (err instanceof APIError) {
+        // No code can be right here, so it must not count toward the lockout.
+        if (err.body?.code === TWO_FACTOR_SECRET_UNREADABLE) {
+          const { title, description } =
+            AUTH_ERROR_COPY.TWO_FACTOR_SECRET_UNREADABLE;
+          return refuse(
+            422,
+            TWO_FACTOR_SECRET_UNREADABLE,
+            `${title}. ${description}`,
+          );
+        }
         await countWrongCode(user.id);
         return refuse(400, "INVALID_CODE", "That code is not correct.");
       }
