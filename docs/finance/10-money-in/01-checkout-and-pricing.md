@@ -183,6 +183,18 @@ This check covers a change that lands between the request's pricing read and its
 
 Honest limits. The "That time was just taken" turn-away that a second tab used to get when it re-asked the grid is avoided only in the same browser, because the hold marker moved from `sessionStorage` to `localStorage` (`use-consultation-checkout.tsx`); a second device still gets the turn-away. This was judged acceptable against the cost of the alternatives recorded in [the 2026-11-12 decision record](../../decisions/2026-11-12-bug-hunt-money-doors.md).
 
+### What a buyer who is already busy is told
+
+Checkout refuses a time that overlaps another booking the buyer holds or hosts: "You already have a session booked during this time." The page says so before they confirm, beside the date and time, with their own booking's time in their zone and a link to it.
+
+- **The read.** `POST /api/checkout/buyer-clashes` takes the checkout body and answers for the signed-in buyer only (`readBuyerClashes`, `lib/payments/checkout/buyer-clashes.ts`). It uses the commit's own rules: `findLearnerClashes` for what counts as busy, and `seatSessionsToClear` for the sessions a webinar or class seat is sold now. A late joiner is not warned about a session that has run. An unpaid order of theirs for the same consultation plan is left out.
+- **The way out.** A consultation offers "Choose another time". A webinar or class offers its other dates or batches when one is on sale. The trial page links only to the other booking, because its time is already held and can't be moved while a payment is open.
+- **After a refusal** the page reads again, so a booking made while it was open shows in the same place.
+
+#### Why it only warns
+
+The read can be out of date a second later, so it never disables the button, and a failed read leaves the page as it was. The check inside the commit is the one that refuses. The read runs in the browser after the page loads, so it is never part of a cached page. The trial page is rendered per request and reads it on the server.
+
 ### Every unpaid exit gives back what checkout consumed
 
 Checkout consumes four things when it mints an order: the referral credits, one use of a discount code, the organisation's metered programme engagement (`reverseBookingUtilization`, so a member's programme cap counts the booking), and the tentative hold. Every exit from `PENDING` that is not a payment now returns all of them in the same transaction as the status change: the buyer's own cancel (`cancelPendingCheckout`), a superseded open order (`releaseSupersededHolds`), the abandoned-payments sweep (`expirePendingPayments` and `retireOrphanPendingPayment` in `scripts/payments/cleanup-abandoned-payments.ts`), `handlePaymentFailure`, the payment-status reconcile (`scripts/payments/reconcile-payment-status.ts`) and an expert declining a request (`releaseDeclinedRequestHold` in `lib/booking/request-route-guards.ts`, which now goes through `expirePendingPaymentsInTx`). An approved request that lapses or is withdrawn unpaid (`lapseApprovedRequest`) goes through `expirePendingPaymentsInTx` too, and an approval re-mint returns the replaced order's referral credit and code use at once and drops the code and the welcome discount from the full-price order ([decision record](../../decisions/2026-11-20-unpaid-approval-orders-return-what-checkout-consumed.md)). Before this rule the decline of a direct-checkout request whose hold had lapsed lost the buyer's referral credits and discount-code use, and the sweep, the failure handler, the reconcile and the superseded-hold path never returned the metered engagement, so abandoned checkouts ate a member's programme cap.
@@ -235,6 +247,7 @@ These payments never see a capture webhook, so checkout also mints the consumer 
 - `lib/payments/pricing/derive-checkout-amount.ts`, `platform-funded-cap.ts` and `platform-fee.ts`.
 - `lib/payments/checkout/new-sale.ts`: `assertNewSaleStands`, the checks made before an open order is released.
 - `lib/payments/checkout/order-reuse.ts` (`classifyOpenOrders`, `ownOpenOrderHolds`, `openOrderTargetOf`, `releaseSupersededHolds`), `own-open-order.ts`, `self-hold.ts`, `seats.ts`.
+- `app/api/checkout/buyer-clashes/route.ts`, `app/checkout/plans/useBuyerClashes.ts`, `app/checkout/plans/components/BuyerBusyNotice.tsx`.
 - `app/api/checkout/own-open-order/route.ts`, `app/checkout/plans/useOwnOpenOrderCredits.ts`.
 - `lib/payments/operations/cancel-pending.ts`, `checkout-replay.ts`, `approval-payment.ts`.
 
