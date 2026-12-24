@@ -20,7 +20,7 @@ The reasoning sits on the section pages around them (Pricing Strategy, Unit Econ
 
 ### 1. Two lever registers are the only home of tunable values
 
-Both registers are databases in Notion. A row holds the approved value, its bounds, the alternatives considered, a revisit trigger, who decides, and the repository mechanism by name. A page that quotes a number must match its row, and a repository document never quotes the approved value (`documentation` skill, section 6). When a value changes, the owner changes the row first, then the admin configuration or the code that carries it.
+Both registers are databases in Notion. A row holds the approved value, its bounds, the alternatives considered, a revisit trigger, who decides, and the repository mechanism by name. A page that quotes a number must match its row, and a repository document never quotes the approved value (`documentation` skill, `references/this-repo.md`). When a value changes, the owner changes the row first, then the admin configuration or the code that carries it.
 
 ### 2. Each lever class has one home
 

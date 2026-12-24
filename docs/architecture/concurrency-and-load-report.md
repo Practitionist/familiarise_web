@@ -238,18 +238,18 @@ The ticker and the outbox tables already provide what SQS would offer in this co
 
 ### 6.5 Upstash QStash — Verdict: Do Not Adopt (decision of 31 October 2026)
 
-QStash is the one tool in this list that works without a long-lived process: a publisher POSTs to QStash, and QStash calls a Next.js route back with retries. It was still rejected on 31 October 2026 ([ticker scale path and queue](../decisions/2026-10-31-ticker-scale-path-and-queue.md), decisions 2 and 3), for four reasons:
+QStash is the one tool in this list that works without a long-lived process: a publisher POSTs to QStash, and QStash calls a Next.js route back with retries. It was still rejected on 31 October 2026 ([ticker scale path and queue](../jobs/06-background-job-runtime-options.md#7-target-design-planned), decisions 2 and 3), for four reasons:
 
 - It calls back into our own Singapore functions, so it leaves the roughly 95 ms per database statement unchanged.
 - It would be a second scheduler beside the ticker, which root `AGENTS.md` §1.4 forbids.
 - It would hold money-adjacent state with a vendor.
-- The job-runtime experiments measured a 30-second function behind real QStash being retried and writing three side effects from one message ([evidence record](../decisions/2026-10-31-job-runtime-experiments.md), [experiment 06](../jobs/experiments/2026-10-31-job-runtime/06-netlify-real-qstash.md)).
+- The job-runtime experiments measured a 30-second function behind real QStash being retried and writing three side effects from one message ([why the ticker at launch](../jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options), [the measurements](../jobs/07-job-runtime-measurements.md#5-netlify-and-the-services-that-call-it)).
 
 The outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) is drained by the `drain-webhook-outbox` job every 15 minutes, and a delivery row waits as `PENDING` or `RETRY` until then. That latency is accepted. The triggers that would reopen the question are in [the no-broker decision](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker).
 
 ### 6.6 Inngest — Verdict: Do Not Adopt
 
-Inngest is a durable workflow platform with the same property as QStash: it calls back into our own functions, so it neither shortens the database path nor removes the need for the ticker. The job-runtime experiments measured it on serverless ([experiment 01](../jobs/experiments/2026-10-31-job-runtime/01-inngest-on-serverless.md)), and the 31 October decision rejected hosted job services as a class.
+Inngest is a durable workflow platform with the same property as QStash: it calls back into our own functions, so it neither shortens the database path nor removes the need for the ticker. The job-runtime experiments measured it on serverless ([the measurements](../jobs/07-job-runtime-measurements.md#5-netlify-and-the-services-that-call-it)), and the 31 October decision rejected hosted job services as a class.
 
 The sequential subscription-invoice loop (`jobs/billing/generate-subscription-invoices.ts`) stays a bounded sweep on the ticker. If one job ever needs durable fan-out, the decided path is a Prisma `Job` table claimed with `SKIP LOCKED`, not a vendor.
 

@@ -5,7 +5,7 @@ description: How to write to the owner's private Notion workspace (the "Familiar
 
 # Notion
 
-These are the rules for agents writing to the owner's private Notion workspace. Which facts belong in Notion and which in the repository is decided by `documentation` §6 ("Repo versus Notion"); read it first. This skill covers how to write once a fact belongs in Notion. The structure rules follow [the workspace consolidation decision](../../../docs/decisions/2026-11-11-notion-workspace-consolidation.md): numbered titles in Notion, unnumbered pointers in the repository, and an Archive that is a deletion register. The lever mechanisms are in [the levers decision](../../../docs/decisions/2026-11-11-cfo-csmo-levers.md).
+These are the rules for agents writing to the owner's private Notion workspace. Which facts belong in Notion and which in the repository is decided by the `documentation` skill, `references/this-repo.md` ("Repo versus Notion"); read it first. This skill covers how to write once a fact belongs in Notion. The structure rules follow [the workspace consolidation decision](../../../docs/decisions/2026-11-11-notion-workspace-consolidation.md): numbered titles in Notion, unnumbered pointers in the repository, and an Archive that is a deletion register. The lever mechanisms are in [the levers decision](../../../docs/decisions/2026-11-11-cfo-csmo-levers.md).
 
 Never write a lever value, a personal fact or a page ID into the repository. The repository carries mechanisms, field and constant names, and pointers of the form `value kept in Notion (Familiarise / <section> / <page>)`.
 
