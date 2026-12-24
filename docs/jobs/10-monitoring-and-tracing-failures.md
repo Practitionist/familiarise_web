@@ -45,7 +45,7 @@ A run that failed outright answers 500, and one that declined to run answers 503
 
 ## 3. Read the evidence
 
-**The run row.** Every attempt is one `SystemJobExecution` row: `status`, `outcome`, `itemsProcessed`, `errorCount`, `errorLog`, `durationMs` and a `result` object. Jobs that collect failures item by item list them in `result.failures`, at most 50 `{ entityId, reason, attempt }` for each run, and count the rest in `failuresOverflow`. Sentry events from a run carry the tag `job_run_id`, which is the row's id.
+**The run row.** Every attempt is one `SystemJobExecution` row: `status`, `outcome`, `itemsProcessed`, `errorCount`, `errorLog`, `durationMs` and a `result` object. Jobs that collect failures item by item list them in `result.failures`, at most 50 `{ entityId, reason, attempt }` for each run, and count the rest in `failuresOverflow`. Sentry events from a run carry the tag `job_run_id`, which is the row's id. A `cron-tick` row with no `finishedAt` in its result is a tick whose finish was not recorded. The health probe and the failure-streak read count only the serving environment's rows, so a dev completion never resets production's streak.
 
 **Logs.** Each `SystemEvent` is also sent to Better Stack when telemetry is configured, and the row stays the record. Refused log requests are counted on the run row as `result.telemetry` and never reach Sentry.
 
