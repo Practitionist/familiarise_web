@@ -54,11 +54,6 @@ export async function GET(req: NextRequest) {
       columnCount: EARNINGS_CSV_COLUMN_COUNT,
       header: EARNINGS_CSV_HEADER,
       signal: req.signal,
-      onError: (error) =>
-        reportSentryError(error, {
-          subsystem: "expert",
-          op: "earnings-export",
-        }),
       errorOnFailure: true,
       fetchPage: async (cursor, take) => {
         const page = await readPersonalEarningsPage(
@@ -81,7 +76,10 @@ export async function GET(req: NextRequest) {
       rowToCells: earningsCsvCells,
     });
 
-    return new NextResponse(stream, {
+    // Read whole before answering: a host can end a broken stream as a complete 200,
+    // which the browser saves as a file with rows missing.
+    const file = await new Response(stream).arrayBuffer();
+    return new NextResponse(file, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="familiarise-earnings-tds-${fy ?? "all-years"}.csv"`,

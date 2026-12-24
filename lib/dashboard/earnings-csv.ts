@@ -7,6 +7,7 @@ import { indianFyQuarterOf } from "@/lib/compliance/tds-return";
 import { escapeCsvField } from "@/lib/csv/keyset-export";
 import { PAYOUT_ZONE } from "@/lib/dashboard/earnings-state";
 import { planTypeTitle } from "@/lib/labels/plan-labels";
+import { EARNING_STATUS_BADGE } from "@/lib/labels/session-labels";
 import type {
   ExpertEarningRow,
   ExpertTdsRecordRow,
@@ -28,6 +29,8 @@ const COLUMNS = [
   "TDS Deducted (INR)",
   "TDS Rate (%)",
   "Form 16A (Form 131) / Challan",
+  "Earning Status",
+  "Refunded Share (INR)",
 ] as const;
 
 export const EARNINGS_CSV_COLUMN_COUNT = COLUMNS.length;
@@ -101,6 +104,10 @@ export function earningsCsvCells(row: EarningsCsvRow): string[] {
       "",
       "",
       "",
+      EARNING_STATUS_BADGE[e.status].label,
+      rupees(
+        e.status === "REFUNDED" ? e.expertSharePaise : e.refundedSharePaise,
+      ),
     ];
   }
   const t = row.record;
@@ -121,5 +128,7 @@ export function earningsCsvCells(row: EarningsCsvRow): string[] {
     rupees(t.tdsAmountPaise),
     (t.tdsRateBps / 100).toFixed(2),
     t.certificateNumber ?? t.challanNumber ?? "",
+    "",
+    "",
   ];
 }

@@ -63,7 +63,8 @@ export interface KeysetCsvOptions<TRow> {
   /** Server-side sink for mid-stream failures (client only sees a notice). */
   onError?: (err: unknown, context: { iterations: number }) => void;
   /**
-   * A failed read errors the stream, so a page that fetches the body sees it fail.
+   * A failed read errors the stream. The caller reads it whole before answering: a
+   * host may end a broken response body as if it were complete.
    * Off, the file ends with a notice row: the only signal an export opened as a link has.
    */
   errorOnFailure?: boolean;

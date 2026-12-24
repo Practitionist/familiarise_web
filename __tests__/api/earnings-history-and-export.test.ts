@@ -203,8 +203,8 @@ describe("history", () => {
 
 describe("export", () => {
   const HEADER =
-    "Record Type,Financial Year,Quarter,Date,Reference ID,Title / Section,Attribution / Filing Status,Gross Amount (INR),Platform Fee (INR),Net Expert Share (INR),FY Cumulative Credited (INR),TDS Deducted (INR),TDS Rate (%),Form 16A (Form 131) / Challan";
-  const TDS_LINE = `TDS_DEDUCTION,2026-27,Q1,20 Jun 2026,${uuid(901)},194-O,Pending Form 26Q (Form 140),,,,50000.00,50.00,0.10,`;
+    "Record Type,Financial Year,Quarter,Date,Reference ID,Title / Section,Attribution / Filing Status,Gross Amount (INR),Platform Fee (INR),Net Expert Share (INR),FY Cumulative Credited (INR),TDS Deducted (INR),TDS Rate (%),Form 16A (Form 131) / Challan,Earning Status,Refunded Share (INR)";
+  const TDS_LINE = `TDS_DEDUCTION,2026-27,Q1,20 Jun 2026,${uuid(901)},194-O,Pending Form 26Q (Form 140),,,,50000.00,50.00,0.10,,,`;
 
   /** Newest first, as the read answers. */
   const many = (count: number) =>
@@ -242,7 +242,18 @@ describe("export", () => {
   it("writes one earning in the page's words", async () => {
     store([earning(1)]);
     expect(await lines()).toEqual([
-      `EARNING,2026-27,Q1,1 Jun 2026,${uuid(1)},Plan 1,Marketplace (20%),1000.00,200.00,800.00,,,,`,
+      `EARNING,2026-27,Q1,1 Jun 2026,${uuid(1)},Plan 1,Marketplace (20%),1000.00,200.00,800.00,,,,,Ready for payout,0.00`,
+    ]);
+  });
+
+  it("says what was refunded, so the file adds up to the page", async () => {
+    store([
+      earning(2, { status: "REFUNDED", refundedSharePaise: 80_000 }),
+      earning(1, { refundedSharePaise: 30_000 }),
+    ]);
+    expect((await lines()).map((l) => l.split(",").slice(-2))).toEqual([
+      ["Refunded", "800.00"],
+      ["Ready for payout", "300.00"],
     ]);
   });
 
@@ -271,10 +282,12 @@ describe("export", () => {
       () => findTds.mockRejectedValue(new Error("timeout")),
     ],
   ])(
-    "%s that fails breaks off the download, so the browser saves nothing",
+    "%s that fails answers 500, so the browser saves nothing",
     async (_name, fail) => {
       store(many(3), [tds()]);
       fail();
+      // A status, not a broken body: a host may end a broken stream as a complete 200.
+      expect((await exportCsv(get(EXPORT))).status).toBe(500);
       const originalFetch = global.fetch;
       const link = { click: vi.fn() };
       const save = vi
