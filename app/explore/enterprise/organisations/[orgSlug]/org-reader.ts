@@ -1,5 +1,6 @@
 import { cache } from "react";
 import prisma from "@/lib/prisma";
+import { webHref } from "@/schemas/url";
 import {
   eventPlanDiscoverableWhere,
   oneOnOnePlanDiscoverableWhere,
@@ -144,9 +145,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
     description: row.brandingProfile?.description ?? null,
     industry: row.brandingProfile?.industry ?? null,
     // Rendered as a public href, so anything but http(s) is dropped.
-    website: /^https?:\/\//i.test(row.brandingProfile?.website ?? "")
-      ? (row.brandingProfile?.website ?? null)
-      : null,
+    website: webHref(row.brandingProfile?.website),
     sizeBucket: row.brandingProfile?.sizeBucket ?? null,
     directoryType: row.brandingProfile?.directoryType ?? null,
   };

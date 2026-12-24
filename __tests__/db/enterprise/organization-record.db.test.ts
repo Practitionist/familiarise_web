@@ -44,6 +44,14 @@ const orgRow = async (id: string) =>
   );
 
 describe("PATCH an organisation", () => {
+  it("takes a website only as an http or https link", async () => {
+    const org = await seedSponsorOrg();
+
+    const res = await patch(org, { website: "ftp://acme.test" });
+
+    expect(res.status).toBe(400);
+  });
+
   it("switches hosting off once only refunded earnings are left", async () => {
     const org = await seedSponsorOrg();
     await prisma.organization.update({

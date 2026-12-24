@@ -41,6 +41,7 @@ import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
+import { webUrlSchema } from "@/schemas/url";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
   REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
@@ -75,7 +76,7 @@ const PatchBodySchema = z
       .optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
-    website: z.string().url().nullable().optional(),
+    website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
     primaryColor: z
       .string()
