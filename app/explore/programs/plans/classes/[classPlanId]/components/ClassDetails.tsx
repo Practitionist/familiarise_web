@@ -210,7 +210,7 @@ export function ClassDetails({
                 >
                   {months}
                 </b>
-                live, on video
+                <span className="block">live, on video</span>
               </p>
               <p>
                 <span className="block">Price</span>
@@ -222,7 +222,7 @@ export function ClassDetails({
                 >
                   <BuyerPrice paise={heroPaise} noteClassName="text-white/70" />
                 </b>
-                {priceNote}
+                {priceNote && <span className="block">{priceNote}</span>}
               </p>
               <p>
                 <span className="block">Rated</span>

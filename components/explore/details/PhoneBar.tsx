@@ -52,8 +52,7 @@ export function PhoneBar({
 
   const action = cn(PRIMARY, "min-h-12 max-w-[56%] flex-none px-4");
   return (
-    <div
-      role="region"
+    <section
       aria-label="Price and main action"
       className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t-[1.5px] border-page-line bg-white px-4 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_#0000001f] md:px-8 lg:hidden"
     >
@@ -77,6 +76,6 @@ export function PhoneBar({
           {label}
         </button>
       )}
-    </div>
+    </section>
   );
 }
