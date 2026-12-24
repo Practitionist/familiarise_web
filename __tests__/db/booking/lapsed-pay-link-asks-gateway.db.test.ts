@@ -3,11 +3,16 @@
  * a payment made as the link ran out keeps the booking, and an unread order waits.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { randomUUID } from "node:crypto";
 
 import prisma from "../../../lib/prisma";
 import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
-import { futureAt, HOUR_MS, seedHost, seedLearner } from "./harness";
+import {
+  futureAt,
+  HOUR_MS,
+  seedHost,
+  seedLearner,
+  seedOneToOne,
+} from "./harness";
 
 const cancelRazorpayOrder = vi.hoisted(() => vi.fn());
 vi.mock("../../../lib/payments/core/razorpay", async () => ({
@@ -27,58 +32,24 @@ afterEach(() => cancelRazorpayOrder.mockReset());
 
 /** An approved, unpaid consultation with a held time, whose pay link ran out a minute ago. */
 async function seedLapsedLink() {
-  const host = await seedHost();
-  const buyer = await seedLearner();
-  const plan = await prisma.consultationPlan.create({
-    data: {
-      title: "Database tier plan",
-      pricePaise: BigInt(100_000),
-      expertProfileId: host.expertProfileId,
-    },
-  });
-  const consultation = await prisma.consultation.create({
-    data: {
-      consultationPlanId: plan.id,
-      requestedById: buyer.learnerProfileId,
+  const startsAt = futureAt(4, 9);
+  const booking = await seedOneToOne(
+    "consultation",
+    await seedHost(),
+    await seedLearner(),
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    {
       status: "APPROVED_PENDING_PAYMENT",
       bookingSource: "REQUEST_SUBMITTED",
+      isTentative: true,
+      payment: { status: "PENDING", expiresAt: new Date(Date.now() - 60_000) },
     },
-  });
-  const startsAt = futureAt(4, 9);
-  const appointment = await prisma.appointment.create({
-    data: {
-      appointmentType: "CONSULTATION",
-      consultationId: consultation.id,
-      occurrences: {
-        create: {
-          ordinal: 1,
-          startsAt,
-          endsAt: new Date(startsAt.getTime() + HOUR_MS),
-          isTentative: true,
-          expertProfileId: host.expertProfileId,
-        },
-      },
-    },
-  });
-  const payment = await prisma.payment.create({
-    data: {
-      amountPaise: BigInt(100_000),
-      originalAmountPaise: BigInt(100_000),
-      paymentMethod: "CARD",
-      paymentIntent: `order_dbtier_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "PENDING",
-      expiresAt: new Date(Date.now() - 60_000),
-      userId: buyer.userId,
-      appointmentId: appointment.id,
-      legs: { create: [{ source: "CARD", amountPaise: BigInt(100_000) }] },
-    },
-  });
+  );
   return {
-    consultationId: consultation.id,
-    appointmentId: appointment.id,
-    paymentId: payment.id,
-    orderId: payment.paymentIntent,
+    consultationId: booking.consultationId ?? "",
+    appointmentId: booking.appointmentId,
+    paymentId: booking.payment?.id ?? "",
+    orderId: booking.payment?.paymentIntent ?? "",
   };
 }
 type Link = Awaited<ReturnType<typeof seedLapsedLink>>;
