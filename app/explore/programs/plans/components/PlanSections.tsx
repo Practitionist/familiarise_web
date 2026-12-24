@@ -145,12 +145,18 @@ export function PlanRoadmap({
   return (
     <DetailsSection id="roadmap" title={title}>
       <div className="space-y-8">
-        {groups.map((group) => (
+        {groups.map((group, index) => (
           <div key={group.items[0].id}>
             {group.label && (
               <h3 className={`${SUBTITLE} mb-3`}>{group.label}</h3>
             )}
             <NumberedList
+              start={
+                1 +
+                groups
+                  .slice(0, index)
+                  .reduce((sum, earlier) => sum + earlier.items.length, 0)
+              }
               items={group.items.map((item) => ({
                 key: item.id,
                 title: item.title,

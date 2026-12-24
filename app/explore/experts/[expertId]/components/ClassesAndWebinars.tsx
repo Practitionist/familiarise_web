@@ -162,21 +162,23 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
           ))}
         </div>
       )}
-      <ul
+      <div
         key={activeTab}
         {...(hasTabs && {
           role: "tabpanel",
           id: panelId(activeTab),
           "aria-labelledby": tabId(activeTab),
         })}
-        className="grid gap-5 duration-300 animate-in fade-in slide-in-from-right-4 motion-reduce:animate-none [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]"
+        className="duration-300 animate-in fade-in slide-in-from-right-4 motion-reduce:animate-none"
       >
-        {shown.map((program) => (
-          <li key={program.id} className="min-w-0">
-            <ProgramCard program={program} variant="grid" />
-          </li>
-        ))}
-      </ul>
+        <ul className="grid gap-5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]">
+          {shown.map((program) => (
+            <li key={program.id} className="min-w-0">
+              <ProgramCard program={program} variant="grid" />
+            </li>
+          ))}
+        </ul>
+      </div>
     </DetailsSection>
   );
 };

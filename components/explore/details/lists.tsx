@@ -34,11 +34,14 @@ export function RuledList({
 /** A numbered list with large figures: what a learner leaves with, or the steps of a plan. */
 export function NumberedList({
   items,
+  start = 1,
 }: Readonly<{
   items: readonly { key: string; title: string; body?: ReactNode }[];
+  /** The first figure, for a list that carries on from the one above it. */
+  start?: number;
 }>) {
   return (
-    <ol>
+    <ol start={start}>
       {items.map((item, index) => (
         <li
           key={item.key}
@@ -54,7 +57,7 @@ export function NumberedList({
               "text-[clamp(2.125rem,4vw,3.5rem)] leading-none text-page-deep",
             )}
           >
-            {index + 1}
+            {start + index}
           </span>
           <div className="min-w-0 break-words">
             <p className="text-balance font-headline text-[clamp(1.375rem,1.8vw,2.125rem)] font-extrabold leading-tight tracking-[-0.03em]">

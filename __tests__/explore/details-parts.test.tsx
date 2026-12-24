@@ -5,6 +5,7 @@ import {
   PlanBefore,
   PlanOutcomes,
   PlanQuestions,
+  PlanRoadmap,
   menuOf,
   planSectionsPresent,
 } from "@/app/explore/programs/plans/components/PlanSections";
@@ -71,5 +72,24 @@ describe("plan sections", () => {
     expect(planSectionsPresent(plan).before).toBe(true);
     expect(screen.getByText("Caching")).toBeInTheDocument();
     expect(screen.queryByText("Prerequisites")).toBeNull();
+  });
+
+  it("number a roadmap straight through its weeks", () => {
+    const step = (order: number, sectionLabel: string) => ({
+      id: `s${order}`,
+      title: `Step ${order}`,
+      description: "",
+      order,
+      sectionLabel,
+    });
+    render(
+      <PlanRoadmap
+        title="Your roadmap"
+        items={[step(1, "Week 1"), step(2, "Week 1"), step(3, "Week 2")]}
+      />,
+    );
+    expect(
+      screen.getAllByRole("list").map((list) => list.getAttribute("start")),
+    ).toEqual(["1", "3"]);
   });
 });
