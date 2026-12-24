@@ -133,7 +133,12 @@ function inviteAcceptanceCopy(
 
 type PreviewState =
   | { phase: "loading" }
-  | { phase: "valid"; orgName: string; orgLogo: string | null; role: string }
+  | {
+      phase: "valid";
+      orgName: string;
+      orgLogo: string | null;
+      invitedAs: string;
+    }
   | { phase: "invalid"; message: string };
 
 /**
@@ -188,7 +193,7 @@ export default function InviteAcceptPage({
             phase: "valid",
             orgName: body.orgName,
             orgLogo: body.orgLogo,
-            role: body.role,
+            invitedAs: body.invitedAs,
           });
         }
       })
@@ -357,8 +362,10 @@ export default function InviteAcceptPage({
           {preview.phase === "valid" && (
             <CardDescription>
               You&apos;ve been invited as{" "}
-              {/^[aeiou]/i.test(preview.role) ? "an" : "a"}{" "}
-              <span className="font-medium text-zinc-700">{preview.role}</span>
+              {/^[aeiou]/i.test(preview.invitedAs) ? "an" : "a"}{" "}
+              <span className="font-medium text-zinc-700">
+                {preview.invitedAs}
+              </span>
             </CardDescription>
           )}
           {preview.phase === "loading" && (

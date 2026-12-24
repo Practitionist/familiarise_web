@@ -54,7 +54,7 @@ it("previews a pending invitation within the budget", async () => {
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({
     orgName: "Acme",
-    role: "Learner",
+    invitedAs: "Learner",
   });
   // The link's token is its own column; the invitation id is never the lookup key.
   expect(mockFind).toHaveBeenCalledWith(

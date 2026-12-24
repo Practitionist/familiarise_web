@@ -8,7 +8,7 @@
  * visitor signs in. The token is the invitation's own random v4 column, never its id,
  * and the route is rate limited per IP.
  *
- * Deliberately returns the minimum: orgName, orgLogo, role, expiresAt.
+ * Deliberately returns the minimum: orgName, orgLogo, invitedAs, expiresAt.
  * Does NOT expose inviter identity, member counts, or billing info.
  *
  * Security — uniform error response for all invalid states:
@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
     {
       orgName: invitation.organization.name,
       orgLogo: invitation.organization.brandingProfile?.logo ?? null,
-      role: memberRoleLabel(invitation.role, invitation.persona),
+      invitedAs: memberRoleLabel(invitation.role, invitation.persona),
       expiresAt: invitation.expiresAt.toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } },
