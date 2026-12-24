@@ -118,20 +118,18 @@ export function NotesMockup() {
         <FileText className="h-5 w-5 text-zinc-950" />
         resume.pdf
       </p>
-      <div className="mt-4 space-y-2">
-        {["w-full", "w-5/6", "w-2/3"].map((width) => (
-          <div key={width} className={cn("h-3 rounded bg-zinc-100", width)} />
-        ))}
-        <p className="rounded-md bg-lime-200 p-3 text-fluid-sm">
-          Note: lead with the project, not the coursework.
-        </p>
-        {["w-full", "w-3/4"].map((width) => (
-          <div key={width} className={cn("h-3 rounded bg-zinc-100", width)} />
-        ))}
-      </div>
-      <p className="mt-4 flex items-center gap-2 text-fluid-xs text-zinc-500">
+      <p className="mt-1 flex items-center gap-2 text-fluid-xs text-zinc-500">
         <CalendarCheck className="h-4 w-4" />
-        Attached to your booking
+        Uploaded after your booking was confirmed
+      </p>
+      <p className="mt-4 text-fluid-xs font-semibold text-zinc-500">
+        Your expert&apos;s written feedback
+      </p>
+      <p className="mt-1 rounded-md bg-lime-200 p-3 text-fluid-sm">
+        Lead with the project, then the coursework.
+      </p>
+      <p className="mt-3 text-center text-fluid-xs text-zinc-500">
+        Illustration
       </p>
     </Frame>
   );

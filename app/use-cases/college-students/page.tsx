@@ -37,13 +37,13 @@ const HOW = [
   {
     title: "Pick a person and a slot",
     description:
-      "Their price, session length and reviews are on the profile. Choose a time and pay in rupees.",
+      "Their price, session length and reviews are on the profile. Choose a time and pay in rupees. Some experts approve your request first, and you pay after that.",
     visual: <BookingMockup session="Resume review" />,
   },
   {
-    title: "Send your resume first",
+    title: "Add your resume once it is confirmed",
     description:
-      "Attach it to the booking so the call is spent on what to change, and get it back with notes.",
+      "Upload it from the booking's Documents page so your expert can read it before the call. They can reply with written feedback or a file.",
     visual: <NotesMockup />,
   },
   {

@@ -201,7 +201,7 @@ const data: UseCasePageData = {
         icon: "file",
         title: "Documents and materials",
         description:
-          "Attach work for review and get it back annotated. Experts can also share materials against the plan, so the useful things accumulate in one place.",
+          "Upload work for review on a confirmed booking, and the expert can reply with written feedback or a file. Experts can also share materials against the plan, so the useful things accumulate in one place.",
       },
       {
         icon: "users",

@@ -99,8 +99,7 @@ export const HOW_IT_WORKS = [
   {
     step: 4,
     title: "Grow Together",
-    description:
-      "Keep learning with session notes, course materials and your next booking.",
+    description: "Keep learning with course materials and your next booking.",
   },
 ];
 
@@ -163,13 +162,13 @@ export const PLATFORM_FEATURES = [
     icon: FileCheck,
     title: "Document Review",
     description:
-      "Upload resumes, portfolios, or documents for expert review with detailed feedback.",
+      "Upload a resume or portfolio to a confirmed booking for your expert to review.",
   },
   {
     icon: BookOpen,
     title: "Learning Materials",
     description:
-      "Experts upload resources, guides, and materials for each plan you purchase.",
+      "Experts can add resources, guides and materials to their plans.",
   },
   {
     icon: ListChecks,
@@ -230,7 +229,7 @@ export const FAQ_ITEMS = [
   {
     question: "What if I need to reschedule a session?",
     answer:
-      "You can request one free reschedule if you do it more than 24 hours before your session. Both you and your expert receive notifications, and you can pick a new time that works for both parties.",
+      "With more than 24 hours to go you can move a session yourself. Closer than that, a one-to-one session can still move if your expert agrees. Each side can move a session twice.",
   },
 ];
 

@@ -153,7 +153,7 @@ const data: UseCasePageData = {
         icon: "file",
         title: "A CV rewrite aimed at one role",
         description:
-          "Attach your CV to the booking and get it back marked up by somebody who screens for the role you want — not reworded by somebody who has never had to reject anyone.",
+          "Once the booking is confirmed, upload your CV for somebody who screens for the role you want. They can reply with written feedback or a file of their own.",
       },
       {
         icon: "video",

@@ -174,7 +174,7 @@ export const FAQS = {
     {
       question: "Can I send my resume before the call?",
       answer:
-        "Yes. Attach it to the booking. The expert can send it back with notes.",
+        "Yes, once your booking is confirmed. Upload it from the booking's Documents page. Your expert can reply with written feedback or a file.",
     },
     {
       question: "Are the experts verified?",
