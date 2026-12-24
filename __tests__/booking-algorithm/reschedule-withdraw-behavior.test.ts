@@ -161,8 +161,16 @@ vi.mock("../../lib/observability/report", () => ({
 const withAppointmentLock = vi.hoisted(() =>
   vi.fn((_appointmentId: string, fn: () => unknown) => fn()),
 );
+const { AppointmentBusyError, BookingLockUnavailableError } = vi.hoisted(
+  () => ({
+    AppointmentBusyError: class AppointmentBusyError extends Error {},
+    BookingLockUnavailableError: class BookingLockUnavailableError extends Error {},
+  }),
+);
 vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
+  AppointmentBusyError,
+  BookingLockUnavailableError,
   withAppointmentLock: (...args: [string, () => unknown]) =>
     withAppointmentLock(...args),
 }));
@@ -309,6 +317,25 @@ describe("withdrawRescheduleRequest", () => {
     expect(result).toEqual({ withdrawn: false, reason: "PROPOSAL_NOT_OPEN" });
     expect(reportSentryError).not.toHaveBeenCalled();
   });
+
+  it.each([
+    new AppointmentBusyError("appt-1"),
+    new BookingLockUnavailableError("appointment"),
+  ])(
+    "hands the route a held or unreachable lock (%s) without reporting it",
+    async (held) => {
+      seed();
+      withAppointmentLock.mockRejectedValueOnce(held);
+
+      await expect(
+        withdrawRescheduleRequest({
+          rescheduleRequestId: "req-1",
+          withdrawnById: INITIATOR,
+        }),
+      ).rejects.toBe(held);
+      expect(reportSentryError).not.toHaveBeenCalled();
+    },
+  );
 
   it("puts a consultation back to APPROVED so it leaves the allocate queue", async () => {
     seed();

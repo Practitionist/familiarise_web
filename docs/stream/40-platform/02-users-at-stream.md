@@ -36,7 +36,7 @@ A few Stream users have no `User` row, never log in and never get a token:
 A user is upserted when their browser connects, and before the server names them in a channel or a call. Recent writes are remembered in memory for five minutes. From the browser a person can write only themselves, staff and admins may write others, and a banned account is refused.
 
 - **Consent.** Without `STREAM_DATA_PROCESSING` consent nobody is written. A batch leaves them out and writes the rest.
-- **A deleted or deactivated account** makes Stream refuse the whole batch and name it. It is taken out, the rest are sent again, and the run reports it once. A single connect for such an account is answered as `account-disabled`, not as an error.
+- **A deleted or deactivated account** makes Stream refuse the whole batch and name it. It is taken out, the rest are sent again, and the run reports it once. A single connect for such an account is answered as `account-disabled`, and a person without consent as `consent`. Both are returned values, not errors: production hides the text of an error a server action throws, so the browser could not tell them apart.
 - **Search never creates a user.** Only an action that needs the person at Stream does.
 - The result's `droppedIds` lists everyone not written, and a caller building a member list leaves them out.
 
@@ -83,6 +83,7 @@ flowchart TB
 | Removing a reported message | soft delete: the text stops being served and the evidence survives an appeal                                                    |
 
 - The retry job is `drain-vendor-revocations`, every 30 minutes (`scripts/cleanup/retry-moderation-enforcement.ts`). It also retries a failed collaborator revocation from the same summary, and a failed restore after a ban is lifted.
+- An account Stream does not hold has no token to revoke. A deleted one is settled at once, because it can never connect. One Stream has never seen stays owed for an hour, the life of a token, because its first connect would create it; then the job settles it. Neither is reported to Sentry. A member removed from an organisation follows the same rule (`lib/stream/account-gone.ts`).
 - A failed Stream step shows the moderator that the person's existing chat token still works, and the queue marks the report as incompletely enforced.
 - **Lifting a ban** (`POST /api/staff/moderation/reports/[reportId]/unban`, admins only) clears the ban and always calls `restoreStreamAccess`, which clears the token revocation and reactivates the account, even if the database was already clear.
 - Calls and rooms of a banned person are removed by [access revocation](../10-chat/03-access-revocation.md), as is an organisation member's removal.
