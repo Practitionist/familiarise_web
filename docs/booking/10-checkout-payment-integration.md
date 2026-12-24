@@ -114,6 +114,8 @@ The page calls an order free when its total is zero and no referral credit appli
 
 The pay button is busy from the first click, so a slow pre-check never looks ignored and cannot run twice. Checkout prints the plan level as a label and every time in the buyer's profile zone.
 
+A priced booking cannot reach ₹0 without credit: the discounts and credit are capped below the price ([the cap](../finance/10-money-in/01-checkout-and-pricing.md#2-how-the-amount-is-derived)), and a total of 1 to 99 paise is refused. If pricing ever makes it reachable, keep the ₹0 refund record, whose cascade reverses the expert's earnings, and send no refund notice.
+
 **Example.** Charlotte opens Hannah's free 30-minute consultation. The total reads ₹0, one button confirms it and she lands on her dashboard with no gateway step.
 
 ## Where in code

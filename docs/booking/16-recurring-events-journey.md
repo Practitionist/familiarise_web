@@ -139,7 +139,7 @@ A class completes when every sold session is placed, counted by session number s
 
 **Example.** Hannah's 12-session class runs to 28 February 2027 with sessions 1 to 4 placed. Priya paid ₹1,200.00. Session 4 ends on 3 December 2026 and the class stays open. If the other 8 are never placed, it completes on the first run after 28 February and Priya gets ₹800.00.
 
-**(planned)** A host will be able to publish a first batch and add more from the grid as the class runs, with a reminder before the last placed session and checkout for a partly scheduled class. Today a class cannot be sold until every session is placed.
+**(planned)** A host will be able to publish a first batch and add more from the grid as the class runs, with a reminder before the last placed session and checkout for a partly scheduled class. A session added to a sold class will need 24 hours' notice. Today a class cannot be sold until every session is placed.
 
 ## 3. Decisions
 
