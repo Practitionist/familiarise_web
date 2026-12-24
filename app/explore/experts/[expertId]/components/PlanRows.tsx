@@ -220,20 +220,22 @@ function PlanRow({
         chosen ? "border-page-deep bg-page-soft" : "border-transparent",
       )}
     >
-      <summary className="flex min-h-[5rem] cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-1 py-4 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1 basis-48">
-          <h3 className={cn(SUBTITLE, "break-words")}>{plan.title}</h3>
-          {chosen && (
-            <span className="absolute -top-[0.9375rem] left-4 inline-flex items-center gap-1 rounded-full bg-page-deep px-3 py-1 text-sm font-bold leading-tight text-white md:left-6">
-              <Check aria-hidden="true" className="h-4 w-4" />
-              Chosen
-            </span>
-          )}
-          <span className="block text-zinc-600">{row.line}</span>
+      <summary className="flex min-h-[5rem] cursor-pointer list-none items-center gap-x-5 py-4 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1">
+          <span className="min-w-0 flex-1 basis-48">
+            <h3 className={cn(SUBTITLE, "break-words")}>{plan.title}</h3>
+            {chosen && (
+              <span className="absolute -top-[0.9375rem] left-4 inline-flex items-center gap-1 rounded-full bg-page-deep px-3 py-1 text-sm font-bold leading-tight text-white md:left-6">
+                <Check aria-hidden="true" className="h-4 w-4" />
+                Chosen
+              </span>
+            )}
+            <span className="block text-zinc-600">{row.line}</span>
+          </span>
+          <b className="whitespace-nowrap font-headline text-2xl font-extrabold">
+            {formatBuyerPrice(plan.pricePaise)}
+          </b>
         </span>
-        <b className="whitespace-nowrap font-headline text-2xl font-extrabold">
-          {formatBuyerPrice(plan.pricePaise)}
-        </b>
         <span aria-hidden="true" className="flex-none text-2xl leading-none">
           <span className="group-open/plan:hidden">+</span>
           <span className="hidden group-open/plan:inline">−</span>
