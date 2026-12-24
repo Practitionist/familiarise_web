@@ -87,6 +87,13 @@ export const AWAITING_HUMAN = {
   ],
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** A session its expert did not join, by a verdict confirmed or still open. */
+export const EXPERT_ABSENCE = {
+  completionStatus: "VOIDED",
+  outcome: "HOST_ABSENT",
+  deletedAt: null,
+} satisfies Prisma.AppointmentOccurrenceWhereInput;
+
 /** The verdicts that forfeit, refund, strike or void on a person's account; each waits for a confirmation. */
 export const NEGATIVE_MONEY_OUTCOMES = [
   "HOST_ABSENT",

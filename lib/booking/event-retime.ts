@@ -114,7 +114,7 @@ export async function retimeWebinar(args: {
   if (!pre || !webinar || webinar.status !== "SCHEDULED" || !session) {
     throw refuse(
       "RETIME_NOT_ALLOWED",
-      "Only a published webinar with an upcoming session can be re-timed.",
+      "Only a published webinar with an upcoming session can be moved.",
     );
   }
   const now = new Date();
@@ -124,7 +124,7 @@ export async function retimeWebinar(args: {
   if (tooSoon(session.startsAt)) {
     throw refuse(
       "RETIME_TOO_SOON",
-      `A webinar can't be re-timed within ${RESCHEDULE_MIN_LEAD_HOURS} hours of its start. Cancel it instead — everyone is refunded in full.`,
+      `A webinar can't be moved within ${RESCHEDULE_MIN_LEAD_HOURS} hours of its start. Cancel it instead — everyone is refunded in full.`,
     );
   }
   if (startsAt.getTime() === session.startsAt.getTime()) {
@@ -230,7 +230,7 @@ export async function retimeWebinar(args: {
               if (moved === 0) {
                 throw refuse(
                   "RETIME_NOT_ALLOWED",
-                  "This webinar changed while you were re-timing it. Refresh and try again.",
+                  "This webinar changed while you were moving it. Refresh and try again.",
                 );
               }
               const retimeDeadlineAt = await extendRetimeLeave(

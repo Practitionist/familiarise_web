@@ -39,6 +39,18 @@ Every test outside the browser journeys runs under Vitest.
 
 `vitest.db.config.mts` takes the aliases and setup files of `vitest.config.mts` and adds the node environment, one worker with no file parallelism, a 30 s limit for tests and hooks, `__tests__/db/guard.ts` as the global setup, and `__tests__/db/setup.ts`. The unit config leaves these files out. CI's `db-tests` job runs the tier in shards, each against its own disposable Postgres.
 
+### Which tests belong here
+
+A faked Prisma accepts any query and returns what the test told it to. It cannot show that a filter names a field that does not exist, that a constraint or trigger refuses the row, or that two writes race.
+
+| The test is about                                                  | Write                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------- |
+| Rows a route or job stores, a status change, money in the database | A database test. Fake only the session and outside companies. |
+| A constraint, a trigger, or two calls at once                      | A database test.                                              |
+| A calculation or a rule                                            | A unit test of the function, with no Prisma at all.           |
+
+Older unit suites still fake `lib/prisma`. `__tests__/schema/prisma-mock-limit.test.ts` keeps their number from growing. When you change one of them, move what it says about stored rows to this tier, and lower the limit once the suite no longer fakes Prisma.
+
 ## The missing-export check
 
 A `vi.mock` factory that lacks an export makes Vitest throw when the code under test reads it. A `try` in the code can swallow that throw, and the suite then passes on the wrong path. `vitest.missing-export.ts` fails the file and names each export. Add the name to the factory, as `undefined` when the test does not need it. `__tests__/agents/vitest-missing-export.test.ts` fails if a Vitest upgrade stops the check from working.

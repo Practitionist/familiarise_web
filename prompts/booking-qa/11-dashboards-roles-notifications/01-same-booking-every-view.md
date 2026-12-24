@@ -132,8 +132,8 @@
 
 **Expect:**
 
-- Before: B1 "Awaiting schedule"; H1 sees "Schedule cycle 1" and, after `nudgeHours`, the bell "Waiting for session times".
-- After: B1 "Confirmed" with three sessions; H1 inbox "Schedule the next 3 · 3 of 12 booked" when the next cycle opens (chip "Next cycle", badge "Next cycle open").
+- Before: B1 "Awaiting schedule"; H1 sees "Set times" and, after `nudgeHours`, the bell "Waiting for session times".
+- After: B1 "Confirmed" with three sessions; H1 inbox "Set times for the next 3 · 3 of 12 booked" when the next cycle opens (chip "Next cycle", badge "Next cycle open").
 
 **Probe further:** the inbox says "cycle", the allocate page says "Week N of W", the detail may say "plan week". Report **COPY** (P3) if one thing has three names. Does B1 see when the next week's sessions will be placed?
 

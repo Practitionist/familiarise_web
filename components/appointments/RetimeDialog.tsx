@@ -86,7 +86,7 @@ export function RetimeDialog({
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <CalendarClock className="h-5 w-5 text-amber-500" />
-            Move this webinar to a new date
+            Move this webinar
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2">
