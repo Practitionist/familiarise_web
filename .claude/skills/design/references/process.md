@@ -3,6 +3,8 @@
 ## 1. Learn before drawing
 
 - Read the page that exists, the code behind it and `design/screens/` for that page, so you do not offer a look that was already turned down.
+- **List everything on the page today before you redesign it:** every section, field, filter, state and dialog, read from the code. Give the list to whoever draws or builds the page, and tick it off at the end. A redesign that looks clean because it lost half the page will be sent back.
+- Photograph the page only after scrolling through it with motion on. Sections that ease in, or use `cv-auto`, come out blank otherwise.
 - Look at three to five competitors and at pages Indian buyers know. Note what they answer first, not their styling.
 - Write down who arrives, what they are worried about and the one thing they should do.
 
@@ -31,4 +33,4 @@
 
 ## 5. Save the old page
 
-Copy the replaced source to `design/screens/<page>/before-redesign/src/` with `.txt` on the end of each name, add a short README and screenshots, and add it to that page's README and to `design/screens/README.md`. Mockups are saved as `mockup.html.txt`, because SonarCloud scans `.html`.
+Do this before the first change, in a pull request of its own when it is large. Copy the source to `design/screens/<page>/before-redesign/src/` with `.txt` on the end of each name, add a short README and screenshots, and add it to that page's README and to `design/screens/README.md`. Mockups are saved as `mockup.html.txt`, because SonarCloud scans `.html`.

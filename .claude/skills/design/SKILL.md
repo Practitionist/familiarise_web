@@ -24,7 +24,7 @@ Load the `copywriting` skill too. The headline decides the layout, so write it f
 2. **One main section per page that no other page has, and that people can use:** move a slider, pick a round, tap a week. It answers the question the visitor came with. If it could sit on any other page, it is the wrong one.
 3. **One pair of colours per page:** a deep one that carries white text and a soft tint. Take one from `palettes.ts` or pass a new pair to `Shell`. White text on the deep colour and dark text on the tint must both reach 4.5:1.
 4. **Hanken Grotesk extra bold for headlines, Sora for the rest.** Sentence case everywhere.
-5. **Give it room.** The owner rejects squeezed pages. Keep the section padding in `Section`; cut words before you cut space.
+5. **Rich, not thin.** The owner rejects squeezed pages and also pages that look too simple. Keep the section padding in `Section`, keep the depth of the page you replace, and fold detail away instead of deleting it.
 6. **Pictures: real screens first, then licensed photos of real places and objects.** Never caption a stock person as a user or an expert. Never invent people, logos, ratings or numbers.
 7. **Phone first.** Unprefixed classes are the phone; add `md:` and `lg:`. `max-md:` and the other `max-*` variants do nothing here because the Tailwind config has `raw` screens.
 8. **Server components.** Only the part people use is `"use client"`.
