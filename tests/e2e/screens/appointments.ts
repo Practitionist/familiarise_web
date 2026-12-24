@@ -10,6 +10,14 @@ export function appointmentsScreen(page: Page) {
       .getByRole("button", { name: `More actions for ${title}` })
       .click();
   };
+  const cancelDialog = page.getByRole("alertdialog");
+  const askToCancel = async (title: string) => {
+    await openMenu(title);
+    await page.getByRole("menuitem", { name: "Cancel booking" }).click();
+  };
+  const confirmCancel = async () => {
+    await cancelDialog.getByRole("button", { name: "Cancel booking" }).click();
+  };
   const leaveDialog = page.getByRole("alertdialog", { name: /^Leave / });
   return {
     /** From any page of the signed-in person's dashboard. */
@@ -38,13 +46,13 @@ export function appointmentsScreen(page: Page) {
         .getByRole("menuitem", { name: "Reschedule", exact: true })
         .click();
     },
+    /** Opens the dialog that says what cancelling returns. */
+    askToCancel,
+    cancelDialog,
+    confirmCancel,
     async cancelBooking(title: string) {
-      await openMenu(title);
-      await page.getByRole("menuitem", { name: "Cancel booking" }).click();
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Cancel booking" })
-        .click();
+      await askToCancel(title);
+      await confirmCancel();
     },
     /** A webinar or class seat: opens the dialog that says what leaving refunds. */
     async askToLeave(title: string) {
