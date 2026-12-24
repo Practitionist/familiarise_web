@@ -142,7 +142,7 @@ describe("X-4 — the Needs-you band", () => {
         <NeedsYouBand consulteeId="c-1" />
       </QueryClientProvider>,
     );
-    // Drop the cache's gc timers so jest exits without --forceExit.
+    // Drop the cache's gc timers so the worker can exit.
     client.clear();
     return html;
   };

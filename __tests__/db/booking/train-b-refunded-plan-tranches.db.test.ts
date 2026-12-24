@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
 
-// @react-email/render needs --experimental-vm-modules under Jest; the static markup is the same tree.
+// Static markup stands in for @react-email/render; it is the same tree.
 vi.mock("../../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
     await vi.importActual<typeof import("react-dom/server")>(

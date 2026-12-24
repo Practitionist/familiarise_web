@@ -10,7 +10,7 @@
  * success/fail/throw accounting.
  */
 
-// Factories create the jest.fn()s inline (retrieved via the mocked modules
+// Factories create the vi.fn()s inline (retrieved via the mocked modules
 // below) — referencing outer consts here would hit import-hoisting init order.
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", () => ({

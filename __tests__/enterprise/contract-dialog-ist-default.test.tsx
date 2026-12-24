@@ -19,7 +19,7 @@ import {
   SupersedeContractBodySchema,
 } from "@/schemas/contracts";
 
-// Next's React has `use`; jest's React 18 does not, so the page's params read is stubbed.
+// Next's React has `use`; the installed React 18 does not, so the page's params read is stubbed.
 vi.mock("react", async () => ({
   ...(await vi.importActual<typeof import("react")>("react")),
   use: () => ({ orgId: "org-1" }),

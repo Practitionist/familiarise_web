@@ -14,10 +14,8 @@ vi.mock("../../lib/prisma", () => ({
   default: {},
 }));
 
-// appointmentlock pulls @upstash/redis (→ uncrypto, an ESM-only module Jest
-// cannot parse). Only its TYPES and the retry config are under test, so stub
-// the Redis client + breaker at the module boundary. Relative paths required
-// — @/ aliases fail in jest.mock.
+// Only the types and the retry config of appointmentlock are under test, so the Redis client and
+// breaker are stubbed at the module boundary.
 vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
@@ -25,9 +23,7 @@ vi.mock("../../lib/redis", () => ({
   checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
 
-// app/checkout/plans/utils imports useToast only for its TYPE; the real
-// module pulls the whole Radix toast stack, which Jest cannot parse here.
-// Relative path required — @/ aliases fail in jest.mock.
+// app/checkout/plans/utils imports useToast only for its type.
 vi.mock("../../hooks/use-toast", () => ({
   __esModule: true,
   useToast: vi.fn(),
@@ -81,8 +77,7 @@ describe("fetchCheckoutWithBusyRetry (B5)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  // The jest environment has no fetch globals; the helper only touches
-  // status / clone().json(), so a structural stub is faithful.
+  // The helper only touches status / clone().json(), so a structural stub is faithful.
   function jsonResponse(
     status: number,
     body: Record<string, unknown>,

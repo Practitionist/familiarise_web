@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-// Mocks live on a holder object so the hoisted jest.mock factory can reach them
+// Mocks live on a holder object so the hoisted vi.mock factory can reach them
 // lazily (referencing top-level `const`s directly throws "before init").
 const rzp = vi.hoisted(() => ({
   ordersFetchPayments: vi.fn(),

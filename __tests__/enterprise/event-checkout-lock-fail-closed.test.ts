@@ -11,7 +11,7 @@
  * route can 503), while GENUINE contention still surfaces the benign message.
  *
  * Retry backoff (acquireLockWithRetry) is exponential and would otherwise burn
- * real wall-clock + trip Jest's 5s timeout, so the lock-held / Redis-error
+ * real wall-clock + trip the 5s test timeout, so the lock-held / Redis-error
  * cases run under fake timers and drain the pending delays explicitly.
  */
 

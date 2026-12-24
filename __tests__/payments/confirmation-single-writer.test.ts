@@ -21,7 +21,7 @@
 // The route dispatches the pipeline from `after()` so Phase 2's outbound work
 // (email, Stream channel provisioning) does not sit inside a request under
 // Netlify's ~10s function ceiling — the same posture the webhook route has
-// always had. Jest has no Next request lifecycle, so capture the callbacks and
+// always had. A unit test has no Next request lifecycle, so capture the callbacks and
 // run them on demand.
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const afterCallbacks: Array<() => unknown> = vi.hoisted(() => []);

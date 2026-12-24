@@ -44,7 +44,7 @@ import { SYNTHETIC_DSN } from "../fixtures/sentry-fake-transport";
 
 beforeAll(() => {
   // OpenTelemetry's require hook reads and replaces `Module.prototype.require`, which Vitest's VM
-  // defines as a getter that throws off the prototype. The hook is left unused, as under Jest.
+  // defines as a getter that throws off the prototype. The hook is left unused.
   const own = Object.getOwnPropertyDescriptor(Module.prototype, "require");
   Object.defineProperty(Module.prototype, "require", {
     configurable: true,

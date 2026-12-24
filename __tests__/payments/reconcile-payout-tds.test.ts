@@ -10,8 +10,8 @@
  * ledger postings (revenue/payable counters), and the UTR.
  *
  * Mirrors stuck-payouts-tds-reconcile.test.ts: we mock handlePayoutWebhook (the
- * same boundary every webhook test uses — the index drags in the Stream ESM
- * graph Jest can't transform) and assert the reconciler DELEGATES with the
+ * same boundary every webhook test uses — the index drags in the Stream
+ * graph) and assert the reconciler DELEGATES with the
  * mapped status + UTR and never performs the bare flip. The money recording
  * inside handlePayoutWebhook (TDS + ledger) is pinned separately in
  * stuck-payouts-money-handler.test.ts, which drives the REAL handler.
@@ -63,9 +63,8 @@ const STALE_PAYOUT: Row = {
 
 let payoutRow: Row;
 
-// The stub is built inside the hoisted jest.mock factory (which runs before any
-// `const` below is initialised) and read back through jest.requireMock after
-// the imports, so no `var` hoisting trick is needed.
+// The stub is built inside the hoisted vi.mock factory (which runs before any `const` below is
+// initialised) and read back from the mocked module, so no `var` hoisting trick is needed.
 type PrismaStub = {
   expertPayout: { findMany: Mock; update: Mock };
   expertEarnings: { updateMany: Mock };

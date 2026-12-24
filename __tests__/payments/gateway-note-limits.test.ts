@@ -16,9 +16,8 @@
  * it is persisted on the Payment and Appointment rows either way.
  */
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only under this Jest
-// transform; none of it is exercised by a pure metadata builder.
+// Boundary mocks. `lib/payments/checkout` transitively imports the auth stack through the payouts
+// barrel; none of it is exercised by a pure metadata builder.
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 

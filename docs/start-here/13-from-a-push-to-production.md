@@ -128,7 +128,7 @@ Read the linked page before you act. This list only tells you that the step exis
 
 ## 8. Which test runner a new test uses
 
-A new unit test is a **Vitest** test, in a file named `*.test.ts` or `*.test.tsx` under `__tests__/`. A test that needs a real Postgres is named `*.db.test.ts` and still runs under Jest. Older unit tests run under Jest until they are converted, so CI runs both. CI fails a pull request into `dev` that raises the number of Jest test files, not counting the database tests ([Jest to Vitest](../testing/jest-to-vitest.md)).
+A new unit test is a **Vitest** test, in a file named `*.test.ts` or `*.test.tsx` under `__tests__/`. A test that needs a real Postgres is named `*.db.test.ts` and runs against one in CI's `db-tests` job ([Unit and database tests](../testing/vitest.md)).
 
 ## 9. Where in code
 

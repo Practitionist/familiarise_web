@@ -51,7 +51,7 @@ import { ensureConsentPurposes } from "../../lib/compliance/dpdp";
 import { processOnboardingData } from "../../utils/onboarding-server";
 
 const USER_ID = "user-1";
-const PROVENANCE = { ip: "203.0.113.9", userAgent: "Jest" };
+const PROVENANCE = { ip: "203.0.113.9", userAgent: "Test" };
 const mockTransaction = prisma.$transaction as unknown as Mock;
 const mockFindUnique = prisma.user.findUnique as unknown as Mock;
 const mockEnsureConsent = ensureConsentPurposes as unknown as Mock;

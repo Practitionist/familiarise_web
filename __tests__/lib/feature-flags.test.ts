@@ -4,7 +4,7 @@
  * reverts the rename by accident, the named export disappears and this
  * file fails to type-check.
  *
- * The env-var behaviour is tested dynamically via `jest.isolateModules`
+ * The env-var behaviour is tested dynamically via `vi.resetModules`
  * because the constant reads `process.env` at module-load time; setting
  * the env then importing gives us a fresh binding for each assertion.
  */

@@ -6,7 +6,7 @@
  * BATCHED, PENDING_TRUST) in five tiles and eight filter tabs, and hardcoded
  * the hold-date rule inline.
  *
- * Pure and Prisma-free (type-only imports), so the client page and a jest pin
+ * Pure and Prisma-free (type-only imports), so the client page and a unit pin
  * both run it. Nothing here decides legality — `earning-status.ts` owns the
  * transitions; this only names what the rows say.
  */

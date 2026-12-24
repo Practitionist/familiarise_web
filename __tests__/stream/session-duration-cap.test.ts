@@ -17,11 +17,8 @@
  * existing only so a corrupt booking cannot disable the bound entirely.
  */
 
-// No mocks needed: the resolver lives in its own module with no Prisma and no
-// Stream client behind it. That is why it was extracted out of the server
-// action — and jest.mock() needs relative paths here anyway, because the `@/`
-// alias resolves to a different module instance and the mock silently does not
-// bind.
+// No mocks needed: the resolver lives in its own module with no Prisma and no Stream client behind
+// it. That is why it was extracted out of the server action.
 import { describe, expect, it } from "vitest";
 import { resolveMaxCallDurationSeconds } from "../../lib/meetings/duration-cap";
 import { CONSULTANT_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";

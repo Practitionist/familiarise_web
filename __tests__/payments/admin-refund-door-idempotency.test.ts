@@ -59,7 +59,7 @@ vi.mock("../../lib/backoffice/refund-eligibility", async () =>
     )
   ).openRefundDoorModule(),
 );
-// Rest-typed so the `jest.mock` facades below can forward a `unknown[]`
+// Rest-typed so the `vi.mock` facades below can forward a `unknown[]`
 // spread into them (TS2556 otherwise: a spread argument must have a tuple
 // type or be passed to a rest parameter).
 const refundBookingPayment = vi.hoisted(() =>

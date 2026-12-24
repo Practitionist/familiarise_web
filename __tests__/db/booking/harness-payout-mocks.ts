@@ -2,7 +2,7 @@
  * The vendor and lock doubles the payout failure, retry and debt suites share: Redis that answers,
  * the cron lease run in place, live payouts on, a RazorpayX balance that always covers the run, and
  * a RazorpayX client whose answers each test sets. A suite installs each with
- * `jest.mock(path, () => jest.requireActual("./harness-payout-mocks").<factory>())`.
+ * `vi.mock(path, async () => (await vi.importActual("./harness-payout-mocks")).<factory>())`.
  */
 import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";

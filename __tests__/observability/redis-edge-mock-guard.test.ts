@@ -3,7 +3,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-describe("redis-edge Jest moduleNameMapper network guard", () => {
+describe("redis-edge test alias network guard", () => {
   const originalUrl = process.env.UPSTASH_REDIS_REST_URL;
   const originalToken = process.env.UPSTASH_REDIS_REST_TOKEN;
 

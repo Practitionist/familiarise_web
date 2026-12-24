@@ -27,9 +27,6 @@ vi.mock("node:fs", () => ({
   mkdirSync: (...a: unknown[]) => mockMkdirSync(...a),
 }));
 
-// Relative path, not the `@/` alias — the alias resolves to a different module
-// instance under jest here, so the mock silently does not bind and the failure
-// looks identical to a bad fixture.
 vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: vi.fn(() => true),
   getStreamVideoClient: vi.fn(function () {

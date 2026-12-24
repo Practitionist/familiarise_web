@@ -66,7 +66,7 @@ vi.mock("../../../lib/novu/org-workflows", async () =>
     )
   ).noopModule(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; rendering issues no statement.
+// The renderer is stubbed; rendering issues no statement.
 vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),

@@ -5,7 +5,7 @@
 /**
  * Per-org sequential invoice numbering (CGST Rule 46). Covers the pure
  * helpers; concurrency is validated separately at the integration layer
- * because Jest doesn't expose a real Postgres for the
+ * because the unit tier has no real Postgres for the
  * INSERT ... ON CONFLICT ... RETURNING pattern.
  */
 

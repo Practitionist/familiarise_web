@@ -6,8 +6,7 @@
  * #1653 — the six money templates render their amount, their CTA and, for a
  * refund, the policy link; the payout template says "reversed" or "failed"
  * by `kind`. Rendered with react-dom's static markup, which is what
- * `@react-email/render` wraps; its node build needs a dynamic import jest
- * cannot service.
+ * `@react-email/render` wraps.
  */
 
 import { expect, it, vi } from "vitest";

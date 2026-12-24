@@ -75,6 +75,6 @@ A booking write's latency is its statement count times about 95 ms (one connecti
 
 1. Run the automated CWV & billing guardrails test suite:
    ```bash
-   npx jest __tests__/performance/lighthouse-cwv-guardrails.test.ts && npx vitest run __tests__/lib/next-config-preload.test.ts
+   npx vitest run __tests__/performance/lighthouse-cwv-guardrails.test.ts __tests__/lib/next-config-preload.test.ts
    ```
 2. Run a live Lighthouse audit via the `lighthouse` MCP server (`run_audit` with `device: "mobile"`, `throttling: true`) or CLI against the Netlify deploy preview (`https://deploy-preview-<PR>--familiarise.netlify.app`). Remember that Netlify injects `x-robots-tag: noindex` (`-34` SEO pts) and `/.netlify/scripts/cdp` (`-8` Best Practices pts) on deploy previews only.

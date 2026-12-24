@@ -82,12 +82,8 @@ vi.mock("../../lib/prisma", () => {
   };
 });
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only and cannot be
-// required under this Jest transform; the gateway and the Redis lock helpers
-// are infrastructure this suite never exercises. Note that
-// `lib/compliance/dpdp` is deliberately NOT mocked — its real body is the code
-// under test.
+// Boundary mocks: the gateway and the Redis lock helpers are infrastructure this suite never
+// exercises. `lib/compliance/dpdp` is deliberately NOT mocked: its real body is the code under test.
 vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
   createEarningsFromPayment: vi.fn(),

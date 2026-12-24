@@ -180,7 +180,7 @@ function wireTxShim() {
   // Forward `tx` proxy to the same module-level Prisma mocks so the
   // route's tx.purchaseOrder.updateMany / tx.organizationInvoice.create
   // (POST) and tx.organizationInvoice.findFirst / tx.organizationInvoice.update
-  // (PATCH) all land on jest.fn()s the tests can assert against.
+  // (PATCH) all land on vi.fn()s the tests can assert against.
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) => {
     const tx = {
       // The invoice POST now runs its org, PO and contract reads in the tx.

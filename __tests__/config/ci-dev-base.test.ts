@@ -155,7 +155,7 @@ it.each([
   expect(existsSync(`${runsFile()}.calls`)).toBe(false);
 });
 
-// Jest runs suites side by side, so a step run from a test must not use a shared path.
+// Suites run side by side, so a step run from a test must not use a shared path.
 it("keeps a step's scratch file inside the repository it runs in", () => {
   repo.commit("lib/a.ts");
   runStep("pick", repo.dir, { EVENT: "push", BEFORE: "", RELEASE: "false" });

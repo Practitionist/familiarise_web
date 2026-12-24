@@ -11,7 +11,7 @@ vi.mock("better-auth/react", () => ({
   createAuthClient: () => ({
     signIn: {},
     signUp: {},
-    // Declared inside the factory: `jest.mock` is hoisted above the imports,
+    // Declared inside the factory: `vi.mock` is hoisted above the imports,
     // so a module-scope const would still be in its TDZ here.
     signOut: vi.fn(() => Promise.resolve({ data: null })),
     useSession: vi.fn(),
@@ -19,11 +19,11 @@ vi.mock("better-auth/react", () => ({
     emailOtp: {},
   }),
 }));
-// `jest.mock` REPLACES a module wholesale, so this factory has to enumerate
+// `vi.mock` REPLACES a module wholesale, so this factory has to enumerate
 // every export `lib/auth-client.ts` imports — not just the ones this test
 // exercises. Adding `twoFactorClient` broke this suite with
 // "(0, _plugins.twoFactorClient) is not a function", which is the price of the
-// pattern; the alternative is `jest.requireActual` spread, which would drag the
+// pattern; the alternative is `vi.importActual` spread, which would drag the
 // real plugin initialisers into a suite that only asserts a sign-out wrapper.
 vi.mock("better-auth/client/plugins", () => ({
   customSessionClient: () => ({}),

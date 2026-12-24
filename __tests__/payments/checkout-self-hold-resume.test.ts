@@ -23,10 +23,8 @@
  * helper decides coverage from the run's first start and last end.
  */
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only under this Jest
-// transform; none of it is reached by the availability helper, which is handed
-// its own transaction client.
+// Boundary mocks. `lib/payments/checkout` transitively imports the auth stack through the payouts
+// barrel; none of it is reached by the availability helper, which is handed its own tx client.
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 

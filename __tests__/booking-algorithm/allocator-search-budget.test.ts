@@ -56,7 +56,7 @@ vi.mock("@sentry/nextjs", async () =>
  * The one hook that fires INSIDE the day sweep: the custom-availability index
  * is built on the first candidate the sweep asks about. `mockSpendMs` is how much
  * simulated time that first build costs, which is how a search that would take
- * 13 real seconds is reproduced in microseconds. (jest.mock factories may only
+ * 13 real seconds is reproduced in microseconds. (vi.mock factories may only
  * close over `mock`-prefixed bindings.)
  */
 let mockIndexBuilds = vi.hoisted(() => 0);

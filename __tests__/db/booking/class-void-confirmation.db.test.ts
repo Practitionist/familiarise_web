@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
+// The reviewed notice is not this suite's subject.
 vi.mock("../../../lib/booking/outcome-notices", async () => ({
   ...(await vi.importActual<
     typeof import("../../../lib/booking/outcome-notices")

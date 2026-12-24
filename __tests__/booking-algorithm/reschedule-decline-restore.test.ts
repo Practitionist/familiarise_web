@@ -208,10 +208,9 @@ const OVERLAP_VIOLATION = Object.assign(
 );
 
 /**
- * Mock prisma (relative path required — @/ aliases fail in jest.mock), with the
- * client declared INSIDE the factory.
+ * Mock prisma, with the client declared INSIDE the factory.
  *
- * `jest.mock` is hoisted above this file's top-level statements and its factory
+ * `vi.mock` is hoisted above this file's top-level statements and its factory
  * is evaluated the moment the module under test is first required — which is
  * before a `const mockPrisma` further down the file had run, so closing over one
  * read it in the temporal dead zone and the whole suite never loaded. The

@@ -20,8 +20,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DM_ELIGIBLE_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
 
 // Declared inline rather than pulled from `__tests__/stream/__mocks__`: the
-// shared helper covers the whole Stream surface, and `jest/no-mocks-import`
-// bars importing it from outside that directory. Four models is little enough
+// shared helper covers the whole Stream surface. Four models is little enough
 // to state here, and it keeps what this suite depends on visible.
 const mockPrisma = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },

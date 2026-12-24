@@ -9,7 +9,7 @@
  * bare `true` in a later cleanup, so the exclude list is pinned here. This reads
  * the config as SOURCE rather than importing it — `next.config.mjs` uses
  * top-level await and wraps its export in `withSentryConfig`, so importing it
- * under Jest would drag in the Sentry webpack plugin to assert one literal. Same
+ * in a test would drag in the Sentry webpack plugin to assert one literal. Same
  * technique as __tests__/explore/isr-routes-never-fail-open.test.ts.
  */
 import { describe, expect, it } from "vitest";

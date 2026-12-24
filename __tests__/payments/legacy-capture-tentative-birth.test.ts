@@ -230,7 +230,7 @@ vi.mock("../../schemas/webhooks/metadata", () => ({
   validateWebhookMetadata: vi.fn(),
 }));
 // #1846 — the legacy event creators now replay the checkout capacity gate, and
-// the gate requires a real reading. A bare `jest.fn()` here reads as "no
+// the gate requires a real reading. A bare `vi.fn()` here reads as "no
 // reading", which the production code must NOT treat as "room available" — so
 // these answer with a room that has space, the way a live roster does.
 vi.mock("../../lib/events/capacity", () => ({

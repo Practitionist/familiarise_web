@@ -24,9 +24,8 @@ const later = "Wed, 16 Sep 2026 at 4:30 PM IST";
 const dashboardUrl = "https://app.test/dashboard";
 const unsubscribeUrl = "https://app.test/api/notifications/unsubscribe?t=x";
 
-// `renderEmail()` goes through @react-email/render, whose dynamic import of
-// react-dom/server needs --experimental-vm-modules under Jest; the static
-// markup is the same tree, which is what these assertions read.
+// `renderEmail()` goes through @react-email/render; these assertions read react-dom's static
+// markup of the same tree.
 async function html(element: React.ReactElement): Promise<string> {
   return renderToStaticMarkup(element);
 }

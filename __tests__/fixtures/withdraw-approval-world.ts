@@ -111,7 +111,7 @@ export function consultationRow(
   };
 }
 
-/** Puts the world back after `jest.clearAllMocks()`: no lock taken, the expert signed in, appointment `a-1` found. */
+/** Puts the world back after `vi.clearAllMocks()`: no lock taken, the expert signed in, appointment `a-1` found. */
 export function resetWithdrawWorld(findAppointment: Mock) {
   mockLockCalls.length = 0;
   mockLockRenewals.length = 0;

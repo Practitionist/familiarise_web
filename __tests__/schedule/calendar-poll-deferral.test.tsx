@@ -39,7 +39,7 @@ vi.mock("../../lib/scheduling/availabilityPolling", async () => ({
   availabilityPollJitterMs: () => 0,
 }));
 
-// ONE toast function for the life of the module — a fresh `jest.fn()` per call
+// ONE toast function for the life of the module — a fresh `vi.fn()` per call
 // would change `toast`'s identity every render, and `toast` is a dependency of
 // the fetch callback both effects key on (the React #185 loop, in a harness).
 vi.mock("../../hooks/use-toast", () => {

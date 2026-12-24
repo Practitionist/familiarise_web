@@ -255,8 +255,7 @@ describe("buildDeadHoldFilter — the SQL twin", () => {
 
 describe("lock budgets and names (source pins)", () => {
   it("request paths use the bounded retry config, not the 204 s default", () => {
-    // Source pins, not imports: the lock module loads @upstash/redis, whose
-    // ESM build Jest could not parse without a transform the suites don't carry.
+    // Source pins, not imports: the lock module loads @upstash/redis.
     const src = read("utils/appointmentlock.ts");
     expect(src).toMatch(/APPROVAL_LOCK_TTL_MS = 45_?000/);
     expect(src).toMatch(

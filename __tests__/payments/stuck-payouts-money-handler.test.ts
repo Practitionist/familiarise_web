@@ -12,7 +12,7 @@
  * against a duplicate (the live webhook racing the reconcile).
  *
  * Imported straight from payout-service (NOT the lib/payments/payouts index,
- * which pulls in the Stream ESM graph Jest can't transform).
+ * which pulls in the Stream graph).
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -87,9 +87,8 @@ const PAYOUT: Row = {
 
 let payoutRow: Row;
 
-// The stub is built inside the hoisted jest.mock factory (which runs before any
-// `const` below is initialised) and read back through jest.requireMock after
-// the imports, so no `var` hoisting trick is needed.
+// The stub is built inside the hoisted vi.mock factory (which runs before any `const` below is
+// initialised) and read back from the mocked module, so no `var` hoisting trick is needed.
 type PrismaStub = {
   expertPayout: {
     findFirst: Mock;

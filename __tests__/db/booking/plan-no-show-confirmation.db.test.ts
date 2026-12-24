@@ -26,7 +26,7 @@ vi.mock("../../../lib/novu/stage-then-attempt", async () =>
     await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
   ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
+// The staged row is what is pinned, not the rendered email.
 const mockRender = vi.hoisted(() => ({ fails: false }));
 vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
@@ -46,7 +46,7 @@ vi.mock("@sentry/nextjs", async () => ({
   ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
   captureException: vi.fn(),
 }));
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
+// The reviewed notice is not this suite's subject.
 vi.mock("../../../lib/booking/outcome-notices", async () => ({
   ...(await vi.importActual<
     typeof import("../../../lib/booking/outcome-notices")

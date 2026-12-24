@@ -36,7 +36,7 @@ vi.mock("../../lib/meetings/access", () => ({
 }));
 
 // Same shape as the join gate's: the error class has to be built inside the
-// factory (jest.mock is hoisted above every const) and read back below, or the
+// factory (vi.mock is hoisted above every const) and read back below, or the
 // route's `instanceof` will not match what the test throws.
 vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: vi.fn(() => true),

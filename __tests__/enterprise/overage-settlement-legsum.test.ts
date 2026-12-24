@@ -24,8 +24,6 @@ import {
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 
-// jest.mock resolves via jest's resolver (no `@/` path mapping) — use relative
-// paths that resolve to the same module files the SUT imports as `@/…`.
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   // only the MEMBER notify fire-and-forget touches the outer client; null ctx

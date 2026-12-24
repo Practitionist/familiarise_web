@@ -43,7 +43,7 @@ vi.mock("../../lib/email", () => ({
   // asserts the manual type differs from it.
   PAYMENT_LINK_REMINDER_EMAIL_TYPE: "PAYMENT_LINK_REMINDER",
 }));
-// react-email's render() does not run under jest; the template is not the pin.
+// The email template is not the pin, so render() is stubbed.
 vi.mock("../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p/>", text: "" }),
 }));

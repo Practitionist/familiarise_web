@@ -5,7 +5,7 @@
 /**
  * Class series and plan ends read the zone's wall clock through Intl, so a
  * browser in Los Angeles projects 02:30 IST on 8 Mar 2026 (inside its own
- * spring-forward gap) as 02:30, not 03:30. Jest cannot change its own host
+ * spring-forward gap) as 02:30, not 03:30. A test cannot change its own host
  * zone, so the calls run in a child process with TZ set.
  */
 

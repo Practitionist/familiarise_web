@@ -61,10 +61,8 @@ vi.mock("@sentry/nextjs", async () => {
 });
 
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
-// `lib/auth-session-lookup` reaches `lib/auth-server` -> `lib/auth` -> the
-// ESM-only `better-auth/plugins`, which this jest config does not transform.
-// The lookup's own logic is covered elsewhere; it is imported here only for the
-// error class, so a bare stub is the honest dependency.
+// `lib/auth-session-lookup` reaches `lib/auth-server` and `lib/auth`. The lookup's own logic is
+// covered elsewhere; it is imported here only for the error class, so a bare stub is enough.
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 

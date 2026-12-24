@@ -1,6 +1,6 @@
 /**
  * Module stand-ins for the Requests inbox render tests, each used as a
- * `jest.mock` factory through `jest.requireActual`. Nothing here imports app code.
+ * `vi.mock` factory through `vi.importActual`. Nothing here imports app code.
  */
 
 /** `lib/prisma`: the models the inbox read touches, for `serveInboxFixture`. */

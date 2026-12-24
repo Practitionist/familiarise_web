@@ -14,7 +14,7 @@
  * `provisionUser` JIT hook running the real `provisionSsoMembership`.
  *
  * Not real, and why:
- * - BetterAuth's memory adapter replaces prismaAdapter (no database in jest),
+ * - BetterAuth's memory adapter replaces prismaAdapter (no database in the unit tier),
  *   so Prisma-level behaviour (unique constraints, the SsoProvider secret
  *   encryption extension) and lib/auth.ts's other plugins and databaseHooks
  *   (SSO enforcement veto, welcome email, customSession) are not exercised.
@@ -250,7 +250,7 @@ async function completeRoundTrip() {
 beforeAll(async () => {
   idp = new OAuth2Server();
   // Added rather than `keys.generate()`d: the generated JWK fails the mock's
-  // plain-object check across jest's VM realm boundary.
+  // plain-object check across the test VM's realm boundary.
   const { privateKey } = await generateKeyPair("RS256", { extractable: true });
   await idp.issuer.keys.add({
     ...(await exportJWK(privateKey)),

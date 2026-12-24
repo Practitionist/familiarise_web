@@ -15,7 +15,7 @@ vi.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-// Every r2-client call is a jest.fn: the signer and the R2 requests run as in production over the
+// Every r2-client call is a vi.fn: the signer and the R2 requests run as in production over the
 // mocked global fetch and the fake endpoint set below, and the multipart calls are stubbed.
 const mockR2Calls = vi.hoisted(() => ({
   createMultipart: vi.fn(async () => "up_1"),

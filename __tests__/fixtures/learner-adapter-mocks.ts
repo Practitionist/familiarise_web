@@ -1,7 +1,7 @@
 /**
  * Module stand-ins for rendering the learner's appointments adapter as the
- * learner `u-l` on consultee `cee-1`, each used as a `jest.mock` factory
- * through `jest.requireActual`. Nothing here imports app code.
+ * learner `u-l` on consultee `cee-1`, each used as a `vi.mock` factory
+ * through `vi.importActual`. Nothing here imports app code.
  */
 
 /** `next/navigation` on the learner's appointments route. */

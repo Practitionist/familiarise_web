@@ -16,10 +16,6 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-// jest.mock() specifiers are resolved by Jest's own resolver before SWC
-// rewrites "@/" imports, which is not aliased here (see the relative-path
-// pattern in __tests__/enterprise/consumer-org-routing.test.ts) — so these
-// two use relative paths while the route/type imports below use "@/".
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

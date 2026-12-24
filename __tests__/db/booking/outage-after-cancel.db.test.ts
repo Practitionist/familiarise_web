@@ -10,7 +10,7 @@ vi.mock("../../../lib/email/render", async () =>
     await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
   ).markupEmailMock(),
 );
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
+// The reviewed notice is not this suite's subject.
 vi.mock("../../../lib/booking/outcome-notices", async () => ({
   ...(await vi.importActual<
     typeof import("../../../lib/booking/outcome-notices")

@@ -44,14 +44,14 @@ vi.mock("../../actions/stream/chat/user.action", () => ({
 }));
 
 // #899 — addMemberToChannel is session-gated; mocking auth-server also keeps
-// jest away from lib/auth's better-auth ESM imports. Default: privileged.
+// the test away from lib/auth's better-auth imports. Default: privileged.
 const mockGetSession = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
 
 // auth-helpers imports next/server (NextResponse), which needs the fetch
-// globals jest's node env lacks — mirror the real one-liner instead.
+// globals — mirror the real one-liner instead.
 vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));

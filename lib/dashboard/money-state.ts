@@ -7,7 +7,7 @@
  *
  * Pure and Prisma-free (prisma → pg → fs breaks a client import), so the
  * detail page, the checkout success route and the Home widget all call it and
- * a jest pin runs it without a client. The refund half reuses
+ * a unit pin runs it without a client. The refund half reuses
  * `lib/appointments/seat-payments.ts`; the rail/receipt half reuses
  * `lib/appointments/payment-display.ts`. Nothing here decides legality —
  * `lib/booking/transitions.ts` owns that; this only names what the rows say.

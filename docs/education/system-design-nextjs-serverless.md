@@ -560,7 +560,7 @@ flowchart LR
     subgraph Actions["GitHub Actions"]
         LINT[ESLint + Prettier]
         TYPE[TypeScript]
-        TEST[Jest Tests]
+        TEST[Vitest Tests]
         E2E[Playwright]
     end
 

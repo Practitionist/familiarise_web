@@ -5,7 +5,7 @@
 /**
  * #1280 — the set operations added to `MockRedis` for the frozen-channel ledger.
  *
- * They matter because `NODE_ENV=test` is how every jest suite and the race
+ * They matter because `NODE_ENV=test` is how every unit suite and the race
  * harness run: a ledger that silently misbehaves against the mock would make the
  * maintenance drain look correct everywhere except production, which is the
  * worst place to find out. Stream grants `use-frozen-channel` to no role, so

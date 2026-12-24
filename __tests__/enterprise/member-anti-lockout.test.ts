@@ -40,8 +40,7 @@ vi.mock("../../lib/prisma", () => ({
 
 vi.mock("../../lib/auth-helpers", () => {
   // Inline the role-rank comparator so the test doesn't need to import
-  // the real module (which transitively pulls in better-auth ESM and
-  // breaks jest's CJS loader). Keep the rank list in sync with
+  // the real module (which transitively pulls in better-auth). Keep the rank list in sync with
   // lib/auth-helpers.ts — the ordering OWNER > MAINTAINER > MANAGER >
   // SUPPORT > MEMBER is a documented invariant from
   // docs/enterprise/00-foundations/04-roles-and-permissions.md.

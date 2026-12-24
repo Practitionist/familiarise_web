@@ -149,7 +149,7 @@ describe("the reviews section", () => {
     "on %s asks for the page after the cursor with a query the route accepts, and appends it",
     async (_where, source) => {
       const cursor = "1765357200000~0190a000-0000-7000-8000-0000000000aa";
-      // jsdom has no Response; an untyped jest.Mock stands in for fetch, as in the other UI suites.
+      // jsdom has no Response; an untyped Mock stands in for fetch, as in the other UI suites.
       const fetchMock: Mock = vi.fn(async function (_url: string) {
         return {
           ok: true,

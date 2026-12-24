@@ -1,6 +1,6 @@
 /**
  * Module stand-ins for `POST /api/trials` route tests, each used as a
- * `jest.mock` factory through `jest.requireActual`.
+ * `vi.mock` factory through `vi.importActual`.
  */
 
 /** `lib/trials/book-trial`: the trial insert on the caller's client stands in for the whole booking write. */

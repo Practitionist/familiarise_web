@@ -18,7 +18,7 @@ const mockMget = vi.hoisted(() => vi.fn());
 const mockPostgresState = vi.hoisted(() => vi.fn());
 const mockPublishMirror = vi.hoisted(() => vi.fn());
 
-// Closures, not direct references: `jest.mock` factories run before the consts above initialise.
+// Closures, not direct references: `vi.mock` factories run before the consts above initialise.
 vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: { mget: (...args: unknown[]) => mockMget(...args) },

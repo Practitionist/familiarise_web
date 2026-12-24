@@ -59,7 +59,7 @@ describe("invitation-accept guards", () => {
 // lightweight LearnerProfile there (lib/auth.ts sanctions exactly this)
 // while EXPERT stays strict. There is no admin direct-add any more (#1846).
 describe("who-is-acting identity gates (#819)", () => {
-  // __dirname-relative so the pins survive jest being invoked from any cwd.
+  // __dirname-relative so the pins survive the runner being invoked from any cwd.
   const read = (p: string) =>
     readFileSync(join(__dirname, "..", "..", p), "utf8");
 

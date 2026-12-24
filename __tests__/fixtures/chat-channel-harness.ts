@@ -1,7 +1,7 @@
 /**
  * Fakes for the chat reconciler's unit tests: Postgres and Stream doubles, and
  * builders for rows and desired states. Wire a module with
- * `jest.mock("@/lib/prisma", () => jest.requireActual("./chat-channel-harness").prismaModule)`.
+ * `vi.mock("@/lib/prisma", async () => (await vi.importActual("./chat-channel-harness")).prismaModule)`.
  */
 import { vi } from "vitest";
 import type { DesiredChatChannelState } from "@/lib/stream/chat-channel/desired-state";

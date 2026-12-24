@@ -33,7 +33,6 @@ import {
   makeConsecutiveTimeSlots,
 } from "../fixtures/booking.mockData";
 
-// Use jest.spyOn instead of jest.mock to avoid bracket-path resolution issue
 let mockAllocateSlots: MockInstance;
 
 beforeEach(() => {

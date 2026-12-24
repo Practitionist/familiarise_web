@@ -43,19 +43,18 @@
 
 1. **Own `node_modules` per Worktree**:
    - Create and remove worktrees with `scripts/dev/worktree.sh add <branch> [base]` and `remove <name>`: each gets its own copy of the main checkout's `node_modules` (hard links on Linux, clones on macOS) and its own `.prisma`, so `npx prisma generate` there touches no other. Never symlink `node_modules`. A hard-linked tree must never be written in place: a branch that changes `package.json` or the lockfile deletes its `node_modules` and runs `npm ci` in that worktree.
-   - Run `tsc`, a wide `jest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
+   - Run `tsc`, a wide `vitest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
 2. **Minimum Patched Versions**:
    - Never downgrade `next` (`>= 15.5.27`) or `sharp` (`>= 0.35.5`).
 3. **Verification Commands**:
    - Typecheck: `npx tsc --noEmit`
    - Lint: `npm run lint` (errors fail CI; warnings are advisory)
    - Format check: `npm run format:check`
-   - Targeted test: `npx vitest run path/to/x.test.ts`, or `npx jest path/to/x.test.ts` for a file that has not moved.
+   - Targeted test: `npx vitest run path/to/x.test.ts`.
    - Browser journeys: Playwright specs in `tests/e2e/`, run by CI's `Browser journeys` job; `scripts/dev/e2e-local.sh` runs them with Docker (it builds the app, so the owner or CI runs it). Rules: `docs/testing/playwright.md`.
    - The owner runs `next dev`, `next build` and the database-writing `npm run db:*` scripts (seed, recompute-ratings); `db-migrate.yml` applies migrations once the owner approves the run a merge starts. `.claude/settings.json` deny rules block their usual command forms, and `prisma db push`, for Claude Code in every permission mode (the rules match command text, so they are a guard, not a boundary); `prisma migrate resolve` is denied and `prisma migrate deploy` asks first, so a rehearsal on a local database stays possible; `npm run db:generate` and the loopback-only `npm run db:migrate:dev` stay usable.
-4. **Jest Is Being Removed**:
-   - New unit tests are Vitest (`__tests__/**/*.test.ts[x]`); CI fails a pull request that raises the number of Jest test files.
-   - The rest is converted in lanes by the `vitest-migration` skill, whose last lane deletes the Jest configs, packages and leftovers.
+4. **Unit Tests Are Vitest**:
+   - Tests are `__tests__/**/*.test.ts[x]`; one that needs a real Postgres is `__tests__/db/**/*.db.test.ts`. See `docs/testing/vitest.md`.
 
 ## 4. Engineering, Documentation & Review Practices
 

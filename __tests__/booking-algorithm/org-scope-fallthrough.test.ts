@@ -87,7 +87,7 @@ describe("fall-through 1 — the chat sidebar's Stream filter", () => {
 describe("fall-through 2 — the consultee events read", () => {
   it("pins every booking model to the org for an orgMember", async () => {
     vi.resetModules();
-    // Typed as jest.Mock so `.mock.calls[n][0]` is readable — the inferred
+    // Typed as Mock so `.mock.calls[n][0]` is readable — the inferred
     // empty-tuple return would make every argument index a type error.
     const findMany: Mock = vi.fn(async () => []);
     vi.doMock("../../lib/prisma", () => ({

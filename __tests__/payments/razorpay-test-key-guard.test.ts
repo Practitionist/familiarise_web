@@ -16,7 +16,7 @@
  * and the flip side that keeps dev/preview/test working: test keys stay
  * legitimate outside those postures.
  *
- * Each test re-requires the modules under jest.resetModules() because both
+ * Each test re-requires the modules under vi.resetModules() because both
  * clients initialize at module load / factory-first-call from process.env.
  * (#1221 made the CORE client construct lazily — the PM-10 guard still fires
  * at module load as a cheap env check, while SDK construction happens on the

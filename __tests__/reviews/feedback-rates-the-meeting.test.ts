@@ -26,8 +26,8 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: vi.fn(async () => null),
 }));
 
-// Fully mocked, not half-mocked: `requireActual` here pulls lib/auth-server ->
-// better-auth, whose ESM the jest transform will not take. These tests never
+// Fully mocked, not half-mocked: `importActual` here pulls lib/auth-server ->
+// better-auth. These tests never
 // exercise the authz-error mapping, so the real module buys nothing.
 vi.mock("../../lib/api/appointment-access", () => ({
   __esModule: true,
@@ -120,7 +120,7 @@ beforeEach(() => {
   });
   mockedRaterRole.mockReturnValue("LEARNER");
   mockedFindMany.mockResolvedValue(RUN);
-  // jest.clearAllMocks keeps the factory implementations; only per-test
+  // vi.clearAllMocks keeps the factory implementations; only per-test
   // overrides (mockResolvedValue) need resetting between cases.
   mockedFeedbackFindFirst.mockResolvedValue(null);
   mockedCreate.mockResolvedValue({ id: "fb1" });

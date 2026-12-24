@@ -22,7 +22,7 @@ vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers({
       "x-familiarise-client-ip": "203.0.113.9",
-      "user-agent": "Jest browser",
+      "user-agent": "Test browser",
     }),
 }));
 
@@ -171,7 +171,7 @@ describe("completeOnboardingGateAction", () => {
           userId: USER.id,
           status: "SUBSCRIBED",
           consentIpHash: expect.stringMatching(/^[0-9a-f]{64}$/),
-          consentUserAgent: "Jest browser",
+          consentUserAgent: "Test browser",
         }),
       }),
     );

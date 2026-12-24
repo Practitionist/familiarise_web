@@ -76,7 +76,7 @@ import { seedUser } from "../seed";
 
 export const DAY_MS = 24 * HOUR_MS;
 
-/** Freezes the clock at `at`; pair with `jest.useRealTimers()` after each test. */
+/** Freezes the clock at `at`; pair with `vi.useRealTimers()` after each test. */
 export const atClock = (at: Date | number) =>
   freezeDateAt(new Date(at).toISOString());
 

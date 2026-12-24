@@ -2,7 +2,7 @@
  * A stand-in for Stream's video API for the database tier: the calls an
  * occurrence lists (with each call's current session), each call's sessions
  * and their aggregate counts, and each session's device stays.
- * `jest.mock("../../../lib/stream-client", () => jest.requireActual("./harness-stream").fakeStreamClient)`.
+ * `vi.mock("../../../lib/stream-client", async () => (await vi.importActual("./harness-stream")).fakeStreamClient)`.
  */
 
 export interface FakeStay {

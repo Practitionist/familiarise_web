@@ -2,7 +2,7 @@
  * Shared `lib/auth-helpers`, `lib/auth-server`, `lib/rate-limit`, Sentry and
  * observability-report doubles for the join-loading recording tests. The
  * caller and session live in `mockAuthState` so each test file's
- * `jest.mock` call stays a one-line `requireActual` of the matching export.
+ * `vi.mock` call stays a one-line `importActual` of the matching export.
  */
 
 import { vi } from "vitest";

@@ -26,7 +26,7 @@ vi.mock("../../lib/email/deliver", async () => ({
   ).bulkStagingVia((...args: unknown[]) => mockStage(...args)),
   attempt: vi.fn(),
 }));
-// react-email's node render needs a dynamic import jest cannot service.
+// The rendered email is not this suite's subject.
 vi.mock("../../lib/email/render", () => ({
   renderEmail: async (element: import("react").ReactElement) => {
     const { renderToStaticMarkup } = await import("react-dom/server");

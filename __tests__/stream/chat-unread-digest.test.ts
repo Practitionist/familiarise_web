@@ -52,7 +52,7 @@ vi.mock("../../lib/novu/stage-bell", () => ({
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...a: unknown[]) => mockFlush(...a),
 }));
-// @react-email/render needs --experimental-vm-modules under Jest; static markup is the same tree.
+// Static markup stands in for @react-email/render; it is the same tree.
 vi.mock("../../lib/email/render", () => ({
   renderEmail: async (el: import("react").ReactElement) => {
     const html = (

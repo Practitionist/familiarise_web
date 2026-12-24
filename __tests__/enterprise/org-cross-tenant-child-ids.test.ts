@@ -291,7 +291,7 @@ describe("an org-A OWNER cannot reach org B's child resources", () => {
     });
   });
 
-  // Three entries per row, so jest never reads a short row's third argument as `done`.
+  // Three entries per row, so a short row never shifts the third argument.
   const rows = CASES.map(
     ([name, load, body]) => [name, load, body ?? null] as const,
   );

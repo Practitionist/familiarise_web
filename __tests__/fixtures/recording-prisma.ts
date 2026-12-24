@@ -1,7 +1,7 @@
 /**
  * A `lib/prisma` double that records every call's model, method and args and
  * answers from `rows` (keyed `model.method`), else an empty result. Use it as
- * `jest.mock("@/lib/prisma", () => jest.requireActual(<this>).recordingPrismaModule)`.
+ * `vi.mock("@/lib/prisma", async () => (await vi.importActual(<this>)).recordingPrismaModule)`.
  */
 
 import { expect } from "vitest";

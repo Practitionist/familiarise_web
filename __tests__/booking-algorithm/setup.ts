@@ -13,11 +13,8 @@ if (typeof global.TextDecoder === "undefined") {
   Object.assign(global, { TextDecoder });
 }
 
-// PR 2c — the allocator imports lib/novu (allocation-time
-// notification). @novu/node pulls undici's Request at import time, which the
-// Jest environment lacks; every suite that loads the allocator would fail to
-// even parse. The notification itself is fire-and-forget and asserted via
-// these mocks where relevant.
+// The allocator imports lib/novu (allocation-time notification), so @novu/node is
+// stubbed. The notification is fire-and-forget and asserted via these mocks where relevant.
 vi.mock("../../lib/novu", () => ({
   __esModule: true,
   // Staged in the allocation tx; the result arrays must be

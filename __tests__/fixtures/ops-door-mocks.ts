@@ -1,6 +1,6 @@
 /**
  * Module stand-ins for the back-office money doors' route tests, each used as a
- * `jest.mock` factory through `jest.requireActual`.
+ * `vi.mock` factory through `vi.importActual`.
  */
 
 /** `lib/auth-helpers`: an admin, freshly signed in, so step-up passes. */

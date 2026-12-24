@@ -8,7 +8,7 @@ vi.mock("../../../lib/novu/stage-then-attempt", async () =>
     await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
   ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks.
+// The rendered email is not this suite's subject.
 vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),

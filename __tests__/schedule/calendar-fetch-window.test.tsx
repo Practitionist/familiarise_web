@@ -29,7 +29,7 @@ vi.mock("../../lib/scheduling/allocationService", () => ({
   },
 }));
 
-// ONE toast function for the life of the module. A fresh `jest.fn()` per call
+// ONE toast function for the life of the module. A fresh `vi.fn()` per call
 // would change `toast`'s identity on every render, and `toast` is a dependency
 // of the fetch callback that the date effect depends on — which is the React
 // #185 loop this component has produced before, reproduced in a test harness.

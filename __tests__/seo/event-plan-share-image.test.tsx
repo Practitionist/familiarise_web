@@ -3,7 +3,7 @@
  */
 
 /**
- * `next/og` cannot render under Jest (it loads its WASM through a dynamic
+ * `next/og` cannot render in the unit tier (it loads its WASM through a dynamic
  * import), so the real render is checked outside the suite. This pins what the
  * card is told to draw: size, cache window, and the words on it.
  */

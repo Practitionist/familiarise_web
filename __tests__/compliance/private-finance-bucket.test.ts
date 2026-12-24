@@ -18,8 +18,6 @@ const mockUpload = vi.hoisted(() => vi.fn());
 const mockList = vi.hoisted(() => vi.fn());
 const mockDownload = vi.hoisted(() => vi.fn());
 
-// Relative, not `@/`: jest.mock does not resolve the tsconfig alias here, so an
-// aliased specifier registers against a path the module under test never loads.
 vi.mock("../../lib/supabase-storage-core", () => ({
   supabaseAdmin: {
     storage: {

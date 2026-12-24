@@ -169,7 +169,7 @@ function classify(error: unknown): Outcome {
   if (typeof code === "string" && BUSY.has(code)) return { kind: "busy" };
   if (error instanceof Error && /currently booking/i.test(error.message))
     return { kind: "busy" };
-  // All fifty buyers share this jest process's one 10-connection pool; on a
+  // All fifty buyers share this test process's one 10-connection pool; on a
   // loaded machine a transaction can wait past its maxWait before it starts.
   // Nothing was written, so the buyer retries it like any busy answer.
   if (isPoolExhaustion(error)) return { kind: "busy" };

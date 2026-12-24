@@ -1,7 +1,7 @@
 /**
  * The mocked `lib/prisma` the abandoned-payments suites share: the models its
  * three passes touch, with `$transaction` handing its callback the `__tx`
- * doubles. A suite passes this to `jest.mock("../../lib/prisma", ...)`.
+ * doubles. A suite passes this to `vi.mock("../../lib/prisma", ...)`.
  */
 import { vi } from "vitest";
 export function abandonedPaymentsDb(): object {

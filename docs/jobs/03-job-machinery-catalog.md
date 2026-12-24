@@ -603,7 +603,7 @@ Readers apply the vocabulary the same way. `/api/health/jobs` counts a `COMPLETE
 
 ### 4.3 Sentry quota hazards in the jobs
 
-`AGENTS.md` requires one report per run. The seven jobs that used to report once per row (`advance-program-cycles`, `auto-renew-contracts`, `generate-subscription-invoices`, `timeout-member-overages`, `sweep-abandoned-overage-charges`, `detect-consultant-no-shows` and `handle-stuck-payouts`) now collect failures through `createRunFailureReporter` and pass `skipSentry: true` to `recordSystemError` and `recordSystemErrorSafe`, so the `SystemEvent` row is still written per row while Sentry gets one event per failing operation per run. A jest test pins this. A new or changed job must follow the same pattern; a per-row `Sentry.captureException`, `reportSentryMessage` or a `recordSystemErrorSafe` without `skipSentry` inside a loop is a defect.
+`AGENTS.md` requires one report per run. The seven jobs that used to report once per row (`advance-program-cycles`, `auto-renew-contracts`, `generate-subscription-invoices`, `timeout-member-overages`, `sweep-abandoned-overage-charges`, `detect-consultant-no-shows` and `handle-stuck-payouts`) now collect failures through `createRunFailureReporter` and pass `skipSentry: true` to `recordSystemError` and `recordSystemErrorSafe`, so the `SystemEvent` row is still written per row while Sentry gets one event per failing operation per run. A unit test pins this. A new or changed job must follow the same pattern; a per-row `Sentry.captureException`, `reportSentryMessage` or a `recordSystemErrorSafe` without `skipSentry` inside a loop is a defect.
 
 ### 4.4 What a person can and cannot tell about a stuck refund, payout or invoice
 

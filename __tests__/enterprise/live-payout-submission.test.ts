@@ -123,7 +123,7 @@ const RAZORPAY_PAYOUT_ID = "pout_NXXXX";
 function wireTxAsPassthrough() {
   // The service runs `prisma.$transaction(async (tx) => ...)` — we
   // swap `tx` for the same mocked client so all calls land on our
-  // jest.fn() spies. Inner-tx returns whatever the callback returns.
+  // vi.fn() spies. Inner-tx returns whatever the callback returns.
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) => {
     if (typeof fn === "function") {
       return (fn as (tx: typeof mockedPrisma) => Promise<unknown>)(

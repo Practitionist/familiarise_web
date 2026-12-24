@@ -331,8 +331,7 @@ describe("unpaid approval pay window", () => {
     expect(JSON.stringify(bells[0].payload)).toContain(
       "already started when your payment arrived",
     );
-    // The email is staged next to the bell; jest's VM cannot render React
-    // email (no dynamic import), so only the bell row is observable here.
+    // The email is staged next to the bell; only the bell row is observed here.
   }, 30_000);
 
   it.each([

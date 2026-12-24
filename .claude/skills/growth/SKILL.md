@@ -90,7 +90,7 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 
 ```bash
 npx tsc --noEmit
-npx jest __tests__/newsletter __tests__/growth __tests__/booking/event-waitlist.test.ts __tests__/booking-algorithm/backup-interest.test.ts && npx vitest run __tests__/referrals
+npx vitest run __tests__/newsletter __tests__/growth __tests__/booking/event-waitlist.test.ts __tests__/booking-algorithm/backup-interest.test.ts __tests__/referrals
 npm run lint
 rg -n "waitlist" app/api lib emails            # must show only the appointment waitlist
 rg -n "WAITLIST_HMAC_SECRET" .                 # must find nothing outside the decision record and deprecated sections

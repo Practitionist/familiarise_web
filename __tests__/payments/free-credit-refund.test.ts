@@ -65,7 +65,7 @@ const tx = await vi.hoisted(async () => {
       // pre-read) instead of a plain `update`. Without this the free-credit
       // rail throws `updateMany is not a function` on every run.
       // Typed with the CAS argument so `mock.calls` is inspectable — a
-      // zero-parameter `jest.fn` types `calls` as `[][]` and the assertions
+      // zero-parameter `vi.fn` types `calls` as `[][]` and the assertions
       // against the write silently stop type-checking.
       updateMany: vi.fn(async function (..._a: unknown[]) {
         return { count: 1 };

@@ -200,7 +200,7 @@ vi.mock("../../schemas/webhooks/metadata", () => ({
 }));
 // #1846 — a capture can now be refused for a full room (the group-event
 // creators replay the checkout capacity gate), so the reading must be a real
-// one. A bare `jest.fn()` reads as "no reading", which the production gate must
+// one. A bare `vi.fn()` reads as "no reading", which the production gate must
 // NOT read as "room available"; answer with a room that has space instead.
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
