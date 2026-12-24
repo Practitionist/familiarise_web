@@ -1541,7 +1541,7 @@ Cancelling the class, a ban of its host and a maintenance freeze all go through 
 
 A ban of the class's host also cancels the extras still ahead of a class whose sold sessions are already over, one by one, with the ordinary cancel notice (`collectExpertWork`, `lib/moderation/cancel-user-engagements.ts`). A co-host's ban leaves them alone. A ban of the expert or the learner does the same for a mentorship that is over.
 
-A lost bank dispute on a mentorship's payment cancels its extras still ahead, also when the plan is already over (`applyVerdictToPlan`, `lib/booking/dispute-freeze.ts`). While the dispute is open they stay, and nobody can add one.
+A mentorship's extras still ahead are cancelled once its payment went back: a refund that ends the learner's place, or a bank dispute that was lost, also when the plan is already over. The learner gets the required bell and email and the expert a bell, staged with the refund or the verdict (`endExtrasOfPaidBackPlan`, `lib/booking/extra-session-end.ts`). While the dispute is open they stay, and nobody can add one.
 
 ## Deprecated & Superseded Approaches
 
