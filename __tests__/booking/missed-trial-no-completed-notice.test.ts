@@ -21,7 +21,7 @@ import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice
 import { stageTrialLifecycleEmailOrAbort } from "@/lib/email/senders/booking";
 import { notifyTrialCompleted } from "@/lib/novu/service";
 import { completableTrialWhere } from "@/scripts/appointments/auto-complete-appointments";
-import { matchesWhere, memTable, type Row } from "../fixtures/mem-db.vt";
+import { matchesWhere, memTable, type Row } from "../fixtures/mem-db";
 
 const ENDED = new Date("2026-12-20T10:30:00.000Z");
 const BUFFER = new Date("2026-12-20T12:00:00.000Z");
@@ -78,10 +78,10 @@ describe("the completed notice", () => {
       } as never,
       {
         trialId: "trial-1",
-        consultantUserId: "hannah",
-        consulteeUserId: "asha",
-        consultantName: "Hannah",
-        consulteeName: "Asha",
+        expertUserId: "hannah",
+        learnerUserId: "asha",
+        expertName: "Hannah",
+        learnerName: "Asha",
         planTitle: "Spanish",
         mentorshipPlanId: "plan",
         dashboardUrl: "/x",
