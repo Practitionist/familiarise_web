@@ -113,8 +113,9 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   await expect(mine.booking(REFUNDABLE_PLAN.title)).toBeVisible();
 
   await mine.askToCancel(REFUNDABLE_PLAN.title);
-  await expect(mine.cancelDialog).toContainText("You paid ₹1,200.00");
-  await expect(mine.cancelDialog).toContainText("returns 100% of it");
+  await expect(mine.cancelDialog).toContainText(
+    "You'll be refunded ~₹1,200.00 (100%).",
+  );
   await mine.confirmCancel();
   await expect(mine.cancelledNotice).toBeVisible();
 
