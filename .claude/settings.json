@@ -1,4 +1,5 @@
 {
+  "idleCompaction": false,
   "permissions": {
     "ask": [
       "mcp__*supabase*__apply_migration",
