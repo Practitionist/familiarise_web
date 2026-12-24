@@ -19,7 +19,9 @@ export function EnterpriseSection({
   hostOrgsOpen,
 }: Readonly<{ orgBillingOpen: boolean; hostOrgsOpen: boolean }>) {
   const features = ENTERPRISE_FEATURES.filter(
-    (feature) => hostOrgsOpen || !feature.needsHostOrgs,
+    (feature) =>
+      (hostOrgsOpen || !feature.needsHostOrgs) &&
+      (orgBillingOpen || !feature.needsOrgBilling),
   );
 
   return (

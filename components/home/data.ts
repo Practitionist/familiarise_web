@@ -244,13 +244,14 @@ export const ENTERPRISE_FEATURES = [
     icon: Briefcase,
     title: "Sponsored sessions",
     description:
-      "Your organisation pays; your people book. Set a budget or an allowance for each seat and let them choose their own experts.",
+      "Set a budget or an allowance for each seat and let your people choose their own experts.",
   },
   {
     icon: FileCheck,
     title: "Invoicing built for procurement",
+    needsOrgBilling: true,
     description:
-      "Purchase orders, GST invoices and 60 day payment terms, not a corporate card and a pile of receipts.",
+      "Purchase orders and monthly invoices, not a corporate card and a pile of receipts.",
   },
   {
     icon: Shield,
