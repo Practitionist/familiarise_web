@@ -1,12 +1,26 @@
+---
+title: Onboarding
+type: reference
+audience: engineers looking for the right onboarding page
+status: live
+last-reviewed: 2026-12-24
+---
+
 # Onboarding
 
-This directory documents how a signed-up user becomes an expert, a learner or an organisation operator, and everything that follows from that choice until the account is production-ready. Read the documents in order the first time; each later one assumes the vocabulary of the earlier ones.
+How a signed-up person becomes an expert, a learner or an organisation operator, and what gates their hours and listing. Read the pages in order the first time.
 
-| Document                                                                   | What it covers                                                                                                                                                                               |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [01-system-reference.md](01-system-reference.md)                           | The wizard, the invitee/SSO gate and org-owner completion, the validation layers, the draft row (version CAS), the claim-first transaction, the interim funnel query.                        |
-| [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md) | The identity matrix: `User.role` × org capability × `OrgRole`, which combinations are legal, which are refused with a code, and how an onboarded learner or operator adds an expert profile. |
-| [03-availability-contract.md](03-availability-contract.md)                 | The one rule set every availability write shares, the schedule-type switch guard, the shrink notice, and the profile-completion score.                                                       |
-| [04-verification-lifecycle.md](04-verification-lifecycle.md)               | Documents from upload to decision: ownership and quotas, the one submission writer, the one review writer, the bounded NEEDS_INFO loop, and the daily sweep.                                 |
-| [05-schema-reference.md](05-schema-reference.md)                           | Why each onboarding and verification column exists, and how the schema change is applied.                                                                                                    |
-| [dynamic-tags-strategy.md](dynamic-tags-strategy.md)                       | How skills ("tags" in the model) are proposed and curated.                                                                                                                                   |
+| Page                                                                       | Question it answers                                                     |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [01-system-reference.md](01-system-reference.md)                           | How does an account get from a proven email to onboarded?               |
+| [02-identity-and-org-permutations.md](02-identity-and-org-permutations.md) | Which kinds of account exist, and how does one gain a side?             |
+| [03-availability-contract.md](03-availability-contract.md)                 | Which rules does a write of hours obey, and what happens to bookings?   |
+| [04-verification-lifecycle.md](04-verification-lifecycle.md)               | How does a document become a decision, and what does verification gate? |
+
+## Where in code
+
+`app/form/onboarding/`, `utils/onboarding*.ts`, `lib/scheduling/availability-contract.ts`, `lib/verification/`
+
+## Deprecated & Superseded Approaches
+
+- A separate schema page and a separate tags page: their reasons are now on pages 04 and 01.

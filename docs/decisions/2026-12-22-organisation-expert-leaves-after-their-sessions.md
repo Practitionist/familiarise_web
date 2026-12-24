@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 22 December 2026. Supersedes the last sentence of decision 18 of [the collaborator record](2026-11-16-collaborators.md) (a trial kept its own expert, and joining a room did not ask).
 - **Date**: 2026-12-22
 - **Author**: Platform engineering
-- **Related**: [Expert lifecycle](../enterprise/30-programs-and-lifecycle/03-expert-lifecycle.md), [Roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md), [Access rules after the bug hunt](2026-11-13-access-rules-after-the-bug-hunt.md)
+- **Related**: [Expert lifecycle](../enterprise/30-programs-and-lifecycle/03-expert-lifecycle.md), [Roles and permissions](../enterprise/00-foundations/04-roles-and-permissions.md), [acting on someone else's record](../authorization/02-acting-on-someone-elses-record.md)
 
 ## Context
 

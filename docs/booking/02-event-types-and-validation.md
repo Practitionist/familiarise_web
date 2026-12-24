@@ -183,22 +183,7 @@ Each ending gives back what checkout used (credits, code use, organisation engag
 
 ## 7. Extra sessions
 
-A host may add a free session after a sale. It is its own booking (`EXTRA_SESSION`), linked by `extraOf`, with no payment, refund or earning. Its doors are `lib/booking/extra-session-doors.ts`. See [rescheduling](./07-rescheduling-flow.md) and [cancellation](./08-cancellation-flow.md).
-
-| Rule              | What holds                                                                                                                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Who and on what   | The plan's expert, or an organisation operator on its plan. A published or completed class with at least one learner; an approved or completed mentorship with no dispute hold or full refund                                                                      |
-| How many          | One for every four sold sessions, rounded up. A cancel before the start gives the place back, never the number (`extraSessionUse()`)                                                                                                                               |
-| When              | On the half hour, at least 24 hours ahead, at most 14 days after the class's last sold session or the plan's end                                                                                                                                                   |
-| Length            | Half-hour steps, no longer than most sold sessions (`usualSessionMinutes()`)                                                                                                                                                                                       |
-| Moving one        | The old and new time must both be 24 hours ahead. The row, number and allowance stay, with no limit on how often. `movedAt` stays empty on purpose: that stamp opens a class seat's free leave                                                                     |
-| Whose time        | Inside every host's and co-host's published hours and free for all, with no override. A class learner's clash is counted, never blocking; a mentorship learner's refuses. It stays busy time after the parent completes, and it is outside the two-a-day class cap |
-| Who may join      | Whoever holds the seat on the class or mentorship when they join; when that place ends they leave the extra's room too. Each confirmed learner also holds a row that only marks them busy (`syncExtraSeats()`)                                                     |
-| Room and the rest | A class-shaped or 1:1 room, extended as its parent's sessions are; the live bell goes to class seats. Reminders, recordings, support, erasure and freezes follow the parent                                                                                        |
-| Parent ends       | Cancelling or expiring the class or plan cancels the extras still ahead in the same transaction; completing it leaves them                                                                                                                                         |
-| After it ends     | Closes as completed whether anyone came or not. Nothing is reported, voided or made up                                                                                                                                                                             |
-
-**Example.** Grace's mentorship sold twelve sessions. Hannah may add three extras. She adds one for Saturday 16 January 2027 at 11:00 IST and cancels it on Wednesday, so three places are free again and the next one is "Extra 2".
+A host of a sold class or mentorship may add free sessions, one for every four sold, rounded up, as bookings of their own with no payment, refund or earning. Who may add, move or cancel one, and when, is on [extra sessions](./28-extra-sessions.md).
 
 ## Where in code
 

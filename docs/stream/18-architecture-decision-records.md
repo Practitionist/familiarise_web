@@ -233,7 +233,7 @@ Standardize all meeting rooms on a single primary red exit control (`CallExitBut
 
 ## ADR-06: Stream Participant Sessions Are the Attendance Witness
 
-Revised 2026-11-22 by [Session outcomes from Stream's settled record](../decisions/2026-11-22-session-outcomes-from-settled-stream-record.md): the witness is now the only source.
+Revised 2026-11-22 by [session outcomes](../booking/26-session-outcomes.md): the witness is now the only source.
 
 ### Context & Problem Statement
 

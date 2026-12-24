@@ -49,7 +49,6 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 ### Architecture
 
 - [distributed-systems-explained.md](./architecture/distributed-systems-explained.md) - Redis distributed locking and caching implementation
-- [2026-12-08-role-split-platform-role-persona.md](./decisions/2026-12-08-role-split-platform-role-persona.md) - The role split (accepted, not built): `PlatformRole` keeps platform authority (`USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`), expert and learner personas come from profiles, `OrgRole` is a ladder with a `persona` on the membership; live counts, the check-by-check mapping, the cutover migration, the implementation order, the test plan and the ten decisions
 
 ---
 
@@ -71,8 +70,8 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [03-interval-math-and-calculations.md](./booking/03-interval-math-and-calculations.md) - How published hours become bookable times
 - [04-api-reference.md](./booking/04-api-reference.md) - 8 endpoints, Zod schemas, error codes
 - [05-troubleshooting-and-changelog.md](./booking/05-troubleshooting-and-changelog.md) - A booking looks wrong: what to check
-- [06-booking-lifecycle.md](./booking/06-booking-lifecycle.md) - End-to-end booking journey, per-event flows, status transitions
-- [07-rescheduling-flow.md](./booking/07-rescheduling-flow.md) - Reschedule API, slot lifecycle, known issues
+- [06-booking-lifecycle.md](./booking/06-booking-lifecycle.md) - What happens to a booking from purchase to completion
+- [07-rescheduling-flow.md](./booking/07-rescheduling-flow.md) - Who may move a session, when, and what it costs the other side
 - [08-cancellation-flow.md](./booking/08-cancellation-flow.md) - Cancel API, cascading effects, refund triggers
 - [09-trials.md](./booking/09-trials.md) - How a trial is booked, paid, moved and ended
 - [10-checkout-payment-integration.md](./booking/10-checkout-payment-integration.md) - What a purchase writes on the booking, and what releases it
@@ -82,29 +81,22 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [14-local-development-and-testing.md](./booking/14-local-development-and-testing.md) - How to run and test booking code
 - [15-checklist.md](./booking/15-checklist.md) - Each booking rule, what enforces it, and its test
 - [16-recurring-events-journey.md](./booking/16-recurring-events-journey.md) - How a plan or class runs from purchase to the last session
+- [18-state-machines.md](./booking/18-state-machines.md) - Which status may become which, and who moves it
 - [19-dst-and-timezone-posture.md](./booking/19-dst-and-timezone-posture.md) - How a local clock time becomes an exact moment
 - [21-schema-reference.md](./booking/21-schema-reference.md) - The booking tables
 - [22-explore-booking-dialog.md](./booking/22-explore-booking-dialog.md) - What a buyer sees when choosing a time
 - [23-allocator-objective-earliest-fit.md](./booking/23-allocator-objective-earliest-fit.md) - Why scheduling takes the earliest free time
+- [24-late-joiners.md](./booking/24-late-joiners.md) - What happens when payment or joining falls after a start
 - [25-rules-after-the-sale.md](./booking/25-rules-after-the-sale.md) - Which rules hold after the sale
-- [2026-11-03-booking-v2-direction.md](./decisions/2026-11-03-booking-v2-direction.md) - Booking v2 direction: the correctness fixes and multi-week Phase 0, fixed plan weeks plus Regular time, retention phase 1 and the attendance policy
+- [26-session-outcomes.md](./booking/26-session-outcomes.md) - What a session is recorded as, who decides, and what it costs
+- [27-leaving-removal-and-freezes.md](./booking/27-leaving-removal-and-freezes.md) - What happens when someone leaves, is removed, is banned or disputes
+- [28-extra-sessions.md](./booking/28-extra-sessions.md) - How a host adds a free extra session
 - [2026-11-07-attendee-comms.md](./decisions/2026-11-07-attendee-comms.md) - Attendee comms: calendar links instead of attachments, a 15-minute reminder window, reminders to paid seats only, "host is live" after the host's call join, and event-lock contention kept a 409
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
-- [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
-- [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
-- [2026-12-22-a-host-can-move-one-session-of-a-sold-class.md](./decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md) - One session of a sold class moves in place with 24 hours' notice, once, and a learner may take that session's share back
-- [2026-12-23-how-often-a-host-may-move-an-event.md](./decisions/2026-12-23-how-often-a-host-may-move-an-event.md) - A sold webinar or class series moves at most twice, then its host cancels. The host's own published hours warn and never block a move; a co-host's still do.
-- [2026-12-23-free-extra-sessions.md](./decisions/2026-12-23-free-extra-sessions.md) - A host may add free extra sessions to a sold class or mentorship: a booking kind of their own linked to the sold one, one per four sold sessions, with no money, strike or make-up
-- [2026-12-22-a-session-taken-back-is-not-charged-again.md](./decisions/2026-12-22-a-session-taken-back-is-not-charged-again.md) - A class session whose share a learner already got back is never charged to them again when the seat ends, on every door
-- [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
-- [2026-11-19-booking-audit-decisions.md](./decisions/2026-11-19-booking-audit-decisions.md) - The booking audit decisions: nothing is placed on a calendar unless a person clicks (the job's top-up pass is removed), Regular time deferred, long classes scheduled in batches, a plan cancel that prices a released session at its original start, request holds that end by the clock, the 90-day horizon for 1:1s, and what is built, planned or not built
-- [2026-12-23-a-missed-webinar-or-trial-counts-once.md](./decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md) - An expert's confirmed absence from a webinar or trial is one strike, and a free trial they missed ends cancelled so the learner can book again.
 - [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
 - [2026-12-12-held-event-refund-pays-at-most-approved.md](./decisions/2026-12-12-held-event-refund-pays-at-most-approved.md) - A whole class or webinar refund is priced by the run's own seat plan and never pays more than was approved: a larger plan at run time is refused before any seat is stamped, and a smaller one is paid with one alert per run
-- [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 - [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the expert no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
 - [2026-11-24-session-outcome-notices.md](./decisions/2026-11-24-session-outcome-notices.md) - Accepted (built): both sides of a proposed host-absent, cut-short or learner-absent verdict get one bell and email naming what was recorded, the 48-hour window close in their zone, what silence does and a link to report; no reminder; refund copy gives the exact date or says "after a 48-hour window from our record, or sooner if you confirm"; one short notice when ops change the verdict
-- [2026-11-25-plans-and-classes-when-life-changes.md](./decisions/2026-11-25-plans-and-classes-when-life-changes.md) - Accepted, rule 11 (the operator rulings on session outcomes) built and the rest planned: what happens to a plan or a class when life changes part-way through. A chargeback freezes the booking, a ban or a lapsed removal case refunds only what was not delivered, one seat's dispute does not block cancelling a class, an expert's no-show or dropped session on a plan, the per-session reschedule cap, one leave ladder for a class, and when a class pays, each with a worked example, the abuse it resists and the peer practice found
 - [01-booking-system-hld.md](./start-here/01-booking-system-hld.md) - Booking system high-level design: pipeline, allocation, concurrency layers, state machines, cron architecture
 - [02-money-system-hld.md](./start-here/02-money-system-hld.md) - Money system high-level design: pricing, capture, legs, ledger, earnings, payouts, refunds and policy decisions
 - [03-booking-and-money-machinery.md](./start-here/03-booking-and-money-machinery.md) - Worked guide with the seeded cast, entity model and end-to-end ledger examples
@@ -212,7 +204,6 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [40-platform/04-troubleshooting.md](./stream/40-platform/04-troubleshooting.md) - A symptom, its cause and the check
 - [40-platform/05-costs-and-limits.md](./stream/40-platform/05-costs-and-limits.md) - What is billed, and which limits apply
 - [02-setup-configuration.md](./stream/02-setup-configuration.md) - Setup and configuration
-- [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 
 ---
 

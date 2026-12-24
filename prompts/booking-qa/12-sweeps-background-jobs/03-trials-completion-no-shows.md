@@ -52,7 +52,7 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 ## SW-20b — The expert misses a free trial, a paid trial and a webinar
 
-**Docs under test:** `docs/decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md`.
+**Docs under test:** `docs/booking/26-session-outcomes.md`.
 
 **Setup (owner-approved clock shifts):** a free trial and a paid trial of B1 with H2, and a webinar of H2 with B1 and B2 seated. Only the learners join each room, and each stays past the end.
 
