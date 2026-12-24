@@ -18,6 +18,7 @@ type MockTx = {
     createMany: Mock;
     findUniqueOrThrow: Mock;
     findFirst: Mock;
+    updateManyAndReturn: Mock;
   };
 };
 
@@ -37,9 +38,11 @@ function makeTx(
       createMany: vi.fn().mockResolvedValue({ count: insertedCount }),
       findUniqueOrThrow: vi
         .fn()
-        .mockResolvedValue({ id: "assign_1", ...params }),
+        .mockResolvedValue({ id: "assign_1", status: "ACTIVE", ...params }),
       // #778 §B overlap guard probe — null = no overlapping ACTIVE cycle.
       findFirst: vi.fn().mockResolvedValue(overlapping),
+      // No cancelled seat to bring back.
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
     },
   };
 }
