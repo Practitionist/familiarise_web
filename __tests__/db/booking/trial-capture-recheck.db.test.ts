@@ -198,7 +198,10 @@ async function pickSameTime(host: SeededHost, held: Held) {
   );
 }
 
-beforeEach(() => refundPayment.mockClear());
+// Braces: Vitest runs a function returned from beforeEach as its cleanup.
+beforeEach(() => {
+  refundPayment.mockClear();
+});
 
 describe("a paid trial's capture re-checks its time", () => {
   it("refuses a learner who already has a confirmed session with another expert", async () => {
