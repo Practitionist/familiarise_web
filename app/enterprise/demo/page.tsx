@@ -1,38 +1,33 @@
 import type { Metadata } from "next";
-import { CalendarCheck, FileText, Users } from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { z } from "zod";
-import { DemoForm } from "./DemoForm";
-import { DEMO_USE_CASE_VALUES, type DemoUseCase } from "./constants";
+
+import { PALETTES } from "@/components/marketing/palettes";
+import { HEADING, LEAD, WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
 import { orgBillingNotice } from "@/lib/enterprise/availability";
+import { cn } from "@/utils/tailwind";
+
+import { DEMO_USE_CASE_VALUES, type DemoUseCase } from "./constants";
+import { DemoForm } from "./DemoForm";
 
 export const metadata: Metadata = {
-  title: "Book a demo | Familiarise for business",
+  title: "Talk to Us | Familiarise for Business",
   description:
-    "See how organisations fund expert sessions for their people: seats, credit pools, wallet or monthly invoice.",
+    "Tell us about your team and what they keep getting stuck on. Seats or a shared budget for sessions with experts outside the company.",
 };
 
-const WHAT_HAPPENS_NEXT = [
+const NEXT = [
   {
-    icon: FileText,
     title: "We read your request",
-    body: "Your answers go straight to the team that scopes funding, not to a general inbox.",
+    text: "It goes straight to the team that sets up organisations.",
   },
   {
-    icon: CalendarCheck,
-    title: "We propose a walkthrough",
-    body: "A short call covering funding options, assignments and billing for your size.",
+    title: "We talk it through",
+    text: "A short call about who you’d like to cover, how you’d want to pay and what your people need.",
   },
   {
-    icon: Users,
-    title: "We set up a pilot",
-    body: "Sales-assisted onboarding: verified domain, billing account and your first cohort.",
+    title: "We help you start",
+    text: "Verifying your email domain, setting up the program and inviting your first people.",
   },
 ];
 
@@ -50,53 +45,61 @@ export default async function EnterpriseDemoPage({
   const initialUseCase = parseUseCase((await searchParams).useCase);
 
   return (
-    <section className="w-full">
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="text-center mb-10">
-          <h1 className="text-fluid-4xl md:text-fluid-5xl font-bold tracking-tight mb-4">
-            Book a demo
-          </h1>
-          <p className="text-fluid-lg text-muted-foreground max-w-3xl mx-auto">
-            Tell us about your organisation and we will show you how expert
-            sessions are funded, assigned and billed for teams.
+    <Shell
+      palette={PALETTES.business}
+      cta={{ label: "Go to the form", href: "#demo-form" }}
+    >
+      <div
+        className={cn(
+          WRAP,
+          "grid items-start gap-10 py-10 md:py-16 lg:grid-cols-[1fr_1.15fr] lg:gap-[5vw]",
+        )}
+      >
+        <div>
+          <h1 className={HEADING}>Tell us about your team.</h1>
+          <p className={cn(LEAD, "mt-5")}>
+            Who they are, what they keep getting stuck on and how you’d like to
+            cover them.
           </p>
           {orgBillingNotice && (
-            <p className="mt-3 text-sm text-muted-foreground">
+            <p className="mt-5 inline-block rounded-[14px] bg-page-soft px-5 py-4 text-[0.9375rem] font-semibold text-page-deep">
               {orgBillingNotice}
             </p>
           )}
-        </div>
-
-        <div className="max-w-6xl mx-auto grid lg:grid-cols-5 gap-8">
-          <ol className="lg:col-span-2 space-y-6">
-            {WHAT_HAPPENS_NEXT.map(({ icon: Icon, title, body }, index) => (
-              <li key={title} className="flex items-start gap-4">
-                <div className="flex-shrink-0 w-10 h-10 rounded-full bg-muted flex items-center justify-center">
-                  <Icon className="h-5 w-5" aria-hidden />
-                </div>
+          <h2 className="mt-10 text-xl font-extrabold">What happens next</h2>
+          <ol className="mt-3">
+            {NEXT.map((step, i) => (
+              <li
+                key={step.title}
+                className="flex gap-4 border-t-[1.5px] border-page-line py-5"
+              >
+                <span
+                  aria-hidden
+                  className="grid h-9 w-9 flex-none place-items-center rounded-full bg-page-deep font-bold text-white"
+                >
+                  {i + 1}
+                </span>
                 <div>
-                  <h2 className="font-semibold mb-1">
-                    {index + 1}. {title}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">{body}</p>
+                  <h3 className="text-lg font-bold">{step.title}</h3>
+                  <p>{step.text}</p>
                 </div>
               </li>
             ))}
           </ol>
-
-          <Card className="lg:col-span-3 shadow-elevation-1">
-            <CardHeader>
-              <CardTitle className="text-fluid-2xl">Your details</CardTitle>
-              <CardDescription>
-                Work email please, so we can confirm your organisation.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DemoForm initialUseCase={initialUseCase} />
-            </CardContent>
-          </Card>
+        </div>
+        <div
+          id="demo-form"
+          className="min-w-0 scroll-mt-24 rounded-[28px] bg-page-soft p-3 md:p-7"
+        >
+          <div className="rounded-[20px] bg-white p-4 md:p-8">
+            <h2 className="text-2xl font-extrabold">Your details</h2>
+            <p className="mb-6 mt-1 text-zinc-600">
+              Work email please, so we can confirm your organisation.
+            </p>
+            <DemoForm initialUseCase={initialUseCase} />
+          </div>
         </div>
       </div>
-    </section>
+    </Shell>
   );
 }
