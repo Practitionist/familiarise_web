@@ -220,6 +220,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 3. Open the picker for session 4 and turn on **Show times outside my hours** and pick a time outside H2's hours, then look for a time H3 has not published, the time of session 5, and a day that already holds two sessions.
 4. Send the first POST again by hand, once with the same `Idempotency-Key` and once without. Then POST two sessions of which one is outside H3's hours.
 5. As ST and as H3, POST the same body.
+6. As H2, choose **Move this session** on session 5, pick a time, then **Move another session too** and add session 6. Save.
 
 **Expect:**
 
@@ -230,6 +231,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - Step 3: the first can be picked and reads "This time is outside your published hours. You can still use it." The second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
 - Step 4: both repeats answer 200 with the first answer and send nothing. The pair answers 409 `COHOST_OUTSIDE_HOURS` and moves neither.
 - Step 5: 403.
+- Step 6: the list offers only sessions that may move. The box shows both old and new times, and the button reads **Move 2 sessions**. Both move together, and each learner gets one bell and one email naming both.
 
 **Probe further:** on a class nobody has bought there is no such action, and the POST answers 409 `USE_TIMINGS`.
 

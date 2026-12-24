@@ -38,6 +38,8 @@ interface RetimeDialogProps {
   /** The webinar being moved: its own session reads free, its co-hosts' time busy. */
   webinarId?: string;
   appointmentId?: string;
+  /** Set when someone other than the host moves it. */
+  ownHoursOnly?: boolean;
   /** Set when the host missed this webinar: the picker then sets its one new date, which is not a move. */
   newDate?: { offerBy: Date; latestStart: Date } | null;
   isLoading?: boolean;
@@ -58,6 +60,7 @@ export function RetimeDialog({
   sessionMinutes,
   webinarId,
   appointmentId,
+  ownHoursOnly,
   newDate = null,
   isLoading = false,
 }: Readonly<RetimeDialogProps>) {
@@ -133,6 +136,7 @@ export function RetimeDialog({
             audience="host"
             sessionMinutes={sessionMinutes}
             purpose="retime"
+            ownHoursOnly={ownHoursOnly}
             event={webinarId ? { webinarId, moving: !newDate } : undefined}
             latestStart={newDate?.latestStart}
             value={picked}

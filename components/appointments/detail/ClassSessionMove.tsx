@@ -18,12 +18,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
 import { useToast } from "@/hooks/use-toast";
 import { storedSessionNumbers } from "@/lib/appointments/stored-session-numbers";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { fullClassDays, holdsItsDay } from "@/lib/booking/class-day-counts";
 import { RESCHEDULE_LEAD_TIME_MS } from "@/lib/booking/lead-time";
+import { MOVES_SHOWN } from "@/lib/booking/session-moves";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
@@ -72,8 +80,8 @@ const shareWords = (share: { amountPaise: number; credit: boolean }) =>
     : formatCurrencyAmount(share.amountPaise, SETTLEMENT_CURRENCY);
 
 /**
- * "Move this session" on a sold class. The host picks one new time and reads
- * what changes before saving; a learner who bought before the move sees the
+ * "Move this session" on a sold class. The host picks its new time, may add
+ * other sessions to the same move, and reads what changes before saving; a learner who bought before the move sees the
  * old time and may take that session's share back until it starts.
  */
 export function useClassSessionMoves({
@@ -84,6 +92,7 @@ export function useClassSessionMoves({
   role,
   liveSeats,
   schedulingZone,
+  ownHoursOnly,
   onChanged,
 }: Readonly<{
   appointmentId: string;
@@ -95,6 +104,8 @@ export function useClassSessionMoves({
   /** With no live learner seat the class is planned again with Set times instead. */
   liveSeats: number;
   schedulingZone: string | null;
+  /** Set when someone other than the host moves it. */
+  ownHoursOnly?: true;
   onChanged: () => void;
 }>): {
   rowActions: (occurrenceId: string) => SessionRowAction[];
@@ -109,7 +120,10 @@ export function useClassSessionMoves({
   const viewer = useViewerZone();
   const [keyFor] = useState(createSubmissionKeys);
   const [movingId, setMovingId] = useState<string | null>(null);
-  const [picked, setPicked] = useState<SingleTimeValue | null>(null);
+  /** The sessions in this move, each with its new time once picked. */
+  const [chosen, setChosen] = useState<
+    { id: string; to: SingleTimeValue | null }[]
+  >([]);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const url = `/api/appointments/${appointmentId}/move-sessions`;
   const queryKey = ["class-moved-sessions", appointmentId];
@@ -136,30 +150,34 @@ export function useClassSessionMoves({
   };
   const close = () => {
     setMovingId(null);
-    setPicked(null);
+    setChosen([]);
   };
 
   const move = useMutation({
-    mutationFn: async (args: { occurrenceId: string; startsAt: string }) => {
-      const body = { moves: [args] };
+    mutationFn: async (moves: { occurrenceId: string; startsAt: string }[]) => {
+      const body = { moves };
       return MoveAnswerSchema.parse(
         await postSessionAction(url, body, { "Idempotency-Key": keyFor(body) }),
       );
     },
-    onSuccess: ({ attendeesWithClash: busy }) => {
+    onSuccess: ({ attendeesWithClash: busy }, moves) => {
       close();
       toast({
-        title: "Session moved. Learners have been told.",
+        title: `${moves.length === 1 ? "Session" : `${moves.length} sessions`} moved. Learners have been told.`,
         ...(busy > 0
           ? {
-              description: `${busy === 1 ? "1 learner already has" : `${busy} learners already have`} another session then.`,
+              description: `${busy === 1 ? "1 learner already has" : `${busy} learners already have`} another session ${moves.length === 1 ? "then" : "at a new time"}.`,
             }
           : {}),
       });
       changed();
     },
-    onError: (error: Error) => {
-      failed("Couldn't move this session")(error);
+    onError: (error: Error, moves) => {
+      failed(
+        moves.length === 1
+          ? "Couldn't move this session"
+          : "Couldn't move these sessions",
+      )(error);
       // The picker was read before whatever the server refused.
       void invalidateAvailability(queryClient, expertProfileId ?? undefined);
     },
@@ -213,7 +231,10 @@ export function useClassSessionMoves({
         label: "Move this session",
         disabled: reason !== undefined || move.isPending || moved.isPending,
         blockedBecause: reason,
-        onSelect: () => setMovingId(s.id),
+        onSelect: () => {
+          setChosen([{ id: s.id, to: null }]);
+          setMovingId(s.id);
+        },
       },
     ];
   };
@@ -252,9 +273,17 @@ export function useClassSessionMoves({
   };
 
   const session = upcoming.find((s) => s.id === movingId);
+  const picked = chosen.find((c) => c.id === movingId)?.to ?? null;
+  // The rest of the class: a session in this move counts at its new time only.
   const others = useMemo(
-    () => sessions.filter((s) => s.id !== movingId && holdsItsDay(s)),
-    [sessions, movingId],
+    () =>
+      sessions.flatMap((s) => {
+        if (s.id === movingId || !holdsItsDay(s)) return [];
+        const move = chosen.find((c) => c.id === s.id);
+        if (!move) return [s];
+        return move.to ? [{ ...s, ...move.to }] : [];
+      }),
+    [sessions, movingId, chosen],
   );
   const staying = useMemo(
     () =>
@@ -264,7 +293,6 @@ export function useClassSessionMoves({
       }),
     [others],
   );
-  // The moving session leaves its own day, so only the others can fill one.
   const fullDays = useMemo(
     () =>
       schedulingZone
@@ -272,7 +300,22 @@ export function useClassSessionMoves({
         : undefined,
     [others, schedulingZone],
   );
-  const stayingAhead = upcoming.length - 1;
+  const stayingAhead = upcoming.length - chosen.length;
+  const ready = chosen.every((c) => c.to);
+  const addable =
+    ready && chosen.length < MOVES_SHOWN
+      ? upcoming.filter(
+          (s) => !blockedBecause(s) && !chosen.some((c) => c.id === s.id),
+        )
+      : [];
+  const sessionOf = (id: string) => upcoming.find((s) => s.id === id);
+  const keep = (id: string) => {
+    const left = chosen.filter((c) => c.id !== id);
+    setChosen(left);
+    if (id === movingId) setMovingId(left[left.length - 1]?.id ?? null);
+  };
+  const moveLabel =
+    chosen.length > 1 ? `Move ${chosen.length} sessions` : "Move this session";
   return {
     rowActions,
     rowNote,
@@ -306,7 +349,7 @@ export function useClassSessionMoves({
           {session && (
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Move this session</DialogTitle>
+                <DialogTitle>{moveLabel}</DialogTitle>
                 <DialogDescription>
                   Session {session.ordinal} is on {when(session.startsAt)}. Pick
                   one new time at least 24 hours away. A session can be moved
@@ -316,6 +359,7 @@ export function useClassSessionMoves({
               <DialogBody className="space-y-4">
                 {expertProfileId && (
                   <SingleTimePicker
+                    key={session.id}
                     className="w-full"
                     expertId={expertProfileId}
                     zone={viewer.zone}
@@ -326,18 +370,48 @@ export function useClassSessionMoves({
                     event={classId ? { classId, moving: true } : undefined}
                     fullDays={fullDays}
                     staying={staying}
+                    {...(ownHoursOnly && { ownHoursOnly })}
                     value={picked}
-                    onChange={setPicked}
+                    onChange={(to) =>
+                      setChosen((all) =>
+                        all.map((c) =>
+                          c.id === session.id ? { ...c, to } : c,
+                        ),
+                      )
+                    }
                   />
                 )}
-                {picked && (
+                {chosen.some((c) => c.to) && (
                   <div
                     role="status"
                     className="space-y-1 rounded-xl border border-border bg-muted/40 p-3 text-sm"
                   >
-                    <p className="font-medium tabular-nums">
-                      {when(session.startsAt)} → {when(picked.startsAt)}
-                    </p>
+                    {chosen.map(({ id, to }) => {
+                      const from = sessionOf(id);
+                      return (
+                        from && (
+                          <div
+                            key={id}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <p className="font-medium tabular-nums">
+                              {when(from.startsAt)} →{" "}
+                              {to ? when(to.startsAt) : "pick a new time"}
+                            </p>
+                            {chosen.length > 1 && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Keep session ${from.ordinal} where it is`}
+                                onClick={() => keep(id)}
+                              >
+                                Remove
+                              </Button>
+                            )}
+                          </div>
+                        )
+                      );
+                    })}
                     <p className="text-muted-foreground">
                       {stayingAhead === 0
                         ? "No other session changes."
@@ -345,10 +419,34 @@ export function useClassSessionMoves({
                     </p>
                     <p className="text-muted-foreground">
                       Learners are told now. Anyone who can&apos;t make it may
-                      keep their seat and take this session&apos;s share back
-                      until it starts.
+                      keep their seat and take{" "}
+                      {chosen.length > 1 ? "that" : "this"} session&apos;s share
+                      back until it starts.
                     </p>
                   </div>
+                )}
+                {addable.length > 0 && (
+                  <Select
+                    value=""
+                    onValueChange={(id) => {
+                      setChosen((all) => [...all, { id, to: null }]);
+                      setMovingId(id);
+                    }}
+                  >
+                    <SelectTrigger
+                      className="w-full"
+                      aria-label="Move another session too"
+                    >
+                      <SelectValue placeholder="Move another session too" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {addable.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>
+                          {`Session ${s.ordinal} · ${when(s.startsAt)}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
               </DialogBody>
               <DialogFooter>
@@ -356,16 +454,16 @@ export function useClassSessionMoves({
                   Not now
                 </Button>
                 <Button
-                  disabled={!picked || move.isPending}
+                  disabled={!ready || move.isPending}
                   onClick={() =>
-                    picked &&
-                    move.mutate({
-                      occurrenceId: session.id,
-                      startsAt: picked.startsAt,
-                    })
+                    move.mutate(
+                      chosen.flatMap(({ id, to }) =>
+                        to ? [{ occurrenceId: id, startsAt: to.startsAt }] : [],
+                      ),
+                    )
                   }
                 >
-                  Move this session
+                  {moveLabel}
                 </Button>
               </DialogFooter>
             </DialogContent>
